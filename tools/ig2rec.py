@@ -20,10 +20,10 @@ import struct
 import sys
 from dataclasses import dataclass, field
 
-REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START = \
-    range(1, 10)
+(REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START,
+ REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN) = range(1, 13)
 MAGIC = b"IG2REC01"
-VERSIONS = (1, 2)
+VERSIONS = (1, 2, 3)
 START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
 START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
 PHASE_NAMES = {0: "other", 1: "screen frame", 2: "simulation tick", 3: "step"}
@@ -42,8 +42,19 @@ RNG = struct.Struct("<BBHiiIIIi")
 TICK = struct.Struct("<I6i8B%dIII" % RNG_STREAMS)
 PAGE = struct.Struct("<II")
 SNAPSHOT = struct.Struct("<III")
-TICK_START = struct.Struct("<Iiii4B")
-TICK_START_FIELDS = ("frames", "view_mode", "current_planet", "speed", "paused", "init_complete", "anim", "game_active")
+TICK_START = struct.Struct("<Iiii4B")     # version 2
+TICK_START_V3 = struct.Struct("<Iiii4BI")
+TICK_START_FIELDS = ("frames", "view_mode", "current_planet", "speed", "paused", "init_complete", "anim", "game_active",
+                     "ms")
+SCREEN_WRITES = struct.Struct("<II")
+SCREEN_RUN = struct.Struct("<IH")
+INPUT = struct.Struct("<8I2i")
+ORIGIN_RETS = 12
+ORIGIN = struct.Struct("<IHhiI%dI" % ORIGIN_RETS)
+WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIVATEAPP", 0x100: "WM_KEYDOWN",
+            0x101: "WM_KEYUP", 0x102: "WM_CHAR", 0x104: "WM_SYSKEYDOWN", 0x105: "WM_SYSKEYUP", 0x113: "WM_TIMER",
+            0x200: "WM_MOUSEMOVE", 0x201: "WM_LBUTTONDOWN", 0x202: "WM_LBUTTONUP", 0x203: "WM_LBUTTONDBLCLK",
+            0x204: "WM_RBUTTONDOWN", 0x205: "WM_RBUTTONUP", 0x206: "WM_RBUTTONDBLCLK", 0x20a: "WM_MOUSEWHEEL"}
 # Values a replay gives each tick (frames and game_active are not forced).
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
@@ -55,7 +66,8 @@ RPL_TICK = struct.Struct("<4BiiiHH")
 STRUCT_SIZES = {
     "RecHeader": HEADER.size, "RecSeed": SEED.size, "RecGameStart": GAME_START_V2.size,
     "RecCommandsHead": COMMANDS.size, "RecRng": RNG.size, "RecTickHead": TICK.size,
-    "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size, "RecTickStart": TICK_START.size,
+    "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size, "RecTickStart": TICK_START_V3.size,
+    "RecScreenWritesHead": SCREEN_WRITES.size, "RecInput": INPUT.size, "RecCommandOrigin": ORIGIN.size,
     "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size,
 }
 
@@ -128,6 +140,30 @@ class GameStart:
 
 
 @dataclass
+class Input:
+    tick: int
+    frames: int
+    ms: int
+    hwnd: int
+    message: int
+    wparam: int
+    lparam: int
+    time: int
+    x: int
+    y: int
+
+
+@dataclass
+class CommandOrigin:
+    tick: int
+    phase: int
+    type: int
+    empire: int
+    size: int
+    rets: tuple  # return addresses into the exe, the direct caller first
+
+
+@dataclass
 class Tick:
     tick: int
     values: dict
@@ -138,6 +174,10 @@ class Tick:
     commands: list = field(default_factory=list)   # commands applied in this tick's step
     snapshot: tuple = None                         # (file offset of the bytes, start, length)
     start: dict = None                             # TICK_START values the tick used (version 2)
+    # Version 3, all since the previous tick record:
+    screen_writes: list = None                     # [(offset from data_start, new bytes)] made outside steps
+    inputs: list = field(default_factory=list)     # [Input] messages the game took
+    origins: list = field(default_factory=list)    # [CommandOrigin] commands queued
 
 
 @dataclass
@@ -151,6 +191,9 @@ class Recording:
     pending_rng: list = field(default_factory=list)  # draws after the last tick
     pending_commands: list = field(default_factory=list)  # commands before the first tick
     pending_start: dict = None
+    pending_screen: list = None
+    pending_inputs: list = field(default_factory=list)
+    pending_origins: list = field(default_factory=list)
 
 
 def iter_records(path):
@@ -202,14 +245,32 @@ def load(path):
             # Written by Net_AdvanceStep after its TICK record: they belong to that tick.
             (rec.ticks[-1].commands if rec.ticks else rec.pending_commands).append(c)
         elif rtype == REC_TICK_START:
-            rec.pending_start = dict(zip(TICK_START_FIELDS, TICK_START.unpack(p)))
+            v = TICK_START_V3.unpack(p) if len(p) >= TICK_START_V3.size else TICK_START.unpack(p) + (None,)
+            rec.pending_start = dict(zip(TICK_START_FIELDS, v))
+        elif rtype == REC_SCREEN_WRITES:
+            _tick, n_runs = SCREEN_WRITES.unpack_from(p)
+            pos = SCREEN_WRITES.size
+            if rec.pending_screen is None:
+                rec.pending_screen = []
+            for _ in range(n_runs):
+                off, ln = SCREEN_RUN.unpack_from(p, pos)
+                pos += SCREEN_RUN.size
+                rec.pending_screen.append((off, p[pos:pos + ln]))
+                pos += ln
+        elif rtype == REC_INPUT:
+            rec.pending_inputs.append(Input(*INPUT.unpack(p)))
+        elif rtype == REC_COMMAND_ORIGIN:
+            v = ORIGIN.unpack(p)
+            rec.pending_origins.append(CommandOrigin(*v[:5], tuple(r for r in v[5:] if r)))
         elif rtype == REC_TICK:
             v = TICK.unpack_from(p)
             n_changed = v[-1]
             changed = [PAGE.unpack_from(p, TICK.size + i * PAGE.size) for i in range(n_changed)]
             t = Tick(v[0], dict(zip(TICK_FIELDS, v[1:15])), tuple(v[15:15 + RNG_STREAMS]), v[-2], changed,
-                     rec.pending_rng, [], start=rec.pending_start)
-            rec.pending_rng, rec.pending_start = [], None
+                     rec.pending_rng, [], start=rec.pending_start, screen_writes=rec.pending_screen,
+                     inputs=rec.pending_inputs, origins=rec.pending_origins)
+            rec.pending_rng, rec.pending_start, rec.pending_screen = [], None, None
+            rec.pending_inputs, rec.pending_origins = [], []
             rec.ticks.append(t)
         elif rtype == REC_SNAPSHOT:
             tick, start, length = SNAPSHOT.unpack(p)
@@ -351,6 +412,29 @@ def fmt_rng(r, exe=None, names=None):
     return "%s(%s) state 0x%08x, %s%s" % (kind, args, r.state_before, where, phase)
 
 
+def fmt_input(i):
+    return "input %s wparam 0x%x lparam 0x%x at (%d,%d), %d frames into the tick, clock %d" % (
+        WM_NAMES.get(i.message, "0x%x" % i.message), i.wparam, i.lparam, i.x, i.y, i.frames, i.ms)
+
+
+def fmt_origin(o, names=None):
+    where = []
+    for r in o.rets[:4]:
+        fn = names.function_at(r) if names else None
+        where.append(fn or "0x%08x" % r)
+    return "queued cmd 0x%x empire %d (%d bytes) [%s] from %s" % (
+        o.type & 0xffff, o.empire, o.size, PHASE_NAMES.get(o.phase, o.phase), " < ".join(where))
+
+
+def fmt_screen_writes(w, names=None, data_start=0, limit=8):
+    parts = []
+    for off, b in w[:limit]:
+        g = names.global_at(data_start + off) if names else None
+        parts.append("%s=%s" % (g or "0x%x" % (data_start + off), b[:16].hex() + ("..." if len(b) > 16 else "")))
+    more = " (+%d more)" % (len(w) - limit) if len(w) > limit else ""
+    return "screen writes %d runs, %d bytes: %s%s" % (len(w), sum(len(b) for _, b in w), " ".join(parts), more)
+
+
 def lcg_step(state):
     """One step of the game's generator (GetRandom): x * 0x343fd + 0x269ec3, rotated right by 11."""
     x = (state * 0x343FD + 0x269EC3) & 0xFFFFFFFF
@@ -416,6 +500,17 @@ def cmd_summary(args):
         if frames:
             print("  %d ticks with start values; screen frames per tick %d-%d"
                   % (len(frames), min(frames), max(frames)))
+    if h.version >= 3:
+        from collections import Counter
+        sw = [t.screen_writes for t in ticks if t.screen_writes is not None]
+        print("  screen writes before %d ticks: %d runs, %d bytes"
+              % (len(sw), sum(len(w) for w in sw), sum(len(b) for w in sw for _, b in w)))
+        msgs = Counter(i.message for t in ticks for i in t.inputs)
+        print("  %d input messages%s" % (sum(msgs.values()), ": " + ", ".join(
+            "%s %d" % (WM_NAMES.get(m, "0x%x" % m), n) for m, n in msgs.most_common(8)) if msgs else ""))
+        types = Counter(o.type for t in ticks for o in t.origins)
+        print("  %d commands queued%s" % (sum(types.values()), ": " + ", ".join(
+            "0x%x %d" % (k, n) for k, n in types.most_common(12)) if types else ""))
     return 0
 
 
@@ -535,7 +630,15 @@ def cmd_dump(args):
     for t in rec.ticks:
         if t.tick < lo or (hi is not None and t.tick > hi):
             continue
+        if args.screen or args.all:
+            if t.screen_writes:
+                print("  " + fmt_screen_writes(t.screen_writes, names, rec.header.data_start))
+        if args.input or args.all:
+            for i in t.inputs:
+                print("  " + fmt_input(i))
         if args.commands or args.all:
+            for o in t.origins:
+                print("  " + fmt_origin(o, names))
             for c in t.commands:
                 print("  commands: " + fmt_commands(c))
         if args.rng or args.all:
@@ -739,7 +842,9 @@ def main(argv=None):
     p.add_argument("--to", dest="to_tick", type=int)
     p.add_argument("--rng", action="store_true", help="print random draws")
     p.add_argument("--commands", action="store_true", help="print commands")
-    p.add_argument("--all", action="store_true", help="print draws and commands")
+    p.add_argument("--screen", action="store_true", help="print what screens wrote between ticks (version 3)")
+    p.add_argument("--input", action="store_true", help="print the player's input messages (version 3)")
+    p.add_argument("--all", action="store_true", help="print everything")
     p.add_argument("--exe", help="ig2nt.exe, to show GetRandom's source file names")
     p.add_argument("--names", help="ig2source names/names.csv, to name call sites")
     p.set_defaults(fn=cmd_dump)

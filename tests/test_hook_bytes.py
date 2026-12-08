@@ -28,7 +28,7 @@ class HookBytesTests(unittest.TestCase):
         exe = ig2rec.Exe(os.environ["IG2_EXE"])
         defines = read_defines(os.path.join(ROOT, "recorder", "ig2.h"))
         hooks = HOOK_RE.findall(open(os.path.join(ROOT, "recorder", "ig2rec.c")).read())
-        self.assertEqual(len(hooks), 19)
+        self.assertEqual(len(hooks), 20)
         for name, fn, length, expect in hooks:
             expect = LCG_STEP if expect == "LCG_STEP" else expect.strip("{}")
             want = bytes(int(b, 16) for b in expect.split(","))

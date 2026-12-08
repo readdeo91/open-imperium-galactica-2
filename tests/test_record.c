@@ -97,10 +97,11 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--sizes") == 0) {
         printf("RecHeader %zu\nRecSeed %zu\nRecGameStart %zu\nRecCommandsHead %zu\nRecRng %zu\n"
                "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\nRecTickStart %zu\nRplHeader %zu\n"
-               "RplTick %zu\n",
+               "RplTick %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\n",
                sizeof(RecHeader), sizeof(RecSeed), sizeof(RecGameStart), sizeof(RecCommandsHead),
                sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead),
-               sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick));
+               sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick), sizeof(RecScreenWritesHead),
+               sizeof(RecInput), sizeof(RecCommandOrigin));
         return 0;
     }
     if (argc != 3)
@@ -155,7 +156,17 @@ int main(int argc, char **argv)
         rec_write(&w, REC_GAME_START, &load, sizeof load, 0, 0);
         rec_write(&w, REC_GAME_START, &start, sizeof start, 0, 0);
         for (uint32_t t = 1; t <= 6; t++) {
-            RecTickStart ts = {3, t == 5 ? 3 : t == 3 ? 6 : 2, 10 + (int32_t)t, t >= 4 ? 16 : 1, t == 3, 0, t == 6, 1};
+            if (t == 2) { /* a click that queues a command, then the screen's writes */
+                RecInput in = {41, 2, 1040, 0x10, 0x201, 1, 0x00640032u, 77, 50, 100};
+                rec_write(&w, REC_INPUT, &in, sizeof in, 0, 0);
+                RecCommandOrigin o = {41, PHASE_FRAME, 0x3e, 1, 8, {0x4e6000u, 0x450000u}};
+                rec_write(&w, REC_COMMAND_ORIGIN, &o, sizeof o, 0, 0);
+                uint8_t runs[] = {0x10, 0, 0, 0, 2, 0, 0xaa, 0xbb, 0x40, 0, 0, 0, 1, 0, 0xcc};
+                RecScreenWritesHead sw = {41, 2};
+                rec_write(&w, REC_SCREEN_WRITES, &sw, sizeof sw, runs, sizeof runs);
+            }
+            RecTickStart ts = {3, t == 5 ? 3 : t == 3 ? 6 : 2, 10 + (int32_t)t, t >= 4 ? 16 : 1, t == 3, 0, t == 6, 1,
+                               1000 + 50 * t};
             rec_write(&w, REC_TICK_START, &ts, sizeof ts, 0, 0);
             tick(&w, 40 + t, t == 1, 0);
             if (t == 2 || t == 4)

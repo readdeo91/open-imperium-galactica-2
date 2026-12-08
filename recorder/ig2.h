@@ -9,6 +9,23 @@
 
 /* .data: VirtualAddress 0x294000, VirtualSize 0x593380 */
 #define IG2_DATA_START 0x694000u
+
+/* Draw buffers in .data that every screen frame refills: vertex arrays and the
+   starmap's sprite point sets (0x4c bytes a point; colour and size animate). The
+   recorder leaves them out of its screen writes, which would otherwise be ~97% of
+   the data. Sorted, [lo, hi). */
+#define IG2_DRAW_BUFFERS                                                                             \
+    {0x8f6e90u, 0x90e590u},     /* g_UIPrim_TriVerts: 3000 vertices of 32 bytes */                   \
+        {0xa2df78u, 0xa688f8u}, /* g_RenderVertexBuffer: 7500 vertices of 32 bytes */                \
+        {0xad3f18u, 0xad4210u}, /* g_Starmap_Sprites7Points: 10 points */                            \
+        {0xad5bf8u, 0xad67d8u}, /* g_Starmap_Sprites3Points: 40 points */                            \
+        {0xad9258u, 0xaebb38u}, /* g_Starmap_Sprites2Points: 1000 points */                          \
+        {0xaed508u, 0xaffde8u}, /* g_Starmap_Sprites6Points: 1000 points */                          \
+        {0xb10518u, 0xb15e28u}, /* g_Starmap_Sprites10Points: 300 points */                          \
+        {0xb18f10u, 0xb47540u}, /* g_Starmap_Sprites0Points: 2500 points */                          \
+        {0xb58a88u, 0xb76588u}, /* g_Starmap_PlanetSpritePoints: 8 sets of 200 */                    \
+        {0xb77ce8u, 0xb79c14u}, /* g_Starmap_Sprites9Points: 105 points */                           \
+        {0xb79c18u, 0xb7bb44u}, /* g_Starmap_Sprites8Points: 105 points */
 #define IG2_DATA_END 0xC27380u
 
 /* Functions that are hooked */
@@ -30,6 +47,11 @@
 #define SITE_FatalMessage 0x523096u /* Log_Write's fatal path: call [MessageBoxA] ("...Generate exception?") */
 #define G_FatalMessageText 0xa9ac30u /* the message that box shows */
 #define IAT_GetTickCount 0x67e19cu  /* the game's import slot for GetTickCount (all 48 uses go through it) */
+#define IAT_GetMessageA 0x67e1f8u
+#define IAT_PeekMessageA 0x67e1fcu
+#define FN_SyncMultiplayerState 0x4e5fd0u /* (short type, empire, size, data, ..., 0): queue a command */
+#define IG2_CODE_START 0x401000u
+#define IG2_CODE_END 0x67e000u
 
 /* Inline generator steps: each is `mov eax, 0x343fd` with the old state in EDX,
    inside a function with an EBP frame. */

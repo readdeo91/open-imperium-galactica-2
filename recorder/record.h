@@ -13,7 +13,8 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 2 /* 2: TICK_START records, draw phases, load starts with the save file's hash */
+#define REC_VERSION 3 /* 2: TICK_START records, draw phases, load starts with the save file's hash
+                       3: screen writes, input messages, command origins, clock in TICK_START */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
@@ -24,7 +25,10 @@ enum {
     REC_TICK = 6,       /* RecTickHead + n_changed RecPage: state when Net_AdvanceStep is entered */
     REC_SNAPSHOT = 7,   /* RecSnapshotHead + len bytes: raw copy of the .data section */
     REC_NOTE = 8,       /* text: a message from the recorder (errors, hook problems) */
-    REC_TICK_START = 9  /* RecTickStart: the values a simulation tick is about to use */
+    REC_TICK_START = 9, /* RecTickStart: the values a simulation tick is about to use */
+    REC_SCREEN_WRITES = 10, /* RecScreenWritesHead + runs: .data bytes changed between ticks (version 3) */
+    REC_INPUT = 11,         /* RecInput: a window message the game took from its queue (version 3) */
+    REC_COMMAND_ORIGIN = 12 /* RecCommandOrigin: SyncMultiplayerState was called (version 3) */
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
@@ -121,7 +125,48 @@ typedef struct {
     uint8_t init_complete;
     uint8_t anim;
     uint8_t game_active;
+    uint32_t ms; /* the game's clock (GetTickCount as the game sees it) (version 3) */
 } RecTickStart;
+
+/* Everything in .data that changed between the end of a tick's step and the start
+   of the next tick: what screens, input handling and drawing wrote. Followed by
+   n_runs runs of {u32 offset from data_start, u16 len, len bytes (the new values)}. */
+typedef struct {
+    uint32_t tick; /* the writes came after this tick (recorder's tick count) */
+    uint32_t n_runs;
+} RecScreenWritesHead;
+
+typedef struct {
+    uint32_t offset;
+    uint16_t len;
+} RecScreenRun;
+
+/* A window message the game removed from its queue (GetMessageA, or PeekMessageA
+   with PM_REMOVE): all of the player's input arrives this way. */
+typedef struct {
+    uint32_t tick;   /* ticks so far */
+    uint32_t frames; /* screen frames since the last tick start */
+    uint32_t ms;     /* the game's clock when the message was taken */
+    uint32_t hwnd;
+    uint32_t message;
+    uint32_t wparam;
+    uint32_t lparam;
+    uint32_t time; /* MSG.time */
+    int32_t x, y;  /* MSG.pt */
+} RecInput;
+
+#define REC_ORIGIN_RETS 12
+/* SyncMultiplayerState(type, empire, size, data, ..., 0): a command is being queued.
+   ret holds the return addresses into ig2nt.exe found on the stack (the first is
+   the direct caller), so the function that made the command can be named. */
+typedef struct {
+    uint32_t tick;
+    uint16_t phase; /* PHASE_* */
+    int16_t type;
+    int32_t empire;
+    uint32_t size; /* first data block's size */
+    uint32_t ret[REC_ORIGIN_RETS];
+} RecCommandOrigin;
 
 typedef struct {
     uint32_t page; /* page index from data_start */

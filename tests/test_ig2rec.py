@@ -131,6 +131,25 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(t[2].start["paused"], 1)
         self.assertEqual([len(x.commands) for x in t], [0, 1, 0, 1, 0, 0])
 
+    def test_version_3_records(self):
+        rec = ig2rec.load(self.files["replay"])
+        t = rec.ticks
+        self.assertEqual([x.start["ms"] for x in t], [1050, 1100, 1150, 1200, 1250, 1300])
+        self.assertEqual(t[1].screen_writes, [(0x10, b"\xaa\xbb"), (0x40, b"\xcc")])
+        self.assertIsNone(t[0].screen_writes)
+        (i,) = t[1].inputs
+        self.assertEqual((i.message, i.x, i.y, i.frames, i.ms), (0x201, 50, 100, 2, 1040))
+        (o,) = t[1].origins
+        self.assertEqual((o.type, o.empire, o.size, o.rets), (0x3e, 1, 8, (0x4e6000, 0x450000)))
+        code, out = run("summary", self.files["replay"])
+        self.assertIn("screen writes before 1 ticks: 2 runs, 3 bytes", out)
+        self.assertIn("1 input messages: WM_LBUTTONDOWN 1", out)
+        self.assertIn("1 commands queued: 0x3e 1", out)
+        code, out = run("dump", "--all", self.files["replay"])
+        self.assertIn("input WM_LBUTTONDOWN wparam 0x1 lparam 0x640032 at (50,100)", out)
+        self.assertIn("queued cmd 0x3e empire 1 (8 bytes) [screen frame] from 0x004e6000 < 0x00450000", out)
+        self.assertIn("screen writes 2 runs, 3 bytes: 0x10010=aabb 0x10040=cc", out)
+
     def test_script_drives_the_replayer(self):
         rec = ig2rec.load(self.files["replay"])
         data, g, window = ig2rec.build_script(rec)

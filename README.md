@@ -55,6 +55,8 @@ Recorder settings (environment variables, passed through Wine):
 | `IG2REC_OUT` | `recordings\ig2rec-<date>-<time>.bin` | output file |
 | `IG2REC_SNAPSHOT_EVERY` | 6000 | ticks between raw copies of `.data` (6000 ticks = 5 minutes; about 5.8 MB each); always one at a game start; 0 = only at game starts |
 | `IG2REC_RNG` | 1 | 0 = do not log random draws |
+| `IG2REC_SCREEN` | 1 | 0 = do not record what screens write between ticks |
+| `IG2REC_INPUT` | 1 | 0 = do not record the player's input messages |
 | `IG2REC_DISABLE` | 0 | 1 = only forward Bink calls |
 
 `tools/make_gamedir.sh ... --logs` also turns on the game's own log files
@@ -66,8 +68,10 @@ The game imports `binkw32.dll` from its own folder. The recorder takes that name
 forwards all 68 Bink exports to the real DLL (renamed `binkw32_real.dll`), and in
 `DllMain`, before the game's first instruction, puts hooks on nine functions, on the
 six places where the generator step is compiled inline into other functions, at
-the top of the main loop's screen-frame and simulation-tick passes, and right after
-the tick pass's `Net_AdvanceStep` returns (18 in all).
+the top of the main loop's screen-frame and simulation-tick passes, right after
+the tick pass's `Net_AdvanceStep` returns, on the fatal-error message and on
+`SyncMultiplayerState` (20 in all). It also replaces the game's `GetMessageA` and
+`PeekMessageA` imports, to see the player's input.
 It first checks the exe's PE timestamp (0x3F563B54) and the exact bytes at every hook;
 if anything differs it installs no hooks and writes a note into the recording. The
 hooks only read; each saves and restores all registers and flags.
@@ -85,7 +89,18 @@ hooks only read; each saves and restores all registers and flags.
 | `Multiplayer_SendData` | 0x4e60a0 | nothing; the replayer swaps in the recorded commands here |
 | main loop, tick pass | 0x4c1441 | the values that decide what a tick simulates: pause, speed, view mode, colony planet, start-up and animation flags |
 | main loop, frame pass | 0x4c1281 | counts screen frames |
-| after `Net_AdvanceStep` | 0x4c16c0 | nothing; marks the end of the step for the draw phases |
+| after `Net_AdvanceStep` | 0x4c16c0 | marks the end of the step for the draw phases, and takes a copy of `.data` |
+| fatal message (`Log_Write`) | 0x523096 | the text of the game's "Generate exception?" box |
+| `SyncMultiplayerState` | 0x4e5fd0 | every command as it is queued: type, empire, size, and the return addresses on the stack, so the function that made it can be named |
+| `GetMessageA`, `PeekMessageA` imports | 0x67e1f8, 0x67e1fc | every window message the game takes: mouse, keys, with the tick, frame and game clock |
+
+At the start of each tick the recorder also compares `.data` with the copy taken
+when the previous step ended and writes every word that changed: whatever screens,
+input handling and drawing wrote between the ticks (format version 3). Together with
+the clock the tick saw, the input and the command origins, one recording holds what a
+replay needs to reproduce player actions that write memory directly instead of
+going through commands. A vectored exception handler notes access violations and
+breakpoints with the tick and a short stack.
 
 Every random draw also records which pass made it (screen frame, tick,
 `Net_AdvanceStep`, or anything else, such as drawing the screen), so draws from
@@ -191,4 +206,9 @@ replayer. Notes from the replayer
   12,860 times (streams 14, 10, 4, 1); no revolt or virus happened, so the five inline
   steps in `Planet_ResolveRevolt` and `Planet_TryInfectWithVirus` have not fired in a
   real game yet (their bytes are checked against the exe).
-- About 2.5 MB per minute of play, most of it random draws.
+- About 2.5 MB per minute of play, most of it random draws. Screen writes (version 3)
+  add about 480 bytes a tick on the starmap (~35 MB an hour) once the draw buffers in
+  `IG2_DRAW_BUFFERS` are left out; with them it was 29 KB a tick. Other screens
+  (colony, battles) may have draw buffers of their own that are not on the list yet.
+- The game reads all input from window messages (it imports no DirectInput and no
+  cursor or key polling), so the input records hold every click and key.

@@ -12,6 +12,8 @@
  *   IG2REC_DISABLE         1 = forward Bink only, record nothing
  *   IG2REPLAY              replay script to play back (tools/ig2rec.py script)
  *   IG2REPLAY_SPEED        with a replay: run the game's clock this many times faster (default 1)
+ *   IG2REC_SCREEN          0 = do not record what screens write between ticks
+ *   IG2REC_INPUT           0 = do not record window messages (the player's input)
  */
 #include "hook.h"
 #include "ig2.h"
@@ -38,6 +40,23 @@ static int g_first_tick = 1;
 static uint16_t g_phase = PHASE_OTHER;
 static uint32_t g_frames; /* screen frames since the last tick start */
 static uint8_t g_file_chunk[65536];
+static int g_log_screen = 1, g_log_input = 1;
+static uint32_t *g_shadow;   /* .data as the last tick's step left it */
+static int g_shadow_valid;
+static uint8_t g_runs[1u << 16]; /* one REC_SCREEN_WRITES record's runs */
+
+/* The game's clock; replays can run it faster (see speed_up_clock). */
+static uint32_t g_speed = 1, g_clock_base;
+
+static uint32_t WINAPI fast_tick_count(void)
+{
+    return g_clock_base + (GetTickCount() - g_clock_base) * g_speed;
+}
+
+static uint32_t game_ms(void)
+{
+    return g_speed > 1 ? fast_tick_count() : GetTickCount();
+}
 
 /* ---- small helpers (no C runtime) ---- */
 
@@ -228,6 +247,122 @@ static void write_tick(void)
     rec_write(&g_w, REC_TICK, &h, sizeof h, g_changed, n * (uint32_t)sizeof(RecPage));
 }
 
+/* ---- screen writes ----
+   After each tick's step the recorder copies .data; at the next tick start it
+   records every byte that differs: what screen frames, input handling and drawing
+   wrote in between (in single player some player actions write game state there
+   directly, besides queueing a command). Runs are word-aligned; gaps of one
+   unchanged word are merged into the run. The draw buffers in IG2_DRAW_BUFFERS are
+   left out. */
+static const uint32_t g_draw_buffers[][2] = {IG2_DRAW_BUFFERS};
+#define N_DRAW_BUFFERS (sizeof g_draw_buffers / sizeof g_draw_buffers[0])
+
+static void take_shadow(void)
+{
+    if (!g_shadow)
+        return;
+    const uint32_t *d = (const uint32_t *)(uintptr_t)IG2_DATA_START;
+    for (uint32_t i = 0; i < DATA_LEN / 4; i++)
+        g_shadow[i] = d[i];
+    g_shadow_valid = 1;
+}
+
+static void write_screen_writes(void)
+{
+    if (!g_shadow || !g_shadow_valid)
+        return;
+    const uint32_t *d = (const uint32_t *)(uintptr_t)IG2_DATA_START;
+    const uint32_t n = DATA_LEN / 4;
+    RecScreenWritesHead h = {g_tick, 0};
+    uint32_t used = 0, skip = 0;
+    for (uint32_t i = 0; i < n;) {
+        /* words up to limit can be compared; skip past draw buffers */
+        uint32_t limit = n;
+        while (skip < N_DRAW_BUFFERS && i >= (g_draw_buffers[skip][1] - IG2_DATA_START) / 4)
+            skip++;
+        if (skip < N_DRAW_BUFFERS) {
+            uint32_t lo = (g_draw_buffers[skip][0] - IG2_DATA_START) / 4;
+            if (i >= lo) {
+                i = (g_draw_buffers[skip][1] - IG2_DATA_START) / 4;
+                continue;
+            }
+            limit = lo;
+        }
+        if (d[i] == g_shadow[i]) {
+            i++;
+            continue;
+        }
+        uint32_t j = i + 1;
+        while (j < limit && j - i < 0x3fff &&
+               (d[j] != g_shadow[j] || (j + 1 < limit && d[j + 1] != g_shadow[j + 1])))
+            j++;
+        uint32_t bytes = (j - i) * 4;
+        if (used + sizeof(RecScreenRun) + bytes > sizeof g_runs) {
+            rec_write(&g_w, REC_SCREEN_WRITES, &h, sizeof h, g_runs, used);
+            h.n_runs = 0;
+            used = 0;
+        }
+        RecScreenRun run = {i * 4, (uint16_t)bytes};
+        memcpy(g_runs + used, &run, sizeof run);
+        used += sizeof run;
+        for (uint32_t k = i; k < j; k++) {
+            g_shadow[k] = d[k];
+            memcpy(g_runs + used, &d[k], 4);
+            used += 4;
+        }
+        h.n_runs++;
+        i = j;
+    }
+    if (h.n_runs)
+        rec_write(&g_w, REC_SCREEN_WRITES, &h, sizeof h, g_runs, used);
+}
+
+/* ---- input ----
+   All of the player's input reaches the game as window messages; the game's import
+   slots for GetMessageA and PeekMessageA point here instead. */
+typedef int(WINAPI *GetMessageFn)(void *msg, HANDLE hwnd, uint32_t first, uint32_t last);
+typedef int(WINAPI *PeekMessageFn)(void *msg, HANDLE hwnd, uint32_t first, uint32_t last, uint32_t remove);
+static GetMessageFn g_real_get_message;
+static PeekMessageFn g_real_peek_message;
+
+static void log_input(const uint32_t *m)
+{
+    RecInput e = {g_tick, g_frames, game_ms(), m[0], m[1], m[2], m[3], m[4], (int32_t)m[5], (int32_t)m[6]};
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_INPUT, &e, sizeof e, 0, 0);
+    LeaveCriticalSection(&g_lock);
+}
+
+static int WINAPI my_get_message(void *msg, HANDLE hwnd, uint32_t first, uint32_t last)
+{
+    int r = g_real_get_message(msg, hwnd, first, last);
+    if (r != -1)
+        log_input((const uint32_t *)msg);
+    return r;
+}
+
+static int WINAPI my_peek_message(void *msg, HANDLE hwnd, uint32_t first, uint32_t last, uint32_t remove)
+{
+    int r = g_real_peek_message(msg, hwnd, first, last, remove);
+    if (r && (remove & 1)) /* PM_REMOVE */
+        log_input((const uint32_t *)msg);
+    return r;
+}
+
+/* Points an import slot of ig2nt.exe at fn; returns the old target, or 0 if the slot
+   does not hold a resolved import (an address outside the exe). */
+static uint32_t patch_import(uint32_t slot_addr, const void *fn)
+{
+    uint32_t *slot = (uint32_t *)(uintptr_t)slot_addr, old_prot, target = *slot;
+    if (target >= 0x400000u && target < IG2_DATA_END)
+        return 0;
+    if (!VirtualProtect(slot, 4, PAGE_READWRITE, &old_prot))
+        return 0;
+    *slot = (uint32_t)(uintptr_t)fn;
+    VirtualProtect(slot, 4, old_prot, &old_prot);
+    return target;
+}
+
 /* ---- hook callbacks (run on the game's thread, before the hooked function) ---- */
 
 static uint32_t rng_state(int32_t stream)
@@ -302,6 +437,7 @@ static void game_start(uint32_t kind, uint32_t caller, uint32_t arg, uint32_t sa
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_GAME_START, &e, sizeof e, 0, 0);
     g_snapshot_pending = 1;
+    g_shadow_valid = 0; /* a new game or a load is not a screen write */
     replay_on_game_start(kind, arg, save_size, save_hash, g_tick);
     flush_to_disk();
     LeaveCriticalSection(&g_lock);
@@ -372,17 +508,39 @@ static void __cdecl on_fatal_message(HookRegs *r)
     LeaveCriticalSection(&g_lock);
 }
 
+static void __cdecl on_sync_state(HookRegs *r)
+{
+    const uint32_t *s = hook_stack(r);
+    RecCommandOrigin e;
+    memset(&e, 0, sizeof e);
+    e.tick = g_tick;
+    e.phase = g_phase;
+    e.type = (int16_t)s[1];
+    e.empire = (int32_t)s[2];
+    e.size = s[3];
+    for (uint32_t i = 0, n = 0; i < 128 && n < REC_ORIGIN_RETS; i++)
+        if (s[i] >= IG2_CODE_START && s[i] < IG2_CODE_END)
+            e.ret[n++] = s[i];
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_COMMAND_ORIGIN, &e, sizeof e, 0, 0);
+    LeaveCriticalSection(&g_lock);
+}
+
 static void __cdecl on_step_done(HookRegs *r)
 {
     (void)r;
     g_phase = PHASE_OTHER; /* the step and its commands are done */
     replay_on_step_done();
+    EnterCriticalSection(&g_lock);
+    take_shadow();
+    LeaveCriticalSection(&g_lock);
 }
 
 static void __cdecl on_tick_start(HookRegs *r)
 {
     (void)r;
     EnterCriticalSection(&g_lock);
+    write_screen_writes();        /* before the replay touches anything */
     replay_on_tick_start(g_tick); /* may set the values recorded below */
     if (U8(G_Multiplayer_GameActiveFlag)) {
         RecTickStart e = {g_frames,
@@ -392,7 +550,8 @@ static void __cdecl on_tick_start(HookRegs *r)
                           U8(G_Game_Paused),
                           U8(G_Game_InitializationComplete),
                           U8(G_UI_AnimInProgress),
-                          1};
+                          1,
+                          game_ms()};
         rec_write(&g_w, REC_TICK_START, &e, sizeof e, 0, 0);
         g_frames = 0;
     }
@@ -461,6 +620,7 @@ static const HookSpec g_hooks[] = {
     {"tick start", SITE_TickStart, 6, {0x8b, 0x15, 0x54, 0xc5, 0x99, 0x00}, on_tick_start},
     {"frame start", SITE_FrameStart, 6, {0x01, 0x3d, 0x58, 0xc5, 0x99, 0x00}, on_frame_start},
     {"step done", SITE_StepDone, 5, {0xa0, 0x34, 0x8c, 0xa0, 0x00}, on_step_done},
+    {"SyncMultiplayerState", FN_SyncMultiplayerState, 6, {0x51, 0xa0, 0x81, 0xc5, 0x99, 0x00}, on_sync_state},
     {"fatal message", SITE_FatalMessage, 6, {0xff, 0x15, 0xc8, 0xe1, 0x67, 0x00}, on_fatal_message},
 #define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
     {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
@@ -534,13 +694,6 @@ static long WINAPI on_exception(void *pointers)
    frames per 10 ms). A replay does not need real time, so the game's import slot
    for GetTickCount can point at a clock that runs g_speed times faster: ticks then
    come g_speed times as often, each still doing exactly what the script says. */
-static uint32_t g_speed = 1, g_clock_base;
-
-static uint32_t WINAPI fast_tick_count(void)
-{
-    return g_clock_base + (GetTickCount() - g_clock_base) * g_speed;
-}
-
 static int speed_up_clock(uint32_t speed)
 {
     uint32_t *slot = (uint32_t *)(uintptr_t)IAT_GetTickCount, old;
@@ -548,8 +701,8 @@ static int speed_up_clock(uint32_t speed)
         return 0; /* not (yet) the loader's GetTickCount: leave it alone */
     if (!VirtualProtect(slot, 4, PAGE_READWRITE, &old))
         return 0;
-    g_speed = speed;
     g_clock_base = GetTickCount();
+    g_speed = speed;
     *slot = (uint32_t)(uintptr_t)fast_tick_count;
     VirtualProtect(slot, 4, old, &old);
     return 1;
@@ -564,6 +717,8 @@ static void start(void)
 
     g_snapshot_every = (uint32_t)env_int("IG2REC_SNAPSHOT_EVERY", (int)g_snapshot_every);
     g_log_rng = env_int("IG2REC_RNG", 1) != 0;
+    g_log_screen = env_int("IG2REC_SCREEN", 1) != 0;
+    g_log_input = env_int("IG2REC_INPUT", 1) != 0;
 
     open_output();
     rec_init(&g_w, file_sink, 0, g_buf, sizeof g_buf);
@@ -616,9 +771,19 @@ static void start(void)
     if (ok) {
         h.flags |= REC_FLAG_HOOKED;
         AddVectoredExceptionHandler(1, on_exception);
+        if (g_log_screen)
+            g_shadow = (uint32_t *)VirtualAlloc(0, DATA_LEN, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (g_log_input) {
+            g_real_get_message = (GetMessageFn)(uintptr_t)patch_import(IAT_GetMessageA, (const void *)my_get_message);
+            g_real_peek_message = (PeekMessageFn)(uintptr_t)patch_import(IAT_PeekMessageA, (const void *)my_peek_message);
+        }
     }
 
     rec_write(&g_w, REC_HEADER, &h, sizeof h, 0, 0);
+    if (ok && g_log_input && (!g_real_get_message || !g_real_peek_message))
+        note("input: the GetMessageA/PeekMessageA import slots were not as expected; some input is not recorded");
+    if (ok && g_log_screen && !g_shadow)
+        note("screen writes: VirtualAlloc failed; not recorded");
     if (!ok) {
         note(msg);
     } else {
