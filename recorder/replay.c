@@ -174,6 +174,77 @@ static const RplTick *current_entry(uint32_t call)
     return (const RplTick *)(g_script + g_offsets[call - 1]);
 }
 
+/* ---- screens ----
+   The game updates the colony screen's 3D scene from simulation code whenever the
+   tick's view is the colony screen of that planet (Building_FinishConstruction and
+   about 130 other view checks). Forcing "colony view, planet P" into a tick while the
+   replay's screen is something else reads a scene that does not exist. Screens
+   also change simulation state when they open: entering the diplomacy screen
+   stamps the diplomatic event records that ProcessDiplomacyAI reads later.
+   So the replay opens the screens the recording had open, through the game's own
+   switch (g_RequestedViewMode, as story events and starmap clicks do). The switch
+   is requested in the tick before the recording shows the new screen; the message
+   loop carries it out after that tick, so it lands between the same two ticks as
+   in the recording. A colony screen is opened up to SCREEN_LOOKAHEAD ticks early
+   instead (while the recording is on the starmap), so its scene exists before
+   any tick runs with it. Only the ordinary screens are switched (starmap, colony,
+   research, design, diplomacy, spy, trade, info, messages); options, menus and
+   battle screens are left alone. */
+#define SCREEN_LOOKAHEAD 60
+#define VIEW_STARMAP 2
+#define VIEW_COLONY 3
+
+static int ordinary_screen(int32_t view)
+{
+    return view >= VIEW_STARMAP && view <= 10;
+}
+
+/* The colony the screen should show from tick `call` on: the first colony view
+   within the lookahead, while the recording stays on the starmap until then. */
+static int32_t wanted_colony(uint32_t call)
+{
+    for (uint32_t k = 0; k <= SCREEN_LOOKAHEAD; k++) {
+        const RplTick *e = current_entry(call + k);
+        if (!e)
+            break;
+        if (!e->has_gates)
+            continue;
+        if (e->view_mode == VIEW_COLONY)
+            return e->current_planet;
+        if (e->view_mode != VIEW_STARMAP)
+            break;
+    }
+    return 0;
+}
+
+/* Called at the start of tick `call`, with the screen's own values in place. */
+static void follow_screens(uint32_t call)
+{
+    if (I32(G_RequestedViewMode) != 0 || U8(G_ViewSwitchPending) || U8(G_UI_AnimInProgress))
+        return; /* a switch is already under way */
+    int32_t view = I32(G_CurrentViewMode);
+    if (!ordinary_screen(view))
+        return;
+    const RplTick *next = current_entry(call + 1);
+    if (!next || !next->has_gates)
+        return;
+    int32_t want = next->view_mode, planet = 0;
+    if (!ordinary_screen(want) || want == VIEW_STARMAP || want == VIEW_COLONY) {
+        planet = wanted_colony(call + 1);
+        want = planet > 0 ? VIEW_COLONY : VIEW_STARMAP;
+    }
+    if (want == VIEW_COLONY) {
+        if (view == VIEW_COLONY && I32(G_CurrentPlanetID) == planet)
+            return;
+        I32(G_Starmap_TargetPlanetID) = planet;
+        I32(G_RequestedViewMode) = VIEW_COLONY;
+        note2("opening the colony screen of planet ", (uint32_t)planet, "");
+    } else if (view != want) {
+        I32(G_RequestedViewMode) = want;
+        note2("switching to screen ", (uint32_t)want, "");
+    }
+}
+
 static void restore_gates(void)
 {
     if (!g_forced)
@@ -205,7 +276,10 @@ void replay_on_tick_start(uint32_t tick)
     if (!U8(G_Multiplayer_GameActiveFlag))
         return; /* no Net_AdvanceStep in this pass: not one of our ticks */
     const RplTick *e = current_entry(tick + 1 - g_start_tick);
-    if (!e || !e->has_gates)
+    if (!e)
+        return;
+    follow_screens(tick + 1 - g_start_tick);
+    if (!e->has_gates)
         return;
     g_ui.view_mode = I32(G_CurrentViewMode);
     g_ui.current_planet = I32(G_CurrentPlanetID);

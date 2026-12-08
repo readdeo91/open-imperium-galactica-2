@@ -155,7 +155,7 @@ int main(int argc, char **argv)
         rec_write(&w, REC_GAME_START, &load, sizeof load, 0, 0);
         rec_write(&w, REC_GAME_START, &start, sizeof start, 0, 0);
         for (uint32_t t = 1; t <= 6; t++) {
-            RecTickStart ts = {3, t == 5 ? 3 : 2, 10 + (int32_t)t, t >= 4 ? 16 : 1, t == 3, 0, t == 6, 1};
+            RecTickStart ts = {3, t == 5 ? 3 : t == 3 ? 6 : 2, 10 + (int32_t)t, t >= 4 ? 16 : 1, t == 3, 0, t == 6, 1};
             rec_write(&w, REC_TICK_START, &ts, sizeof ts, 0, 0);
             tick(&w, 40 + t, t == 1, 0);
             if (t == 2 || t == 4)

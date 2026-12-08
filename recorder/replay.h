@@ -9,6 +9,9 @@
  *     speed, screen, colony planet and start-up/animation flags, and puts the screen's
  *     own values back when the tick reaches Net_AdvanceStep (before the commands),
  *     unless the simulation changed them;
+ *   - opens the screens the recording had open, between the same two ticks (colony
+ *     screens a little early), since the simulation updates the colony scene and
+ *     opening a screen can change simulation state;
  *   - replaces the commands of every step with the recorded ones (commands from the
  *     player's own clicks are dropped while the script lasts).
  * The run is recorded as usual, so `ig2rec.py diff` can compare it with the original.

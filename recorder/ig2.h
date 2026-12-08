@@ -57,6 +57,10 @@
 #define G_Multiplayer_GameActiveFlag 0x99c581u /* byte */
 #define G_Net_SessionOpen 0x99c583u            /* byte */
 #define G_CurrentPlanetID 0x982960u            /* int: planet shown by the colony screen */
+#define G_RequestedViewMode 0x98fd50u          /* int: screen to switch to; the message loop does it */
+#define G_Starmap_TargetPlanetID 0x96df64u     /* int: planet the switch makes current (if > 0) */
+#define G_ViewSwitchPending 0x990a61u          /* byte: a switch is running its leave/enter handlers */
+#define G_SetUpViewMode 0x96e328u              /* int: the screen that is actually built */
 #define G_Multiplayer_DataRecord 0xa089d0u     /* outgoing commands {+0 step, +4 short len, +6 sender, +8 data, +0xc capacity} */
 #define G_Multiplayer_DataLength 0xa089d4u     /* short */
 

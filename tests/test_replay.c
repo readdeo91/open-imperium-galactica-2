@@ -66,6 +66,19 @@ static void note(const char *text)
     printf("note: %s\n", text);
 }
 
+/* The game's message loop: carries out a requested screen switch between frames. */
+static char *switch_screens(char *p)
+{
+    if (I32(G_RequestedViewMode) > 0) {
+        p += sprintf(p, " | switch to view %d planet %d", I32(G_RequestedViewMode), I32(G_Starmap_TargetPlanetID));
+        I32(G_CurrentViewMode) = I32(G_RequestedViewMode);
+        if (I32(G_Starmap_TargetPlanetID) > 0)
+            I32(G_CurrentPlanetID) = I32(G_Starmap_TargetPlanetID);
+        I32(G_RequestedViewMode) = 0;
+    }
+    return p;
+}
+
 static char *show(char *p)
 {
     return p + sprintf(p, "view %d planet %d speed %d paused %d init %d anim %d", I32(G_CurrentViewMode),
@@ -77,10 +90,10 @@ int main(int argc, char **argv)
 {
     if (argc != 6)
         return 2;
-    /* The globals live between 0x96e000 and 0xa09000. */
-    void *mem = mmap((void *)0x96e000, 0xa09000 - 0x96e000, PROT_READ | PROT_WRITE,
+    /* The globals live between 0x96d000 and 0xa09000. */
+    void *mem = mmap((void *)0x96d000, 0xa09000 - 0x96d000, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (mem != (void *)0x96e000) {
+    if (mem != (void *)0x96d000) {
         printf("cannot map the game's globals\n");
         return 1;
     }
@@ -122,6 +135,7 @@ int main(int argc, char **argv)
         p += sprintf(p, " | queued %d cmd ", queued);
         for (uint32_t i = 0; i < added_len; i++)
             p += sprintf(p, "%02x", added[i]);
+        p = switch_screens(p);
         printf("%s\n", line);
         if (c == 3)
             U8(G_Game_Paused) = 1;
