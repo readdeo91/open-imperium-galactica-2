@@ -180,12 +180,26 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
 - **Screen switches:** when the loop is behind it runs several ticks per pass, but
   screens switch only between passes. While a switch waits, the replayer ends the
   pass after the current tick, so no tick runs with a colony screen that is not
-  built yet (that crashed a 16x replay in `Building_FinishConstruction`).
+  built yet (that crashed a 16x replay in `Building_FinishConstruction`). The
+  switch's own enter and leave handlers call `UpdateGameLogic`, which runs ticks
+  in the middle of loading; while a switch is requested or running, the fast clock
+  keeps `g_UI_LastRenderTick` at the clock, so no tick is due until the screen is
+  built. Colony screens are opened one tick ahead like the others (opening them
+  up to 60 ticks early left a scene the simulation did not keep up to date, and a
+  32x replay crashed drawing it at tick 21,028).
 - `IG2REPLAY_PEEK_MS=N` lets `PeekMessageA` through only every N ms. Off by default:
   it made replays slower.
 
-A 32x replay of the slot 2 recording matched the original exactly (commands,
-simulation draws, tick values, streams) for the 20,400 ticks it was compared over.
+The full 32x replay of the slot 2 recording matched the original exactly (commands,
+simulation draws, tick values, streams) for 46,245 ticks (38.5 minutes of play).
+At tick 46,246, the first tick after demolishing a building, the original ticked
+four building-blast effects (`g_Colony_EffectList`, 10% `GetRandom` on stream 0
+per effect per tick) and the replay one: `RemoveBuildingFromPlanet` makes one, so
+the others came from the colony screen's per-frame code, and the original ran 5
+screen frames (10 ms UI steps) before that tick where the batched replay ran none.
+Screen frames per tick therefore have to be replayed as recorded (`frames` in
+each tick start). The replay went on, diverged, and crashed at tick 66,537 in
+`SpaceBattle_OrderMove` applying a recorded order to a ship it did not have.
 
 `IG2REC_PROFILE=FILE` samples the game's main thread about once a millisecond
 (`recorder/profile.c`); `tools/profile.py FILE --names ...` names the hot spots.

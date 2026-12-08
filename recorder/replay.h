@@ -65,5 +65,8 @@ void replay_on_tick_start(uint32_t tick);
 void replay_on_step(uint32_t tick); /* Net_AdvanceStep entry, after the tick count went up */
 void replay_on_step_done(void);     /* the tick pass's Net_AdvanceStep has returned */
 void replay_on_send_data(uint32_t tick);
+/* 1 while a replay is switching screens (requested or running): the recorder
+   then keeps the main loop from running ticks, so none runs with a half-built screen. */
+int replay_switching(void);
 
 #endif

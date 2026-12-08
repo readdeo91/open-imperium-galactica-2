@@ -72,15 +72,27 @@ static uint32_t real_elapsed_ms(void)
     return q;
 }
 
+/* The game's clock in a fast replay: real time since speed_up_clock times
+   g_speed, never going back. Any thread may call it (the game's GetTickCount
+   import). While the replay switches screens (replay_switching), readings on the
+   main thread also move G_UI_LastRenderTick up to the clock, so the main loop
+   finds no tick due: the switch's enter and leave handlers call UpdateGameLogic,
+   which would otherwise run ticks with a half-built screen. Screen animations,
+   which wait for the clock, still run. */
+static uint32_t g_main_thread;
+
 static uint32_t WINAPI fast_tick_count(void)
 {
-    /* Never let the game see the clock go back. */
     uint32_t t = g_clock_base + real_elapsed_ms() * g_speed;
     uint32_t last = __atomic_load_n(&g_clock_last, __ATOMIC_RELAXED);
     while ((int32_t)(t - last) > 0) {
-        if (__atomic_compare_exchange_n(&g_clock_last, &last, t, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
-            return t;
+        if (__atomic_compare_exchange_n(&g_clock_last, &last, t, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            last = t;
+            break;
+        }
     }
+    if (GetCurrentThreadId() == g_main_thread && replay_switching())
+        I32(G_UI_LastRenderTick) = (int32_t)last;
     return last;
 }
 
@@ -748,6 +760,7 @@ static int speed_up_clock(uint32_t speed)
     if (QueryPerformanceFrequency(&freq) && freq >= 1000 && (freq / 1000) >> 32 == 0 && QueryPerformanceCounter(&g_qpc_base))
         g_qpc_per_ms = (uint32_t)(freq / 1000);
     g_clock_base = g_clock_last = GetTickCount();
+    g_main_thread = GetCurrentThreadId(); /* DllMain runs on the game's main thread */
     g_speed = speed;
     *slot = (uint32_t)(uintptr_t)fast_tick_count;
     VirtualProtect(slot, 4, old, &old);

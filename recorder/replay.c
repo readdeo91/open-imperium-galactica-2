@@ -185,12 +185,18 @@ static const RplTick *current_entry(uint32_t call)
    switch (g_RequestedViewMode, as story events and starmap clicks do). The switch
    is requested in the tick before the recording shows the new screen; the message
    loop carries it out after that tick, so it lands between the same two ticks as
-   in the recording. A colony screen is opened up to SCREEN_LOOKAHEAD ticks early
-   instead (while the recording is on the starmap), so its scene exists before
-   any tick runs with it. Only the ordinary screens are switched (starmap, colony,
+   in the recording. The enter and leave handlers (and image loading) call
+   UpdateGameLogic, which runs ticks in the middle of a switch; in a fast replay
+   that is hundreds of ticks per load, some of them with a half-built colony
+   scene. So while a switch is requested or running (replay_switching) the
+   recorder's fast clock keeps the main loop from running ticks until the new
+   screen is built. (Stopping the clock instead hung the first switch: screen
+   animations wait for the clock.) (Opening colony screens up to 60 ticks early
+   instead left an open scene that the simulation, told "starmap", did not keep
+   up to date: a 32x replay crashed drawing it at tick 21,028.) Only the ordinary screens are switched (starmap, colony,
    research, design, diplomacy, spy, trade, info, messages); options, menus and
    battle screens are left alone. */
-#define SCREEN_LOOKAHEAD 60
+#define SCREEN_LOOKAHEAD 0 /* ticks a colony screen opens early */
 #define VIEW_STARMAP 2
 #define VIEW_COLONY 3
 
@@ -316,6 +322,11 @@ void replay_on_step(uint32_t tick)
         g_finished = 1;
         note2("finished after ", g_head->n_ticks, " ticks; the game goes on by itself");
     }
+}
+
+int replay_switching(void)
+{
+    return replay_running() && (I32(G_RequestedViewMode) > 0 || U8(G_ViewSwitchPending));
 }
 
 void replay_on_step_done(void)

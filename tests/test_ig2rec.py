@@ -176,12 +176,11 @@ class RecordingTests(unittest.TestCase):
         # the screen gets its own values back, except a pause the simulation made itself
         self.assertIn("after view 7 planet 99 speed 2 paused 1 init 0 anim 0", ticks[0])
         self.assertIn("after view 6 planet 99 speed 2 paused 1 init 0 anim 0", ticks[2])
-        # screens follow the recording (views 2 2 6 2 3 2): each switch happens after
-        # the tick before the recording shows it; the colony screen is opened while the
-        # recording is still on the starmap, and left after its last colony tick
+        # screens follow the recording (views 2 2 6 2 3 2): each switch, colony screens
+        # included, happens after the tick before the recording shows it
         self.assertEqual([(i + 1, l.split(" | switch to ")[1]) for i, l in enumerate(ticks) if " | switch" in l],
-                         [(1, "view 2 planet 0"), (2, "view 6 planet 0"), (3, "view 3 planet 15"),
-                          (5, "view 2 planet 15")])
+                         [(1, "view 2 planet 0"), (2, "view 6 planet 0"), (3, "view 2 planet 0"),
+                          (4, "view 3 planet 15"), (5, "view 2 planet 15")])
         self.assertIn("note: replay: switching to screen 6", lines)
         self.assertIn("note: replay: opening the colony screen of planet 15", lines)
         # after the script the game runs by itself: nothing forced, screen commands kept
