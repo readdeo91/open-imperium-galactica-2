@@ -165,16 +165,21 @@ replayer. Notes from the replayer
 - `.data` also holds UI and timing values that change with real time, so two runs of
   the original differ there even when the simulation matches. Masking them is next.
 - The replayer handles single-player games only, and runs in real time.
-- **The replay's screens do not follow the recording yet**, and the game mixes screen
-  updates into simulation code behind the same view checks (130 places test for the
-  colony view alone). Example: `Building_FinishConstruction` updates the colony
-  scene's 3D objects when the planet is the one on screen; forcing "colony view,
-  planet 37" into a tick while the replay's screen is the starmap made it read a
-  null scene (`SetObjectFlags`, 0x404bc4) when a building finished there. So far
-  the first replay of a 19.5-minute recording matched the original exactly
-  (commands, every simulation draw, tick values, streams) for all 3,573 ticks up to
-  that crash. Next: the replayer requests the recorded screens through the game's
-  own `g_RequestedViewMode` / `g_Starmap_TargetPlanetID` switch, so the scenes exist.
+- **Screens:** the game updates the colony screen's 3D scene from simulation code
+  (`Building_FinishConstruction` and ~130 other colony-view checks), so the replayer
+  opens the screens the recording had open (see above). Without that, the first
+  replay crashed at tick 3,573 on a null colony scene.
+- **Player actions with local side effects:** in single player some actions are only
+  half a command. Sending a diplomatic message (`Diplomacy_SendOfferCommand`) queues
+  command 0x3e, which the replay feeds, but also writes the message's details
+  straight into memory on the sender's side, which nothing replays. With the screens
+  followed, the 19.5-minute recording replays to the end without a crash and matches
+  the original exactly (commands, every simulation draw, tick values, streams) for
+  8,438 ticks; at tick 8,439 `ProcessDiplomacyAI` branches differently because of the
+  two messages sent at ticks 4,593 and 4,698. Next: record the calls to such send
+  functions and replay the calls instead of their raw commands.
+- The game ends a replay of a recording that ended with quitting the same way; at
+  that point it reported "DirectDraw error !" once (screen teardown).
 - Screen-frame draws in that recording were all on stream 12 (colony animation,
   saved and restored) and 4 diplomacy peeks at stream 9 (restored): screen code did
   not move the simulation's random streams.
