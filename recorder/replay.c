@@ -1,0 +1,252 @@
+#include "replay.h"
+#include "ig2.h"
+#include "record.h"
+#include "win32.h"
+
+typedef void(__thiscall *AddDataToBufferFn)(void *record, uint32_t size, const void *data);
+
+#ifndef REPLAY_ADD_DATA /* the native test supplies its own */
+#define REPLAY_ADD_DATA FN_Multiplayer_AddDataToBuffer
+#endif
+
+static ReplayNoteFn g_note;
+static uint8_t *g_script;
+static const RplHeader *g_head;
+static uint32_t *g_offsets; /* offset of each RplTick in g_script */
+static int g_started;
+static int g_finished;
+static uint32_t g_start_tick; /* recorder tick count at the game start */
+static uint32_t g_ticks_done;
+
+/* Gates forced for the running tick, and the screen's own values to put back. */
+static int g_forced;
+static struct {
+    int32_t view_mode, current_planet, speed;
+    uint8_t paused, init_complete, anim;
+} g_ui, g_set;
+
+static char *put_str(char *p, const char *s)
+{
+    while (*s)
+        *p++ = *s++;
+    return p;
+}
+
+static char *put_dec(char *p, uint32_t v)
+{
+    char tmp[10];
+    int n = 0;
+    do {
+        tmp[n++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v);
+    while (n)
+        *p++ = tmp[--n];
+    return p;
+}
+
+static void note2(const char *a, uint32_t v, const char *b)
+{
+    char msg[160];
+    char *p = put_str(msg, "replay: ");
+    p = put_str(p, a);
+    p = put_dec(p, v);
+    *put_str(p, b) = 0;
+    g_note(msg);
+}
+
+int replay_load(const char *path, ReplayNoteFn note)
+{
+    static uint8_t chunk[4096];
+    uint32_t size = 0, got, cap = 1u << 20;
+    HANDLE f;
+
+    g_note = note;
+    f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+    if (f == INVALID_HANDLE_VALUE) {
+        note("replay: cannot open the script named by IG2REPLAY");
+        return 0;
+    }
+    g_script = (uint8_t *)VirtualAlloc(0, cap, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    while (g_script && ReadFile(f, chunk, sizeof chunk, &got, 0) && got) {
+        if (size + got > cap) { /* grow by doubling; the old block is small enough to leak */
+            uint8_t *bigger = (uint8_t *)VirtualAlloc(0, cap * 2, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            if (!bigger) {
+                g_script = 0;
+                break;
+            }
+            for (uint32_t i = 0; i < size; i++)
+                bigger[i] = g_script[i];
+            g_script = bigger;
+            cap *= 2;
+        }
+        for (uint32_t i = 0; i < got; i++)
+            g_script[size + i] = chunk[i];
+        size += got;
+    }
+    CloseHandle(f);
+    if (!g_script) {
+        note("replay: out of memory reading the script");
+        return 0;
+    }
+
+    g_head = (const RplHeader *)g_script;
+    if (size < sizeof(RplHeader) || g_head->version != RPL_VERSION) {
+        note("replay: not a replay script of this version");
+        g_head = 0;
+        return 0;
+    }
+    for (int i = 0; i < 8; i++) {
+        if (g_head->magic[i] != RPL_MAGIC[i]) {
+            note("replay: not a replay script");
+            g_head = 0;
+            return 0;
+        }
+    }
+    g_offsets = (uint32_t *)VirtualAlloc(0, (g_head->n_ticks + 1) * 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    uint32_t off = sizeof(RplHeader);
+    for (uint32_t i = 0; g_offsets && i < g_head->n_ticks; i++) {
+        if (off + sizeof(RplTick) > size)
+            break;
+        g_offsets[i] = off;
+        off += sizeof(RplTick) + ((const RplTick *)(g_script + off))->cmd_len;
+        if (off > size)
+            break;
+        if (i + 1 == g_head->n_ticks && off == size) {
+            note2("loaded a script of ", g_head->n_ticks, " ticks");
+            return 1;
+        }
+    }
+    if (g_head->n_ticks == 0 && off == size) {
+        note("replay: the script has no ticks");
+        return 1;
+    }
+    note("replay: the script is cut off or damaged");
+    g_head = 0;
+    return 0;
+}
+
+int replay_loaded(void)
+{
+    return g_head != 0;
+}
+
+int replay_running(void)
+{
+    return g_started && !g_finished;
+}
+
+void replay_on_init_random_table(uint32_t *seed_arg)
+{
+    /* New games: every reseed before the first tick gets the recorded seed. */
+    if (g_head && g_head->has_seed && !g_finished && g_ticks_done == 0)
+        *seed_arg = g_head->seed;
+}
+
+void replay_on_game_start(uint32_t kind, uint32_t arg, uint32_t save_size, uint32_t save_hash, uint32_t tick)
+{
+    if (!g_head || g_started || kind != g_head->start_kind)
+        return;
+    if (kind == START_LOAD) {
+        if (arg != g_head->start_arg) {
+            note2("waiting: this load is not from slot ", g_head->start_arg, "");
+            return;
+        }
+        if (save_size != g_head->save_size || save_hash != g_head->save_hash) {
+            note2("not replaying: save slot ", arg, " is not the file the recording loaded");
+            g_finished = 1;
+            return;
+        }
+    }
+    g_started = 1;
+    g_start_tick = tick;
+    note2("started at recorder tick ", tick, "");
+    if (g_head->n_ticks == 0) {
+        g_finished = 1;
+        g_note("replay: finished (empty script)");
+    }
+}
+
+static const RplTick *current_entry(uint32_t call)
+{
+    if (!replay_running() || call == 0 || call > g_head->n_ticks)
+        return 0;
+    return (const RplTick *)(g_script + g_offsets[call - 1]);
+}
+
+static void restore_gates(void)
+{
+    if (!g_forced)
+        return;
+    /* Put the screen's values back unless the tick itself changed them. */
+    if (I32(G_CurrentViewMode) == g_set.view_mode)
+        I32(G_CurrentViewMode) = g_ui.view_mode;
+    if (I32(G_CurrentPlanetID) == g_set.current_planet)
+        I32(G_CurrentPlanetID) = g_ui.current_planet;
+    if (I32(G_Game_SimulationSpeedMultiplier) == g_set.speed)
+        I32(G_Game_SimulationSpeedMultiplier) = g_ui.speed;
+    if (U8(G_Game_Paused) == g_set.paused)
+        U8(G_Game_Paused) = g_ui.paused;
+    if (U8(G_Game_InitializationComplete) == g_set.init_complete)
+        U8(G_Game_InitializationComplete) = g_ui.init_complete;
+    if (U8(G_UI_AnimInProgress) == g_set.anim)
+        U8(G_UI_AnimInProgress) = g_ui.anim;
+    g_forced = 0;
+}
+
+void replay_on_frame_start(void)
+{
+    restore_gates(); /* a tick that never reached Net_AdvanceStep */
+}
+
+void replay_on_tick_start(uint32_t tick)
+{
+    restore_gates();
+    if (!U8(G_Multiplayer_GameActiveFlag))
+        return; /* no Net_AdvanceStep in this pass: not one of our ticks */
+    const RplTick *e = current_entry(tick + 1 - g_start_tick);
+    if (!e || !e->has_gates)
+        return;
+    g_ui.view_mode = I32(G_CurrentViewMode);
+    g_ui.current_planet = I32(G_CurrentPlanetID);
+    g_ui.speed = I32(G_Game_SimulationSpeedMultiplier);
+    g_ui.paused = U8(G_Game_Paused);
+    g_ui.init_complete = U8(G_Game_InitializationComplete);
+    g_ui.anim = U8(G_UI_AnimInProgress);
+    g_set.view_mode = e->view_mode;
+    g_set.current_planet = e->current_planet;
+    g_set.speed = e->speed;
+    g_set.paused = e->paused;
+    g_set.init_complete = e->init_complete;
+    g_set.anim = e->anim;
+    I32(G_CurrentViewMode) = g_set.view_mode;
+    I32(G_CurrentPlanetID) = g_set.current_planet;
+    I32(G_Game_SimulationSpeedMultiplier) = g_set.speed;
+    U8(G_Game_Paused) = g_set.paused;
+    U8(G_Game_InitializationComplete) = g_set.init_complete;
+    U8(G_UI_AnimInProgress) = g_set.anim;
+    g_forced = 1;
+}
+
+void replay_on_step(uint32_t tick)
+{
+    restore_gates();
+    if (!replay_running())
+        return;
+    g_ticks_done = tick - g_start_tick;
+    if (g_ticks_done > g_head->n_ticks) {
+        g_finished = 1;
+        note2("finished after ", g_head->n_ticks, " ticks; the game goes on by itself");
+    }
+}
+
+void replay_on_send_data(uint32_t tick)
+{
+    const RplTick *e = current_entry(tick - g_start_tick);
+    if (!e)
+        return;
+    I16(G_Multiplayer_DataLength) = 0; /* drop whatever the screens queued */
+    if (e->cmd_len)
+        ((AddDataToBufferFn)(uintptr_t)REPLAY_ADD_DATA)((void *)(uintptr_t)G_Multiplayer_DataRecord,
+                                                                      e->cmd_len, e + 1);
+}

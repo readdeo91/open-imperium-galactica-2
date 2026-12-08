@@ -15,12 +15,16 @@
 typedef void *HANDLE;
 #define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
 
+#define GENERIC_READ 0x80000000u
 #define GENERIC_WRITE 0x40000000u
 #define FILE_SHARE_READ 1u
+#define FILE_SHARE_WRITE 2u
 #define CREATE_ALWAYS 2u
+#define OPEN_EXISTING 3u
 #define FILE_ATTRIBUTE_NORMAL 0x80u
 #define MEM_COMMIT 0x1000u
 #define MEM_RESERVE 0x2000u
+#define PAGE_READWRITE 0x04u
 #define PAGE_EXECUTE_READWRITE 0x40u
 
 #define DLL_PROCESS_DETACH 0
@@ -51,6 +55,7 @@ IMPORT uint32_t WINAPI GetTickCount(void);
 IMPORT void WINAPI InitializeCriticalSection(CRITICAL_SECTION *cs);
 IMPORT void WINAPI LeaveCriticalSection(CRITICAL_SECTION *cs);
 IMPORT void *WINAPI VirtualAlloc(void *addr, uint32_t size, uint32_t type, uint32_t protect);
+IMPORT int WINAPI ReadFile(HANDLE h, void *buf, uint32_t n, uint32_t *read, void *overlapped);
 IMPORT int WINAPI VirtualProtect(void *addr, uint32_t size, uint32_t protect, uint32_t *old);
 IMPORT int WINAPI WriteFile(HANDLE h, const void *buf, uint32_t n, uint32_t *written, void *overlapped);
 

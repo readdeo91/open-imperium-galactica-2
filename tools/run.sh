@@ -8,6 +8,9 @@
 #   IG2_GAMEDIR    working game folder (default run/game)
 #   WINEPREFIX     Wine prefix (default run/prefix, created on first use)
 #   IG2_DESKTOP    Wine virtual desktop size (default 1024x768; "off" = none)
+#   IG2_REPLAY     replay script (tools/ig2rec.py script) to play back; it is copied
+#                  into the game folder's recordings/, and unless IG2REC_OUT is set the
+#                  run is recorded as recordings/<script name>-<date>-<time>.bin
 #   IG2REC_*       recorder settings, see recorder/ig2rec.c
 set -euo pipefail
 
@@ -23,6 +26,18 @@ command -v wine >/dev/null || { echo "wine is not installed" >&2; exit 1; }
 [ -f "$game/ig2nt.exe" ] || { echo "no working game folder at $game: run tools/make_gamedir.sh" >&2; exit 1; }
 if [ -f "$root/build/binkw32.dll" ] && [ "$root/build/binkw32.dll" -nt "$game/binkw32.dll" ]; then
   cp -f "$root/build/binkw32.dll" "$game/binkw32.dll"
+fi
+
+if [ -n "${IG2_REPLAY:-}" ]; then
+  [ -f "$IG2_REPLAY" ] || { echo "no replay script at $IG2_REPLAY" >&2; exit 1; }
+  name=$(basename "$IG2_REPLAY")
+  mkdir -p "$game/recordings"
+  cp -f "$IG2_REPLAY" "$game/recordings/$name"
+  export IG2REPLAY="recordings\\$name"
+  if [ -z "${IG2REC_OUT:-}" ]; then
+    export IG2REC_OUT="recordings\\${name%.*}-$(date +%Y%m%d-%H%M%S).bin"
+  fi
+  echo "replaying $name; recording to ${IG2REC_OUT//\\//}" >&2
 fi
 
 cd "$game"

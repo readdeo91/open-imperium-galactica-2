@@ -16,6 +16,7 @@ EXPORTS
   GetTickCount@0
   InitializeCriticalSection@4
   LeaveCriticalSection@4
+  ReadFile@20
   VirtualAlloc@16
   VirtualProtect@16
   WriteFile@20

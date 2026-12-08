@@ -19,6 +19,13 @@
 #define FN_Multiplayer_ProcessGameData 0x4e6c30u /* thiscall (full-data obj; record*) */
 #define FN_SingleStartGame 0x4e8d30u
 #define FN_MultiStartGame 0x4e8af0u
+#define FN_ProcessGameSaveLoad 0x529e3cu         /* (slot, name, mode): mode 1 = load, 2 = save */
+#define FN_Multiplayer_SendData 0x4e60a0u        /* (step): sends the commands buffered for a step */
+#define FN_Multiplayer_AddDataToBuffer 0x4e5ef0u /* thiscall (record; size, data), ret 8; not hooked */
+
+/* Places inside MainGameLoop_Update (single instructions, both join points) */
+#define SITE_TickStart 0x4c1441u  /* every 50 ms simulation tick, before it reads its gates */
+#define SITE_FrameStart 0x4c1281u /* every 10 ms screen frame */
 
 /* Inline generator steps: each is `mov eax, 0x343fd` with the old state in EDX,
    inside a function with an EBP frame. */
@@ -46,9 +53,13 @@
 #define G_UI_AnimInProgress 0x96e40cu          /* byte */
 #define G_Multiplayer_GameActiveFlag 0x99c581u /* byte */
 #define G_Net_SessionOpen 0x99c583u            /* byte */
+#define G_CurrentPlanetID 0x982960u            /* int: planet shown by the colony screen */
+#define G_Multiplayer_DataRecord 0xa089d0u     /* outgoing commands {+0 step, +4 short len, +6 sender, +8 data, +0xc capacity} */
+#define G_Multiplayer_DataLength 0xa089d4u     /* short */
 
 #define I32(addr) (*(volatile int32_t *)(uintptr_t)(addr))
 #define U32(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
 #define U8(addr) (*(volatile uint8_t *)(uintptr_t)(addr))
+#define I16(addr) (*(volatile int16_t *)(uintptr_t)(addr))
 
 #endif

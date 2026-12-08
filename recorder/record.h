@@ -13,17 +13,18 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 1
+#define REC_VERSION 2 /* 2: TICK_START records, draw phases, load starts with the save file's hash */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
     REC_SEED = 2,       /* RecSeed: InitRandomTable(seed) was called */
-    REC_GAME_START = 3, /* RecGameStart: SingleStartGame / MultiStartGame was called */
+    REC_GAME_START = 3, /* RecGameStart: SingleStartGame / MultiStartGame / a save is loaded */
     REC_COMMANDS = 4,   /* RecCommandsHead + len bytes: one machine's commands for one step */
     REC_RNG = 5,        /* RecRng: one random draw, before it changes the stream */
     REC_TICK = 6,       /* RecTickHead + n_changed RecPage: state when Net_AdvanceStep is entered */
     REC_SNAPSHOT = 7,   /* RecSnapshotHead + len bytes: raw copy of the .data section */
-    REC_NOTE = 8        /* text: a message from the recorder (errors, hook problems) */
+    REC_NOTE = 8,       /* text: a message from the recorder (errors, hook problems) */
+    REC_TICK_START = 9  /* RecTickStart: the values a simulation tick is about to use */
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
@@ -33,7 +34,12 @@ enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
    the return address of the function that contains the step and file_ptr is the
    address of the step itself. */
 enum { RNG_GET_RANDOM = 1, RNG_RANDOM_RANGE = 2, RNG_INLINE = 3, RNG_WEIGHTED_PICK = 4 };
-enum { START_SINGLE = 1, START_MULTI = 2 };
+enum { START_SINGLE = 1, START_MULTI = 2, START_LOAD = 3 };
+
+/* Where a draw happened (RecRng.phase): in the 10 ms screen-frame part of
+   MainGameLoop_Update, in a 50 ms simulation tick, or in Net_AdvanceStep (which
+   applies the step's commands) and whatever follows it. */
+enum { PHASE_OTHER = 0, PHASE_FRAME = 1, PHASE_TICK = 2, PHASE_STEP = 3 };
 
 #define REC_RNG_STREAMS 21 /* g_RandomTable[0..20] */
 
@@ -58,7 +64,9 @@ typedef struct {
 typedef struct {
     uint32_t kind; /* START_* */
     uint32_t caller;
-    uint32_t arg; /* first stack argument */
+    uint32_t arg;       /* first stack argument; START_LOAD: the save slot */
+    uint32_t save_size; /* START_LOAD: size of saves\save<slot>.sav, else 0 (version 2) */
+    uint32_t save_hash; /* START_LOAD: rec_hash_bytes of the file, else 0 (version 2) */
 } RecGameStart;
 
 typedef struct {
@@ -72,7 +80,7 @@ typedef struct {
 typedef struct {
     uint8_t kind; /* RNG_* */
     uint8_t stream;
-    uint16_t pad;
+    uint16_t phase; /* PHASE_* (version 2; 0 in version 1) */
     int32_t lo;
     int32_t hi;
     uint32_t state_before; /* g_RandomTable[stream] before the draw */
@@ -101,6 +109,19 @@ typedef struct {
     uint32_t data_hash; /* hash of all page hashes */
     uint32_t n_changed; /* RecPage entries that follow */
 } RecTickHead;
+
+/* Written where every simulation tick starts (before it reads any of these), so
+   the replayer can give the tick the same values. */
+typedef struct {
+    uint32_t frames; /* screen frames since the previous tick start */
+    int32_t view_mode;
+    int32_t current_planet;
+    int32_t speed;
+    uint8_t paused;
+    uint8_t init_complete;
+    uint8_t anim;
+    uint8_t game_active;
+} RecTickStart;
 
 typedef struct {
     uint32_t page; /* page index from data_start */
@@ -131,5 +152,8 @@ void rec_flush(RecWriter *w);
 
 /* FNV-1a over 32-bit words; used for page hashes and for the hash of all pages. */
 uint32_t rec_hash_words(const uint32_t *p, uint32_t nwords);
+/* FNV-1a over bytes, continuing from h (start with REC_HASH_INIT). */
+#define REC_HASH_INIT 2166136261u
+uint32_t rec_hash_bytes(uint32_t h, const uint8_t *p, uint32_t n);
 
 #endif

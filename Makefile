@@ -7,7 +7,7 @@ WIN_CFLAGS := --target=i686-pc-windows-msvc -O2 -Wall -Wextra -Werror -mgeneral-
               -fno-builtin -fno-stack-protector -ffreestanding
 HOST_CFLAGS := -O2 -Wall -Wextra -Werror
 
-REC_SRC := recorder/ig2rec.c recorder/hook.c recorder/record.c
+REC_SRC := recorder/ig2rec.c recorder/hook.c recorder/record.c recorder/replay.c
 REC_HDR := $(wildcard recorder/*.h)
 
 .PHONY: all recorder test clean
@@ -26,13 +26,17 @@ $(BUILD)/binkw32.dll: $(patsubst recorder/%.c,$(BUILD)/%.obj,$(REC_SRC)) $(BUILD
 	lld-link /nologo /dll /nodefaultlib /entry:DllMainCRTStartup /machine:x86 /subsystem:windows \
 	  /def:recorder/binkw32.def /out:$@ $(filter %.obj,$^) $(BUILD)/libkernel32.a
 
-$(BUILD)/test_record: tests/test_record.c recorder/record.c recorder/record.h | $(BUILD)
+$(BUILD)/test_record: tests/test_record.c recorder/record.c recorder/record.h recorder/replay.h | $(BUILD)
 	$(CC) $(HOST_CFLAGS) -Irecorder tests/test_record.c recorder/record.c -o $@
 
 $(BUILD)/test_hook: tests/test_hook.c recorder/hook.c recorder/hook.h recorder/win32.h | $(BUILD)
 	$(CC) -m32 -no-pie -fms-extensions $(HOST_CFLAGS) -Irecorder tests/test_hook.c recorder/hook.c -o $@
 
-test: $(BUILD)/test_record $(BUILD)/test_hook recorder
+$(BUILD)/test_replay: tests/test_replay.c recorder/replay.c recorder/replay.h recorder/ig2.h recorder/win32.h | $(BUILD)
+	$(CC) -m32 -no-pie -fms-extensions $(HOST_CFLAGS) -Irecorder -DREPLAY_ADD_DATA='((uintptr_t)fake_add)' \
+	  -include tests/replay_fake.h tests/test_replay.c recorder/replay.c -o $@
+
+test: $(BUILD)/test_record $(BUILD)/test_hook $(BUILD)/test_replay recorder
 	$(BUILD)/test_hook
 	python3 -m unittest discover -s tests -v
 

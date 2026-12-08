@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import ig2rec  # noqa: E402
 
 WRITER = os.path.join(ROOT, "build", "test_record")
+REPLAYER = os.path.join(ROOT, "build", "test_replay")
 
 
 def run(*args):
@@ -26,7 +27,7 @@ class RecordingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.files = {}
-        for variant in ("base", "rng", "cmd", "page", "ticks", "truncated", "chain"):
+        for variant in ("base", "rng", "cmd", "page", "ticks", "truncated", "chain", "replay"):
             path = os.path.join(cls.tmp.name, variant + ".bin")
             subprocess.run([WRITER, path, variant], check=True)
             cls.files[variant] = path
@@ -43,8 +44,8 @@ class RecordingTests(unittest.TestCase):
     def test_load(self):
         rec = ig2rec.load(self.files["base"])
         self.assertEqual(rec.header.exe_timestamp, 0x3F563B54)
-        self.assertEqual(rec.seeds, [(0, 777, 0x4c1800)])
-        self.assertEqual(rec.game_starts, [(0, 1, 0x4caf60, 0)])
+        self.assertEqual([(e.at, e.seed, e.caller) for e in rec.seeds], [(0, 777, 0x4c1800)])
+        self.assertEqual([(e.at, e.kind, e.caller, e.arg) for e in rec.game_starts], [(0, 1, 0x4caf60, 0)])
         self.assertEqual([t.tick for t in rec.ticks], [1, 2, 3, 4, 5])
         t1, t2 = rec.ticks[0], rec.ticks[1]
         self.assertEqual(len(t1.changed), 3)  # first tick lists every page
@@ -54,8 +55,9 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(len(t2.rng_calls), 2)
         self.assertEqual(t2.rng_calls[1].caller, 0x4d0010)
         self.assertEqual(t2.rng_calls[1].line, 200)
-        self.assertEqual(len(t2.commands), 1)
+        self.assertEqual(len(t2.commands), 1)  # applied by tick 2's step
         self.assertEqual(ig2rec.decode_commands(t2.commands[0].data), [(0x27, 1, [b"\x08\x00"])])
+        self.assertEqual(t1.commands, [])
         self.assertTrue(t1.snapshot and rec.ticks[3].snapshot and not t2.snapshot)
         start, data = ig2rec.read_snapshot(rec, t1)
         self.assertEqual((start, len(data)), (0x10000, 3 * 4096))
@@ -85,7 +87,7 @@ class RecordingTests(unittest.TestCase):
     def test_diff_commands(self):
         code, out = run("diff", self.files["base"], self.files["cmd"])
         self.assertEqual(code, 1)
-        self.assertIn("first difference: commands before tick 2", out)
+        self.assertIn("first difference: commands applied at tick 2", out)
         self.assertIn("cmd 0x27 empire 1 0900", out)
 
     def test_diff_data_pages(self):
@@ -119,6 +121,67 @@ class RecordingTests(unittest.TestCase):
         code, out = run("check", self.files["chain"])
         self.assertEqual(code, 1)
         self.assertIn("tick 1 stream 2:", out)
+
+    def test_tick_start_values(self):
+        rec = ig2rec.load(self.files["replay"])
+        self.assertEqual([g.kind for g in rec.game_starts], [3, 1])
+        self.assertEqual([g.kind for g in ig2rec.start_points(rec)], [3])  # the load counts once
+        t = rec.ticks
+        self.assertEqual(t[4].start["view_mode"], 3)
+        self.assertEqual(t[2].start["paused"], 1)
+        self.assertEqual([len(x.commands) for x in t], [0, 1, 0, 1, 0, 0])
+
+    def test_script_drives_the_replayer(self):
+        rec = ig2rec.load(self.files["replay"])
+        data, g, window = ig2rec.build_script(rec)
+        self.assertEqual((g.kind, g.arg, len(window)), (3, 3, 6))
+        script = os.path.join(self.tmp.name, "replay.rpl")
+        with open(script, "wb") as f:
+            f.write(data)
+        out = subprocess.run([REPLAYER, script, "3", "3", "108561", str(0xabcdef01)], check=True,
+                             capture_output=True, text=True).stdout
+        lines = out.splitlines()
+        self.assertIn("note: replay: loaded a script of 6 ticks", lines)
+        self.assertIn("seed 12345", lines)  # a load: the seed is not touched
+        self.assertIn("note: replay: started at recorder tick 40", lines)
+        ticks = [l for l in lines if l.startswith("tick ")]
+        self.assertEqual(len(ticks), 8)
+        for c, line in enumerate(ticks[:6], 1):
+            st = window[c - 1].start
+            want = "forced view %d planet %d speed %d paused %d init 0 anim %d" % (
+                st["view_mode"], st["current_planet"], st["speed"], st["paused"], st["anim"])
+            self.assertIn(want, line, line)
+            cmd = window[c - 1].commands[0].data.hex() if window[c - 1].commands else ""
+            self.assertTrue(line.endswith("queued %d cmd %s" % (len(cmd) // 2 if cmd else 0, cmd)), line)
+        # the screen gets its own values back, except a pause the simulation made itself
+        self.assertIn("after view 7 planet 99 speed 2 paused 1 init 0 anim 0", ticks[0])
+        self.assertIn("after view 7 planet 99 speed 2 paused 1 init 0 anim 0", ticks[2])
+        # after the script the game runs by itself: nothing forced, screen commands kept
+        self.assertIn("forced view 7 planet 99 speed 2 paused 1", ticks[6])
+        self.assertTrue(ticks[6].endswith("queued 5 cmd "), ticks[6])
+        self.assertIn("note: replay: finished after 6 ticks; the game goes on by itself", lines)
+
+    def test_replay_refuses_a_different_save(self):
+        rec = ig2rec.load(self.files["replay"])
+        data, _, _ = ig2rec.build_script(rec)
+        script = os.path.join(self.tmp.name, "replay2.rpl")
+        with open(script, "wb") as f:
+            f.write(data)
+        out = subprocess.run([REPLAYER, script, "3", "3", "108561", "1"], check=True,
+                             capture_output=True, text=True).stdout
+        self.assertIn("not replaying: save slot 3 is not the file the recording loaded", out)
+        self.assertIn("tick 1: forced view 7 planet 99 speed 2 paused 1", out)
+
+    def test_new_game_script_forces_the_seed(self):
+        rec = ig2rec.load(self.files["base"])
+        data, g, _ = ig2rec.build_script(rec)
+        script = os.path.join(self.tmp.name, "new.rpl")
+        with open(script, "wb") as f:
+            f.write(data)
+        out = subprocess.run([REPLAYER, script, "1", "0", "0", "0"], check=True,
+                             capture_output=True, text=True).stdout
+        self.assertIn("seed 777", out)
+        self.assertIn("note: replay: started at recorder tick 40", out)
 
     def test_diff_different_lengths(self):
         code, out = run("diff", self.files["base"], self.files["ticks"])

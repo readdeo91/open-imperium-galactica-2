@@ -2,9 +2,10 @@
  * reader is tested against the real C writer and struct layouts.
  *
  *   test_record --sizes          print sizeof() of every record struct
- *   test_record OUT VARIANT      VARIANT: base, rng, cmd, page, ticks, truncated, chain
+ *   test_record OUT VARIANT      VARIANT: base, rng, cmd, page, ticks, truncated, chain, replay
  */
 #include "record.h"
+#include "replay.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -95,9 +96,11 @@ int main(int argc, char **argv)
 
     if (argc == 2 && strcmp(argv[1], "--sizes") == 0) {
         printf("RecHeader %zu\nRecSeed %zu\nRecGameStart %zu\nRecCommandsHead %zu\nRecRng %zu\n"
-               "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\n",
+               "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\nRecTickStart %zu\nRplHeader %zu\n"
+               "RplTick %zu\n",
                sizeof(RecHeader), sizeof(RecSeed), sizeof(RecGameStart), sizeof(RecCommandsHead),
-               sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead));
+               sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead),
+               sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick));
         return 0;
     }
     if (argc != 3)
@@ -122,8 +125,9 @@ int main(int argc, char **argv)
 
     RecSeed seed = {777, 0x4c1800u};
     rec_write(&w, REC_SEED, &seed, sizeof seed, 0, 0);
-    RecGameStart start = {START_SINGLE, 0x4caf60u, 0};
-    rec_write(&w, REC_GAME_START, &start, sizeof start, 0, 0);
+    RecGameStart start = {START_SINGLE, 0x4caf60u, 0, 0, 0};
+    if (strcmp(v, "replay") != 0) /* the replay variant starts with a load */
+        rec_write(&w, REC_GAME_START, &start, sizeof start, 0, 0);
 
     if (strcmp(v, "chain") == 0) {
         uint32_t s0 = 0x1234;
@@ -144,10 +148,26 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (strcmp(v, "replay") == 0) {
+        /* A load of slot 3, which also triggers a single-player start, then 6 ticks
+           with changing start values and commands in ticks 2 and 4. */
+        RecGameStart load = {START_LOAD, 0x4ca000u, 3, 108561, 0xabcdef01u};
+        rec_write(&w, REC_GAME_START, &load, sizeof load, 0, 0);
+        rec_write(&w, REC_GAME_START, &start, sizeof start, 0, 0);
+        for (uint32_t t = 1; t <= 6; t++) {
+            RecTickStart ts = {3, t == 5 ? 3 : 2, 10 + (int32_t)t, t >= 4 ? 16 : 1, t == 3, 0, t == 6, 1};
+            rec_write(&w, REC_TICK_START, &ts, sizeof ts, 0, 0);
+            tick(&w, 40 + t, t == 1, 0);
+            if (t == 2 || t == 4)
+                commands(&w, 10 + (int32_t)t, (uint8_t)t);
+        }
+        rec_flush(&w);
+        fclose(out);
+        return 0;
+    }
+
     uint32_t ticks = strcmp(v, "ticks") == 0 ? 6 : 5;
     for (uint32_t t = 1; t <= ticks; t++) {
-        if (t == 2)
-            commands(&w, 12, strcmp(v, "cmd") == 0 ? 9 : 8);
         rng(&w, 1, 0x4d0000u, 100);
         rng(&w, 3, (t == 3 && strcmp(v, "rng") == 0) ? 0x4d9999u : 0x4d0010u, 200);
         if (t == 2)
@@ -155,6 +175,8 @@ int main(int argc, char **argv)
         if (t == 4 && strcmp(v, "page") == 0)
             data[PAGE + 8] = 0xaa; /* page 1 differs from tick 4 on */
         tick(&w, t, t == 1, t == 1 || t % 4 == 0);
+        if (t == 2) /* Net_AdvanceStep applies the step's commands after its TICK record */
+            commands(&w, 12, strcmp(v, "cmd") == 0 ? 9 : 8);
         if (t == 4 && strcmp(v, "truncated") == 0) {
             rec_flush(&w);
             fwrite("\x06\x00\x00\x00\xff\x00\x00\x00\x01\x02", 1, 10, out); /* a cut-off tick */

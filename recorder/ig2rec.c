@@ -2,17 +2,20 @@
  *
  * Built as a stand-in binkw32.dll: every Bink export is forwarded to the real
  * DLL (renamed binkw32_real.dll in the working game folder), and DllMain hooks
- * the game before its first instruction runs. The hooks only read memory.
+ * the game before its first instruction runs. The hooks only read memory, except
+ * when a replay script is given (see replay.h).
  *
  * Environment (Wine passes the Unix environment through):
  *   IG2REC_OUT             output file (default recordings\ig2rec-<date>-<time>.bin)
  *   IG2REC_SNAPSHOT_EVERY  ticks between raw .data snapshots (default 6000, 0 = only at game start)
  *   IG2REC_RNG             0 = do not log random draws
  *   IG2REC_DISABLE         1 = forward Bink only, record nothing
+ *   IG2REPLAY              replay script to play back (tools/ig2rec.py script)
  */
 #include "hook.h"
 #include "ig2.h"
 #include "record.h"
+#include "replay.h"
 #include "win32.h"
 
 #define PAGE_SIZE 4096u
@@ -31,6 +34,9 @@ static uint32_t g_snapshot_every = 6000;
 static int g_snapshot_pending = 1;
 static int g_log_rng = 1;
 static int g_first_tick = 1;
+static uint16_t g_phase = PHASE_OTHER;
+static uint32_t g_frames; /* screen frames since the last tick start */
+static uint8_t g_file_chunk[65536];
 
 /* ---- small helpers (no C runtime) ---- */
 
@@ -210,7 +216,7 @@ static void __cdecl on_get_random(HookRegs *r)
     uint32_t *s = hook_stack(r);
     if (!g_log_rng)
         return;
-    RecRng e = {RNG_GET_RANDOM, (uint8_t)s[1], 0, (int32_t)s[2], (int32_t)s[3],
+    RecRng e = {RNG_GET_RANDOM, (uint8_t)s[1], g_phase, (int32_t)s[2], (int32_t)s[3],
                 rng_state((int32_t)s[1]), s[0], s[4], (int32_t)s[5]};
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_RNG, &e, sizeof e, 0, 0);
@@ -222,7 +228,7 @@ static void __cdecl on_random_range(HookRegs *r)
     uint32_t *s = hook_stack(r);
     if (!g_log_rng)
         return;
-    RecRng e = {RNG_RANDOM_RANGE, (uint8_t)s[1], 0, (int32_t)s[2], (int32_t)s[3],
+    RecRng e = {RNG_RANDOM_RANGE, (uint8_t)s[1], g_phase, (int32_t)s[2], (int32_t)s[3],
                 rng_state((int32_t)s[1]), s[0], 0, 0};
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_RNG, &e, sizeof e, 0, 0);
@@ -234,7 +240,7 @@ static void inline_step(HookRegs *r, uint8_t kind, uint32_t stream, uint32_t sit
 {
     if (!g_log_rng)
         return;
-    RecRng e = {kind, (uint8_t)stream, 0, lo, hi, r->edx, *(const uint32_t *)(uintptr_t)(r->ebp + 4), site, 0};
+    RecRng e = {kind, (uint8_t)stream, g_phase, lo, hi, r->edx, *(const uint32_t *)(uintptr_t)(r->ebp + 4), site, 0};
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_RNG, &e, sizeof e, 0, 0);
     LeaveCriticalSection(&g_lock);
@@ -256,25 +262,92 @@ static void __cdecl on_weighted_pick(HookRegs *r)
 static void __cdecl on_init_random_table(HookRegs *r)
 {
     uint32_t *s = hook_stack(r);
+    replay_on_init_random_table(&s[1]); /* may change the argument */
     RecSeed e = {s[1], s[0]};
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_SEED, &e, sizeof e, 0, 0);
     LeaveCriticalSection(&g_lock);
 }
 
-static void game_start(HookRegs *r, uint32_t kind)
+static void game_start(uint32_t kind, uint32_t caller, uint32_t arg, uint32_t save_size, uint32_t save_hash)
 {
-    uint32_t *s = hook_stack(r);
-    RecGameStart e = {kind, s[0], s[1]};
+    RecGameStart e = {kind, caller, arg, save_size, save_hash};
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_GAME_START, &e, sizeof e, 0, 0);
     g_snapshot_pending = 1;
+    replay_on_game_start(kind, arg, save_size, save_hash, g_tick);
     flush_to_disk();
     LeaveCriticalSection(&g_lock);
 }
 
-static void __cdecl on_single_start(HookRegs *r) { game_start(r, START_SINGLE); }
-static void __cdecl on_multi_start(HookRegs *r) { game_start(r, START_MULTI); }
+static void __cdecl on_single_start(HookRegs *r) { game_start(START_SINGLE, hook_stack(r)[0], hook_stack(r)[1], 0, 0); }
+static void __cdecl on_multi_start(HookRegs *r) { game_start(START_MULTI, hook_stack(r)[0], hook_stack(r)[1], 0, 0); }
+
+/* Size and hash of saves\save<slot>.sav, read before the game opens it. */
+static void hash_save_file(uint32_t slot, uint32_t *size, uint32_t *hash)
+{
+    char path[64];
+    char *p = put_dec(put_str(path, "saves\\save"), slot, 1);
+    uint32_t got;
+    HANDLE f;
+    *put_str(p, ".sav") = 0;
+    *size = 0;
+    *hash = REC_HASH_INIT;
+    f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+    if (f == INVALID_HANDLE_VALUE)
+        return;
+    while (ReadFile(f, g_file_chunk, sizeof g_file_chunk, &got, 0) && got) {
+        *hash = rec_hash_bytes(*hash, g_file_chunk, got);
+        *size += got;
+    }
+    CloseHandle(f);
+}
+
+static void __cdecl on_save_load(HookRegs *r)
+{
+    /* ProcessGameSaveLoad(slot, name, mode): only loads (mode 1) start a game */
+    uint32_t *s = hook_stack(r);
+    uint32_t size, hash;
+    if (s[3] != 1)
+        return;
+    hash_save_file(s[1], &size, &hash);
+    game_start(START_LOAD, s[0], s[1], size, hash);
+}
+
+static void __cdecl on_send_data(HookRegs *r)
+{
+    (void)r;
+    replay_on_send_data(g_tick);
+}
+
+static void __cdecl on_frame_start(HookRegs *r)
+{
+    (void)r;
+    g_phase = PHASE_FRAME;
+    g_frames++;
+    replay_on_frame_start();
+}
+
+static void __cdecl on_tick_start(HookRegs *r)
+{
+    (void)r;
+    EnterCriticalSection(&g_lock);
+    replay_on_tick_start(g_tick); /* may set the values recorded below */
+    if (U8(G_Multiplayer_GameActiveFlag)) {
+        RecTickStart e = {g_frames,
+                          I32(G_CurrentViewMode),
+                          I32(G_CurrentPlanetID),
+                          I32(G_Game_SimulationSpeedMultiplier),
+                          U8(G_Game_Paused),
+                          U8(G_Game_InitializationComplete),
+                          U8(G_UI_AnimInProgress),
+                          1};
+        rec_write(&g_w, REC_TICK_START, &e, sizeof e, 0, 0);
+        g_frames = 0;
+    }
+    g_phase = PHASE_TICK;
+    LeaveCriticalSection(&g_lock);
+}
 
 static void __cdecl on_process_game_data(HookRegs *r)
 {
@@ -307,6 +380,8 @@ static void __cdecl on_net_advance_step(HookRegs *r)
     (void)r;
     EnterCriticalSection(&g_lock);
     g_tick++;
+    g_phase = PHASE_STEP;
+    replay_on_step(g_tick); /* puts the screen's values back before they are recorded */
     write_tick();
     if (g_snapshot_pending || (g_snapshot_every && g_tick % g_snapshot_every == 0)) {
         write_snapshot();
@@ -329,6 +404,11 @@ static const HookSpec g_hooks[] = {
      {0x53, 0x55, 0x56, 0x57, 0x8b, 0x7c, 0x24, 0x14}, on_process_game_data},
     {"SingleStartGame", FN_SingleStartGame, 7, {0x6a, 0xff, 0x68, 0x15, 0x53, 0x67, 0x00}, on_single_start},
     {"MultiStartGame", FN_MultiStartGame, 5, {0x53, 0x8a, 0x5c, 0x24, 0x08}, on_multi_start},
+    {"ProcessGameSaveLoad", FN_ProcessGameSaveLoad, 9, {0x55, 0x8b, 0xec, 0x81, 0xec, 0x14, 0x01, 0x00, 0x00},
+     on_save_load},
+    {"Multiplayer_SendData", FN_Multiplayer_SendData, 5, {0xa0, 0x82, 0xc5, 0x99, 0x00}, on_send_data},
+    {"tick start", SITE_TickStart, 6, {0x8b, 0x15, 0x54, 0xc5, 0x99, 0x00}, on_tick_start},
+    {"frame start", SITE_FrameStart, 6, {0x01, 0x3d, 0x58, 0xc5, 0x99, 0x00}, on_frame_start},
 #define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
     {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
     {"Planet_ResolveRevolt step 2", SITE_ResolveRevolt_S8a, 5, LCG_STEP, on_revolt_s8a},
@@ -413,8 +493,14 @@ static void start(void)
         h.flags |= REC_FLAG_HOOKED;
 
     rec_write(&g_w, REC_HEADER, &h, sizeof h, 0, 0);
-    if (!ok)
+    if (!ok) {
         note(msg);
+    } else {
+        char script[260];
+        uint32_t n = GetEnvironmentVariableA("IG2REPLAY", script, sizeof script);
+        if (n && n < sizeof script)
+            replay_load(script, note);
+    }
     flush_to_disk();
 }
 

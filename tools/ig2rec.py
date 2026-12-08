@@ -3,6 +3,7 @@
 
     ig2rec.py summary REC
     ig2rec.py check REC [--names names.csv] [--exe ig2nt.exe]
+    ig2rec.py script REC -o FILE [--start K]
     ig2rec.py dump REC [--from N] [--to N] [--rng] [--commands] [--exe ig2nt.exe]
     ig2rec.py diff A B [--names names.csv] [--exe ig2nt.exe] [--start K]
 
@@ -19,10 +20,13 @@ import struct
 import sys
 from dataclasses import dataclass, field
 
-REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE = range(1, 9)
-TYPE_NAMES = {1: "HEADER", 2: "SEED", 3: "GAME_START", 4: "COMMANDS", 5: "RNG", 6: "TICK", 7: "SNAPSHOT", 8: "NOTE"}
+REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START = \
+    range(1, 10)
 MAGIC = b"IG2REC01"
-VERSION = 1
+VERSIONS = (1, 2)
+START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
+START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
+PHASE_NAMES = {0: "other", 1: "screen frame", 2: "simulation tick", 3: "step"}
 FLAG_RNG, FLAG_HOOKED = 1, 2
 RNG_STREAMS = 21
 RNG_GET_RANDOM, RNG_RANDOM_RANGE, RNG_INLINE, RNG_WEIGHTED_PICK = 1, 2, 3, 4
@@ -31,18 +35,28 @@ RNG_KIND_NAMES = {1: "GetRandom", 2: "Random_Range", 3: "inline step", 4: "Rando
 RECORD = struct.Struct("<HHI")
 HEADER = struct.Struct("<8s8I")
 SEED = struct.Struct("<II")
-GAME_START = struct.Struct("<III")
+GAME_START = struct.Struct("<III")      # version 1
+GAME_START_V2 = struct.Struct("<IIIII")
 COMMANDS = struct.Struct("<iihHi")
 RNG = struct.Struct("<BBHiiIIIi")
 TICK = struct.Struct("<I6i8B%dIII" % RNG_STREAMS)
 PAGE = struct.Struct("<II")
 SNAPSHOT = struct.Struct("<III")
+TICK_START = struct.Struct("<Iiii4B")
+TICK_START_FIELDS = ("frames", "view_mode", "current_planet", "speed", "paused", "init_complete", "anim", "game_active")
+# Values a replay gives each tick (frames and game_active are not forced).
+GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
+RPL_MAGIC = b"IG2RPL01"
+RPL_VERSION = 1
+RPL_HEADER = struct.Struct("<8s8I")
+RPL_TICK = struct.Struct("<4BiiiHH")
 # Sizes of the C structs, checked by the tests against sizeof() in record.h.
 STRUCT_SIZES = {
-    "RecHeader": HEADER.size, "RecSeed": SEED.size, "RecGameStart": GAME_START.size,
+    "RecHeader": HEADER.size, "RecSeed": SEED.size, "RecGameStart": GAME_START_V2.size,
     "RecCommandsHead": COMMANDS.size, "RecRng": RNG.size, "RecTickHead": TICK.size,
-    "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size,
+    "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size, "RecTickStart": TICK_START.size,
+    "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size,
 }
 
 TICK_FIELDS = ("net_step", "game_clock", "view_mode", "speed", "game_day", "sim_ticks",
@@ -70,6 +84,7 @@ class Header:
 class Rng:
     kind: int
     stream: int
+    phase: int
     lo: int
     hi: int
     state_before: int
@@ -94,6 +109,25 @@ class Commands:
 
 
 @dataclass
+class Seed:
+    at: int  # index of the next tick
+    seed: int
+    caller: int
+    seq: int  # record number in the file
+
+
+@dataclass
+class GameStart:
+    at: int
+    kind: int
+    caller: int
+    arg: int
+    save_size: int
+    save_hash: int
+    seq: int
+
+
+@dataclass
 class Tick:
     tick: int
     values: dict
@@ -101,8 +135,9 @@ class Tick:
     data_hash: int
     changed: list  # [(page, hash)]
     rng_calls: list = field(default_factory=list)  # draws since the previous tick
-    commands: list = field(default_factory=list)   # commands since the previous tick
+    commands: list = field(default_factory=list)   # commands applied in this tick's step
     snapshot: tuple = None                         # (file offset of the bytes, start, length)
+    start: dict = None                             # TICK_START values the tick used (version 2)
 
 
 @dataclass
@@ -110,11 +145,12 @@ class Recording:
     path: str
     header: Header = None
     notes: list = field(default_factory=list)
-    seeds: list = field(default_factory=list)        # (tick index, seed, caller)
-    game_starts: list = field(default_factory=list)  # (tick index, kind, caller, arg)
+    seeds: list = field(default_factory=list)        # [Seed]
+    game_starts: list = field(default_factory=list)  # [GameStart]
     ticks: list = field(default_factory=list)
     pending_rng: list = field(default_factory=list)  # draws after the last tick
-    pending_commands: list = field(default_factory=list)
+    pending_commands: list = field(default_factory=list)  # commands before the first tick
+    pending_start: dict = None
 
 
 def iter_records(path):
@@ -143,34 +179,37 @@ def iter_records(path):
 
 def load(path):
     rec = Recording(path)
-    for rtype, offset, p in iter_records(path):
+    for seq, (rtype, offset, p) in enumerate(iter_records(path)):
         if rtype == REC_HEADER:
             magic, *rest = HEADER.unpack(p)
             if magic != MAGIC:
                 raise FormatError("%s: not an ig2rec file" % path)
             rec.header = Header(*rest)
-            if rec.header.version != VERSION:
-                raise FormatError("%s: format version %d, expected %d" % (path, rec.header.version, VERSION))
+            if rec.header.version not in VERSIONS:
+                raise FormatError("%s: format version %d, expected one of %s" % (path, rec.header.version, VERSIONS))
         elif rtype == REC_NOTE:
             rec.notes.append(p.decode("latin-1"))
         elif rtype == REC_SEED:
-            rec.seeds.append((len(rec.ticks), *SEED.unpack(p)))
+            rec.seeds.append(Seed(len(rec.ticks), *SEED.unpack(p), seq))
         elif rtype == REC_GAME_START:
-            rec.game_starts.append((len(rec.ticks), *GAME_START.unpack(p)))
+            v = GAME_START_V2.unpack(p) if len(p) >= GAME_START_V2.size else GAME_START.unpack(p) + (0, 0)
+            rec.game_starts.append(GameStart(len(rec.ticks), *v, seq))
         elif rtype == REC_RNG:
-            kind, stream, _pad, *rest = RNG.unpack(p)
-            rec.pending_rng.append(Rng(kind, stream, *rest))
+            rec.pending_rng.append(Rng(*RNG.unpack(p)))
         elif rtype == REC_COMMANDS:
             obj_step, rec_step, sender, length, net_step = COMMANDS.unpack_from(p)
-            rec.pending_commands.append(Commands(obj_step, rec_step, sender, net_step,
-                                                 p[COMMANDS.size:COMMANDS.size + length]))
+            c = Commands(obj_step, rec_step, sender, net_step, p[COMMANDS.size:COMMANDS.size + length])
+            # Written by Net_AdvanceStep after its TICK record: they belong to that tick.
+            (rec.ticks[-1].commands if rec.ticks else rec.pending_commands).append(c)
+        elif rtype == REC_TICK_START:
+            rec.pending_start = dict(zip(TICK_START_FIELDS, TICK_START.unpack(p)))
         elif rtype == REC_TICK:
             v = TICK.unpack_from(p)
             n_changed = v[-1]
             changed = [PAGE.unpack_from(p, TICK.size + i * PAGE.size) for i in range(n_changed)]
             t = Tick(v[0], dict(zip(TICK_FIELDS, v[1:15])), tuple(v[15:15 + RNG_STREAMS]), v[-2], changed,
-                     rec.pending_rng, rec.pending_commands)
-            rec.pending_rng, rec.pending_commands = [], []
+                     rec.pending_rng, [], start=rec.pending_start)
+            rec.pending_rng, rec.pending_start = [], None
             rec.ticks.append(t)
         elif rtype == REC_SNAPSHOT:
             tick, start, length = SNAPSHOT.unpack(p)
@@ -308,7 +347,8 @@ def fmt_rng(r, exe=None, names=None):
             src = exe.cstr(r.file_ptr) if exe else None
             where += " %s:%d" % (src if src else "file@0x%08x" % r.file_ptr, r.line)
         args = "stream %d, %d..%d" % (r.stream, r.lo, r.hi)
-    return "%s(%s) state 0x%08x, %s" % (kind, args, r.state_before, where)
+    phase = " [%s]" % PHASE_NAMES.get(r.phase, r.phase) if r.phase else ""
+    return "%s(%s) state 0x%08x, %s%s" % (kind, args, r.state_before, where, phase)
 
 
 def lcg_step(state):
@@ -320,9 +360,25 @@ def lcg_step(state):
 def fmt_tick(t):
     v = t.values
     flags = [k for k in ("paused", "network", "space_battle", "ground_battle", "anim") if v[k]]
-    return ("tick %d: step %d clock %d day %d sim tick %d view %d speed %d%s, %d pages changed, hash %08x"
-            % (t.tick, v["net_step"], v["game_clock"], v["game_day"], v["sim_ticks"], v["view_mode"],
-               v["speed"], " [" + " ".join(flags) + "]" if flags else "", len(t.changed), t.data_hash))
+    out = ("tick %d: step %d clock %d day %d sim tick %d view %d speed %d%s, %d pages changed, hash %08x"
+           % (t.tick, v["net_step"], v["game_clock"], v["game_day"], v["sim_ticks"], v["view_mode"],
+              v["speed"], " [" + " ".join(flags) + "]" if flags else "", len(t.changed), t.data_hash))
+    if t.start:
+        out += "; started with " + fmt_start(t.start)
+    return out
+
+
+def fmt_start(g):
+    flags = [k for k in ("paused", "init_complete", "anim") if g[k]]
+    return "view %d planet %d speed %d%s after %d frames" % (
+        g["view_mode"], g["current_planet"], g["speed"], " [" + " ".join(flags) + "]" if flags else "", g["frames"])
+
+
+def fmt_game_start(g):
+    s = START_NAMES.get(g.kind, "kind %d" % g.kind)
+    if g.kind == START_LOAD:
+        s += " of slot %d (%d bytes, hash %08x)" % (g.arg, g.save_size, g.save_hash)
+    return s
 
 
 # ---- commands ----
@@ -337,10 +393,11 @@ def cmd_summary(args):
                                           "logged" if h.flags & FLAG_RNG else "not logged"))
     for n in rec.notes:
         print("  note: %s" % n)
-    for at, seed, caller in rec.seeds:
-        print("  seed %d (0x%08x) before tick #%d, caller 0x%08x" % (seed, seed, at, caller))
-    for at, kind, caller, arg in rec.game_starts:
-        print("  %s game start before tick #%d (arg %d)" % ("single" if kind == 1 else "network", at, arg))
+    for e in sorted(rec.seeds + rec.game_starts, key=lambda e: e.seq):
+        if isinstance(e, Seed):
+            print("  seed %d (0x%08x) before tick #%d, caller 0x%08x" % (e.seed, e.seed, e.at, e.caller))
+        else:
+            print("  %s before tick #%d" % (fmt_game_start(e), e.at))
     ticks = rec.ticks
     print("  %d ticks" % len(ticks))
     if ticks:
@@ -351,6 +408,14 @@ def cmd_summary(args):
              sum(len(t.commands) for t in ticks) + len(rec.pending_commands),
              sum(1 for t in ticks for c in t.commands if c.data),
              sum(1 for t in ticks if t.snapshot)))
+    if h.version >= 2:
+        from collections import Counter
+        phases = Counter(r.phase for t in ticks for r in t.rng_calls)
+        print("  draws by phase: " + ", ".join("%s %d" % (PHASE_NAMES[k], phases[k]) for k in sorted(phases)))
+        frames = [t.start["frames"] for t in ticks if t.start]
+        if frames:
+            print("  %d ticks with start values; screen frames per tick %d-%d"
+                  % (len(frames), min(frames), max(frames)))
     return 0
 
 
@@ -415,6 +480,53 @@ def cmd_check(args):
     return 1 if bad else 0
 
 
+def build_script(rec, start_index=0):
+    """Replay script bytes for the run of ticks from a game start (see recorder/replay.h)."""
+    starts = start_points(rec)
+    if not starts:
+        raise FormatError("%s: no game start to replay from" % rec.path)
+    if start_index >= len(starts):
+        raise FormatError("%s has only %d game starts" % (rec.path, len(starts)))
+    g = starts[start_index]
+    if g.kind == START_MULTI:
+        raise FormatError("network games cannot be replayed yet")
+    end = starts[start_index + 1].at if start_index + 1 < len(starts) else len(rec.ticks)
+    window = rec.ticks[g.at:end]
+    seed = [e for e in rec.seeds if e.seq < g.seq]
+    has_seed = int(g.kind == START_SINGLE and bool(seed))
+    out = [RPL_HEADER.pack(RPL_MAGIC, RPL_VERSION, g.kind, g.arg, g.save_size, g.save_hash,
+                           has_seed, seed[-1].seed if has_seed else 0, len(window))]
+    for t in window:
+        senders = [c for c in t.commands if c.data]
+        if len(senders) > 1:
+            raise FormatError("tick %d has commands from %d machines" % (t.tick, len(senders)))
+        data = senders[0].data if senders else b""
+        st = t.start
+        out.append(RPL_TICK.pack(1 if st else 0, st["paused"] if st else 0, st["init_complete"] if st else 0,
+                                 st["anim"] if st else 0, st["view_mode"] if st else 0,
+                                 st["current_planet"] if st else 0, st["speed"] if st else 0, len(data), 0))
+        out.append(data)
+    return b"".join(out), g, window
+
+
+def cmd_script(args):
+    rec = load(args.rec)
+    if rec.header.version < 2:
+        print("note: a version 1 recording has no tick start values; only seed and commands are replayed")
+    data, g, window = build_script(rec, args.start)
+    with open(args.output, "wb") as f:
+        f.write(data)
+    n_cmd = sum(1 for t in window if any(c.data for c in t.commands))
+    print("%s: %d ticks from a %s, %d with commands, %d bytes"
+          % (args.output, len(window), fmt_game_start(g), n_cmd, len(data)))
+    if g.kind == START_LOAD:
+        print("replay it with:  IG2_REPLAY=%s tools/run.sh game load%d" % (args.output, g.arg))
+    else:
+        print("replay it with:  IG2_REPLAY=%s tools/run.sh   (then start a game with the same settings)"
+              % args.output)
+    return 0
+
+
 def cmd_dump(args):
     rec = load(args.rec)
     exe = Exe(args.exe) if args.exe else None
@@ -433,12 +545,26 @@ def cmd_dump(args):
     return 0
 
 
+def start_points(rec):
+    """Game starts that begin a run of ticks: a load and the single-player start it
+    triggers count once (the load)."""
+    out = []
+    for g in rec.game_starts:
+        if out and out[-1].at == g.at:
+            if g.kind == START_LOAD:
+                out[-1] = g
+            continue
+        out.append(g)
+    return out
+
+
 def tick_window(rec, start_index):
-    if not rec.game_starts:
+    starts = start_points(rec)
+    if not starts:
         return rec.ticks
-    if start_index >= len(rec.game_starts):
-        raise SystemExit("%s has only %d game starts" % (rec.path, len(rec.game_starts)))
-    return rec.ticks[rec.game_starts[start_index][0]:]
+    if start_index >= len(starts):
+        raise SystemExit("%s has only %d game starts" % (rec.path, len(starts)))
+    return rec.ticks[starts[start_index].at:]
 
 
 def describe_pages(pages, header, names, limit=12):
@@ -484,8 +610,8 @@ def cmd_diff(args):
     names = Names(args.names) if args.names else None
     if ra.header.exe_timestamp != rb.header.exe_timestamp:
         print("warning: recorded from different executables")
-    seeds_a = [s for _, s, _ in ra.seeds]
-    seeds_b = [s for _, s, _ in rb.seeds]
+    seeds_a = [e.seed for e in ra.seeds]
+    seeds_b = [e.seed for e in rb.seeds]
     if seeds_a != seeds_b:
         print("note: random seeds differ: %s vs %s" % (seeds_a, seeds_b))
     wa, wb = tick_window(ra, args.start), tick_window(rb, args.start)
@@ -512,9 +638,17 @@ def cmd_diff(args):
                 return 1
             continue
 
+        if ta.start and tb.start:
+            gates = [k for k in GATE_FIELDS if ta.start[k] != tb.start[k]]
+            if gates:
+                print("first difference: values the tick started with, at " + where)
+                for k in gates:
+                    print("  %s: %d vs %d" % (k, ta.start[k], tb.start[k]))
+                return 1
+
         ca, cb = [c.key() for c in ta.commands], [c.key() for c in tb.commands]
         if ca != cb:
-            print("first difference: commands before " + where)
+            print("first difference: commands applied at " + where)
             for c in ta.commands:
                 print("  A: " + fmt_commands(c))
             for c in tb.commands:
@@ -592,6 +726,12 @@ def main(argv=None):
     p.add_argument("--exe", help="ig2nt.exe, to show GetRandom's source file names")
     p.add_argument("--names", help="ig2source names/names.csv, to name call sites")
     p.set_defaults(fn=cmd_check)
+
+    p = sub.add_parser("script", help="make a replay script for the recorder DLL")
+    p.add_argument("rec")
+    p.add_argument("-o", "--output", required=True)
+    p.add_argument("--start", type=int, default=0, help="replay from this game start (0 = first)")
+    p.set_defaults(fn=cmd_script)
 
     p = sub.add_parser("dump", help="print ticks, and optionally draws and commands")
     p.add_argument("rec")

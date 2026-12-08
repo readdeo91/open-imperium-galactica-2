@@ -7,17 +7,18 @@ and the game's data files are not part of it.
 
 The first piece is the **recorder**: it records what the original `ig2nt.exe` does,
 tick by tick, so a port (or any rewrite) can be checked against it and the first
-difference found automatically.
+difference found automatically. The **replayer**, in the same DLL, plays a recording
+back into the original, so two runs of the original can be compared too.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `recorder/` | the recorder, a stand-in `binkw32.dll` (32-bit Windows, no C runtime) |
-| `tools/ig2rec.py` | reads recordings: `summary`, `dump`, `diff` |
+| `recorder/` | the recorder and replayer, a stand-in `binkw32.dll` (32-bit Windows, no C runtime) |
+| `tools/ig2rec.py` | reads recordings: `summary`, `check`, `dump`, `diff`, `script` |
 | `tools/make_gamedir.sh` | makes a working copy of the installed game with the recorder in it |
 | `tools/run.sh` | runs the game or its setup under Wine from that copy |
-| `tests/` | native tests of the hook code and the file format |
+| `tests/` | native tests of the hook code, the file format and the replayer |
 | `run/` | (not committed) working game folder and Wine prefix |
 
 ## Build and test
@@ -63,8 +64,9 @@ Recorder settings (environment variables, passed through Wine):
 
 The game imports `binkw32.dll` from its own folder. The recorder takes that name,
 forwards all 68 Bink exports to the real DLL (renamed `binkw32_real.dll`), and in
-`DllMain`, before the game's first instruction, puts hooks on seven functions and on
-the six places where the generator step is compiled inline into other functions.
+`DllMain`, before the game's first instruction, puts hooks on nine functions, on the
+six places where the generator step is compiled inline into other functions, and at
+the top of the main loop's screen-frame and simulation-tick passes (17 in all).
 It first checks the exe's PE timestamp (0x3F563B54) and the exact bytes at every hook;
 if anything differs it installs no hooks and writes a note into the recording. The
 hooks only read; each saves and restores all registers and flags.
@@ -78,6 +80,13 @@ hooks only read; each saves and restores all registers and flags.
 | `InitRandomTable` | 0x5250d0 | the seed |
 | `Multiplayer_ProcessGameData` | 0x4e6c30 | every machine's commands for a step (single player too: every action is a command) |
 | `SingleStartGame`, `MultiStartGame` | 0x4e8d30, 0x4e8af0 | game starts (and a `.data` snapshot after the next tick) |
+| `ProcessGameSaveLoad` | 0x529e3c | loading a save: the slot, and the save file's size and hash |
+| `Multiplayer_SendData` | 0x4e60a0 | nothing; the replayer swaps in the recorded commands here |
+| main loop, tick pass | 0x4c1441 | the values that decide what a tick simulates: pause, speed, view mode, colony planet, start-up and animation flags |
+| main loop, frame pass | 0x4c1281 | counts screen frames |
+
+Every random draw also records which pass made it (screen frame, tick, or
+`Net_AdvanceStep`), so draws from screen code show up as such.
 
 `.data` (0x694000–0xC27380, 5.8 MB) holds the game's globals. The file format is in
 `recorder/record.h`; `tools/ig2rec.py` reads it.
@@ -110,16 +119,43 @@ names the first difference, in this order within a tick: the commands, a random 
 `.data` pages, with the named globals in each. `--wait-snapshot` goes on to the next
 pair of snapshots and lists the differing bytes by global name.
 
+## Replaying a recording
+
+```bash
+tools/ig2rec.py script REC -o run/replay.rpl     # --start K: from a later game start
+IG2_REPLAY=run/replay.rpl tools/run.sh game load3  # the command `script` prints
+tools/ig2rec.py diff REC run/game/recordings/replay-*.bin --names ../ig2source/names/names.csv
+```
+
+A replay starts where the recording's game started:
+
+- **a loaded save** (best): start the game with `load<N>` for the same slot. The save
+  file must still be the one the recording loaded (same size and hash), otherwise the
+  replay refuses and says so. Saves store the random streams, so nothing else is needed.
+- **a new game**: every reseed before the first tick gets the recorded seed; start a
+  game with the same settings by hand.
+
+Then, for every simulation tick of the script, the DLL gives the tick the recorded
+pause flag, speed, view mode, colony planet and start-up/animation flags (these decide
+which parts of the simulation run), and puts the screen's own values back afterwards
+unless the tick changed them itself. The commands of every step are replaced by the
+recorded ones through the game's own `Multiplayer_AddDataToBuffer`; clicks made during
+the replay are dropped. When the script ends, the game goes on by itself. The replay
+is recorded like any run, under the script's name.
+
+`IG2_REPLAY` makes `run.sh` copy the script into `run/game/recordings/` and set the
+recorder's `IG2REPLAY` (a path relative to the game folder). Notes from the replayer
+(`replay: ...`) are in the recording; `ig2rec.py summary` shows them.
+
 ## Limits of this first version
 
 - Only `.data` is hashed. Game objects on the heap are not covered yet; the random
   streams and commands still catch most divergences early.
 - `.data` also holds UI and timing values that change with real time, so two runs of
   the original differ there even when the simulation matches. Masking them is next.
-- Two separate games of the original cannot be compared yet: a single-player game is
-  seeded from the clock, and player input is not replayed. A **replayer** (feed a
-  recording's seed and commands back into the original) is the next step; it also
-  lets computer-only games be recorded unattended.
+- The replayer handles single-player games only, and runs in real time. Screen code
+  runs every frame alongside the ticks; if it turns out to move the simulation (the
+  draw phases will show it), the replay will drift and the diff will say where.
 - The first real recording (16 minutes, 18,975 ticks, 54 MB) was made before the
   inline-step hooks existed: 110 of its 825,000 stream changes are unexplained, all on
   streams those hooks cover.

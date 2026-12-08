@@ -64,3 +64,10 @@ uint32_t rec_hash_words(const uint32_t *p, uint32_t nwords)
         h = (h ^ *p++) * 16777619u;
     return h;
 }
+
+uint32_t rec_hash_bytes(uint32_t h, const uint8_t *p, uint32_t n)
+{
+    while (n--)
+        h = (h ^ *p++) * 16777619u;
+    return h;
+}
