@@ -60,6 +60,17 @@ IMPORT void WINAPI LeaveCriticalSection(CRITICAL_SECTION *cs);
 IMPORT void *WINAPI VirtualAlloc(void *addr, uint32_t size, uint32_t type, uint32_t protect);
 IMPORT int WINAPI ReadFile(HANDLE h, void *buf, uint32_t n, uint32_t *read, void *overlapped);
 IMPORT int WINAPI VirtualProtect(void *addr, uint32_t size, uint32_t protect, uint32_t *old);
+typedef uint32_t(WINAPI *ThreadProc)(void *arg);
+IMPORT HANDLE WINAPI CreateThread(void *security, uint32_t stack, ThreadProc fn, void *arg, uint32_t flags,
+                                  uint32_t *id);
+IMPORT uint32_t WINAPI GetCurrentThreadId(void);
+IMPORT int WINAPI GetThreadContext(HANDLE thread, void *context);
+IMPORT HANDLE WINAPI OpenThread(uint32_t access, int inherit, uint32_t id);
+IMPORT int WINAPI QueryPerformanceCounter(uint64_t *count);
+IMPORT int WINAPI QueryPerformanceFrequency(uint64_t *freq);
+IMPORT uint32_t WINAPI ResumeThread(HANDLE thread);
+IMPORT void WINAPI Sleep(uint32_t ms);
+IMPORT uint32_t WINAPI SuspendThread(HANDLE thread);
 IMPORT int WINAPI WriteFile(HANDLE h, const void *buf, uint32_t n, uint32_t *written, void *overlapped);
 
 #endif

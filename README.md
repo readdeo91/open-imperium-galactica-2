@@ -165,10 +165,32 @@ the replay are dropped. When the script ends, the game goes on by itself. The re
 is recorded like any run, under the script's name.
 
 `IG2_REPLAY` makes `run.sh` copy the script into `run/game/recordings/` and set the
-recorder's `IG2REPLAY` (a path relative to the game folder). Replays run 4 times
-faster than real time by default (`IG2_REPLAY_SPEED=N`, 1 = real time): the
-recorder points the game's `GetTickCount` import at a clock that runs N times
-faster, so the main loop runs its 50 ms ticks N times as often. Leave the game
+recorder's `IG2REPLAY` (a path relative to the game folder). Replays run as fast
+as the game can draw, about 230 ticks a second (11 times real time; 9 minutes for
+the 86-minute slot 2 recording), with the clock 32 times faster by default
+(`IG2_REPLAY_SPEED=N`, 1 = real time). What that takes:
+
+- **Clock:** the recorder points the game's `GetTickCount` import at a clock that
+  runs N times faster, counted from `QueryPerformanceCounter` and never going back.
+  Wine 11's own `GetTickCount` froze for 20-50 s at a time during fast replays, and
+  old readings came back after newer ones, which left the game waiting.
+- **Screen updates:** `Screen_Flip` (the DirectDraw page flip, 60% of a replay's
+  time under Wine) is let through only every 50 ms of real time
+  (`IG2REPLAY_FLIP_MS`); the game still draws every frame.
+- **Screen switches:** when the loop is behind it runs several ticks per pass, but
+  screens switch only between passes. While a switch waits, the replayer ends the
+  pass after the current tick, so no tick runs with a colony screen that is not
+  built yet (that crashed a 16x replay in `Building_FinishConstruction`).
+- `IG2REPLAY_PEEK_MS=N` lets `PeekMessageA` through only every N ms. Off by default:
+  it made replays slower.
+
+A 32x replay of the slot 2 recording matched the original exactly (commands,
+simulation draws, tick values, streams) for the 20,400 ticks it was compared over.
+
+`IG2REC_PROFILE=FILE` samples the game's main thread about once a millisecond
+(`recorder/profile.c`); `tools/profile.py FILE --names ...` names the hot spots.
+
+Leave the game
 window alone during a replay: clicks are dropped, and screens are switched by the
 replayer. Notes from the replayer
 (`replay: ...`) are in the recording; `ig2rec.py summary` shows them.

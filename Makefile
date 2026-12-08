@@ -7,7 +7,7 @@ WIN_CFLAGS := --target=i686-pc-windows-msvc -O2 -Wall -Wextra -Werror -mgeneral-
               -fno-builtin -fno-stack-protector -ffreestanding
 HOST_CFLAGS := -O2 -Wall -Wextra -Werror
 
-REC_SRC := recorder/ig2rec.c recorder/hook.c recorder/record.c recorder/replay.c
+REC_SRC := recorder/ig2rec.c recorder/hook.c recorder/record.c recorder/replay.c recorder/profile.c
 REC_HDR := $(wildcard recorder/*.h)
 
 .PHONY: all recorder test clean

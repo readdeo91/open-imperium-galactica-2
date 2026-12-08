@@ -42,6 +42,7 @@
 
 /* Places inside MainGameLoop_Update (single instructions, both join points) */
 #define SITE_TickStart 0x4c1441u  /* every 50 ms simulation tick, before it reads its gates */
+#define SITE_FlipCall 0x470a2fu    /* Screen_Flip: push eax; mov ecx,[eax]; call [ecx+0x2c] (IDirectDrawSurface::Flip) */
 #define SITE_FrameStart 0x4c1281u /* every 10 ms screen frame */
 #define SITE_StepDone 0x4c16c0u   /* right after the tick pass's Net_AdvanceStep returns */
 #define SITE_FatalMessage 0x523096u /* Log_Write's fatal path: call [MessageBoxA] ("...Generate exception?") */
@@ -84,6 +85,8 @@
 #define G_Starmap_TargetPlanetID 0x96df64u     /* int: planet the switch makes current (if > 0) */
 #define G_ViewSwitchPending 0x990a61u          /* byte: a switch is running its leave/enter handlers */
 #define G_SetUpViewMode 0x96e328u              /* int: the screen that is actually built */
+#define G_CurrentTickCount 0x99c550u           /* int: the main loop's GetTickCount reading */
+#define G_UI_LastRenderTick 0x99c554u          /* int: clock time up to which ticks have run (50 ms steps) */
 #define G_Multiplayer_DataRecord 0xa089d0u     /* outgoing commands {+0 step, +4 short len, +6 sender, +8 data, +0xc capacity} */
 #define G_Multiplayer_DataLength 0xa089d4u     /* short */
 

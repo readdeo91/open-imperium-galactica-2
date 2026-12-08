@@ -11,7 +11,7 @@
 #   IG2_REPLAY     replay script (tools/ig2rec.py script) to play back; it is copied
 #                  into the game folder's recordings/, and unless IG2REC_OUT is set the
 #                  run is recorded as recordings/<script name>-<date>-<time>.bin
-#   IG2_REPLAY_SPEED  run a replay's game clock this many times faster (default 4;
+#   IG2_REPLAY_SPEED  run a replay's game clock this many times faster (default 32;
 #                  1 = real time)
 #   IG2REC_*       recorder settings, see recorder/ig2rec.c
 set -euo pipefail
@@ -36,7 +36,7 @@ if [ -n "${IG2_REPLAY:-}" ]; then
   mkdir -p "$game/recordings"
   cp -f "$IG2_REPLAY" "$game/recordings/$name"
   export IG2REPLAY="recordings\\$name"
-  export IG2REPLAY_SPEED="${IG2_REPLAY_SPEED:-4}"
+  export IG2REPLAY_SPEED="${IG2_REPLAY_SPEED:-32}"
   if [ -z "${IG2REC_OUT:-}" ]; then
     export IG2REC_OUT="recordings\\${name%.*}-$(date +%Y%m%d-%H%M%S).bin"
   fi

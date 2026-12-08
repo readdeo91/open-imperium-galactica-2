@@ -18,6 +18,7 @@
 #include "hook.h"
 #include "ig2.h"
 #include "record.h"
+#include "profile.h"
 #include "replay.h"
 #include "win32.h"
 
@@ -47,10 +48,40 @@ static uint8_t g_runs[1u << 16]; /* one REC_SCREEN_WRITES record's runs */
 
 /* The game's clock; replays can run it faster (see speed_up_clock). */
 static uint32_t g_speed = 1, g_clock_base;
+static uint32_t g_clock_last; /* the latest time fast_tick_count handed out */
+
+/* Real milliseconds since speed_up_clock, from QueryPerformanceCounter. Not from
+   GetTickCount: under Wine 11 its shared tick count froze for 20-50 s at a time
+   during fast replays, and a reading taken before a freeze could come back after
+   newer ones (the clock went back by up to 26 s). Either way the main loop sat
+   waiting for its clock. */
+static uint64_t g_qpc_base;
+static uint32_t g_qpc_per_ms; /* 0: fall back to GetTickCount */
+
+static uint32_t real_elapsed_ms(void)
+{
+    if (!g_qpc_per_ms)
+        return GetTickCount() - g_clock_base;
+    uint64_t now;
+    QueryPerformanceCounter(&now);
+    uint64_t d = now - g_qpc_base;
+    uint32_t hi = (uint32_t)(d >> 32), lo = (uint32_t)d, q, rem;
+    hi %= g_qpc_per_ms; /* the quotient's high word is dropped: ms wrap at 2^32 like GetTickCount */
+    __asm__("divl %4" : "=a"(q), "=d"(rem) : "a"(lo), "d"(hi), "rm"(g_qpc_per_ms));
+    (void)rem;
+    return q;
+}
 
 static uint32_t WINAPI fast_tick_count(void)
 {
-    return g_clock_base + (GetTickCount() - g_clock_base) * g_speed;
+    /* Never let the game see the clock go back. */
+    uint32_t t = g_clock_base + real_elapsed_ms() * g_speed;
+    uint32_t last = __atomic_load_n(&g_clock_last, __ATOMIC_RELAXED);
+    while ((int32_t)(t - last) > 0) {
+        if (__atomic_compare_exchange_n(&g_clock_last, &last, t, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+            return t;
+    }
+    return last;
 }
 
 static uint32_t game_ms(void)
@@ -336,15 +367,27 @@ static void log_input(const uint32_t *m)
 static int WINAPI my_get_message(void *msg, HANDLE hwnd, uint32_t first, uint32_t last)
 {
     int r = g_real_get_message(msg, hwnd, first, last);
-    if (r != -1)
+    if (r != -1 && g_log_input)
         log_input((const uint32_t *)msg);
     return r;
 }
 
+/* During a fast replay: let PeekMessageA through only every g_peek_every_ms of real
+   time, otherwise report an empty queue. The main loop checks the queue on every
+   pass, and under Wine each check is a round trip to wineserver: that was 75% of
+   a replay's time. */
+static uint32_t g_peek_every_ms, g_last_peek;
+
 static int WINAPI my_peek_message(void *msg, HANDLE hwnd, uint32_t first, uint32_t last, uint32_t remove)
 {
+    if (g_peek_every_ms) {
+        uint32_t now = real_elapsed_ms();
+        if (now - g_last_peek < g_peek_every_ms)
+            return 0;
+        g_last_peek = now;
+    }
     int r = g_real_peek_message(msg, hwnd, first, last, remove);
-    if (r && (remove & 1)) /* PM_REMOVE */
+    if (r && (remove & 1) && g_log_input) /* PM_REMOVE */
         log_input((const uint32_t *)msg);
     return r;
 }
@@ -701,10 +744,69 @@ static int speed_up_clock(uint32_t speed)
         return 0; /* not (yet) the loader's GetTickCount: leave it alone */
     if (!VirtualProtect(slot, 4, PAGE_READWRITE, &old))
         return 0;
-    g_clock_base = GetTickCount();
+    uint64_t freq;
+    if (QueryPerformanceFrequency(&freq) && freq >= 1000 && (freq / 1000) >> 32 == 0 && QueryPerformanceCounter(&g_qpc_base))
+        g_qpc_per_ms = (uint32_t)(freq / 1000);
+    g_clock_base = g_clock_last = GetTickCount();
     g_speed = speed;
     *slot = (uint32_t)(uintptr_t)fast_tick_count;
     VirtualProtect(slot, 4, old, &old);
+    return 1;
+}
+
+/* Screen_Flip puts each finished frame on screen; under Wine that is most of a
+   fast replay's time, and the main loop flips on every pass. During a replay the
+   flip call goes through flip_thunk, which lets a flip through only every
+   g_flip_every_ms of real time and otherwise reports DD_OK. Drawing still happens;
+   only presenting is skipped, which the simulation never sees. */
+static uint32_t g_flip_every_ms, g_last_flip;
+
+__attribute__((used)) static int __cdecl flip_wanted(void)
+{
+    uint32_t now = real_elapsed_ms();
+    if (now - g_last_flip < g_flip_every_ms)
+        return 0;
+    g_last_flip = now;
+    return 1;
+}
+
+void flip_thunk(void);
+/* Called in place of `push eax; mov ecx,[eax]; call [ecx+0x2c]` with Flip's other
+   two arguments on the stack; eax = the surface. Returns like Flip (pops 8 bytes). */
+__asm__(".text\n"
+        "_flip_thunk:\n"
+        "  pushl %eax\n"
+        "  calll _flip_wanted\n"
+        "  testl %eax, %eax\n"
+        "  popl %eax\n"
+        "  jz 1f\n"
+        "  pushl 8(%esp)\n" /* flags */
+        "  pushl 8(%esp)\n" /* target surface */
+        "  pushl %eax\n"
+        "  movl (%eax), %ecx\n"
+        "  calll *0x2c(%ecx)\n"
+        "  retl $8\n"
+        "1:\n"
+        "  xorl %eax, %eax\n"
+        "  retl $8\n");
+
+static int throttle_flips(uint32_t every_ms)
+{
+    static const uint8_t expect[6] = {0x50, 0x8b, 0x08, 0xff, 0x51, 0x2c};
+    uint8_t *site = (uint8_t *)(uintptr_t)SITE_FlipCall;
+    uint32_t old;
+    for (uint32_t i = 0; i < sizeof expect; i++)
+        if (site[i] != expect[i])
+            return 0;
+    if (!VirtualProtect(site, 6, PAGE_EXECUTE_READWRITE, &old))
+        return 0;
+    g_flip_every_ms = every_ms;
+    uint32_t rel = (uint32_t)(uintptr_t)flip_thunk - (SITE_FlipCall + 5);
+    site[0] = 0xe8;
+    memcpy(site + 1, &rel, 4);
+    site[5] = 0x90;
+    VirtualProtect(site, 6, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), site, 6);
     return 1;
 }
 
@@ -722,6 +824,12 @@ static void start(void)
 
     open_output();
     rec_init(&g_w, file_sink, 0, g_buf, sizeof g_buf);
+    {
+        char path[260];
+        uint32_t n = GetEnvironmentVariableA("IG2REC_PROFILE", path, sizeof path);
+        if (n > 0 && n < sizeof path)
+            profile_start(path);
+    }
 
     memcpy(h.magic, REC_MAGIC, 8);
     h.version = REC_VERSION;
@@ -773,14 +881,13 @@ static void start(void)
         AddVectoredExceptionHandler(1, on_exception);
         if (g_log_screen)
             g_shadow = (uint32_t *)VirtualAlloc(0, DATA_LEN, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        if (g_log_input) {
-            g_real_get_message = (GetMessageFn)(uintptr_t)patch_import(IAT_GetMessageA, (const void *)my_get_message);
-            g_real_peek_message = (PeekMessageFn)(uintptr_t)patch_import(IAT_PeekMessageA, (const void *)my_peek_message);
-        }
+        /* also used by replays (see my_peek_message), so patched even without input logging */
+        g_real_get_message = (GetMessageFn)(uintptr_t)patch_import(IAT_GetMessageA, (const void *)my_get_message);
+        g_real_peek_message = (PeekMessageFn)(uintptr_t)patch_import(IAT_PeekMessageA, (const void *)my_peek_message);
     }
 
     rec_write(&g_w, REC_HEADER, &h, sizeof h, 0, 0);
-    if (ok && g_log_input && (!g_real_get_message || !g_real_peek_message))
+    if (ok && (!g_real_get_message || !g_real_peek_message))
         note("input: the GetMessageA/PeekMessageA import slots were not as expected; some input is not recorded");
     if (ok && g_log_screen && !g_shadow)
         note("screen writes: VirtualAlloc failed; not recorded");
@@ -800,6 +907,24 @@ static void start(void)
                 } else {
                     *put_str(msg, "replay: cannot speed up the clock (GetTickCount import slot not as expected)") = 0;
                 }
+                note(msg);
+            }
+            int flip = env_int("IG2REPLAY_FLIP_MS", 50);
+            if (flip > 0) {
+                char *p = put_str(msg, "replay: ");
+                if (throttle_flips((uint32_t)flip)) {
+                    p = put_str(p, "the screen is updated every ");
+                    *put_str(put_dec(p, (uint32_t)flip, 1), " ms") = 0;
+                } else {
+                    *put_str(p, "cannot throttle Screen_Flip (bytes not as expected)") = 0;
+                }
+                note(msg);
+            }
+            int peek = env_int("IG2REPLAY_PEEK_MS", 0);
+            if (peek > 0 && g_real_peek_message) {
+                g_peek_every_ms = (uint32_t)peek;
+                char *p = put_str(msg, "replay: window messages checked every ");
+                *put_str(put_dec(p, (uint32_t)peek, 1), " ms") = 0;
                 note(msg);
             }
         }

@@ -21,3 +21,12 @@ EXPORTS
   VirtualAlloc@16
   VirtualProtect@16
   WriteFile@20
+  CreateThread@24
+  GetCurrentThreadId@0
+  GetThreadContext@8
+  OpenThread@12
+  ResumeThread@4
+  Sleep@4
+  SuspendThread@4
+  QueryPerformanceCounter@4
+  QueryPerformanceFrequency@4

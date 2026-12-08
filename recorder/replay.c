@@ -321,6 +321,16 @@ void replay_on_step(uint32_t tick)
 void replay_on_step_done(void)
 {
     restore_gates(); /* nothing left to do unless Net_AdvanceStep was skipped */
+    if (!replay_running())
+        return;
+    /* When the main loop is behind (fast replays) it runs several ticks in one
+       pass, but screens switch only between passes. If a switch is waiting, end
+       the pass after this tick (the loop runs ticks while the clock is more than
+       50 ms ahead of G_UI_LastRenderTick), so the next tick runs with the screen
+       the recording had; otherwise a tick can update a colony scene that is not
+       built yet (seen at 16x: SetObjectFlags from Building_FinishConstruction). */
+    if (I32(G_RequestedViewMode) > 0 || U8(G_ViewSwitchPending) || U8(G_UI_AnimInProgress))
+        I32(G_UI_LastRenderTick) = I32(G_CurrentTickCount) - 50;
 }
 
 void replay_on_send_data(uint32_t tick)
