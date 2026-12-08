@@ -27,6 +27,8 @@
 #define SITE_TickStart 0x4c1441u  /* every 50 ms simulation tick, before it reads its gates */
 #define SITE_FrameStart 0x4c1281u /* every 10 ms screen frame */
 #define SITE_StepDone 0x4c16c0u   /* right after the tick pass's Net_AdvanceStep returns */
+#define SITE_FatalMessage 0x523096u /* Log_Write's fatal path: call [MessageBoxA] ("...Generate exception?") */
+#define G_FatalMessageText 0xa9ac30u /* the message that box shows */
 
 /* Inline generator steps: each is `mov eax, 0x343fd` with the old state in EDX,
    inside a function with an EBP frame. */

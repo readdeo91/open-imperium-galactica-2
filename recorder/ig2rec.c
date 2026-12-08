@@ -354,6 +354,23 @@ static void __cdecl on_frame_start(HookRegs *r)
     replay_on_frame_start();
 }
 
+static void __cdecl on_fatal_message(HookRegs *r)
+{
+    /* The game is about to ask "Generate exception?" (Yes crashes it, and it then
+       restarts itself from slot 23). Keep the message, on disk, first. */
+    static char text[512];
+    const char *m = (const char *)(uintptr_t)G_FatalMessageText;
+    char *p = put_str(text, "game: ");
+    (void)r;
+    while (*m && p < text + sizeof text - 1)
+        *p++ = *m++;
+    *p = 0;
+    EnterCriticalSection(&g_lock);
+    note(text);
+    flush_to_disk();
+    LeaveCriticalSection(&g_lock);
+}
+
 static void __cdecl on_step_done(HookRegs *r)
 {
     (void)r;
@@ -443,6 +460,7 @@ static const HookSpec g_hooks[] = {
     {"tick start", SITE_TickStart, 6, {0x8b, 0x15, 0x54, 0xc5, 0x99, 0x00}, on_tick_start},
     {"frame start", SITE_FrameStart, 6, {0x01, 0x3d, 0x58, 0xc5, 0x99, 0x00}, on_frame_start},
     {"step done", SITE_StepDone, 5, {0xa0, 0x34, 0x8c, 0xa0, 0x00}, on_step_done},
+    {"fatal message", SITE_FatalMessage, 6, {0xff, 0x15, 0xc8, 0xe1, 0x67, 0x00}, on_fatal_message},
 #define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
     {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
     {"Planet_ResolveRevolt step 2", SITE_ResolveRevolt_S8a, 5, LCG_STEP, on_revolt_s8a},
