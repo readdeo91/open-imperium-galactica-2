@@ -7,8 +7,8 @@
  *     the same save slot, whose file must have the recorded size and hash);
  *   - at the start of every simulation tick gives the tick the recorded pause flag,
  *     speed, screen, colony planet and start-up/animation flags, and puts the screen's
- *     own values back once the tick's Net_AdvanceStep (which applies the commands) has
- *     returned, unless the simulation changed them;
+ *     own values back when the tick reaches Net_AdvanceStep (before the commands),
+ *     unless the simulation changed them;
  *   - replaces the commands of every step with the recorded ones (commands from the
  *     player's own clicks are dropped while the script lasts).
  * The run is recorded as usual, so `ig2rec.py diff` can compare it with the original.

@@ -230,7 +230,11 @@ void replay_on_tick_start(uint32_t tick)
 
 void replay_on_step(uint32_t tick)
 {
-    /* The gates stay forced: the step applies the commands, which read them too. */
+    /* The step's commands run with the screen's values: forcing the view and colony
+       planet into them makes command handlers use screen data that does not exist
+       (an assertion fails within a minute). The first replay matched the original
+       in every draw and stream this way. */
+    restore_gates();
     if (!replay_running())
         return;
     g_ticks_done = tick - g_start_tick;
@@ -242,7 +246,7 @@ void replay_on_step(uint32_t tick)
 
 void replay_on_step_done(void)
 {
-    restore_gates();
+    restore_gates(); /* nothing left to do unless Net_AdvanceStep was skipped */
 }
 
 void replay_on_send_data(uint32_t tick)

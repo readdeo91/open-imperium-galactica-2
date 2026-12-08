@@ -85,7 +85,7 @@ hooks only read; each saves and restores all registers and flags.
 | `Multiplayer_SendData` | 0x4e60a0 | nothing; the replayer swaps in the recorded commands here |
 | main loop, tick pass | 0x4c1441 | the values that decide what a tick simulates: pause, speed, view mode, colony planet, start-up and animation flags |
 | main loop, frame pass | 0x4c1281 | counts screen frames |
-| after `Net_AdvanceStep` | 0x4c16c0 | nothing; the replayer gives the screen its values back here |
+| after `Net_AdvanceStep` | 0x4c16c0 | nothing; marks the end of the step for the draw phases |
 
 Every random draw also records which pass made it (screen frame, tick,
 `Net_AdvanceStep`, or anything else, such as drawing the screen), so draws from
@@ -140,9 +140,11 @@ A replay starts where the recording's game started:
 
 Then, for every simulation tick of the script, the DLL gives the tick the recorded
 pause flag, speed, view mode, colony planet and start-up/animation flags (these decide
-which parts of the simulation run), and puts the screen's own values back once the
-tick's `Net_AdvanceStep`, which applies the commands, has returned, unless the tick
-changed them itself. The commands of every step are replaced by the
+which parts of the simulation run), and puts the screen's own values back when the
+tick reaches `Net_AdvanceStep`, unless the tick changed them itself. The commands
+then run with the screen's values: forcing the recorded view and colony planet into
+them made the game fail an assertion within a minute, since the replay's screens are
+not the ones the recording had open. The commands of every step are replaced by the
 recorded ones through the game's own `Multiplayer_AddDataToBuffer`; clicks made during
 the replay are dropped. When the script ends, the game goes on by itself. The replay
 is recorded like any run, under the script's name.

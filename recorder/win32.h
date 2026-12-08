@@ -19,6 +19,7 @@ typedef void *HANDLE;
 #define GENERIC_WRITE 0x40000000u
 #define FILE_SHARE_READ 1u
 #define FILE_SHARE_WRITE 2u
+#define CREATE_NEW 1u
 #define CREATE_ALWAYS 2u
 #define OPEN_EXISTING 3u
 #define FILE_ATTRIBUTE_NORMAL 0x80u

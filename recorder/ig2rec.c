@@ -148,7 +148,33 @@ static void open_output(void)
         p = put_str(p, ".bin");
         *p = 0;
     }
-    g_file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    /* Never overwrite: after a crash the game restarts itself with the same
+       environment, and the crashed run's recording must survive. Taken names get
+       -2 ... -99 before the extension. */
+    g_file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+    if (g_file == INVALID_HANDLE_VALUE) {
+        char alt[280];
+        uint32_t len = str_len(path), dot = len;
+        for (uint32_t i = len; i > 0; i--) {
+            if (path[i - 1] == '.') {
+                dot = i - 1;
+                break;
+            }
+            if (path[i - 1] == '\\' || path[i - 1] == '/')
+                break;
+        }
+        for (uint32_t k = 2; k < 100 && g_file == INVALID_HANDLE_VALUE; k++) {
+            char *q = alt;
+            for (uint32_t i = 0; i < dot; i++)
+                *q++ = path[i];
+            *q++ = '-';
+            q = put_dec(q, k, k < 10 ? 1 : 2);
+            for (uint32_t i = dot; i < len; i++)
+                *q++ = path[i];
+            *q = 0;
+            g_file = CreateFileA(alt, GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+        }
+    }
 }
 
 /* ---- state capture ---- */
@@ -388,8 +414,8 @@ static void __cdecl on_net_advance_step(HookRegs *r)
     EnterCriticalSection(&g_lock);
     g_tick++;
     g_phase = PHASE_STEP;
-    replay_on_step(g_tick); /* puts the screen's values back before they are recorded */
-    write_tick();
+    write_tick();           /* the values the tick ran with, as in the original */
+    replay_on_step(g_tick); /* then the screen gets its own values back */
     if (g_snapshot_pending || (g_snapshot_every && g_tick % g_snapshot_every == 0)) {
         write_snapshot();
         g_snapshot_pending = 0;

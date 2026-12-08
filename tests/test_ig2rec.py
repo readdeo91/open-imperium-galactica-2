@@ -151,8 +151,6 @@ class RecordingTests(unittest.TestCase):
             want = "forced view %d planet %d speed %d paused %d init 0 anim %d" % (
                 st["view_mode"], st["current_planet"], st["speed"], st["paused"], st["anim"])
             self.assertIn(want, line, line)
-            # the step, which applies the commands, still sees the tick's values
-            self.assertIn("| in step " + want[len("forced "):], line)
             cmd = window[c - 1].commands[0].data.hex() if window[c - 1].commands else ""
             self.assertTrue(line.endswith("queued %d cmd %s" % (len(cmd) // 2 if cmd else 0, cmd)), line)
         # the screen gets its own values back, except a pause the simulation made itself
