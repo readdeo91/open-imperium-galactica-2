@@ -483,6 +483,51 @@ static uint32_t exe_timestamp(void)
     return *(const uint32_t *)(pe + 8);
 }
 
+/* ---- crashes ---- */
+
+/* Notes the first few access violations and breakpoints (the game's assertion
+   "Generate exception?" ends in int3) with the faulting address and the return
+   addresses found on the stack, so a crash can be traced to its callers. The
+   game's own handlers still run afterwards. */
+static long WINAPI on_exception(void *pointers)
+{
+    static uint32_t count;
+    static char text[400];
+    const uint32_t *rec = ((const uint32_t *const *)pointers)[0];
+    const uint8_t *ctx = ((const uint8_t *const *)pointers)[1];
+    uint32_t code = rec[0];
+    if ((code != 0xc0000005u && code != 0x80000003u) || count >= 8)
+        return 0; /* EXCEPTION_CONTINUE_SEARCH */
+    count++;
+    uint32_t eip = *(const uint32_t *)(ctx + 0xb8), esp = *(const uint32_t *)(ctx + 0xc4);
+    char *p = put_str(text, "exception ");
+    p = put_hex(p, code);
+    p = put_str(p, " at ");
+    p = put_hex(p, eip);
+    if (code == 0xc0000005u) {
+        p = put_str(p, rec[5] ? " writing " : " reading ");
+        p = put_hex(p, rec[6]);
+    }
+    p = put_str(p, " in tick ");
+    p = put_dec(p, g_tick, 1);
+    p = put_str(p, "; stack:");
+    const uint32_t *sp = (const uint32_t *)(uintptr_t)esp;
+    for (int i = 0, shown = 0; i < 96 && shown < 20; i++) {
+        uint32_t v = sp[i];
+        if (v >= 0x401000u && v < 0x67e000u) { /* inside ig2nt.exe's code */
+            *p++ = ' ';
+            p = put_hex(p, v);
+            shown++;
+        }
+    }
+    *p = 0;
+    EnterCriticalSection(&g_lock);
+    note(text);
+    flush_to_disk();
+    LeaveCriticalSection(&g_lock);
+    return 0;
+}
+
 static void start(void)
 {
     RecHeader h;
@@ -541,8 +586,10 @@ static void start(void)
             }
         }
     }
-    if (ok)
+    if (ok) {
         h.flags |= REC_FLAG_HOOKED;
+        AddVectoredExceptionHandler(1, on_exception);
+    }
 
     rec_write(&g_w, REC_HEADER, &h, sizeof h, 0, 0);
     if (!ok) {

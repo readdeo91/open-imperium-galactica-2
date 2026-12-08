@@ -1,6 +1,7 @@
 ; Import library for the few kernel32 functions the recorder uses (no C runtime).
 LIBRARY kernel32.dll
 EXPORTS
+  AddVectoredExceptionHandler@8
   CloseHandle@4
   CreateDirectoryA@8
   CreateFileA@28

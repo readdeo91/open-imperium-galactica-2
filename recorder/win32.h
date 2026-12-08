@@ -39,6 +39,8 @@ typedef struct {
     uint16_t year, month, day_of_week, day, hour, minute, second, milliseconds;
 } SYSTEMTIME;
 
+typedef long(WINAPI *VectoredHandler)(void *exception_pointers);
+IMPORT void *WINAPI AddVectoredExceptionHandler(uint32_t first, VectoredHandler handler);
 IMPORT int WINAPI CloseHandle(HANDLE h);
 IMPORT int WINAPI CreateDirectoryA(const char *path, void *security);
 IMPORT HANDLE WINAPI CreateFileA(const char *name, uint32_t access, uint32_t share, void *security,
