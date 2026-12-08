@@ -29,6 +29,7 @@
 #define SITE_StepDone 0x4c16c0u   /* right after the tick pass's Net_AdvanceStep returns */
 #define SITE_FatalMessage 0x523096u /* Log_Write's fatal path: call [MessageBoxA] ("...Generate exception?") */
 #define G_FatalMessageText 0xa9ac30u /* the message that box shows */
+#define IAT_GetTickCount 0x67e19cu  /* the game's import slot for GetTickCount (all 48 uses go through it) */
 
 /* Inline generator steps: each is `mov eax, 0x343fd` with the old state in EDX,
    inside a function with an EBP frame. */

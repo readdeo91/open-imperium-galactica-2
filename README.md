@@ -150,7 +150,12 @@ the replay are dropped. When the script ends, the game goes on by itself. The re
 is recorded like any run, under the script's name.
 
 `IG2_REPLAY` makes `run.sh` copy the script into `run/game/recordings/` and set the
-recorder's `IG2REPLAY` (a path relative to the game folder). Notes from the replayer
+recorder's `IG2REPLAY` (a path relative to the game folder). Replays run 4 times
+faster than real time by default (`IG2_REPLAY_SPEED=N`, 1 = real time): the
+recorder points the game's `GetTickCount` import at a clock that runs N times
+faster, so the main loop runs its 50 ms ticks N times as often. Leave the game
+window alone during a replay: clicks are dropped, and screens are switched by the
+replayer. Notes from the replayer
 (`replay: ...`) are in the recording; `ig2rec.py summary` shows them.
 
 ## Limits of this first version

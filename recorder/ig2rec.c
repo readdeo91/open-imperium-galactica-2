@@ -11,6 +11,7 @@
  *   IG2REC_RNG             0 = do not log random draws
  *   IG2REC_DISABLE         1 = forward Bink only, record nothing
  *   IG2REPLAY              replay script to play back (tools/ig2rec.py script)
+ *   IG2REPLAY_SPEED        with a replay: run the game's clock this many times faster (default 1)
  */
 #include "hook.h"
 #include "ig2.h"
@@ -528,6 +529,32 @@ static long WINAPI on_exception(void *pointers)
     return 0;
 }
 
+/* ---- fast replays ----
+   The main loop runs one simulation tick per 50 ms of GetTickCount (and screen
+   frames per 10 ms). A replay does not need real time, so the game's import slot
+   for GetTickCount can point at a clock that runs g_speed times faster: ticks then
+   come g_speed times as often, each still doing exactly what the script says. */
+static uint32_t g_speed = 1, g_clock_base;
+
+static uint32_t WINAPI fast_tick_count(void)
+{
+    return g_clock_base + (GetTickCount() - g_clock_base) * g_speed;
+}
+
+static int speed_up_clock(uint32_t speed)
+{
+    uint32_t *slot = (uint32_t *)(uintptr_t)IAT_GetTickCount, old;
+    if (*slot != (uint32_t)(uintptr_t)GetTickCount)
+        return 0; /* not (yet) the loader's GetTickCount: leave it alone */
+    if (!VirtualProtect(slot, 4, PAGE_READWRITE, &old))
+        return 0;
+    g_speed = speed;
+    g_clock_base = GetTickCount();
+    *slot = (uint32_t)(uintptr_t)fast_tick_count;
+    VirtualProtect(slot, 4, old, &old);
+    return 1;
+}
+
 static void start(void)
 {
     RecHeader h;
@@ -597,8 +624,20 @@ static void start(void)
     } else {
         char script[260];
         uint32_t n = GetEnvironmentVariableA("IG2REPLAY", script, sizeof script);
-        if (n && n < sizeof script)
-            replay_load(script, note);
+        if (n && n < sizeof script && replay_load(script, note)) {
+            int speed = env_int("IG2REPLAY_SPEED", 1);
+            if (speed > 1 && speed <= 64) {
+                char *p;
+                if (speed_up_clock((uint32_t)speed)) {
+                    p = put_str(msg, "replay: the game's clock runs ");
+                    p = put_dec(p, (uint32_t)speed, 1);
+                    *put_str(p, " times faster") = 0;
+                } else {
+                    *put_str(msg, "replay: cannot speed up the clock (GetTickCount import slot not as expected)") = 0;
+                }
+                note(msg);
+            }
+        }
     }
     flush_to_disk();
 }
