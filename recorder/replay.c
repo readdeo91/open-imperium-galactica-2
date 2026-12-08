@@ -230,7 +230,7 @@ void replay_on_tick_start(uint32_t tick)
 
 void replay_on_step(uint32_t tick)
 {
-    restore_gates();
+    /* The gates stay forced: the step applies the commands, which read them too. */
     if (!replay_running())
         return;
     g_ticks_done = tick - g_start_tick;
@@ -238,6 +238,11 @@ void replay_on_step(uint32_t tick)
         g_finished = 1;
         note2("finished after ", g_head->n_ticks, " ticks; the game goes on by itself");
     }
+}
+
+void replay_on_step_done(void)
+{
+    restore_gates();
 }
 
 void replay_on_send_data(uint32_t tick)

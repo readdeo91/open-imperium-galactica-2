@@ -328,6 +328,13 @@ static void __cdecl on_frame_start(HookRegs *r)
     replay_on_frame_start();
 }
 
+static void __cdecl on_step_done(HookRegs *r)
+{
+    (void)r;
+    g_phase = PHASE_OTHER; /* the step and its commands are done */
+    replay_on_step_done();
+}
+
 static void __cdecl on_tick_start(HookRegs *r)
 {
     (void)r;
@@ -409,6 +416,7 @@ static const HookSpec g_hooks[] = {
     {"Multiplayer_SendData", FN_Multiplayer_SendData, 5, {0xa0, 0x82, 0xc5, 0x99, 0x00}, on_send_data},
     {"tick start", SITE_TickStart, 6, {0x8b, 0x15, 0x54, 0xc5, 0x99, 0x00}, on_tick_start},
     {"frame start", SITE_FrameStart, 6, {0x01, 0x3d, 0x58, 0xc5, 0x99, 0x00}, on_frame_start},
+    {"step done", SITE_StepDone, 5, {0xa0, 0x34, 0x8c, 0xa0, 0x00}, on_step_done},
 #define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
     {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
     {"Planet_ResolveRevolt step 2", SITE_ResolveRevolt_S8a, 5, LCG_STEP, on_revolt_s8a},

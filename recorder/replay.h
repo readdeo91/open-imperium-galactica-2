@@ -7,7 +7,8 @@
  *     the same save slot, whose file must have the recorded size and hash);
  *   - at the start of every simulation tick gives the tick the recorded pause flag,
  *     speed, screen, colony planet and start-up/animation flags, and puts the screen's
- *     own values back after the tick unless the simulation changed them;
+ *     own values back once the tick's Net_AdvanceStep (which applies the commands) has
+ *     returned, unless the simulation changed them;
  *   - replaces the commands of every step with the recorded ones (commands from the
  *     player's own clicks are dropped while the script lasts).
  * The run is recorded as usual, so `ig2rec.py diff` can compare it with the original.
@@ -59,6 +60,7 @@ void replay_on_game_start(uint32_t kind, uint32_t arg, uint32_t save_size, uint3
 void replay_on_frame_start(void);
 void replay_on_tick_start(uint32_t tick);
 void replay_on_step(uint32_t tick); /* Net_AdvanceStep entry, after the tick count went up */
+void replay_on_step_done(void);     /* the tick pass's Net_AdvanceStep has returned */
 void replay_on_send_data(uint32_t tick);
 
 #endif

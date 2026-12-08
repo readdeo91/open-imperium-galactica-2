@@ -5,7 +5,8 @@
  *
  *   test_replay SCRIPT KIND SLOT SAVE_SIZE SAVE_HASH
  *
- * Per tick prints:  tick C: forced view V planet P speed S paused A init I anim N | after ... | queued LEN cmd HEX
+ * Per tick prints:  tick C: forced view V planet P speed S paused A init I anim N | in step ... | after ... |
+ *                   queued LEN cmd HEX
  * "forced" is what the simulation saw, "after" what the screens see afterwards.
  */
 #include "ig2.h"
@@ -114,8 +115,11 @@ int main(int argc, char **argv)
         I16(G_Multiplayer_DataLength) = 5; /* commands the screens queued */
         added_len = 0;
         replay_on_send_data(tick);
+        int16_t queued = I16(G_Multiplayer_DataLength);
+        p = show(p + sprintf(p, " | in step "));
+        replay_on_step_done();
         p = show(p + sprintf(p, " | after "));
-        p += sprintf(p, " | queued %d cmd ", I16(G_Multiplayer_DataLength));
+        p += sprintf(p, " | queued %d cmd ", queued);
         for (uint32_t i = 0; i < added_len; i++)
             p += sprintf(p, "%02x", added[i]);
         printf("%s\n", line);

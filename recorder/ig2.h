@@ -26,6 +26,7 @@
 /* Places inside MainGameLoop_Update (single instructions, both join points) */
 #define SITE_TickStart 0x4c1441u  /* every 50 ms simulation tick, before it reads its gates */
 #define SITE_FrameStart 0x4c1281u /* every 10 ms screen frame */
+#define SITE_StepDone 0x4c16c0u   /* right after the tick pass's Net_AdvanceStep returns */
 
 /* Inline generator steps: each is `mov eax, 0x343fd` with the old state in EDX,
    inside a function with an EBP frame. */
