@@ -11,7 +11,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import ig2rec  # noqa: E402
 
-HOOK_RE = re.compile(r'\{"(\w+)", (FN_\w+), (\d+),\s*\{([^}]*)\}')
+HOOK_RE = re.compile(r'\{"([^"]+)", ((?:FN|SITE)_\w+), (\d+),\s*(\{[^}]*\}|LCG_STEP)')
+LCG_STEP = "0xb8, 0xfd, 0x43, 0x03, 0x00"
 
 
 def read_defines(path):
@@ -27,8 +28,9 @@ class HookBytesTests(unittest.TestCase):
         exe = ig2rec.Exe(os.environ["IG2_EXE"])
         defines = read_defines(os.path.join(ROOT, "recorder", "ig2.h"))
         hooks = HOOK_RE.findall(open(os.path.join(ROOT, "recorder", "ig2rec.c")).read())
-        self.assertEqual(len(hooks), 7)
+        self.assertEqual(len(hooks), 13)
         for name, fn, length, expect in hooks:
+            expect = LCG_STEP if expect == "LCG_STEP" else expect.strip("{}")
             want = bytes(int(b, 16) for b in expect.split(","))
             self.assertEqual(len(want), int(length), name)
             va = defines[fn]

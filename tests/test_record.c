@@ -2,7 +2,7 @@
  * reader is tested against the real C writer and struct layouts.
  *
  *   test_record --sizes          print sizeof() of every record struct
- *   test_record OUT VARIANT      VARIANT: base, rng, cmd, page, ticks, truncated
+ *   test_record OUT VARIANT      VARIANT: base, rng, cmd, page, ticks, truncated, chain
  */
 #include "record.h"
 
@@ -16,6 +16,14 @@
 static FILE *out;
 static uint8_t data[PAGES * PAGE];
 static uint32_t page_hash[PAGES];
+static int chain_mode;
+static uint32_t chain_state[REC_RNG_STREAMS];
+
+static uint32_t lcg(uint32_t s)
+{
+    uint32_t x = s * 0x343fdu + 0x269ec3u;
+    return x >> 11 | x << 21;
+}
 
 static void sink(void *ctx, const void *p, uint32_t n)
 {
@@ -35,10 +43,10 @@ static void tick(RecWriter *w, uint32_t t, int first, int snapshot)
     h.view_mode = 2;
     h.speed = 1;
     h.game_day = 3;
-    h.total_months = (int32_t)t;
+    h.sim_ticks = (int32_t)t;
     h.game_active = 1;
     for (int i = 0; i < REC_RNG_STREAMS; i++)
-        h.rng[i] = 0x1000u * (uint32_t)i + t;
+        h.rng[i] = chain_mode ? chain_state[i] : 0x1000u * (uint32_t)i + t;
     for (uint32_t p = 0; p < PAGES; p++) {
         uint32_t hash = rec_hash_words((const uint32_t *)(data + p * PAGE), PAGE / 4);
         if (first || hash != page_hash[p]) {
@@ -61,6 +69,14 @@ static void rng(RecWriter *w, uint8_t stream, uint32_t caller, int32_t line)
 {
     RecRng e = {RNG_GET_RANDOM, stream, 0, 0, 99, 0x12345678u, caller, 0x6e0000u, line};
     rec_write(w, REC_RNG, &e, sizeof e, 0, 0);
+}
+
+/* A draw on stream 2 that starts from state, as the hooks record it. */
+static void chain_draw(RecWriter *w, uint32_t state)
+{
+    RecRng e = {RNG_GET_RANDOM, 2, 0, 0, 9, state, 0x4d0000u, 0, 1};
+    rec_write(w, REC_RNG, &e, sizeof e, 0, 0);
+    chain_state[2] = lcg(state);
 }
 
 static void commands(RecWriter *w, int32_t step, uint8_t arg)
@@ -108,6 +124,25 @@ int main(int argc, char **argv)
     rec_write(&w, REC_SEED, &seed, sizeof seed, 0, 0);
     RecGameStart start = {START_SINGLE, 0x4caf60u, 0};
     rec_write(&w, REC_GAME_START, &start, sizeof start, 0, 0);
+
+    if (strcmp(v, "chain") == 0) {
+        uint32_t s0 = 0x1234;
+        chain_mode = 1;
+        for (int i = 0; i < REC_RNG_STREAMS; i++)
+            chain_state[i] = 0x1000u * (uint32_t)i;
+        chain_draw(&w, s0);              /* first */
+        chain_draw(&w, lcg(s0));         /* chained */
+        uint32_t saved = chain_state[2]; /* like UpdateColonyVisuals: save, zero, draw, restore */
+        chain_draw(&w, 0);               /* reset */
+        chain_draw(&w, lcg(0));          /* chained */
+        chain_draw(&w, saved);           /* restored */
+        chain_draw(&w, 0xdeadbeefu);     /* unexplained */
+        tick(&w, 1, 1, 0);
+        tick(&w, 2, 0, 0);
+        rec_flush(&w);
+        fclose(out);
+        return 0;
+    }
 
     uint32_t ticks = strcmp(v, "ticks") == 0 ? 6 : 5;
     for (uint32_t t = 1; t <= ticks; t++) {

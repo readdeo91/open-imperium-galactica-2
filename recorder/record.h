@@ -27,7 +27,12 @@ enum {
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
-enum { RNG_GET_RANDOM = 1, RNG_RANDOM_RANGE = 2 };
+/* RNG_INLINE: a copy of the generator step compiled into another function
+   (Planet_ResolveRevolt, Planet_TryInfectWithVirus). RNG_WEIGHTED_PICK: the step
+   inside Random_WeightedPick (lo = weight, hi = running total). For both, caller is
+   the return address of the function that contains the step and file_ptr is the
+   address of the step itself. */
+enum { RNG_GET_RANDOM = 1, RNG_RANDOM_RANGE = 2, RNG_INLINE = 3, RNG_WEIGHTED_PICK = 4 };
 enum { START_SINGLE = 1, START_MULTI = 2 };
 
 #define REC_RNG_STREAMS 21 /* g_RandomTable[0..20] */
@@ -72,7 +77,7 @@ typedef struct {
     int32_t hi;
     uint32_t state_before; /* g_RandomTable[stream] before the draw */
     uint32_t caller;       /* return address */
-    uint32_t file_ptr;     /* GetRandom: address of the __FILE__ string, else 0 */
+    uint32_t file_ptr;     /* GetRandom: address of the __FILE__ string; inline kinds: address of the step */
     int32_t line;          /* GetRandom: __LINE__, else 0 */
 } RecRng;
 
@@ -83,7 +88,7 @@ typedef struct {
     int32_t view_mode;
     int32_t speed;
     int32_t game_day;
-    int32_t total_months;
+    int32_t sim_ticks; /* g_GameTotalMonths: +1 every simulated tick (named as months in ig2source) */
     uint8_t paused;
     uint8_t network;
     uint8_t space_battle;

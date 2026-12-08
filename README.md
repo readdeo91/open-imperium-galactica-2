@@ -63,22 +63,40 @@ Recorder settings (environment variables, passed through Wine):
 
 The game imports `binkw32.dll` from its own folder. The recorder takes that name,
 forwards all 68 Bink exports to the real DLL (renamed `binkw32_real.dll`), and in
-`DllMain`, before the game's first instruction, puts entry hooks on seven functions.
+`DllMain`, before the game's first instruction, puts hooks on seven functions and on
+the six places where the generator step is compiled inline into other functions.
 It first checks the exe's PE timestamp (0x3F563B54) and the exact bytes at every hook;
 if anything differs it installs no hooks and writes a note into the recording. The
 hooks only read; each saves and restores all registers and flags.
 
 | Hook | Address | Records |
 |---|---|---|
-| `Net_AdvanceStep` | 0x4e7f40 | a **tick**: the end of every 50 ms simulation tick (single player: every tick, also while paused; network: every step and every wait). Step, clock, day, view mode, speed, pause and battle flags, the 21 random streams, and a hash of every 4 KB page of `.data` (only changed pages are written) |
+| `Net_AdvanceStep` | 0x4e7f40 | a **tick**: the end of every 50 ms simulation tick (single player: every tick, also while paused; network: every step and every wait). Step, clock, day, simulated-tick count, view mode, speed, pause and battle flags, the 21 random streams, and a hash of every 4 KB page of `.data` (only changed pages are written) |
 | `GetRandom` | 0x525170 | every draw: stream, range, state before, caller, `__FILE__`/`__LINE__` |
 | `Random_Range` | 0x525110 | every draw: stream, range, state before, caller |
+| inline steps (`mov eax, 0x343fd`) | 0x521988, 0x521a9d, 0x521bd3 (`Planet_ResolveRevolt`), 0x52477d, 0x524889 (`Planet_TryInfectWithVirus`), 0x5253aa (`Random_WeightedPick`) | every draw made outside `GetRandom`/`Random_Range`: stream, state before, the containing function's caller; for `Random_WeightedPick` also the weight and running total |
 | `InitRandomTable` | 0x5250d0 | the seed |
 | `Multiplayer_ProcessGameData` | 0x4e6c30 | every machine's commands for a step (single player too: every action is a command) |
 | `SingleStartGame`, `MultiStartGame` | 0x4e8d30, 0x4e8af0 | game starts (and a `.data` snapshot after the next tick) |
 
 `.data` (0x694000–0xC27380, 5.8 MB) holds the game's globals. The file format is in
 `recorder/record.h`; `tools/ig2rec.py` reads it.
+
+## Checking a recording
+
+```bash
+tools/ig2rec.py check REC --names ../ig2source/names/names.csv --exe run/game/ig2nt.exe
+```
+
+follows every random stream: each draw must start where the previous one left it,
+and each tick's stored stream values where the last draw left them. A break is
+counted as a *reset* (stream set to 0), a *restore* (back to an earlier state) or
+*unexplained*. Resets and restores are normal: `UpdateColonyVisuals` saves stream 12,
+zeroes it, draws for the lake animation and puts it back, and the diplomacy code
+peeks at stream 9 the same way, so cosmetic draws never move the simulation.
+Unexplained breaks mean a draw the recorder does not see. The game's whole generator
+is `GetRandom`, `Random_Range` and the six inline copies hooked above (plus the C
+runtime's `rand`, used only by `InitRandomTable`).
 
 ## Comparing recordings
 
@@ -102,4 +120,6 @@ pair of snapshots and lists the differing bytes by global name.
   seeded from the clock, and player input is not replayed. A **replayer** (feed a
   recording's seed and commands back into the original) is the next step; it also
   lets computer-only games be recorded unattended.
-- Not yet run under Wine on this machine (Wine was not installed when it was written).
+- The first real recording (16 minutes, 18,975 ticks, 54 MB) was made before the
+  inline-step hooks existed: 110 of its 825,000 stream changes are unexplained, all on
+  streams those hooks cover.

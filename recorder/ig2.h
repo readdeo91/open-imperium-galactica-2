@@ -20,6 +20,16 @@
 #define FN_SingleStartGame 0x4e8d30u
 #define FN_MultiStartGame 0x4e8af0u
 
+/* Inline generator steps: each is `mov eax, 0x343fd` with the old state in EDX,
+   inside a function with an EBP frame. */
+#define SITE_ResolveRevolt_S1 0x521988u   /* stream 1 */
+#define SITE_ResolveRevolt_S8a 0x521a9du  /* stream 8 */
+#define SITE_ResolveRevolt_S8b 0x521bd3u  /* stream 8 */
+#define SITE_TryInfectVirus_S8a 0x52477du /* stream 8 */
+#define SITE_TryInfectVirus_S8b 0x524889u /* stream 8 */
+#define SITE_WeightedPick 0x5253aau       /* stream in ESI */
+#define G_PseudoRandom_State2 0x98fd54u   /* Random_WeightedPick's running total */
+
 /* Globals read at every tick */
 #define G_RandomTable 0x993eacu /* u32[21] */
 #define G_Net_Step 0xa08970u

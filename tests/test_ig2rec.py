@@ -26,7 +26,7 @@ class RecordingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.files = {}
-        for variant in ("base", "rng", "cmd", "page", "ticks", "truncated"):
+        for variant in ("base", "rng", "cmd", "page", "ticks", "truncated", "chain"):
             path = os.path.join(cls.tmp.name, variant + ".bin")
             subprocess.run([WRITER, path, variant], check=True)
             cls.files[variant] = path
@@ -98,6 +98,27 @@ class RecordingTests(unittest.TestCase):
         code, out = run("diff", "--wait-snapshot", self.files["base"], self.files["page"])
         self.assertEqual(code, 1)
         self.assertIn("0x11008 0x11008: 00 -> aa", out)
+
+    def test_lcg_step(self):
+        # GetRandom: x * 0x343fd + 0x269ec3, rotated right by 11
+        x = (0x1234 * 0x343FD + 0x269EC3) & 0xFFFFFFFF
+        self.assertEqual(ig2rec.lcg_step(0x1234), ((x >> 11) | (x << 21)) & 0xFFFFFFFF)
+
+    def test_check_classifies_breaks(self):
+        rec = ig2rec.load(self.files["chain"])
+        counts, bad = ig2rec.check_rng(rec)
+        self.assertEqual(counts["draw first"], 1)
+        self.assertEqual(counts["draw chained"], 2)
+        self.assertEqual(counts["draw reset"], 1)
+        self.assertEqual(counts["draw restored"], 1)
+        self.assertEqual(counts["draw unexplained"], 1)
+        self.assertEqual(counts["tick chained"], 22)
+        self.assertEqual(counts["tick first"], 20)
+        self.assertEqual(counts["tick unexplained"], 0)
+        self.assertEqual([(t, s, found) for t, s, _, found, _ in bad], [(1, 2, 0xdeadbeef)])
+        code, out = run("check", self.files["chain"])
+        self.assertEqual(code, 1)
+        self.assertIn("tick 1 stream 2:", out)
 
     def test_diff_different_lengths(self):
         code, out = run("diff", self.files["base"], self.files["ticks"])

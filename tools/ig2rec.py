@@ -2,6 +2,7 @@
 """Read, print and compare ig2rec recordings (see recorder/record.h).
 
     ig2rec.py summary REC
+    ig2rec.py check REC [--names names.csv] [--exe ig2nt.exe]
     ig2rec.py dump REC [--from N] [--to N] [--rng] [--commands] [--exe ig2nt.exe]
     ig2rec.py diff A B [--names names.csv] [--exe ig2nt.exe] [--start K]
 
@@ -24,6 +25,8 @@ MAGIC = b"IG2REC01"
 VERSION = 1
 FLAG_RNG, FLAG_HOOKED = 1, 2
 RNG_STREAMS = 21
+RNG_GET_RANDOM, RNG_RANDOM_RANGE, RNG_INLINE, RNG_WEIGHTED_PICK = 1, 2, 3, 4
+RNG_KIND_NAMES = {1: "GetRandom", 2: "Random_Range", 3: "inline step", 4: "Random_WeightedPick"}
 
 RECORD = struct.Struct("<HHI")
 HEADER = struct.Struct("<8s8I")
@@ -42,7 +45,7 @@ STRUCT_SIZES = {
     "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size,
 }
 
-TICK_FIELDS = ("net_step", "game_clock", "view_mode", "speed", "game_day", "total_months",
+TICK_FIELDS = ("net_step", "game_clock", "view_mode", "speed", "game_day", "sim_ticks",
                "paused", "network", "space_battle", "ground_battle", "init_complete", "anim",
                "game_active", "session_open")
 
@@ -289,23 +292,36 @@ def fmt_commands(c):
 
 
 def fmt_rng(r, exe=None, names=None):
-    kind = "GetRandom" if r.kind == 1 else "Random_Range"
+    kind = RNG_KIND_NAMES.get(r.kind, "kind %d" % r.kind)
     where = "caller 0x%08x" % r.caller
     if names:
         fn = names.function_at(r.caller)
         if fn:
             where += " (%s)" % fn
-    if r.file_ptr:
-        src = exe.cstr(r.file_ptr) if exe else None
-        where += " %s:%d" % (src if src else "file@0x%08x" % r.file_ptr, r.line)
-    return "%s(stream %d, %d..%d) state 0x%08x, %s" % (kind, r.stream, r.lo, r.hi, r.state_before, where)
+    if r.kind in (RNG_INLINE, RNG_WEIGHTED_PICK):
+        site = names.function_at(r.file_ptr) if names else None
+        where += ", step at 0x%08x%s" % (r.file_ptr, " (%s)" % site if site else "")
+        args = "stream %d, weight %d, total %d" % (r.stream, r.lo, r.hi) if r.kind == RNG_WEIGHTED_PICK \
+            else "stream %d" % r.stream
+    else:
+        if r.file_ptr:
+            src = exe.cstr(r.file_ptr) if exe else None
+            where += " %s:%d" % (src if src else "file@0x%08x" % r.file_ptr, r.line)
+        args = "stream %d, %d..%d" % (r.stream, r.lo, r.hi)
+    return "%s(%s) state 0x%08x, %s" % (kind, args, r.state_before, where)
+
+
+def lcg_step(state):
+    """One step of the game's generator (GetRandom): x * 0x343fd + 0x269ec3, rotated right by 11."""
+    x = (state * 0x343FD + 0x269EC3) & 0xFFFFFFFF
+    return ((x >> 11) | (x << 21)) & 0xFFFFFFFF
 
 
 def fmt_tick(t):
     v = t.values
     flags = [k for k in ("paused", "network", "space_battle", "ground_battle", "anim") if v[k]]
-    return ("tick %d: step %d clock %d day %d months %d view %d speed %d%s, %d pages changed, hash %08x"
-            % (t.tick, v["net_step"], v["game_clock"], v["game_day"], v["total_months"], v["view_mode"],
+    return ("tick %d: step %d clock %d day %d sim tick %d view %d speed %d%s, %d pages changed, hash %08x"
+            % (t.tick, v["net_step"], v["game_clock"], v["game_day"], v["sim_ticks"], v["view_mode"],
                v["speed"], " [" + " ".join(flags) + "]" if flags else "", len(t.changed), t.data_hash))
 
 
@@ -336,6 +352,67 @@ def cmd_summary(args):
              sum(1 for t in ticks for c in t.commands if c.data),
              sum(1 for t in ticks if t.snapshot)))
     return 0
+
+
+def check_rng(rec):
+    """Follows every random stream through the recording. Each draw should start from
+    the state the previous draw left. A break is one of:
+      reset      the stream was set to 0 (UpdateColonyVisuals does this to stream 12)
+      restored   the stream went back to a state it had before (UpdateColonyVisuals and
+                 a diplomacy function save a stream, draw from it, and put it back)
+      unexplained  anything else: a step the recorder does not hook, or a bad recording
+    The same is checked for the stream values stored at every tick.
+    Returns (Counter of outcomes, list of unexplained (tick, stream, expected, found, draw or None))."""
+    from collections import Counter, defaultdict
+    expect, seen = {}, defaultdict(set)
+    counts, bad = Counter(), []
+
+    def follow(tick, stream, found, draw, what):
+        if stream not in expect:
+            counts[what + " first"] += 1
+        elif expect[stream] == found:
+            counts[what + " chained"] += 1
+        elif found == 0:
+            counts[what + " reset"] += 1
+        elif found in seen[stream]:
+            counts[what + " restored"] += 1
+        else:
+            counts[what + " unexplained"] += 1
+            bad.append((tick, stream, expect[stream], found, draw))
+        seen[stream].add(found)
+
+    for t in rec.ticks:
+        for r in t.rng_calls:
+            follow(t.tick, r.stream, r.state_before, r, "draw")
+            expect[r.stream] = lcg_step(r.state_before)
+            seen[r.stream].add(expect[r.stream])
+        for stream, value in enumerate(t.rng_streams):
+            follow(t.tick, stream, value, None, "tick")
+            expect[stream] = value
+    return counts, bad
+
+
+def cmd_check(args):
+    rec = load(args.rec)
+    names = Names(args.names) if args.names else None
+    exe = Exe(args.exe) if args.exe else None
+    if not rec.header.flags & FLAG_RNG:
+        print("random draws were not logged in this recording")
+        return 2
+    counts, bad = check_rng(rec)
+    for what in ("draw", "tick"):
+        print("%s: %s" % (what, ", ".join("%d %s" % (counts[what + " " + k], k)
+                                          for k in ("chained", "first", "reset", "restored", "unexplained"))))
+    for tick, stream, expected, found, draw in bad[:args.limit]:
+        line = "  tick %d stream %d: expected 0x%08x, found 0x%08x" % (tick, stream, expected, found)
+        if draw:
+            line += " at " + fmt_rng(draw, exe, names)
+        else:
+            line += " in the tick's stream values"
+        print(line)
+    if len(bad) > args.limit:
+        print("  ... %d more" % (len(bad) - args.limit))
+    return 1 if bad else 0
 
 
 def cmd_dump(args):
@@ -508,6 +585,13 @@ def main(argv=None):
     p = sub.add_parser("summary", help="what a recording contains")
     p.add_argument("rec")
     p.set_defaults(fn=cmd_summary)
+
+    p = sub.add_parser("check", help="follow the random streams and report unexplained changes")
+    p.add_argument("rec")
+    p.add_argument("--limit", type=int, default=20, help="unexplained changes to list")
+    p.add_argument("--exe", help="ig2nt.exe, to show GetRandom's source file names")
+    p.add_argument("--names", help="ig2source names/names.csv, to name call sites")
+    p.set_defaults(fn=cmd_check)
 
     p = sub.add_parser("dump", help="print ticks, and optionally draws and commands")
     p.add_argument("rec")

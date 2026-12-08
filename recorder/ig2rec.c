@@ -165,7 +165,7 @@ static void write_tick(void)
     h.view_mode = I32(G_CurrentViewMode);
     h.speed = I32(G_Game_SimulationSpeedMultiplier);
     h.game_day = I32(G_Game_CurrentDay);
-    h.total_months = I32(G_GameTotalMonths);
+    h.sim_ticks = I32(G_GameTotalMonths);
     h.paused = U8(G_Game_Paused);
     h.network = U8(G_IsNetworkGame);
     h.space_battle = I32(G_Net_SpaceBattleActive) != 0;
@@ -227,6 +227,30 @@ static void __cdecl on_random_range(HookRegs *r)
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_RNG, &e, sizeof e, 0, 0);
     LeaveCriticalSection(&g_lock);
+}
+
+/* At an inline step: EDX = old state, EBP = frame of the containing function. */
+static void inline_step(HookRegs *r, uint8_t kind, uint32_t stream, uint32_t site, int32_t lo, int32_t hi)
+{
+    if (!g_log_rng)
+        return;
+    RecRng e = {kind, (uint8_t)stream, 0, lo, hi, r->edx, *(const uint32_t *)(uintptr_t)(r->ebp + 4), site, 0};
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_RNG, &e, sizeof e, 0, 0);
+    LeaveCriticalSection(&g_lock);
+}
+
+static void __cdecl on_revolt_s1(HookRegs *r) { inline_step(r, RNG_INLINE, 1, SITE_ResolveRevolt_S1, 0, 0); }
+static void __cdecl on_revolt_s8a(HookRegs *r) { inline_step(r, RNG_INLINE, 8, SITE_ResolveRevolt_S8a, 0, 0); }
+static void __cdecl on_revolt_s8b(HookRegs *r) { inline_step(r, RNG_INLINE, 8, SITE_ResolveRevolt_S8b, 0, 0); }
+static void __cdecl on_virus_s8a(HookRegs *r) { inline_step(r, RNG_INLINE, 8, SITE_TryInfectVirus_S8a, 0, 0); }
+static void __cdecl on_virus_s8b(HookRegs *r) { inline_step(r, RNG_INLINE, 8, SITE_TryInfectVirus_S8b, 0, 0); }
+
+static void __cdecl on_weighted_pick(HookRegs *r)
+{
+    /* Random_WeightedPick(stream, weight): weight at [EBP+0xc], stream in ESI */
+    inline_step(r, RNG_WEIGHTED_PICK, r->esi, SITE_WeightedPick, *(const int32_t *)(uintptr_t)(r->ebp + 0xc),
+                I32(G_PseudoRandom_State2));
 }
 
 static void __cdecl on_init_random_table(HookRegs *r)
@@ -305,6 +329,14 @@ static const HookSpec g_hooks[] = {
      {0x53, 0x55, 0x56, 0x57, 0x8b, 0x7c, 0x24, 0x14}, on_process_game_data},
     {"SingleStartGame", FN_SingleStartGame, 7, {0x6a, 0xff, 0x68, 0x15, 0x53, 0x67, 0x00}, on_single_start},
     {"MultiStartGame", FN_MultiStartGame, 5, {0x53, 0x8a, 0x5c, 0x24, 0x08}, on_multi_start},
+#define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
+    {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
+    {"Planet_ResolveRevolt step 2", SITE_ResolveRevolt_S8a, 5, LCG_STEP, on_revolt_s8a},
+    {"Planet_ResolveRevolt step 3", SITE_ResolveRevolt_S8b, 5, LCG_STEP, on_revolt_s8b},
+    {"Planet_TryInfectWithVirus step 1", SITE_TryInfectVirus_S8a, 5, LCG_STEP, on_virus_s8a},
+    {"Planet_TryInfectWithVirus step 2", SITE_TryInfectVirus_S8b, 5, LCG_STEP, on_virus_s8b},
+    {"Random_WeightedPick step", SITE_WeightedPick, 5, LCG_STEP, on_weighted_pick},
+#undef LCG_STEP
 };
 #define HOOK_COUNT (sizeof g_hooks / sizeof g_hooks[0])
 
@@ -322,7 +354,7 @@ static uint32_t exe_timestamp(void)
 static void start(void)
 {
     RecHeader h;
-    char msg[160];
+    char msg[200];
     int ok = 1;
     uint32_t timestamp = exe_timestamp();
 
