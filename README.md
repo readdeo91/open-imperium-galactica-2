@@ -123,3 +123,9 @@ pair of snapshots and lists the differing bytes by global name.
 - The first real recording (16 minutes, 18,975 ticks, 54 MB) was made before the
   inline-step hooks existed: 110 of its 825,000 stream changes are unexplained, all on
   streams those hooks cover.
+- The second (1 h 44 min of play, 124,801 ticks, 263 MB) has **0 unexplained** stream
+  changes in 800,207 draws and 2.6 million tick values. `Random_WeightedPick` fired
+  12,860 times (streams 14, 10, 4, 1); no revolt or virus happened, so the five inline
+  steps in `Planet_ResolveRevolt` and `Planet_TryInfectWithVirus` have not fired in a
+  real game yet (their bytes are checked against the exe).
+- About 2.5 MB per minute of play, most of it random draws.
