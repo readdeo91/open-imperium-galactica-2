@@ -159,9 +159,20 @@ recorder's `IG2REPLAY` (a path relative to the game folder). Notes from the repl
   streams and commands still catch most divergences early.
 - `.data` also holds UI and timing values that change with real time, so two runs of
   the original differ there even when the simulation matches. Masking them is next.
-- The replayer handles single-player games only, and runs in real time. Screen code
-  runs every frame alongside the ticks; if it turns out to move the simulation (the
-  draw phases will show it), the replay will drift and the diff will say where.
+- The replayer handles single-player games only, and runs in real time.
+- **The replay's screens do not follow the recording yet**, and the game mixes screen
+  updates into simulation code behind the same view checks (130 places test for the
+  colony view alone). Example: `Building_FinishConstruction` updates the colony
+  scene's 3D objects when the planet is the one on screen; forcing "colony view,
+  planet 37" into a tick while the replay's screen is the starmap made it read a
+  null scene (`SetObjectFlags`, 0x404bc4) when a building finished there. So far
+  the first replay of a 19.5-minute recording matched the original exactly
+  (commands, every simulation draw, tick values, streams) for all 3,573 ticks up to
+  that crash. Next: the replayer requests the recorded screens through the game's
+  own `g_RequestedViewMode` / `g_Starmap_TargetPlanetID` switch, so the scenes exist.
+- Screen-frame draws in that recording were all on stream 12 (colony animation,
+  saved and restored) and 4 diplomacy peeks at stream 9 (restored): screen code did
+  not move the simulation's random streams.
 - The first real recording (16 minutes, 18,975 ticks, 54 MB) was made before the
   inline-step hooks existed: 110 of its 825,000 stream changes are unexplained, all on
   streams those hooks cover.
