@@ -1,0 +1,109 @@
+"""Tests tools/ig2rec.py against recordings written by the C writer (build/test_record)."""
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import ig2rec  # noqa: E402
+
+WRITER = os.path.join(ROOT, "build", "test_record")
+
+
+def run(*args):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = ig2rec.main(list(args))
+    return code, buf.getvalue()
+
+
+class RecordingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.files = {}
+        for variant in ("base", "rng", "cmd", "page", "ticks", "truncated"):
+            path = os.path.join(cls.tmp.name, variant + ".bin")
+            subprocess.run([WRITER, path, variant], check=True)
+            cls.files[variant] = path
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_struct_sizes_match_c(self):
+        out = subprocess.run([WRITER, "--sizes"], check=True, capture_output=True, text=True).stdout
+        sizes = {name: int(n) for name, n in (line.split() for line in out.splitlines())}
+        self.assertEqual(sizes, ig2rec.STRUCT_SIZES)
+
+    def test_load(self):
+        rec = ig2rec.load(self.files["base"])
+        self.assertEqual(rec.header.exe_timestamp, 0x3F563B54)
+        self.assertEqual(rec.seeds, [(0, 777, 0x4c1800)])
+        self.assertEqual(rec.game_starts, [(0, 1, 0x4caf60, 0)])
+        self.assertEqual([t.tick for t in rec.ticks], [1, 2, 3, 4, 5])
+        t1, t2 = rec.ticks[0], rec.ticks[1]
+        self.assertEqual(len(t1.changed), 3)  # first tick lists every page
+        self.assertEqual([p for p, _ in t2.changed], [0])
+        self.assertEqual(t2.values["net_step"], 12)
+        self.assertEqual(t2.rng_streams[2], 0x2002)
+        self.assertEqual(len(t2.rng_calls), 2)
+        self.assertEqual(t2.rng_calls[1].caller, 0x4d0010)
+        self.assertEqual(t2.rng_calls[1].line, 200)
+        self.assertEqual(len(t2.commands), 1)
+        self.assertEqual(ig2rec.decode_commands(t2.commands[0].data), [(0x27, 1, [b"\x08\x00"])])
+        self.assertTrue(t1.snapshot and rec.ticks[3].snapshot and not t2.snapshot)
+        start, data = ig2rec.read_snapshot(rec, t1)
+        self.assertEqual((start, len(data)), (0x10000, 3 * 4096))
+
+    def test_truncated_recording_stops_at_the_cut(self):
+        rec = ig2rec.load(self.files["truncated"])
+        self.assertEqual(len(rec.ticks), 4)
+
+    def test_summary(self):
+        code, out = run("summary", self.files["base"])
+        self.assertEqual(code, 0)
+        self.assertIn("hooks installed", out)
+        self.assertIn("5 ticks", out)
+        self.assertIn("10 random draws, 1 command blocks (1 with commands), 2 snapshots", out)
+
+    def test_diff_identical(self):
+        code, out = run("diff", self.files["base"], self.files["base"])
+        self.assertEqual(code, 0)
+        self.assertIn("no difference in 5 ticks", out)
+
+    def test_diff_random_draw(self):
+        code, out = run("diff", self.files["base"], self.files["rng"])
+        self.assertEqual(code, 1)
+        self.assertIn("first difference: random draw 1 before tick 3", out)
+        self.assertIn("caller 0x004d9999", out)
+
+    def test_diff_commands(self):
+        code, out = run("diff", self.files["base"], self.files["cmd"])
+        self.assertEqual(code, 1)
+        self.assertIn("first difference: commands before tick 2", out)
+        self.assertIn("cmd 0x27 empire 1 0900", out)
+
+    def test_diff_data_pages(self):
+        code, out = run("diff", self.files["base"], self.files["page"])
+        self.assertEqual(code, 1)
+        self.assertIn("first difference: game data at tick 4", out)
+        self.assertIn("page 1 (0x11000-0x11fff)", out)
+
+    def test_diff_data_bytes_from_snapshot(self):
+        code, out = run("diff", "--wait-snapshot", self.files["base"], self.files["page"])
+        self.assertEqual(code, 1)
+        self.assertIn("0x11008 0x11008: 00 -> aa", out)
+
+    def test_diff_different_lengths(self):
+        code, out = run("diff", self.files["base"], self.files["ticks"])
+        self.assertEqual(code, 0)
+        self.assertIn("no difference in the 5 ticks both have (A has 5, B has 6)", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

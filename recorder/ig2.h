@@ -1,0 +1,44 @@
+/* Addresses in ig2nt.exe (Imperium Galactica 2, PE timestamp 0x3F563B54,
+ * image base 0x400000, no relocations). Names follow the ig2source project
+ * (names/names.csv); see its docs/network-and-saves.md for the lockstep model. */
+#ifndef IG2REC_IG2_H
+#define IG2REC_IG2_H
+
+#define IG2_IMAGE_BASE 0x400000u
+#define IG2_TIMESTAMP 0x3F563B54u
+
+/* .data: VirtualAddress 0x294000, VirtualSize 0x593380 */
+#define IG2_DATA_START 0x694000u
+#define IG2_DATA_END 0xC27380u
+
+/* Functions that are hooked */
+#define FN_GetRandom 0x525170u                   /* (stream, lo, hi, __FILE__, __LINE__) */
+#define FN_Random_Range 0x525110u                /* (stream, lo, hi), no log line */
+#define FN_InitRandomTable 0x5250d0u             /* (seed): srand + fill g_RandomTable */
+#define FN_Net_AdvanceStep 0x4e7f40u             /* end of every simulation tick */
+#define FN_Multiplayer_ProcessGameData 0x4e6c30u /* thiscall (full-data obj; record*) */
+#define FN_SingleStartGame 0x4e8d30u
+#define FN_MultiStartGame 0x4e8af0u
+
+/* Globals read at every tick */
+#define G_RandomTable 0x993eacu /* u32[21] */
+#define G_Net_Step 0xa08970u
+#define G_Game_Clock 0x993a14u
+#define G_CurrentViewMode 0x99c008u
+#define G_Game_SimulationSpeedMultiplier 0x98ffc4u
+#define G_Game_CurrentDay 0x993f08u
+#define G_GameTotalMonths 0x993f0cu
+#define G_Game_Paused 0x990cf9u                /* byte */
+#define G_IsNetworkGame 0x99c582u              /* byte */
+#define G_Net_SpaceBattleActive 0x99ec48u      /* int */
+#define G_Net_GroundBattleActive 0x99ec70u     /* int */
+#define G_Game_InitializationComplete 0x9903b4u /* byte */
+#define G_UI_AnimInProgress 0x96e40cu          /* byte */
+#define G_Multiplayer_GameActiveFlag 0x99c581u /* byte */
+#define G_Net_SessionOpen 0x99c583u            /* byte */
+
+#define I32(addr) (*(volatile int32_t *)(uintptr_t)(addr))
+#define U32(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
+#define U8(addr) (*(volatile uint8_t *)(uintptr_t)(addr))
+
+#endif

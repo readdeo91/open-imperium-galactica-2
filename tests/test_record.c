@@ -1,0 +1,133 @@
+/* Writes small synthetic recordings with recorder/record.c, so the Python
+ * reader is tested against the real C writer and struct layouts.
+ *
+ *   test_record --sizes          print sizeof() of every record struct
+ *   test_record OUT VARIANT      VARIANT: base, rng, cmd, page, ticks, truncated
+ */
+#include "record.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define DATA_START 0x10000u
+#define PAGES 3u
+#define PAGE 4096u
+
+static FILE *out;
+static uint8_t data[PAGES * PAGE];
+static uint32_t page_hash[PAGES];
+
+static void sink(void *ctx, const void *p, uint32_t n)
+{
+    (void)ctx;
+    fwrite(p, 1, n, out);
+}
+
+static void tick(RecWriter *w, uint32_t t, int first, int snapshot)
+{
+    RecTickHead h;
+    RecPage changed[PAGES];
+    uint32_t n = 0;
+    memset(&h, 0, sizeof h);
+    h.tick = t;
+    h.net_step = 10 + (int32_t)t;
+    h.game_clock = 1000 + (int32_t)t;
+    h.view_mode = 2;
+    h.speed = 1;
+    h.game_day = 3;
+    h.total_months = (int32_t)t;
+    h.game_active = 1;
+    for (int i = 0; i < REC_RNG_STREAMS; i++)
+        h.rng[i] = 0x1000u * (uint32_t)i + t;
+    for (uint32_t p = 0; p < PAGES; p++) {
+        uint32_t hash = rec_hash_words((const uint32_t *)(data + p * PAGE), PAGE / 4);
+        if (first || hash != page_hash[p]) {
+            page_hash[p] = hash;
+            changed[n].page = p;
+            changed[n].hash = hash;
+            n++;
+        }
+    }
+    h.data_hash = rec_hash_words(page_hash, PAGES);
+    h.n_changed = n;
+    rec_write(w, REC_TICK, &h, sizeof h, changed, n * (uint32_t)sizeof(RecPage));
+    if (snapshot) {
+        RecSnapshotHead s = {t, DATA_START, sizeof data};
+        rec_write(w, REC_SNAPSHOT, &s, sizeof s, data, sizeof data);
+    }
+}
+
+static void rng(RecWriter *w, uint8_t stream, uint32_t caller, int32_t line)
+{
+    RecRng e = {RNG_GET_RANDOM, stream, 0, 0, 99, 0x12345678u, caller, 0x6e0000u, line};
+    rec_write(w, REC_RNG, &e, sizeof e, 0, 0);
+}
+
+static void commands(RecWriter *w, int32_t step, uint8_t arg)
+{
+    /* cmd 0x27 empire 1 with one 2-byte argument, then the 0 terminator */
+    uint8_t buf[] = {0x27, 0, 1, 0, 2, 0, arg, 0, 0, 0};
+    RecCommandsHead h = {step, step, 1, sizeof buf, step};
+    rec_write(w, REC_COMMANDS, &h, sizeof h, buf, sizeof buf);
+}
+
+int main(int argc, char **argv)
+{
+    static uint8_t buf[256]; /* small, so records also go through the direct path */
+    RecWriter w;
+    const char *v;
+
+    if (argc == 2 && strcmp(argv[1], "--sizes") == 0) {
+        printf("RecHeader %zu\nRecSeed %zu\nRecGameStart %zu\nRecCommandsHead %zu\nRecRng %zu\n"
+               "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\n",
+               sizeof(RecHeader), sizeof(RecSeed), sizeof(RecGameStart), sizeof(RecCommandsHead),
+               sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead));
+        return 0;
+    }
+    if (argc != 3)
+        return 2;
+    v = argv[2];
+    out = fopen(argv[1], "wb");
+    if (!out)
+        return 1;
+    rec_init(&w, sink, 0, buf, sizeof buf);
+
+    RecHeader h;
+    memcpy(h.magic, REC_MAGIC, 8);
+    h.version = REC_VERSION;
+    h.data_start = DATA_START;
+    h.data_end = DATA_START + sizeof data;
+    h.page_size = PAGE;
+    h.exe_timestamp = 0x3F563B54u;
+    h.start_ms = 5;
+    h.snapshot_every = 4;
+    h.flags = REC_FLAG_RNG | REC_FLAG_HOOKED;
+    rec_write(&w, REC_HEADER, &h, sizeof h, 0, 0);
+
+    RecSeed seed = {777, 0x4c1800u};
+    rec_write(&w, REC_SEED, &seed, sizeof seed, 0, 0);
+    RecGameStart start = {START_SINGLE, 0x4caf60u, 0};
+    rec_write(&w, REC_GAME_START, &start, sizeof start, 0, 0);
+
+    uint32_t ticks = strcmp(v, "ticks") == 0 ? 6 : 5;
+    for (uint32_t t = 1; t <= ticks; t++) {
+        if (t == 2)
+            commands(&w, 12, strcmp(v, "cmd") == 0 ? 9 : 8);
+        rng(&w, 1, 0x4d0000u, 100);
+        rng(&w, 3, (t == 3 && strcmp(v, "rng") == 0) ? 0x4d9999u : 0x4d0010u, 200);
+        if (t == 2)
+            data[100] = 1; /* page 0 changes in both */
+        if (t == 4 && strcmp(v, "page") == 0)
+            data[PAGE + 8] = 0xaa; /* page 1 differs from tick 4 on */
+        tick(&w, t, t == 1, t == 1 || t % 4 == 0);
+        if (t == 4 && strcmp(v, "truncated") == 0) {
+            rec_flush(&w);
+            fwrite("\x06\x00\x00\x00\xff\x00\x00\x00\x01\x02", 1, 10, out); /* a cut-off tick */
+            fclose(out);
+            return 0;
+        }
+    }
+    rec_flush(&w);
+    fclose(out);
+    return 0;
+}

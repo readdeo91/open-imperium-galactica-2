@@ -1,0 +1,130 @@
+/* Recording file format, shared by the recorder DLL and the native tests.
+ *
+ * A recording is a sequence of records, little-endian, no padding:
+ *
+ *     u16 type   u16 flags (0)   u32 payload length   payload
+ *
+ * tools/ig2rec.py reads the same layout; keep the two in step and bump
+ * REC_VERSION when a payload changes.
+ */
+#ifndef IG2REC_RECORD_H
+#define IG2REC_RECORD_H
+
+#include <stdint.h>
+
+#define REC_MAGIC "IG2REC01"
+#define REC_VERSION 1
+
+enum {
+    REC_HEADER = 1,     /* RecHeader, always first */
+    REC_SEED = 2,       /* RecSeed: InitRandomTable(seed) was called */
+    REC_GAME_START = 3, /* RecGameStart: SingleStartGame / MultiStartGame was called */
+    REC_COMMANDS = 4,   /* RecCommandsHead + len bytes: one machine's commands for one step */
+    REC_RNG = 5,        /* RecRng: one random draw, before it changes the stream */
+    REC_TICK = 6,       /* RecTickHead + n_changed RecPage: state when Net_AdvanceStep is entered */
+    REC_SNAPSHOT = 7,   /* RecSnapshotHead + len bytes: raw copy of the .data section */
+    REC_NOTE = 8        /* text: a message from the recorder (errors, hook problems) */
+};
+
+enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
+enum { RNG_GET_RANDOM = 1, RNG_RANDOM_RANGE = 2 };
+enum { START_SINGLE = 1, START_MULTI = 2 };
+
+#define REC_RNG_STREAMS 21 /* g_RandomTable[0..20] */
+
+#pragma pack(push, 1)
+typedef struct {
+    char magic[8];
+    uint32_t version;
+    uint32_t data_start; /* first byte of the hashed range (.data) */
+    uint32_t data_end;   /* one past the last byte */
+    uint32_t page_size;
+    uint32_t exe_timestamp; /* PE TimeDateStamp of the running exe */
+    uint32_t start_ms;      /* GetTickCount at start-up */
+    uint32_t snapshot_every; /* ticks between snapshots, 0 = only at game start */
+    uint32_t flags;          /* REC_FLAG_* */
+} RecHeader;
+
+typedef struct {
+    uint32_t seed;
+    uint32_t caller; /* return address */
+} RecSeed;
+
+typedef struct {
+    uint32_t kind; /* START_* */
+    uint32_t caller;
+    uint32_t arg; /* first stack argument */
+} RecGameStart;
+
+typedef struct {
+    int32_t obj_step; /* step of the full-data object (ECX + 0) */
+    int32_t rec_step; /* step stored in the data record (+0) */
+    int16_t sender;   /* empire that sent the commands */
+    uint16_t len;     /* bytes of command data that follow */
+    int32_t net_step; /* g_Net_Step when the data was applied */
+} RecCommandsHead;
+
+typedef struct {
+    uint8_t kind; /* RNG_* */
+    uint8_t stream;
+    uint16_t pad;
+    int32_t lo;
+    int32_t hi;
+    uint32_t state_before; /* g_RandomTable[stream] before the draw */
+    uint32_t caller;       /* return address */
+    uint32_t file_ptr;     /* GetRandom: address of the __FILE__ string, else 0 */
+    int32_t line;          /* GetRandom: __LINE__, else 0 */
+} RecRng;
+
+typedef struct {
+    uint32_t tick; /* recorder's own count of Net_AdvanceStep calls */
+    int32_t net_step;
+    int32_t game_clock;
+    int32_t view_mode;
+    int32_t speed;
+    int32_t game_day;
+    int32_t total_months;
+    uint8_t paused;
+    uint8_t network;
+    uint8_t space_battle;
+    uint8_t ground_battle;
+    uint8_t init_complete;
+    uint8_t anim;
+    uint8_t game_active;
+    uint8_t session_open;
+    uint32_t rng[REC_RNG_STREAMS];
+    uint32_t data_hash; /* hash of all page hashes */
+    uint32_t n_changed; /* RecPage entries that follow */
+} RecTickHead;
+
+typedef struct {
+    uint32_t page; /* page index from data_start */
+    uint32_t hash;
+} RecPage;
+
+typedef struct {
+    uint32_t tick;
+    uint32_t start;
+    uint32_t len;
+} RecSnapshotHead;
+#pragma pack(pop)
+
+typedef void (*RecSinkFn)(void *ctx, const void *data, uint32_t len);
+
+typedef struct {
+    RecSinkFn sink;
+    void *ctx;
+    uint8_t *buf;
+    uint32_t len;
+    uint32_t cap;
+} RecWriter;
+
+void rec_init(RecWriter *w, RecSinkFn sink, void *ctx, uint8_t *buf, uint32_t cap);
+/* Writes one record whose payload is a followed by b (either may be empty). */
+void rec_write(RecWriter *w, uint16_t type, const void *a, uint32_t alen, const void *b, uint32_t blen);
+void rec_flush(RecWriter *w);
+
+/* FNV-1a over 32-bit words; used for page hashes and for the hash of all pages. */
+uint32_t rec_hash_words(const uint32_t *p, uint32_t nwords);
+
+#endif

@@ -1,0 +1,57 @@
+/* The few Win32 declarations the recorder needs. The build has no Windows SDK
+ * and no C runtime; the import library comes from kernel32.def. */
+#ifndef IG2REC_WIN32_H
+#define IG2REC_WIN32_H
+
+#include <stdint.h>
+
+#define WINAPI __stdcall
+#ifdef _WIN32
+#define IMPORT __declspec(dllimport)
+#else /* native hook tests (32-bit Linux) supply their own versions */
+#define IMPORT
+#endif
+
+typedef void *HANDLE;
+#define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
+
+#define GENERIC_WRITE 0x40000000u
+#define FILE_SHARE_READ 1u
+#define CREATE_ALWAYS 2u
+#define FILE_ATTRIBUTE_NORMAL 0x80u
+#define MEM_COMMIT 0x1000u
+#define MEM_RESERVE 0x2000u
+#define PAGE_EXECUTE_READWRITE 0x40u
+
+#define DLL_PROCESS_DETACH 0
+#define DLL_PROCESS_ATTACH 1
+
+typedef struct {
+    uint32_t debug_info, lock_count, recursion_count, owning_thread, lock_semaphore, spin_count;
+} CRITICAL_SECTION;
+
+typedef struct {
+    uint16_t year, month, day_of_week, day, hour, minute, second, milliseconds;
+} SYSTEMTIME;
+
+IMPORT int WINAPI CloseHandle(HANDLE h);
+IMPORT int WINAPI CreateDirectoryA(const char *path, void *security);
+IMPORT HANDLE WINAPI CreateFileA(const char *name, uint32_t access, uint32_t share, void *security,
+                                 uint32_t disposition, uint32_t flags, HANDLE templ);
+IMPORT void WINAPI DeleteCriticalSection(CRITICAL_SECTION *cs);
+IMPORT int WINAPI DisableThreadLibraryCalls(HANDLE module);
+IMPORT void WINAPI EnterCriticalSection(CRITICAL_SECTION *cs);
+IMPORT int WINAPI FlushFileBuffers(HANDLE h);
+IMPORT int WINAPI FlushInstructionCache(HANDLE process, const void *addr, uint32_t size);
+IMPORT HANDLE WINAPI GetCurrentProcess(void);
+IMPORT uint32_t WINAPI GetEnvironmentVariableA(const char *name, char *buf, uint32_t size);
+IMPORT void WINAPI GetLocalTime(SYSTEMTIME *t);
+IMPORT HANDLE WINAPI GetModuleHandleA(const char *name);
+IMPORT uint32_t WINAPI GetTickCount(void);
+IMPORT void WINAPI InitializeCriticalSection(CRITICAL_SECTION *cs);
+IMPORT void WINAPI LeaveCriticalSection(CRITICAL_SECTION *cs);
+IMPORT void *WINAPI VirtualAlloc(void *addr, uint32_t size, uint32_t type, uint32_t protect);
+IMPORT int WINAPI VirtualProtect(void *addr, uint32_t size, uint32_t protect, uint32_t *old);
+IMPORT int WINAPI WriteFile(HANDLE h, const void *buf, uint32_t n, uint32_t *written, void *overlapped);
+
+#endif

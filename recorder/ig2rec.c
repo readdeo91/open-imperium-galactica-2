@@ -1,0 +1,407 @@
+/* ig2rec: records what the original Imperium Galactica 2 does, tick by tick.
+ *
+ * Built as a stand-in binkw32.dll: every Bink export is forwarded to the real
+ * DLL (renamed binkw32_real.dll in the working game folder), and DllMain hooks
+ * the game before its first instruction runs. The hooks only read memory.
+ *
+ * Environment (Wine passes the Unix environment through):
+ *   IG2REC_OUT             output file (default recordings\ig2rec-<date>-<time>.bin)
+ *   IG2REC_SNAPSHOT_EVERY  ticks between raw .data snapshots (default 6000, 0 = only at game start)
+ *   IG2REC_RNG             0 = do not log random draws
+ *   IG2REC_DISABLE         1 = forward Bink only, record nothing
+ */
+#include "hook.h"
+#include "ig2.h"
+#include "record.h"
+#include "win32.h"
+
+#define PAGE_SIZE 4096u
+#define DATA_LEN (IG2_DATA_END - IG2_DATA_START)
+#define PAGE_COUNT ((DATA_LEN + PAGE_SIZE - 1) / PAGE_SIZE)
+#define FLUSH_EVERY_TICKS 200u
+
+static CRITICAL_SECTION g_lock;
+static HANDLE g_file = INVALID_HANDLE_VALUE;
+static RecWriter g_w;
+static uint8_t g_buf[1u << 20];
+static uint32_t g_page_hash[PAGE_COUNT];
+static RecPage g_changed[PAGE_COUNT];
+static uint32_t g_tick;
+static uint32_t g_snapshot_every = 6000;
+static int g_snapshot_pending = 1;
+static int g_log_rng = 1;
+static int g_first_tick = 1;
+
+/* ---- small helpers (no C runtime) ---- */
+
+void *memset(void *dst, int c, uint32_t n)
+{
+    uint8_t *d = (uint8_t *)dst;
+    while (n--)
+        *d++ = (uint8_t)c;
+    return dst;
+}
+
+void *memcpy(void *dst, const void *src, uint32_t n)
+{
+    uint8_t *d = (uint8_t *)dst;
+    const uint8_t *s = (const uint8_t *)src;
+    while (n--)
+        *d++ = *s++;
+    return dst;
+}
+
+static uint32_t str_len(const char *s)
+{
+    uint32_t n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
+static char *put_str(char *p, const char *s)
+{
+    while (*s)
+        *p++ = *s++;
+    return p;
+}
+
+static char *put_dec(char *p, uint32_t v, int width)
+{
+    char tmp[10];
+    int n = 0;
+    do {
+        tmp[n++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v);
+    while (n < width)
+        tmp[n++] = '0';
+    while (n)
+        *p++ = tmp[--n];
+    return p;
+}
+
+static char *put_hex(char *p, uint32_t v)
+{
+    for (int i = 7; i >= 0; i--)
+        *p++ = "0123456789abcdef"[(v >> (i * 4)) & 15];
+    return p;
+}
+
+static int env_int(const char *name, int fallback)
+{
+    char buf[16];
+    uint32_t n = GetEnvironmentVariableA(name, buf, sizeof buf);
+    if (n == 0 || n >= sizeof buf)
+        return fallback;
+    int v = 0;
+    for (uint32_t i = 0; i < n && buf[i] >= '0' && buf[i] <= '9'; i++)
+        v = v * 10 + (buf[i] - '0');
+    return v;
+}
+
+/* ---- output ---- */
+
+static void file_sink(void *ctx, const void *data, uint32_t len)
+{
+    uint32_t written;
+    (void)ctx;
+    if (g_file != INVALID_HANDLE_VALUE)
+        WriteFile(g_file, data, len, &written, 0);
+}
+
+static void flush_to_disk(void)
+{
+    rec_flush(&g_w);
+    if (g_file != INVALID_HANDLE_VALUE)
+        FlushFileBuffers(g_file);
+}
+
+static void note(const char *text)
+{
+    rec_write(&g_w, REC_NOTE, text, str_len(text), 0, 0);
+}
+
+static void open_output(void)
+{
+    char path[260];
+    uint32_t n = GetEnvironmentVariableA("IG2REC_OUT", path, sizeof path);
+    if (n == 0 || n >= sizeof path) {
+        SYSTEMTIME t;
+        char *p = path;
+        GetLocalTime(&t);
+        CreateDirectoryA("recordings", 0);
+        p = put_str(p, "recordings\\ig2rec-");
+        p = put_dec(p, t.year, 4);
+        p = put_dec(p, t.month, 2);
+        p = put_dec(p, t.day, 2);
+        *p++ = '-';
+        p = put_dec(p, t.hour, 2);
+        p = put_dec(p, t.minute, 2);
+        p = put_dec(p, t.second, 2);
+        p = put_str(p, ".bin");
+        *p = 0;
+    }
+    g_file = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+}
+
+/* ---- state capture ---- */
+
+static void write_snapshot(void)
+{
+    RecSnapshotHead h = {g_tick, IG2_DATA_START, DATA_LEN};
+    rec_write(&g_w, REC_SNAPSHOT, &h, sizeof h, (const void *)(uintptr_t)IG2_DATA_START, DATA_LEN);
+}
+
+static void write_tick(void)
+{
+    RecTickHead h;
+    const uint32_t *data = (const uint32_t *)(uintptr_t)IG2_DATA_START;
+    uint32_t n = 0;
+
+    h.tick = g_tick;
+    h.net_step = I32(G_Net_Step);
+    h.game_clock = I32(G_Game_Clock);
+    h.view_mode = I32(G_CurrentViewMode);
+    h.speed = I32(G_Game_SimulationSpeedMultiplier);
+    h.game_day = I32(G_Game_CurrentDay);
+    h.total_months = I32(G_GameTotalMonths);
+    h.paused = U8(G_Game_Paused);
+    h.network = U8(G_IsNetworkGame);
+    h.space_battle = I32(G_Net_SpaceBattleActive) != 0;
+    h.ground_battle = I32(G_Net_GroundBattleActive) != 0;
+    h.init_complete = U8(G_Game_InitializationComplete);
+    h.anim = U8(G_UI_AnimInProgress);
+    h.game_active = U8(G_Multiplayer_GameActiveFlag);
+    h.session_open = U8(G_Net_SessionOpen);
+    for (int i = 0; i < REC_RNG_STREAMS; i++)
+        h.rng[i] = U32(G_RandomTable + 4u * i);
+
+    for (uint32_t page = 0; page < PAGE_COUNT; page++) {
+        uint32_t words = PAGE_SIZE / 4;
+        if (page == PAGE_COUNT - 1 && (DATA_LEN % PAGE_SIZE) != 0)
+            words = (DATA_LEN % PAGE_SIZE) / 4;
+        uint32_t hash = rec_hash_words(data + page * (PAGE_SIZE / 4), words);
+        if (g_first_tick || hash != g_page_hash[page]) {
+            g_page_hash[page] = hash;
+            g_changed[n].page = page;
+            g_changed[n].hash = hash;
+            n++;
+        }
+    }
+    g_first_tick = 0;
+    h.data_hash = rec_hash_words(g_page_hash, PAGE_COUNT);
+    h.n_changed = n;
+    rec_write(&g_w, REC_TICK, &h, sizeof h, g_changed, n * (uint32_t)sizeof(RecPage));
+}
+
+/* ---- hook callbacks (run on the game's thread, before the hooked function) ---- */
+
+static uint32_t rng_state(int32_t stream)
+{
+    uint32_t addr = G_RandomTable + 4u * (uint32_t)stream;
+    if (addr < IG2_DATA_START || addr + 4 > IG2_DATA_END)
+        return 0;
+    return U32(addr);
+}
+
+static void __cdecl on_get_random(HookRegs *r)
+{
+    uint32_t *s = hook_stack(r);
+    if (!g_log_rng)
+        return;
+    RecRng e = {RNG_GET_RANDOM, (uint8_t)s[1], 0, (int32_t)s[2], (int32_t)s[3],
+                rng_state((int32_t)s[1]), s[0], s[4], (int32_t)s[5]};
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_RNG, &e, sizeof e, 0, 0);
+    LeaveCriticalSection(&g_lock);
+}
+
+static void __cdecl on_random_range(HookRegs *r)
+{
+    uint32_t *s = hook_stack(r);
+    if (!g_log_rng)
+        return;
+    RecRng e = {RNG_RANDOM_RANGE, (uint8_t)s[1], 0, (int32_t)s[2], (int32_t)s[3],
+                rng_state((int32_t)s[1]), s[0], 0, 0};
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_RNG, &e, sizeof e, 0, 0);
+    LeaveCriticalSection(&g_lock);
+}
+
+static void __cdecl on_init_random_table(HookRegs *r)
+{
+    uint32_t *s = hook_stack(r);
+    RecSeed e = {s[1], s[0]};
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_SEED, &e, sizeof e, 0, 0);
+    LeaveCriticalSection(&g_lock);
+}
+
+static void game_start(HookRegs *r, uint32_t kind)
+{
+    uint32_t *s = hook_stack(r);
+    RecGameStart e = {kind, s[0], s[1]};
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_GAME_START, &e, sizeof e, 0, 0);
+    g_snapshot_pending = 1;
+    flush_to_disk();
+    LeaveCriticalSection(&g_lock);
+}
+
+static void __cdecl on_single_start(HookRegs *r) { game_start(r, START_SINGLE); }
+static void __cdecl on_multi_start(HookRegs *r) { game_start(r, START_MULTI); }
+
+static void __cdecl on_process_game_data(HookRegs *r)
+{
+    /* thiscall: ECX = full-data object (step at +0); stack arg = data record
+       {+0 step, +4 short length, +6 short sender, +8 data pointer}. */
+    uint32_t *s = hook_stack(r);
+    const uint8_t *rec = (const uint8_t *)(uintptr_t)s[1];
+    RecCommandsHead h;
+    int16_t len;
+    const void *data;
+
+    if (!rec)
+        return;
+    len = *(const int16_t *)(rec + 4);
+    data = *(const void *const *)(rec + 8);
+    if (len < 0 || !data)
+        len = 0;
+    h.obj_step = r->ecx ? *(const int32_t *)(uintptr_t)r->ecx : 0;
+    h.rec_step = *(const int32_t *)rec;
+    h.sender = *(const int16_t *)(rec + 6);
+    h.len = (uint16_t)len;
+    h.net_step = I32(G_Net_Step);
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_COMMANDS, &h, sizeof h, data, (uint32_t)len);
+    LeaveCriticalSection(&g_lock);
+}
+
+static void __cdecl on_net_advance_step(HookRegs *r)
+{
+    (void)r;
+    EnterCriticalSection(&g_lock);
+    g_tick++;
+    write_tick();
+    if (g_snapshot_pending || (g_snapshot_every && g_tick % g_snapshot_every == 0)) {
+        write_snapshot();
+        g_snapshot_pending = 0;
+        flush_to_disk();
+    } else if (g_tick % FLUSH_EVERY_TICKS == 0) {
+        flush_to_disk();
+    }
+    LeaveCriticalSection(&g_lock);
+}
+
+/* ---- installation ---- */
+
+static const HookSpec g_hooks[] = {
+    {"GetRandom", FN_GetRandom, 9, {0x55, 0x8b, 0xec, 0x81, 0xec, 0xc8, 0x00, 0x00, 0x00}, on_get_random},
+    {"Random_Range", FN_Random_Range, 6, {0x55, 0x8b, 0xec, 0x8b, 0x4d, 0x08}, on_random_range},
+    {"InitRandomTable", FN_InitRandomTable, 5, {0x8b, 0x44, 0x24, 0x04, 0x56}, on_init_random_table},
+    {"Net_AdvanceStep", FN_Net_AdvanceStep, 6, {0x64, 0xa1, 0x00, 0x00, 0x00, 0x00}, on_net_advance_step},
+    {"Multiplayer_ProcessGameData", FN_Multiplayer_ProcessGameData, 8,
+     {0x53, 0x55, 0x56, 0x57, 0x8b, 0x7c, 0x24, 0x14}, on_process_game_data},
+    {"SingleStartGame", FN_SingleStartGame, 7, {0x6a, 0xff, 0x68, 0x15, 0x53, 0x67, 0x00}, on_single_start},
+    {"MultiStartGame", FN_MultiStartGame, 5, {0x53, 0x8a, 0x5c, 0x24, 0x08}, on_multi_start},
+};
+#define HOOK_COUNT (sizeof g_hooks / sizeof g_hooks[0])
+
+static uint32_t exe_timestamp(void)
+{
+    const uint8_t *base = (const uint8_t *)GetModuleHandleA(0);
+    if ((uint32_t)(uintptr_t)base != IG2_IMAGE_BASE || base[0] != 'M' || base[1] != 'Z')
+        return 0;
+    const uint8_t *pe = base + *(const uint32_t *)(base + 0x3c);
+    if (pe[0] != 'P' || pe[1] != 'E')
+        return 0;
+    return *(const uint32_t *)(pe + 8);
+}
+
+static void start(void)
+{
+    RecHeader h;
+    char msg[160];
+    int ok = 1;
+    uint32_t timestamp = exe_timestamp();
+
+    g_snapshot_every = (uint32_t)env_int("IG2REC_SNAPSHOT_EVERY", (int)g_snapshot_every);
+    g_log_rng = env_int("IG2REC_RNG", 1) != 0;
+
+    open_output();
+    rec_init(&g_w, file_sink, 0, g_buf, sizeof g_buf);
+
+    memcpy(h.magic, REC_MAGIC, 8);
+    h.version = REC_VERSION;
+    h.data_start = IG2_DATA_START;
+    h.data_end = IG2_DATA_END;
+    h.page_size = PAGE_SIZE;
+    h.exe_timestamp = timestamp;
+    h.start_ms = GetTickCount();
+    h.snapshot_every = g_snapshot_every;
+    h.flags = g_log_rng ? REC_FLAG_RNG : 0;
+
+    if (timestamp != IG2_TIMESTAMP) {
+        char *p = put_str(msg, "not the expected ig2nt.exe (PE timestamp ");
+        p = put_hex(p, timestamp);
+        *put_str(p, "): no hooks installed") = 0;
+        ok = 0;
+    } else {
+        for (uint32_t i = 0; i < HOOK_COUNT; i++) {
+            if (!hook_matches(&g_hooks[i])) {
+                char *p = put_str(msg, "unexpected code at ");
+                p = put_str(p, g_hooks[i].name);
+                p = put_str(p, " 0x");
+                p = put_hex(p, g_hooks[i].addr);
+                *put_str(p, ": no hooks installed") = 0;
+                ok = 0;
+                break;
+            }
+        }
+    }
+
+    if (ok) {
+        uint8_t *stubs = (uint8_t *)VirtualAlloc(0, HOOK_STUB_SIZE * HOOK_COUNT, MEM_COMMIT | MEM_RESERVE,
+                                                 PAGE_EXECUTE_READWRITE);
+        if (!stubs) {
+            *put_str(msg, "VirtualAlloc failed: no hooks installed") = 0;
+            ok = 0;
+        } else {
+            for (uint32_t i = 0; i < HOOK_COUNT && ok; i++) {
+                if (!hook_install(&g_hooks[i], stubs + i * HOOK_STUB_SIZE)) {
+                    char *p = put_str(msg, "failed to patch ");
+                    *put_str(p, g_hooks[i].name) = 0;
+                    ok = 0; /* earlier hooks stay: they are complete and harmless */
+                }
+            }
+        }
+    }
+    if (ok)
+        h.flags |= REC_FLAG_HOOKED;
+
+    rec_write(&g_w, REC_HEADER, &h, sizeof h, 0, 0);
+    if (!ok)
+        note(msg);
+    flush_to_disk();
+}
+
+int WINAPI DllMainCRTStartup(HANDLE module, uint32_t reason, void *reserved)
+{
+    (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(module);
+        InitializeCriticalSection(&g_lock);
+        if (env_int("IG2REC_DISABLE", 0) == 0)
+            start();
+    } else if (reason == DLL_PROCESS_DETACH) {
+        if (g_file != INVALID_HANDLE_VALUE) {
+            EnterCriticalSection(&g_lock);
+            flush_to_disk();
+            CloseHandle(g_file);
+            g_file = INVALID_HANDLE_VALUE;
+            LeaveCriticalSection(&g_lock);
+        }
+    }
+    return 1;
+}
