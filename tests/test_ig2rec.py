@@ -216,8 +216,9 @@ class RecordingTests(unittest.TestCase):
             # and the pass after it runs one frame only, as a real-time game would
             run = "1 frames 0 ticks" if c == 5 else "2 frames 1 ticks"
             self.assertTrue(line.startswith("tick %d: %s| pass runs %s | forced" % (c, keys, run)), line)
-            if " | switch to " in line:  # the mouse due after 1 frame stops the switch's frames there
-                self.assertIn(" | switching: | pass runs %d frames 0 ticks" % (1 if c == 4 else 3), line)
+            if " | switch to " in line:  # the mouse due after 1 frame stops the switch's frames there;
+                # tick 6 was recorded during a screen animation, so it runs during the switch
+                self.assertIn(" | switching: | pass runs %d frames %d ticks" % (1 if c == 4 else 3, c == 5), line)
             cmd = window[c - 1].commands[0].data.hex() if window[c - 1].commands else ""
             self.assertTrue(line.split(" | switch to")[0].endswith("queued %d cmd %s" % (len(cmd) // 2 if cmd else 0, cmd)),
                             line)

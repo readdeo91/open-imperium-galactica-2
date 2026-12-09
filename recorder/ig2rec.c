@@ -188,6 +188,14 @@ static void note(const char *text)
     rec_write(&g_w, REC_NOTE, text, str_len(text), 0, 0);
 }
 
+/* Replayer notes reach the disk at once: a replay that stalls is killed from
+   outside, and its last note says why. */
+static void note_now(const char *text)
+{
+    note(text);
+    flush_to_disk();
+}
+
 static void open_output(void)
 {
     char path[260];
@@ -977,7 +985,7 @@ static void start(void)
     } else {
         char script[260];
         uint32_t n = GetEnvironmentVariableA("IG2REPLAY", script, sizeof script);
-        if (n && n < sizeof script && replay_load(script, note)) {
+        if (n && n < sizeof script && replay_load(script, note_now)) {
             int speed = env_int("IG2REPLAY_SPEED", 1);
             /* The replay's clock is installed at any speed: it also paces screen
                frames and ticks as recorded (replay_on_main_loop_clock). */

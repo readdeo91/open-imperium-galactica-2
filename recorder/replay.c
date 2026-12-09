@@ -293,10 +293,9 @@ static void restore_gates(void)
     g_forced = 0;
 }
 
-/* Screen code reads the pause flag and speed too: ground troops land
-   (GrWar_UpdateGroupArrival, from ColonyView_Tick) only in unpaused frames, drawing
-   on stream 0. The replay's screens get no keys, so in the frame where the player's
-   key or click changed them before the next tick, they get the recorded values. */
+/* Screen code reads the pause flag and speed too. The replay's screens get no keys,
+   so in the frame where the player's key (or a click the replay does not hand over)
+   changed them before the next tick, they get the recorded values (ui_frame). */
 void replay_on_frame_start(uint32_t frames_done, uint32_t tick)
 {
     restore_gates(); /* a tick that never reached Net_AdvanceStep */
@@ -378,7 +377,11 @@ void replay_on_step(uint32_t tick)
 
 int replay_switching(void)
 {
-    return replay_running() && (I32(G_RequestedViewMode) > 0 || U8(G_ViewSwitchPending));
+    /* A requested switch starts only once no screen animation runs; until then the
+       game goes on ticking (screen 6 animates for 26 ticks before the game's own
+       switch to a colony at slot 2's tick 71,596, and waiting for it hung). */
+    return replay_running() &&
+           ((I32(G_RequestedViewMode) > 0 && !U8(G_UI_AnimInProgress)) || U8(G_ViewSwitchPending));
 }
 
 /* Screen frames per tick are part of what a replay must repeat: screen code runs
@@ -406,7 +409,8 @@ static const RplInput *entry_inputs(const RplTick *e)
 /* Recorded input messages of the entry being worked towards: g_in_next is the first not yet
    handed over; g_in_ready while the current pass waits for the message loop. */
 static uint32_t g_in_call, g_in_next;
-static int g_in_ready, g_in_taken;
+static int g_in_ready;
+static uint32_t g_in_taken; /* pass_frames of a message just taken, 0 if none */
 
 static const RplInput *pending_input(uint32_t call)
 {
@@ -435,15 +439,47 @@ int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t 
     if (remove) {
         g_in_next++;
         g_in_ready = 0; /* the next pass's clock read decides about the next one */
-        g_in_taken = 1;
+        g_in_taken = in->pass_frames ? in->pass_frames : 1;
     }
     return 1;
+}
+
+/* Passes since the last tick started: a replay whose ticks stop says what the
+   screens were doing. */
+static uint32_t g_passes_without_tick, g_stall_tick;
+
+static void note_stall(uint32_t tick)
+{
+    char m[200], *p = put_str(m, "replay: no tick for 20000 passes after recorder tick ");
+    p = put_dec(p, tick);
+    p = put_str(p, ": view ");
+    p = put_dec(p, (uint32_t)I32(G_CurrentViewMode));
+    p = put_str(p, " planet ");
+    p = put_dec(p, (uint32_t)I32(G_CurrentPlanetID));
+    p = put_str(p, " requested ");
+    p = put_dec(p, (uint32_t)I32(G_RequestedViewMode));
+    p = put_str(p, " target ");
+    p = put_dec(p, (uint32_t)I32(G_Starmap_TargetPlanetID));
+    p = put_str(p, " switch pending ");
+    p = put_dec(p, U8(G_ViewSwitchPending));
+    p = put_str(p, " animating ");
+    p = put_dec(p, U8(G_UI_AnimInProgress));
+    p = put_str(p, " paused ");
+    p = put_dec(p, U8(G_Game_Paused));
+    *p = 0;
+    g_note(m);
 }
 
 void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick)
 {
     if (!replay_running())
         return;
+    if (tick != g_stall_tick) {
+        g_stall_tick = tick;
+        g_passes_without_tick = 0;
+    } else if (++g_passes_without_tick == 20000) {
+        note_stall(tick);
+    }
     const RplTick *e = current_entry(tick + 1 - g_start_tick);
     if (!e)
         return;
@@ -451,21 +487,23 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
     uint32_t owed = want > frames_done ? want - frames_done : 0;
     uint32_t run = owed > MAX_FRAMES_PER_PASS ? MAX_FRAMES_PER_PASS : owed;
     int tick_now = run == owed;
-    if (replay_switching()) {
+    /* A tick the recording ran during a screen animation (anim) runs during the
+       replay's switch too: entering a colony for a ground battle on the player's own
+       planet waits for ticks (slot 2's ticks 71,596-71,621), and holding them hung. */
+    if (replay_switching() && !(e->has_gates && e->anim)) {
         tick_now = 0;
         if (run == 0)
             run = 1; /* screen transitions (sliding panels) advance only in frames */
     }
-    /* The pass after the message loop took a recorded message runs at most one
-       frame, as the game running in real time did: screens handle the message after
-       the pass's frames (the colony screen lands troops there), and a pass then came
-       every millisecond or so, one frame every 10 ms. */
+    /* The pass after the message loop took a recorded message runs the frames the
+       game's passes ran in real time on that screen (pass_frames): screens see the
+       message only after the pass's frames (the colony screen lands troops then). */
     if (g_in_taken) {
-        g_in_taken = 0;
-        if (run > 1) {
-            run = 1;
+        if (run > g_in_taken) {
+            run = g_in_taken;
             tick_now = tick_now && run == owed;
         }
+        g_in_taken = 0;
     }
     /* A recorded input message due after the frames run so far: stop the frames there, and
        run nothing (no tick either) until the message loop has taken it. */

@@ -231,12 +231,16 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
   (leaving a colony takes about 100 in a replay against 3-5 in the original).
   Colony screens are opened one tick ahead like the others (opening them up to
   60 ticks early left a scene the simulation did not keep up to date, and a 32x
-  replay crashed drawing it at tick 21,028).
+  replay crashed drawing it at tick 21,028). A requested switch holds ticks only
+  once it can start (no screen animation running), and a tick the recording ran
+  during a screen animation runs during the replay's switch too: entering a colony
+  for a ground battle on the player's own planet waits for ticks. A replay whose
+  ticks stop for 20,000 passes notes the screen state.
 - `IG2REPLAY_PEEK_MS=N` lets `PeekMessageA` through only every N ms. Off by default:
   it made replays slower.
 
 The full 32x replay of the slot 2 recording matches the original (`diff --sim`) for
-70,626 ticks (59 minutes of play). Each fix on the way was a way the screens reach the
+87,128 ticks (73 minutes of play). Each fix on the way was a way the screens reach the
 simulation:
 
 | first difference at | cause | fix |
@@ -250,6 +254,9 @@ simulation:
 | 67,874 | landing heights come from `rand()`, which the screens also use | `g_CRT_holdrand` added to the ranges |
 | 68,338 | troops landed a tick late: the pass after the click ran all the frames before the tick | one frame in the pass after a handed-over message |
 | 68,562 | troops landed on another cell: the camera was still gliding | colony camera added to the ranges |
+| 70,627 | the space battle's set-up panel changes the battle without commands | its mouse handed over too, with the original's 2 frames a pass there (script v7) |
+| 71,600 (hang) | a requested switch waited for a screen animation that needs ticks | hold ticks only once the switch can start |
+| 71,621 (hang) | entering a colony for a ground battle on the player's planet waits for ticks | ticks the recording ran during a screen animation run during a switch |
 
 Replays before the 66,338 fix crashed at tick 66,537 in `SpaceBattle_OrderMove`,
 applying a recorded order to a ship of a battle that had been auto-resolved.

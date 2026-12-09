@@ -60,10 +60,10 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 6
+RPL_VERSION = 7
 RPL_HEADER = struct.Struct("<8s8I")
 RPL_TICK = struct.Struct("<4BiiiHHBHHB")
-RPL_INPUT = struct.Struct("<HIII")
+RPL_INPUT = struct.Struct("<HIIIB")
 RPL_NO_UI_FRAME = 0xffff
 RPL_STREAM = struct.Struct("<BI")
 RPL_WRITE = struct.Struct("<IH")
@@ -659,7 +659,16 @@ def ui_change_frame(prev_start, t):
 # (Colony_GetObjectIDAtMousePosition -> UpdatePlanetViewPosition); the game works the
 # cell out from the mouse and the camera, so it gets every mouse message there.
 WM_MOUSEFIRST, WM_MOUSELAST = 0x200, 0x20e
-INJECT_MOUSE_VIEWS = {3: "colony screen: right-click lands waiting troops"}
+# With each screen: the frames the original's main loop ran in a pass there (it
+# drew once a pass), which is how long after reading a message the screen saw it.
+# Colony screen: 1 (troops landed after 1 frame). Space battle: 2 (of 13 set-up
+# clicks, each one read after 2 frames or fewer took effect before the next tick,
+# each one read after 3 or more after it).
+INJECT_MOUSE_VIEWS = {
+    3: (1, "colony screen: right-click lands waiting troops"),
+    # the paused set-up's side panel buttons change the battle without a command
+    11: (2, "space battle: set-up panel"),
+}
 
 
 def injected_inputs(t):
@@ -735,7 +744,9 @@ def build_script(rec, start_index=0, ranges=None):
         out.extend(RPL_STREAM.pack(s, v) for s, v in streams)
         for a, b in writes:
             out.append(RPL_WRITE.pack(a, len(b)) + b)
-        out.extend(RPL_INPUT.pack(min(i.frames, 0xffff), i.message, i.wparam, i.lparam) for i in inputs)
+        pass_frames = INJECT_MOUSE_VIEWS[st["view_mode"]][0] if inputs else 0
+        out.extend(RPL_INPUT.pack(min(i.frames, 0xffff), i.message, i.wparam, i.lparam, pass_frames)
+                   for i in inputs)
     return b"".join(out), g, window
 
 

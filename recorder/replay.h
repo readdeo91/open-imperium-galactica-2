@@ -30,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 6
+#define RPL_VERSION 7
 
 #pragma pack(push, 1)
 typedef struct {
@@ -84,12 +84,16 @@ typedef struct {
    simulation state without a command (on the colony screen a right-click lands the
    troops waiting in orbit): the replay hands it to the game's message loop after
    `frame` screen frames, as the recording read it. tools/ig2rec.py's
-   INJECT_MOUSE_VIEWS lists the screens. */
+   INJECT_MOUSE_VIEWS lists the screens. The pass after the message loop took it
+   runs at most pass_frames frames (version 7): screens see the message only after
+   those, and the original's passes ran 1 frame on the colony screen, 2 on the
+   space battle's. */
 typedef struct {
     uint16_t frame;
     uint32_t message;
     uint32_t wparam;
     uint32_t lparam;
+    uint8_t pass_frames;
 } RplInput;
 #pragma pack(pop)
 
