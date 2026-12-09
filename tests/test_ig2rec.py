@@ -153,7 +153,7 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual((o.type, o.empire, o.size, o.rets), (0x3e, 1, 8, (0x4e6000, 0x450000)))
         code, out = run("summary", self.files["replay"])
         self.assertIn("screen writes before 1 ticks: 2 runs, 3 bytes", out)
-        self.assertIn("1 input messages: WM_LBUTTONDOWN 1", out)
+        self.assertIn("4 input messages: WM_LBUTTONDOWN 1, WM_MOUSEMOVE 1, WM_RBUTTONDOWN 1, WM_KEYDOWN 1", out)
         self.assertIn("1 commands queued: 0x3e 1", out)
         code, out = run("dump", "--all", self.files["replay"])
         self.assertIn("input WM_LBUTTONDOWN wparam 0x1 lparam 0x640032 at (50,100)", out)
@@ -167,6 +167,19 @@ class RecordingTests(unittest.TestCase):
                          [(0x10011, b"\xbb"), (0x10040, b"\xcc")])
         self.assertEqual(ig2rec.screen_sim_writes(rec, t, [(0x10020, 0x10030, "test")]), [])
         self.assertEqual(ig2rec.screen_sim_writes(rec, rec.ticks[2], [(0x10000, 0x10100, "test")]), [])
+
+    def test_ui_change_frame_follows_the_key_that_changed_pause_or_speed(self):
+        from types import SimpleNamespace as NS
+        before = {"paused": 1, "speed": 16, "frames": 5}
+        after = dict(before, paused=0)
+        key = lambda frames, vk: NS(message=ig2rec.WM_KEYDOWN, wparam=vk, frames=frames)
+        tick = lambda start, *inputs: NS(start=start, inputs=list(inputs))
+        f = ig2rec.ui_change_frame
+        self.assertEqual(f(before, tick(after, key(3, 0x33))), 4)  # read after 3 frames: handled in the 4th
+        self.assertEqual(f(before, tick(after, key(9, 0x20))), 5)  # never past the tick's own frames
+        self.assertEqual(f(before, tick(before, key(3, 0x33))), ig2rec.RPL_NO_UI_FRAME)  # nothing changed
+        self.assertEqual(f(before, tick(after, key(3, 0x45))), ig2rec.RPL_NO_UI_FRAME)  # not a speed key
+        self.assertEqual(f(before, tick(after)), ig2rec.RPL_NO_UI_FRAME)  # the game paused itself
 
     def test_script_drives_the_replayer(self):
         rec = ig2rec.load(self.files["replay"])
@@ -195,10 +208,14 @@ class RecordingTests(unittest.TestCase):
             battle = {1: 1, 4: 2, 16: 4}.get(st["speed"], 7)
             self.assertIn("anim %d battle %d rng" % (st["anim"], battle), line)
             self.assertIn("battle 7", line.split(" | after ")[1])
-            # the recording ran 3 screen frames before each tick; 1 already ran
-            self.assertTrue(line.startswith("tick %d: | pass runs 2 frames 1 ticks | forced" % c), line)
-            if " | switch to " in line:
-                self.assertIn(" | switching: | pass runs 3 frames 0 ticks", line)
+            # the recording ran 3 screen frames before each tick; 1 already ran. Before
+            # tick 5 (colony screen) the recorded mouse is due after that frame: the pass
+            # runs nothing until the message loop took it (keys are not handed over)
+            keys = ("| pass runs 0 frames 0 ticks | key 200 0 10c01b9 | pass runs 0 frames 0 ticks "
+                    "| key 204 2 10c01b9 ") if c == 5 else ""
+            self.assertTrue(line.startswith("tick %d: %s| pass runs 2 frames 1 ticks | forced" % (c, keys)), line)
+            if " | switch to " in line:  # the mouse due after 1 frame stops the switch's frames there
+                self.assertIn(" | switching: | pass runs %d frames 0 ticks" % (1 if c == 4 else 3), line)
             cmd = window[c - 1].commands[0].data.hex() if window[c - 1].commands else ""
             self.assertTrue(line.split(" | switch to")[0].endswith("queued %d cmd %s" % (len(cmd) // 2 if cmd else 0, cmd)),
                             line)

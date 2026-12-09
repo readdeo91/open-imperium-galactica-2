@@ -175,6 +175,20 @@ sends the player no new message while it is set. The script carries the recorded
 screen writes that land in the ranges `SCREEN_SIM_RANGES` in `tools/ig2rec.py` lists
 (each with its reason), and the replayer makes them before the tick they preceded
 (version 4); that list is also what a port's screens may write into the simulation.
+It includes the C library's `rand()` state: screen code calls `rand()` for visual
+effects all the time, and the simulation calls it too (a new ground unit takes its
+landing height from it), so every tick starts from the recorded state. A pause or
+speed change the player made with a key is made in the screen frame the recording
+read the key (`ui_frame`, version 5): screen code reads them too. On screens where
+clicks change the simulation without a command, the replay hands the game the
+recorded mouse messages at the frame the recording read them (`RplInput`, version 6;
+`INJECT_MOUSE_VIEWS` in `tools/ig2rec.py`). So far that is the colony screen: in
+single player, invading troops wait in orbit until the player right-clicks the map,
+and land at the clicked cell; the game works the cell out from the mouse and camera.
+The replayer stops a pass's frames where a recorded message is due and runs nothing
+until the message loop has taken it. The recorder notes every landing ("colony
+right-click lands troops: planet ... cell ... in tick ... after ... frames"), so
+replays can be checked against it.
 When the script ends, the game goes on by itself. The replay is recorded like any run,
 under the script's name. `diff --sim` compares it with the recording: commands, tick
 values, stream states and the simulation's own draws (in ticks and steps, scenery
@@ -218,7 +232,7 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
   it made replays slower.
 
 The full 32x replay of the slot 2 recording matches the original (`diff --sim`) for
-66,337 ticks (55 minutes of play). Each fix on the way was a way the screens reach the
+68,337 ticks (57 minutes of play). Each fix on the way was a way the screens reach the
 simulation:
 
 | first difference at | cause | fix |
@@ -228,8 +242,10 @@ simulation:
 | 58,025 | the spy screen's `EstimateSpyEvadeChance`: 4,000 draws on stream 0 | stream states (script v3) |
 | 64,622 | the diplomacy screen clears `g_DiplomaticEventFlag_Array` | screen writes (script v4) |
 | 66,338 | the options screen turned auto space battles off | `g_Debug_*` battle switches added to the ranges |
+| 67,874 | the player's invading troops never landed (a right-click on the colony map lands them) | colony screen mouse handed to the game (script v6); `g_GameTime_Frames` added to the ranges |
+| 67,874 | landing heights come from `rand()`, which the screens also use | `g_CRT_holdrand` added to the ranges |
 
-Replays before the last fix crashed at tick 66,537 in `SpaceBattle_OrderMove`,
+Replays before the 66,338 fix crashed at tick 66,537 in `SpaceBattle_OrderMove`,
 applying a recorded order to a ship of a battle that had been auto-resolved.
 
 `IG2REC_PROFILE=FILE` samples the game's main thread about once a millisecond

@@ -384,8 +384,25 @@ static void drop_player_input(uint32_t *m)
         m[1] = 0; /* WM_KEYDOWN..WM_UNICHAR, WM_MOUSEMOVE..WM_MOUSEHWHEEL -> WM_NULL */
 }
 
+/* A recorded input message the replay hands to the game now (replay_take_input), for a call
+   that asks for any message of the game window. */
+static int recorded_input(uint32_t *m, HANDLE hwnd, uint32_t first, uint32_t last, int remove)
+{
+    if ((hwnd && (uint32_t)(uintptr_t)hwnd != U32(G_Window_Main_Handle)) || first || last)
+        return 0;
+    if (!replay_take_input(remove, &m[1], &m[2], &m[3]))
+        return 0;
+    m[0] = U32(G_Window_Main_Handle);
+    m[4] = m[5] = m[6] = 0; /* time, point */
+    if (remove && g_log_input)
+        log_input(m);
+    return 1;
+}
+
 static int WINAPI my_get_message(void *msg, HANDLE hwnd, uint32_t first, uint32_t last)
 {
+    if (recorded_input((uint32_t *)msg, hwnd, first, last, 1))
+        return 1;
     int r = g_real_get_message(msg, hwnd, first, last);
     if (r != -1 && g_log_input)
         log_input((const uint32_t *)msg);
@@ -402,6 +419,8 @@ static uint32_t g_peek_every_ms, g_last_peek;
 
 static int WINAPI my_peek_message(void *msg, HANDLE hwnd, uint32_t first, uint32_t last, uint32_t remove)
 {
+    if (recorded_input((uint32_t *)msg, hwnd, first, last, remove & 1))
+        return 1;
     if (g_peek_every_ms) {
         uint32_t now = real_elapsed_ms();
         if (now - g_last_peek < g_peek_every_ms)
@@ -555,7 +574,42 @@ static void __cdecl on_frame_start(HookRegs *r)
     (void)r;
     g_phase = PHASE_FRAME;
     g_frames++;
-    replay_on_frame_start();
+    replay_on_frame_start(g_frames, g_tick);
+}
+
+/* The colony screen lands troops waiting in orbit where the player clicks (single
+   player, no command): a note says when, so a replay can be checked against it. */
+static void landing_note(HookRegs *r, const char *what, int all)
+{
+    const uint32_t *s = hook_stack(r);
+    char m[200], *p = put_str(m, what);
+    p = put_str(p, ": planet ");
+    p = put_dec(p, U32(r->ecx + 0x18c), 0);
+    p = put_str(p, " cell ");
+    p = put_dec(p, s[1], 0);
+    p = put_str(p, ",");
+    p = put_dec(p, s[2], 0);
+    p = put_str(p, " empire ");
+    p = put_dec(p, s[3], 0);
+    if (all)
+        p = put_str(p, (s[4] & 0xff) ? " (all units)" : " (waiting units)");
+    p = put_str(p, " in tick ");
+    p = put_dec(p, g_tick, 0);
+    p = put_str(p, " after ");
+    p = put_dec(p, g_frames, 0);
+    p = put_str(p, " frames");
+    *p = 0;
+    note(m);
+}
+
+static void __cdecl on_set_camera_target(HookRegs *r)
+{
+    landing_note(r, "colony click lands a unit", 0);
+}
+
+static void __cdecl on_update_planet_view(HookRegs *r)
+{
+    landing_note(r, "colony right-click lands troops", 1);
 }
 
 static void __cdecl on_fatal_message(HookRegs *r)
@@ -689,6 +743,9 @@ static const HookSpec g_hooks[] = {
     {"step done", SITE_StepDone, 5, {0xa0, 0x34, 0x8c, 0xa0, 0x00}, on_step_done},
     {"SyncMultiplayerState", FN_SyncMultiplayerState, 6, {0x51, 0xa0, 0x81, 0xc5, 0x99, 0x00}, on_sync_state},
     {"fatal message", SITE_FatalMessage, 6, {0xff, 0x15, 0xc8, 0xe1, 0x67, 0x00}, on_fatal_message},
+    {"GrWar_SetCameraTarget", FN_GrWar_SetCameraTarget, 5, {0x53, 0x55, 0x8b, 0xe9, 0x56}, on_set_camera_target},
+    {"UpdatePlanetViewPosition", FN_UpdatePlanetViewPosition, 8, {0x83, 0xec, 0x08, 0xb8, 0x0b, 0x00, 0x00, 0x00},
+     on_update_planet_view},
 #define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
     {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
     {"Planet_ResolveRevolt step 2", SITE_ResolveRevolt_S8a, 5, LCG_STEP, on_revolt_s8a},

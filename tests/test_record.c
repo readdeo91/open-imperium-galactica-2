@@ -97,11 +97,11 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--sizes") == 0) {
         printf("RecHeader %zu\nRecSeed %zu\nRecGameStart %zu\nRecCommandsHead %zu\nRecRng %zu\n"
                "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\nRecTickStart %zu\nRplHeader %zu\n"
-               "RplTick %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\nRplStream %zu\nRplWrite %zu\n",
+               "RplTick %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\nRplStream %zu\nRplWrite %zu\nRplInput %zu\n",
                sizeof(RecHeader), sizeof(RecSeed), sizeof(RecGameStart), sizeof(RecCommandsHead),
                sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead),
                sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick), sizeof(RecScreenWritesHead),
-               sizeof(RecInput), sizeof(RecCommandOrigin), sizeof(RplStream), sizeof(RplWrite));
+               sizeof(RecInput), sizeof(RecCommandOrigin), sizeof(RplStream), sizeof(RplWrite), sizeof(RplInput));
         return 0;
     }
     if (argc != 3)
@@ -164,6 +164,14 @@ int main(int argc, char **argv)
                 uint8_t runs[] = {0x10, 0, 0, 0, 2, 0, 0xaa, 0xbb, 0x40, 0, 0, 0, 1, 0, 0xcc};
                 RecScreenWritesHead sw = {41, 2};
                 rec_write(&w, REC_SCREEN_WRITES, &sw, sizeof sw, runs, sizeof runs);
+            }
+            if (t == 5) { /* on the colony screen: the mouse (handed to the replayed game after 1 frame), S (not) */
+                RecInput e = {44, 1, 2000, 0x10, 0x200, 0, 0x010c01b9u, 0, 441, 268};
+                RecInput c = {44, 1, 2000, 0x10, 0x204, 2, 0x010c01b9u, 0, 441, 268};
+                RecInput s = {44, 2, 2010, 0x10, 0x100, 0x53, 0x1f0001u, 0, 0, 0};
+                rec_write(&w, REC_INPUT, &e, sizeof e, 0, 0);
+                rec_write(&w, REC_INPUT, &c, sizeof c, 0, 0);
+                rec_write(&w, REC_INPUT, &s, sizeof s, 0, 0);
             }
             if (t == 4 || t == 5) { /* screen code draws from simulation streams (and scenery) */
                 RecRng s3 = {RNG_GET_RANDOM, 3, PHASE_FRAME, 0, 99, 0x111u, 0x4f0000u, 0, 7};

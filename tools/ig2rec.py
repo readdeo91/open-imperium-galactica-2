@@ -60,9 +60,11 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 4
+RPL_VERSION = 6
 RPL_HEADER = struct.Struct("<8s8I")
-RPL_TICK = struct.Struct("<4BiiiHHBH")
+RPL_TICK = struct.Struct("<4BiiiHHBHHB")
+RPL_INPUT = struct.Struct("<HIII")
+RPL_NO_UI_FRAME = 0xffff
 RPL_STREAM = struct.Struct("<BI")
 RPL_WRITE = struct.Struct("<IH")
 VISUAL_STREAM = 12  # UpdateColonyVisuals: scenery only, never read by the simulation
@@ -73,6 +75,7 @@ STRUCT_SIZES = {
     "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size, "RecTickStart": TICK_START_V3.size,
     "RecScreenWritesHead": SCREEN_WRITES.size, "RecInput": INPUT.size, "RecCommandOrigin": ORIGIN.size,
     "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size, "RplStream": RPL_STREAM.size, "RplWrite": RPL_WRITE.size,
+    "RplInput": RPL_INPUT.size,
 }
 
 TICK_FIELDS = ("net_step", "game_clock", "view_mode", "speed", "game_day", "sim_ticks",
@@ -592,7 +595,54 @@ SCREEN_SIM_RANGES = [
     # simulation reads: StartFleetBattle auto-resolves a battle the player chose to
     # fight when g_Debug_AutoSpaceBattles is still set.
     (0x9a3008, 0x9a3030, "battle options and console switches"),
+    # g_GameTime_Frames: +1 every screen frame (ColonyView_Tick), so a replay's runs
+    # ahead by the extra frames it spends in screen switches; GrWar_UpdateEffects lands
+    # arriving troops only in frames where it is a multiple of 5.
+    (0x830440, 0x830444, "screen frame counter"),
+    # g_CRT_holdrand: the C library's rand() state. Screen code calls rand() for
+    # visual effects all the time, and the simulation calls it too: a ground unit
+    # gets its landing height from rand() % 500 - 1650 when it is created.
+    (0x71c160, 0x71c164, "C library rand() state"),
 ]
+
+
+# Keys and clicks that change pause or speed: 1 2 3 (speeds), space (pause), and
+# clicks on the speed buttons.
+WM_KEYDOWN, WM_LBUTTONUP = 0x100, 0x202
+SPEED_KEYS = (0x20, 0x31, 0x32, 0x33)
+
+
+def ui_change_frame(prev_start, t):
+    """The screen frame (1 = the first after the previous tick) in which the player's
+    key or click changed pause or speed to tick t's values, or RPL_NO_UI_FRAME when they
+    did not change or no key or click explains it (the game changed them itself). An
+    input read after `frames` frames is handled in the next one."""
+    st = t.start
+    if not st or not prev_start or (st["paused"], st["speed"]) == (prev_start["paused"], prev_start["speed"]):
+        return RPL_NO_UI_FRAME
+    keys = [i for i in t.inputs if i.message == WM_KEYDOWN and i.wparam in SPEED_KEYS]
+    # a click the replay hands over changes them itself
+    clicks = [i for i in t.inputs if i.message == WM_LBUTTONUP] if not injected_inputs(t) else []
+    cause = keys or clicks
+    return min(cause[-1].frames + 1, st["frames"]) if cause else RPL_NO_UI_FRAME
+
+
+# Mouse messages a replay hands to the game at the recorded frame (RplInput in
+# recorder/replay.h), on the screens where clicks change simulation state without a
+# command. Colony screen (view 3): in single player, invading troops wait in orbit
+# until the player right-clicks the map, and land at the clicked cell
+# (Colony_GetObjectIDAtMousePosition -> UpdatePlanetViewPosition); the game works the
+# cell out from the mouse and the camera, so it gets every mouse message there.
+WM_MOUSEFIRST, WM_MOUSELAST = 0x200, 0x20e
+INJECT_MOUSE_VIEWS = {3: "colony screen: right-click lands waiting troops"}
+
+
+def injected_inputs(t):
+    """The recorded messages of tick record t that a replay hands to the game: the
+    mouse while the screen before the tick was one of INJECT_MOUSE_VIEWS."""
+    if not t.start or t.start.get("view_mode") not in INJECT_MOUSE_VIEWS:
+        return []
+    return [i for i in t.inputs if WM_MOUSEFIRST <= i.message <= WM_MOUSELAST][:255]
 
 
 def screen_sim_writes(rec, t, ranges=None):
@@ -639,6 +689,7 @@ def build_script(rec, start_index=0, ranges=None):
     has_seed = int(g.kind == START_SINGLE and bool(seed))
     out = [RPL_HEADER.pack(RPL_MAGIC, RPL_VERSION, g.kind, g.arg, g.save_size, g.save_hash,
                            has_seed, seed[-1].seed if has_seed else 0, len(window))]
+    prev_start = rec.ticks[g.at - 1].start if g.at > 0 else None
     for t in window:
         senders = [c for c in t.commands if c.data]
         if len(senders) > 1:
@@ -647,14 +698,19 @@ def build_script(rec, start_index=0, ranges=None):
         st = t.start
         streams = screen_stream_states(t)
         writes = screen_sim_writes(rec, t, ranges)
+        ui_frame = ui_change_frame(prev_start, t)
+        inputs = injected_inputs(t)
+        prev_start = t.start or prev_start
         out.append(RPL_TICK.pack(1 if st else 0, st["paused"] if st else 0, st["init_complete"] if st else 0,
                                  st["anim"] if st else 0, st["view_mode"] if st else 0,
                                  st["current_planet"] if st else 0, st["speed"] if st else 0, len(data),
-                                 min(st["frames"], 0xffff) if st else 0, len(streams), len(writes)))
+                                 min(st["frames"], 0xffff) if st else 0, len(streams), len(writes), ui_frame,
+                                 len(inputs)))
         out.append(data)
         out.extend(RPL_STREAM.pack(s, v) for s, v in streams)
         for a, b in writes:
             out.append(RPL_WRITE.pack(a, len(b)) + b)
+        out.extend(RPL_INPUT.pack(min(i.frames, 0xffff), i.message, i.wparam, i.lparam) for i in inputs)
     return b"".join(out), g, window
 
 

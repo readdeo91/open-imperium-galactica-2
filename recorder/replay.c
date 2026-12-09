@@ -129,6 +129,7 @@ int replay_load(const char *path, ReplayNoteFn note)
         off += sizeof(RplTick) + t->cmd_len + t->n_streams * (uint32_t)sizeof(RplStream);
         for (uint32_t k = 0; k < t->n_writes && off + sizeof(RplWrite) <= size; k++)
             off += sizeof(RplWrite) + ((const RplWrite *)(g_script + off))->len;
+        off += t->n_inputs * (uint32_t)sizeof(RplInput);
         if (off > size)
             break;
         if (i + 1 == g_head->n_ticks && off == size) {
@@ -292,9 +293,19 @@ static void restore_gates(void)
     g_forced = 0;
 }
 
-void replay_on_frame_start(void)
+/* Screen code reads the pause flag and speed too: ground troops land
+   (GrWar_UpdateGroupArrival, from ColonyView_Tick) only in unpaused frames, drawing
+   on stream 0. The replay's screens get no keys, so in the frame where the player's
+   key or click changed them before the next tick, they get the recorded values. */
+void replay_on_frame_start(uint32_t frames_done, uint32_t tick)
 {
     restore_gates(); /* a tick that never reached Net_AdvanceStep */
+    const RplTick *e = current_entry(tick + 1 - g_start_tick);
+    if (!e || !e->has_gates || e->ui_frame != frames_done)
+        return;
+    U8(G_Game_Paused) = e->paused;
+    I32(G_Game_SimulationSpeedMultiplier) = e->speed;
+    I32(G_BattleSpeedMultiplier) = battle_speed_for(e->speed, I32(G_BattleSpeedMultiplier));
 }
 
 void replay_on_tick_start(uint32_t tick)
@@ -384,6 +395,50 @@ int replay_switching(void)
    advance in them; these count towards the next tick's frames. */
 #define MAX_FRAMES_PER_PASS 49
 
+static const RplInput *entry_inputs(const RplTick *e)
+{
+    const uint8_t *w = (const uint8_t *)(e + 1) + e->cmd_len + e->n_streams * sizeof(RplStream);
+    for (uint32_t i = 0; i < e->n_writes; i++)
+        w += sizeof(RplWrite) + ((const RplWrite *)w)->len;
+    return (const RplInput *)w;
+}
+
+/* Recorded input messages of the entry being worked towards: g_in_next is the first not yet
+   handed over; g_in_ready while the current pass waits for the message loop. */
+static uint32_t g_in_call, g_in_next;
+static int g_in_ready;
+
+static const RplInput *pending_input(uint32_t call)
+{
+    const RplTick *e = current_entry(call);
+    if (!e)
+        return 0;
+    if (call != g_in_call) {
+        g_in_call = call;
+        g_in_next = 0;
+    }
+    return g_in_next < e->n_inputs ? entry_inputs(e) + g_in_next : 0;
+}
+
+int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t *lparam)
+{
+    if (!g_in_ready || !replay_running())
+        return 0;
+    const RplInput *in = pending_input(g_in_call);
+    if (!in) {
+        g_in_ready = 0;
+        return 0;
+    }
+    *message = in->message;
+    *wparam = in->wparam;
+    *lparam = in->lparam;
+    if (remove) {
+        g_in_next++;
+        g_in_ready = 0; /* the next pass's clock read decides about the next one */
+    }
+    return 1;
+}
+
 void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick)
 {
     if (!replay_running())
@@ -399,6 +454,18 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
         tick_now = 0;
         if (run == 0)
             run = 1; /* screen transitions (sliding panels) advance only in frames */
+    }
+    /* A recorded input message due after the frames run so far: stop the frames there, and
+       run nothing (no tick either) until the message loop has taken it. */
+    g_in_ready = 0;
+    const RplInput *in = pending_input(tick + 1 - g_start_tick);
+    if (in && in->frame <= frames_done) {
+        run = 0;
+        tick_now = 0;
+        g_in_ready = 1;
+    } else if (in && in->frame - frames_done <= run) {
+        run = in->frame - frames_done;
+        tick_now = 0;
     }
     I32(G_UI_CurrentRenderTick) = (int32_t)(now - 10 * run - 1);
     I32(G_UI_LastRenderTick) = (int32_t)(now - (tick_now ? 51 : 50));

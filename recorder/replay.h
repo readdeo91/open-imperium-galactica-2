@@ -18,7 +18,10 @@
  *   - gives a tick the recorded state of every random stream that screen code drew
  *     from before it, and the simulation state screen code wrote before it (screens
  *     are not driven by the player's clicks in a replay);
- *   - ignores the player's own mouse and keyboard (the recorder drops those messages).
+ *   - ignores the player's own mouse and keyboard (the recorder drops those messages),
+ *     and hands the game the recorded mouse messages of the screens where clicks
+ *     change simulation state without a command, at the screen frame the recording
+ *     read them (RplInput).
  * The run is recorded as usual, so `ig2rec.py diff` can compare it with the original.
  */
 #ifndef IG2REC_REPLAY_H
@@ -27,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 4
+#define RPL_VERSION 6
 
 #pragma pack(push, 1)
 typedef struct {
@@ -54,7 +57,12 @@ typedef struct {
     uint16_t frames;  /* screen frames (10 ms UI steps) the recording ran before this tick (version 2) */
     uint8_t n_streams; /* RplStream entries that follow the command bytes (version 3) */
     uint16_t n_writes; /* RplWrite entries that follow the streams (version 4) */
+    uint16_t ui_frame; /* the player's key or click changed pause/speed to this tick's values
+                          in this screen frame before it (1 = the first); RPL_NO_UI_FRAME if not
+                          (version 5) */
+    uint8_t n_inputs;  /* RplInput entries that follow the writes (version 6) */
 } RplTick;
+#define RPL_NO_UI_FRAME 0xffffu
 
 /* A random stream that screen code drew from since the previous tick (the spy
    screen's EstimateSpyEvadeChance makes thousands of stream 0 draws when the player
@@ -72,6 +80,17 @@ typedef struct {
     uint32_t addr;
     uint16_t len;
 } RplWrite;
+/* A recorded input message from before this tick on a screen where clicks change
+   simulation state without a command (on the colony screen a right-click lands the
+   troops waiting in orbit): the replay hands it to the game's message loop after
+   `frame` screen frames, as the recording read it. tools/ig2rec.py's
+   INJECT_MOUSE_VIEWS lists the screens. */
+typedef struct {
+    uint16_t frame;
+    uint32_t message;
+    uint32_t wparam;
+    uint32_t lparam;
+} RplInput;
 #pragma pack(pop)
 
 typedef void (*ReplayNoteFn)(const char *text);
@@ -84,7 +103,8 @@ int replay_running(void);
 /* Hook points; tick is the recorder's count of Net_AdvanceStep calls so far. */
 void replay_on_init_random_table(uint32_t *seed_arg);
 void replay_on_game_start(uint32_t kind, uint32_t arg, uint32_t save_size, uint32_t save_hash, uint32_t tick);
-void replay_on_frame_start(void);
+/* A screen frame starts; frames_done counts it (frames since the last tick start). */
+void replay_on_frame_start(uint32_t frames_done, uint32_t tick);
 void replay_on_tick_start(uint32_t tick);
 void replay_on_step(uint32_t tick); /* Net_AdvanceStep entry, after the tick count went up */
 void replay_on_step_done(void);     /* the tick pass's Net_AdvanceStep has returned */
@@ -97,5 +117,9 @@ int replay_switching(void);
    recorded tick, then that tick if none are left. frames_done: screen frames
    since the last tick start; tick: the recorder's tick count. */
 void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick);
+/* The message hooks ask for a recorded input message that is due now (the pass ran no frames
+   so that the message loop can take it): returns 1 and fills message, wparam and
+   lparam; remove takes it (GetMessageA, or PeekMessageA with PM_REMOVE). */
+int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t *lparam);
 
 #endif

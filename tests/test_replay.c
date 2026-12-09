@@ -5,7 +5,7 @@
  *
  *   test_replay SCRIPT KIND SLOT SAVE_SIZE SAVE_HASH
  *
- * Per tick prints:  tick C: | pass runs F frames T ticks | forced view V planet P speed S paused A init I
+ * Per tick prints:  tick C: | pass runs F frames T ticks [| key MSG WPARAM LPARAM | pass runs ...] | forced view V planet P speed S paused A init I
  *                   anim N | in step ... | after ... | [switching: | pass runs ...] | queued LEN cmd HEX
  * "pass runs" is what MainGameLoop_Update would run after the replayer set its timers.
  * "forced" is what the simulation saw, "after" what the screens see afterwards.
@@ -135,7 +135,14 @@ int main(int argc, char **argv)
         static char line[4096];
         char *p = line + sprintf(line, "tick %d:", c);
         p = pace(p, 1, tick); /* the pass reads the clock; one of the recording's 3 frames already ran */
-        replay_on_frame_start();
+        uint32_t m, wp, lp, m2, wp2, lp2;
+        while (replay_take_input(0, &m, &wp, &lp)) { /* the message loop peeks, then takes it */
+            if (!replay_take_input(1, &m2, &wp2, &lp2) || m2 != m || wp2 != wp || lp2 != lp)
+                p += sprintf(p, " | peek and take differ");
+            p += sprintf(p, " | key %x %x %x", m, wp, lp);
+            p = pace(p, 1, tick);
+        }
+        replay_on_frame_start(1, tick);
         replay_on_tick_start(tick);
         p += sprintf(p, " | forced ");
         p = show(p);

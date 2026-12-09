@@ -41,6 +41,8 @@
 #define FN_Multiplayer_AddDataToBuffer 0x4e5ef0u /* thiscall (record; size, data), ret 8; not hooked */
 
 /* Places inside MainGameLoop_Update (single instructions, both join points) */
+#define FN_GrWar_SetCameraTarget 0x42d7c0u  /* thiscall (planet ground data; cell x, cell y, empire): a click lands the next waiting unit */
+#define FN_UpdatePlanetViewPosition 0x42d950u /* thiscall (planet ground data; cell x, cell y, empire, all): a right-click lands the waiting troops */
 #define SITE_TickStart 0x4c1441u  /* every 50 ms simulation tick, before it reads its gates */
 #define SITE_FlipCall 0x470a2fu    /* Screen_Flip: push eax; mov ecx,[eax]; call [ecx+0x2c] (IDirectDrawSurface::Flip) */
 #define SITE_FrameStart 0x4c1281u /* every 10 ms screen frame */
@@ -88,6 +90,7 @@
 #define G_SetUpViewMode 0x96e328u              /* int: the screen that is actually built */
 #define G_CurrentTickCount 0x99c550u           /* int: the main loop's GetTickCount reading */
 #define G_UI_LastRenderTick 0x99c554u          /* int: clock time up to which ticks have run (50 ms steps) */
+#define G_Window_Main_Handle 0x8307acu      /* HWND of the game window */
 #define G_UI_CurrentRenderTick 0x99c558u       /* int: clock time up to which screen frames have run (10 ms steps) */
 #define SITE_MainLoopClockRead 0x4c11aeu       /* MainGameLoop_Update: return address of its GetTickCount call */
 #define G_Multiplayer_DataRecord 0xa089d0u     /* outgoing commands {+0 step, +4 short len, +6 sender, +8 data, +0xc capacity} */
