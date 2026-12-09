@@ -213,7 +213,9 @@ class RecordingTests(unittest.TestCase):
             # runs nothing until the message loop took it (keys are not handed over)
             keys = ("| pass runs 0 frames 0 ticks | key 200 0 10c01b9 | pass runs 0 frames 0 ticks "
                     "| key 204 2 10c01b9 ") if c == 5 else ""
-            self.assertTrue(line.startswith("tick %d: %s| pass runs 2 frames 1 ticks | forced" % (c, keys)), line)
+            # and the pass after it runs one frame only, as a real-time game would
+            run = "1 frames 0 ticks" if c == 5 else "2 frames 1 ticks"
+            self.assertTrue(line.startswith("tick %d: %s| pass runs %s | forced" % (c, keys, run)), line)
             if " | switch to " in line:  # the mouse due after 1 frame stops the switch's frames there
                 self.assertIn(" | switching: | pass runs %d frames 0 ticks" % (1 if c == 4 else 3), line)
             cmd = window[c - 1].commands[0].data.hex() if window[c - 1].commands else ""

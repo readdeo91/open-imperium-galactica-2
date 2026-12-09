@@ -406,7 +406,7 @@ static const RplInput *entry_inputs(const RplTick *e)
 /* Recorded input messages of the entry being worked towards: g_in_next is the first not yet
    handed over; g_in_ready while the current pass waits for the message loop. */
 static uint32_t g_in_call, g_in_next;
-static int g_in_ready;
+static int g_in_ready, g_in_taken;
 
 static const RplInput *pending_input(uint32_t call)
 {
@@ -435,6 +435,7 @@ int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t 
     if (remove) {
         g_in_next++;
         g_in_ready = 0; /* the next pass's clock read decides about the next one */
+        g_in_taken = 1;
     }
     return 1;
 }
@@ -454,6 +455,17 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
         tick_now = 0;
         if (run == 0)
             run = 1; /* screen transitions (sliding panels) advance only in frames */
+    }
+    /* The pass after the message loop took a recorded message runs at most one
+       frame, as the game running in real time did: screens handle the message after
+       the pass's frames (the colony screen lands troops there), and a pass then came
+       every millisecond or so, one frame every 10 ms. */
+    if (g_in_taken) {
+        g_in_taken = 0;
+        if (run > 1) {
+            run = 1;
+            tick_now = tick_now && run == owed;
+        }
     }
     /* A recorded input message due after the frames run so far: stop the frames there, and
        run nothing (no tick either) until the message loop has taken it. */

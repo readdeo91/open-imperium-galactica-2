@@ -603,6 +603,31 @@ SCREEN_SIM_RANGES = [
     # visual effects all the time, and the simulation calls it too: a ground unit
     # gets its landing height from rand() % 500 - 1650 when it is created.
     (0x71c160, 0x71c164, "C library rand() state"),
+    # The colony camera (g_ColonyCam_*): the game works out the map cell a click hits
+    # from it, and a right-click lands troops there. Its glides and easing advance
+    # once per drawn pass, and the original drew many passes per frame, a replay few.
+    (0x6aea88, 0x6aea89, "colony camera: drag armed"),
+    (0x6aeae4, 0x6aeaf0, "colony camera: follow angle, last pivot"),
+    (0x76080c, 0x760810, "colony camera: drag start yaw"),
+    (0x77973c, 0x779740, "colony camera: glide target y"),
+    (0x779744, 0x779748, "colony camera: glide target x"),
+    (0x7fa9f8, 0x7fa9fc, "colony camera: glide frames left"),
+    (0x808f68, 0x808f69, "colony camera: easing"),
+    (0x821e0c, 0x821e10, "colony camera: drag start pitch"),
+    (0x8249f4, 0x8249f8, "colony camera: ease frames"),
+    (0x824a64, 0x824a68, "colony camera: zoom target"),
+    (0x824be4, 0x824bec, "colony camera: drag start mouse"),
+    (0x824c00, 0x824c04, "colony camera: pitch target"),
+    (0x830428, 0x830429, "colony camera: gliding"),
+    (0x830438, 0x830440, "colony camera: arrow and zoom keys held"),
+    (0x830448, 0x83044c, "colony camera: preset"),
+    (0x8304e2, 0x8304e3, "colony camera: follow"),
+    (0x830528, 0x830534, "colony camera: zoom, yaw and pitch velocity"),
+    (0x96df70, 0x96df74, "colony camera: zoom"),
+    (0x96e324, 0x96e328, "colony camera: centre y"),
+    (0x982d24, 0x982d28, "colony camera: pitch"),
+    (0x98fd4c, 0x98fd50, "colony camera: centre x"),
+    (0x9961ec, 0x9961f0, "colony camera: yaw"),
 ]
 
 
