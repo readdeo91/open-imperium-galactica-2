@@ -97,11 +97,11 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--sizes") == 0) {
         printf("RecHeader %zu\nRecSeed %zu\nRecGameStart %zu\nRecCommandsHead %zu\nRecRng %zu\n"
                "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\nRecTickStart %zu\nRplHeader %zu\n"
-               "RplTick %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\n",
+               "RplTick %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\nRplStream %zu\nRplWrite %zu\n",
                sizeof(RecHeader), sizeof(RecSeed), sizeof(RecGameStart), sizeof(RecCommandsHead),
                sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead),
                sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick), sizeof(RecScreenWritesHead),
-               sizeof(RecInput), sizeof(RecCommandOrigin));
+               sizeof(RecInput), sizeof(RecCommandOrigin), sizeof(RplStream), sizeof(RplWrite));
         return 0;
     }
     if (argc != 3)
@@ -165,9 +165,20 @@ int main(int argc, char **argv)
                 RecScreenWritesHead sw = {41, 2};
                 rec_write(&w, REC_SCREEN_WRITES, &sw, sizeof sw, runs, sizeof runs);
             }
+            if (t == 4 || t == 5) { /* screen code draws from simulation streams (and scenery) */
+                RecRng s3 = {RNG_GET_RANDOM, 3, PHASE_FRAME, 0, 99, 0x111u, 0x4f0000u, 0, 7};
+                RecRng s12 = {RNG_GET_RANDOM, 12, PHASE_OTHER, 0, 99, 0x222u, 0x4f0000u, 0, 8};
+                RecRng s4 = {RNG_GET_RANDOM, 4, PHASE_FRAME, 0, 99, 0x333u, 0x4f0000u, 0, 9};
+                rec_write(&w, REC_RNG, t == 4 ? &s3 : &s4, sizeof s3, 0, 0);
+                rec_write(&w, REC_RNG, &s12, sizeof s12, 0, 0);
+            }
             RecTickStart ts = {3, t == 5 ? 3 : t == 3 ? 6 : 2, 10 + (int32_t)t, t >= 4 ? 16 : 1, t == 3, 0, t == 6, 1,
                                1000 + 50 * t};
             rec_write(&w, REC_TICK_START, &ts, sizeof ts, 0, 0);
+            if (t == 5) { /* the tick's own draw on stream 4: its start state */
+                RecRng own = {RNG_GET_RANDOM, 4, PHASE_TICK, 0, 99, 0xabcdu, 0x4f0000u, 0, 10};
+                rec_write(&w, REC_RNG, &own, sizeof own, 0, 0);
+            }
             tick(&w, 40 + t, t == 1, 0);
             if (t == 2 || t == 4)
                 commands(&w, 10 + (int32_t)t, (uint8_t)t);

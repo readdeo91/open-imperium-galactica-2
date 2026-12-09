@@ -70,6 +70,7 @@
 #define G_Game_Clock 0x993a14u
 #define G_CurrentViewMode 0x99c008u
 #define G_Game_SimulationSpeedMultiplier 0x98ffc4u
+#define G_BattleSpeedMultiplier 0x96e434u        /* int: ground battles and colony effects run this many times a tick */
 #define G_Game_CurrentDay 0x993f08u
 #define G_GameTotalMonths 0x993f0cu
 #define G_Game_Paused 0x990cf9u                /* byte */
@@ -87,6 +88,8 @@
 #define G_SetUpViewMode 0x96e328u              /* int: the screen that is actually built */
 #define G_CurrentTickCount 0x99c550u           /* int: the main loop's GetTickCount reading */
 #define G_UI_LastRenderTick 0x99c554u          /* int: clock time up to which ticks have run (50 ms steps) */
+#define G_UI_CurrentRenderTick 0x99c558u       /* int: clock time up to which screen frames have run (10 ms steps) */
+#define SITE_MainLoopClockRead 0x4c11aeu       /* MainGameLoop_Update: return address of its GetTickCount call */
 #define G_Multiplayer_DataRecord 0xa089d0u     /* outgoing commands {+0 step, +4 short len, +6 sender, +8 data, +0xc capacity} */
 #define G_Multiplayer_DataLength 0xa089d4u     /* short */
 

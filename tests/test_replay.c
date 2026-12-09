@@ -5,8 +5,9 @@
  *
  *   test_replay SCRIPT KIND SLOT SAVE_SIZE SAVE_HASH
  *
- * Per tick prints:  tick C: forced view V planet P speed S paused A init I anim N | in step ... | after ... |
- *                   queued LEN cmd HEX
+ * Per tick prints:  tick C: | pass runs F frames T ticks | forced view V planet P speed S paused A init I
+ *                   anim N | in step ... | after ... | [switching: | pass runs ...] | queued LEN cmd HEX
+ * "pass runs" is what MainGameLoop_Update would run after the replayer set its timers.
  * "forced" is what the simulation saw, "after" what the screens see afterwards.
  */
 #include "ig2.h"
@@ -79,6 +80,20 @@ static char *switch_screens(char *p)
     return p;
 }
 
+/* MainGameLoop_Update's two loops after the replayer set their timers: how many
+   screen frames and ticks the pass would run. */
+static char *pace(char *p, uint32_t frames_done, uint32_t tick)
+{
+    const uint32_t now = 100000;
+    replay_on_main_loop_clock(now, frames_done, tick);
+    int frames = 0, ticks = 0;
+    for (int32_t d = (int32_t)(now - (uint32_t)I32(G_UI_CurrentRenderTick)); d > 10; d -= 10)
+        frames++;
+    for (int32_t d = (int32_t)(now - (uint32_t)I32(G_UI_LastRenderTick)); d > 50; d -= 50)
+        ticks++;
+    return p + sprintf(p, " | pass runs %d frames %d ticks", frames, ticks);
+}
+
 static char *show(char *p)
 {
     return p + sprintf(p, "view %d planet %d speed %d paused %d init %d anim %d", I32(G_CurrentViewMode),
@@ -104,6 +119,7 @@ int main(int argc, char **argv)
     I32(G_CurrentViewMode) = 7;
     I32(G_CurrentPlanetID) = 99;
     I32(G_Game_SimulationSpeedMultiplier) = 2;
+    I32(G_BattleSpeedMultiplier) = 7; /* the screen's own value, put back after every tick */
     U8(G_Game_Paused) = 1;
     U8(G_Multiplayer_GameActiveFlag) = 1;
 
@@ -115,12 +131,16 @@ int main(int argc, char **argv)
     replay_on_game_start((uint32_t)strtoul(argv[2], 0, 0), (uint32_t)strtoul(argv[3], 0, 0),
                          (uint32_t)strtoul(argv[4], 0, 0), (uint32_t)strtoul(argv[5], 0, 0), tick);
     for (int c = 1; c <= 8; c++) {
-        replay_on_frame_start();
-        replay_on_tick_start(tick);
         /* Built up and printed whole, so notes from the hooks land on their own lines. */
         static char line[4096];
-        char *p = line + sprintf(line, "tick %d: forced ", c);
+        char *p = line + sprintf(line, "tick %d:", c);
+        p = pace(p, 1, tick); /* the pass reads the clock; one of the recording's 3 frames already ran */
+        replay_on_frame_start();
+        replay_on_tick_start(tick);
+        p += sprintf(p, " | forced ");
         p = show(p);
+        p += sprintf(p, " battle %d rng3 %x rng4 %x rng12 %x", I32(G_BattleSpeedMultiplier),
+                     U32(G_RandomTable + 12), U32(G_RandomTable + 16), U32(G_RandomTable + 48));
         if (c == 3)
             U8(G_Game_Paused) = 1; /* the simulation pauses the game itself (a story event) */
         tick++;
@@ -132,6 +152,11 @@ int main(int argc, char **argv)
         p = show(p + sprintf(p, " | in step "));
         replay_on_step_done();
         p = show(p + sprintf(p, " | after "));
+        p += sprintf(p, " battle %d", I32(G_BattleSpeedMultiplier));
+        if (I32(G_RequestedViewMode) > 0) { /* a switch is waiting: the pass runs nothing */
+            p += sprintf(p, " | switching:");
+            p = pace(p, 0, tick);
+        }
         p += sprintf(p, " | queued %d cmd ", queued);
         for (uint32_t i = 0; i < added_len; i++)
             p += sprintf(p, "%02x", added[i]);

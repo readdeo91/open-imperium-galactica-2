@@ -21,9 +21,25 @@ static uint32_t g_ticks_done;
 /* Gates forced for the running tick, and the screen's own values to put back. */
 static int g_forced;
 static struct {
-    int32_t view_mode, current_planet, speed;
+    int32_t view_mode, current_planet, speed, battle_speed;
     uint8_t paused, init_complete, anim;
 } g_ui, g_set;
+
+/* SetGameSpeed, the only writer of both, sets the battle multiplier with the
+   simulation speed (single player: 1 -> 1, 4 -> 2, 16 -> 4). Ground battles and
+   the colony's effect objects (Colony_TickBattleEffects) run that many times a
+   tick, so it has to follow the recorded speed: a replay whose own screen had
+   never changed the speed ticked one building blast where the original ticked
+   four, and diverged at tick 46,246 of the slot 2 recording. */
+static int32_t battle_speed_for(int32_t speed, int32_t current)
+{
+    switch (speed) {
+    case 1: return 1;
+    case 4: return 2;
+    case 16: return 4;
+    default: return current; /* not a single-player speed: leave it */
+    }
+}
 
 static char *put_str(char *p, const char *s)
 {
@@ -109,7 +125,10 @@ int replay_load(const char *path, ReplayNoteFn note)
         if (off + sizeof(RplTick) > size)
             break;
         g_offsets[i] = off;
-        off += sizeof(RplTick) + ((const RplTick *)(g_script + off))->cmd_len;
+        const RplTick *t = (const RplTick *)(g_script + off);
+        off += sizeof(RplTick) + t->cmd_len + t->n_streams * (uint32_t)sizeof(RplStream);
+        for (uint32_t k = 0; k < t->n_writes && off + sizeof(RplWrite) <= size; k++)
+            off += sizeof(RplWrite) + ((const RplWrite *)(g_script + off))->len;
         if (off > size)
             break;
         if (i + 1 == g_head->n_ticks && off == size) {
@@ -262,6 +281,8 @@ static void restore_gates(void)
         I32(G_CurrentPlanetID) = g_ui.current_planet;
     if (I32(G_Game_SimulationSpeedMultiplier) == g_set.speed)
         I32(G_Game_SimulationSpeedMultiplier) = g_ui.speed;
+    if (I32(G_BattleSpeedMultiplier) == g_set.battle_speed)
+        I32(G_BattleSpeedMultiplier) = g_ui.battle_speed;
     if (U8(G_Game_Paused) == g_set.paused)
         U8(G_Game_Paused) = g_ui.paused;
     if (U8(G_Game_InitializationComplete) == g_set.init_complete)
@@ -285,23 +306,43 @@ void replay_on_tick_start(uint32_t tick)
     if (!e)
         return;
     follow_screens(tick + 1 - g_start_tick);
+    /* Random streams the recording's screens drew from since the last tick: in a
+       replay the screens do not follow the player's clicks, so the draws did not
+       happen here; the tick starts from the recorded state instead. */
+    const RplStream *st = (const RplStream *)((const uint8_t *)(e + 1) + e->cmd_len);
+    for (uint32_t i = 0; i < e->n_streams; i++)
+        if (st[i].stream < 21)
+            U32(G_RandomTable + 4u * st[i].stream) = st[i].state;
+    /* Simulation state the recording's screens wrote since the last tick. */
+    const uint8_t *w = (const uint8_t *)(st + e->n_streams);
+    for (uint32_t i = 0; i < e->n_writes; i++) {
+        const RplWrite *wr = (const RplWrite *)w;
+        const uint8_t *src = w + sizeof(RplWrite);
+        if (wr->addr >= IG2_DATA_START && wr->addr + wr->len <= IG2_DATA_END)
+            for (uint32_t k = 0; k < wr->len; k++)
+                ((uint8_t *)(uintptr_t)wr->addr)[k] = src[k];
+        w = src + wr->len;
+    }
     if (!e->has_gates)
         return;
     g_ui.view_mode = I32(G_CurrentViewMode);
     g_ui.current_planet = I32(G_CurrentPlanetID);
     g_ui.speed = I32(G_Game_SimulationSpeedMultiplier);
+    g_ui.battle_speed = I32(G_BattleSpeedMultiplier);
     g_ui.paused = U8(G_Game_Paused);
     g_ui.init_complete = U8(G_Game_InitializationComplete);
     g_ui.anim = U8(G_UI_AnimInProgress);
     g_set.view_mode = e->view_mode;
     g_set.current_planet = e->current_planet;
     g_set.speed = e->speed;
+    g_set.battle_speed = battle_speed_for(e->speed, g_ui.battle_speed);
     g_set.paused = e->paused;
     g_set.init_complete = e->init_complete;
     g_set.anim = e->anim;
     I32(G_CurrentViewMode) = g_set.view_mode;
     I32(G_CurrentPlanetID) = g_set.current_planet;
     I32(G_Game_SimulationSpeedMultiplier) = g_set.speed;
+    I32(G_BattleSpeedMultiplier) = g_set.battle_speed;
     U8(G_Game_Paused) = g_set.paused;
     U8(G_Game_InitializationComplete) = g_set.init_complete;
     U8(G_UI_AnimInProgress) = g_set.anim;
@@ -327,6 +368,40 @@ void replay_on_step(uint32_t tick)
 int replay_switching(void)
 {
     return replay_running() && (I32(G_RequestedViewMode) > 0 || U8(G_ViewSwitchPending));
+}
+
+/* Screen frames per tick are part of what a replay must repeat: screen code runs
+   in them (ColonyView_Tick ticks the colony's g_Colony_EffectList there), so a
+   tick preceded by other frames than in the recording can diverge.
+   MainGameLoop_Update runs screen frames while the clock is more than 10 ms past
+   G_UI_CurrentRenderTick (each adds 10), then ticks while it is more than 50 ms
+   past G_UI_LastRenderTick (each adds 50), after clamping both to 500 ms behind.
+   Setting the two right after it reads the clock makes a pass run exactly the
+   frames still owed (at most 49 a pass) and then exactly one tick.
+   While a screen switch is under way no tick runs: the switch's enter and leave
+   handlers call UpdateGameLogic, which would otherwise run ticks with a half-built
+   screen. Frames still run then (at least one a pass), since screen transitions
+   advance in them; these count towards the next tick's frames. */
+#define MAX_FRAMES_PER_PASS 49
+
+void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick)
+{
+    if (!replay_running())
+        return;
+    const RplTick *e = current_entry(tick + 1 - g_start_tick);
+    if (!e)
+        return;
+    uint32_t want = e->has_gates ? e->frames : 5;
+    uint32_t owed = want > frames_done ? want - frames_done : 0;
+    uint32_t run = owed > MAX_FRAMES_PER_PASS ? MAX_FRAMES_PER_PASS : owed;
+    int tick_now = run == owed;
+    if (replay_switching()) {
+        tick_now = 0;
+        if (run == 0)
+            run = 1; /* screen transitions (sliding panels) advance only in frames */
+    }
+    I32(G_UI_CurrentRenderTick) = (int32_t)(now - 10 * run - 1);
+    I32(G_UI_LastRenderTick) = (int32_t)(now - (tick_now ? 51 : 50));
 }
 
 void replay_on_step_done(void)

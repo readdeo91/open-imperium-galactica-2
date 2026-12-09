@@ -9,11 +9,16 @@
  *     speed, screen, colony planet and start-up/animation flags, and puts the screen's
  *     own values back when the tick reaches Net_AdvanceStep (before the commands),
  *     unless the simulation changed them;
- *   - opens the screens the recording had open, between the same two ticks (colony
- *     screens a little early), since the simulation updates the colony scene and
+ *   - opens the screens the recording had open, between the same two ticks, since the simulation updates the colony scene and
  *     opening a screen can change simulation state;
  *   - replaces the commands of every step with the recorded ones (commands from the
- *     player's own clicks are dropped while the script lasts).
+ *     player's own clicks are dropped while the script lasts);
+ *   - runs the recorded number of screen frames before every tick, and holds ticks
+ *     during screen switches (replay_on_main_loop_clock);
+ *   - gives a tick the recorded state of every random stream that screen code drew
+ *     from before it, and the simulation state screen code wrote before it (screens
+ *     are not driven by the player's clicks in a replay);
+ *   - ignores the player's own mouse and keyboard (the recorder drops those messages).
  * The run is recorded as usual, so `ig2rec.py diff` can compare it with the original.
  */
 #ifndef IG2REC_REPLAY_H
@@ -22,7 +27,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 1
+#define RPL_VERSION 4
 
 #pragma pack(push, 1)
 typedef struct {
@@ -46,8 +51,27 @@ typedef struct {
     int32_t current_planet;
     int32_t speed;
     uint16_t cmd_len; /* command bytes that follow */
-    uint16_t pad;
+    uint16_t frames;  /* screen frames (10 ms UI steps) the recording ran before this tick (version 2) */
+    uint8_t n_streams; /* RplStream entries that follow the command bytes (version 3) */
+    uint16_t n_writes; /* RplWrite entries that follow the streams (version 4) */
 } RplTick;
+
+/* A random stream that screen code drew from since the previous tick (the spy
+   screen's EstimateSpyEvadeChance makes thousands of stream 0 draws when the player
+   picks a mission): the state the recording's tick started with. */
+typedef struct {
+    uint8_t stream;
+    uint32_t state;
+} RplStream;
+
+/* Simulation state that screen code wrote before this tick (the diplomacy screen
+   clears an event's flag when the player reads the AI's message, and the AI sends
+   no new message to the player while it is set): len bytes follow. The script
+   carries only writes to the ranges tools/ig2rec.py lists in SCREEN_SIM_RANGES. */
+typedef struct {
+    uint32_t addr;
+    uint16_t len;
+} RplWrite;
 #pragma pack(pop)
 
 typedef void (*ReplayNoteFn)(const char *text);
@@ -65,8 +89,13 @@ void replay_on_tick_start(uint32_t tick);
 void replay_on_step(uint32_t tick); /* Net_AdvanceStep entry, after the tick count went up */
 void replay_on_step_done(void);     /* the tick pass's Net_AdvanceStep has returned */
 void replay_on_send_data(uint32_t tick);
-/* 1 while a replay is switching screens (requested or running): the recorder
-   then keeps the main loop from running ticks, so none runs with a half-built screen. */
+/* 1 while a replay is switching screens (requested or running): no tick then runs,
+   so none runs with a half-built screen. */
 int replay_switching(void);
+/* The main loop has just read the clock (MainGameLoop_Update): sets its two
+   timers so that this pass runs the screen frames still owed before the next
+   recorded tick, then that tick if none are left. frames_done: screen frames
+   since the last tick start; tick: the recorder's tick count. */
+void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick);
 
 #endif

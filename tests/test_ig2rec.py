@@ -96,6 +96,16 @@ class RecordingTests(unittest.TestCase):
         self.assertIn("first difference: game data at tick 4", out)
         self.assertIn("page 1 (0x11000-0x11fff)", out)
 
+    def test_diff_sim_ignores_screen_draws_and_data(self):
+        # the test files' draws are made outside ticks (phase "other") and pages differ:
+        # neither is something a replay has to repeat
+        for other in ("rng", "page"):
+            code, out = run("diff", "--sim", self.files["base"], self.files[other])
+            self.assertEqual(code, 0, out)
+            self.assertIn("no difference in 5 ticks", out)
+        code, out = run("diff", "--sim", self.files["base"], self.files["cmd"])
+        self.assertEqual(code, 1)
+
     def test_diff_data_bytes_from_snapshot(self):
         code, out = run("diff", "--wait-snapshot", self.files["base"], self.files["page"])
         self.assertEqual(code, 1)
@@ -150,9 +160,20 @@ class RecordingTests(unittest.TestCase):
         self.assertIn("queued cmd 0x3e empire 1 (8 bytes) [screen frame] from 0x004e6000 < 0x00450000", out)
         self.assertIn("screen writes 2 runs, 3 bytes: 0x10010=aabb 0x10040=cc", out)
 
+    def test_screen_sim_writes_are_clipped_to_the_ranges(self):
+        rec = ig2rec.load(self.files["replay"])
+        t = rec.ticks[1]  # the screen wrote 0x10010=aabb and 0x10040=cc before it
+        self.assertEqual(ig2rec.screen_sim_writes(rec, t, [(0x10011, 0x10041, "test")]),
+                         [(0x10011, b"\xbb"), (0x10040, b"\xcc")])
+        self.assertEqual(ig2rec.screen_sim_writes(rec, t, [(0x10020, 0x10030, "test")]), [])
+        self.assertEqual(ig2rec.screen_sim_writes(rec, rec.ticks[2], [(0x10000, 0x10100, "test")]), [])
+
     def test_script_drives_the_replayer(self):
         rec = ig2rec.load(self.files["replay"])
-        data, g, window = ig2rec.build_script(rec)
+        # the test's screen writes lie outside the game's data, so the replayer must
+        # skip them, but the script has to carry and parse them
+        data, g, window = ig2rec.build_script(rec, ranges=[(0x10000, 0x10100, "test")])
+        self.assertIn(ig2rec.RPL_WRITE.pack(0x10010, 2) + b"\xaa\xbb", data)
         self.assertEqual((g.kind, g.arg, len(window)), (3, 3, 6))
         script = os.path.join(self.tmp.name, "replay.rpl")
         with open(script, "wb") as f:
@@ -170,8 +191,16 @@ class RecordingTests(unittest.TestCase):
             want = "forced view %d planet %d speed %d paused %d init 0 anim %d" % (
                 st["view_mode"], st["current_planet"], st["speed"], st["paused"], st["anim"])
             self.assertIn(want, line, line)
+            # the battle multiplier follows the recorded speed as SetGameSpeed sets it
+            battle = {1: 1, 4: 2, 16: 4}.get(st["speed"], 7)
+            self.assertIn("anim %d battle %d rng" % (st["anim"], battle), line)
+            self.assertIn("battle 7", line.split(" | after ")[1])
+            # the recording ran 3 screen frames before each tick; 1 already ran
+            self.assertTrue(line.startswith("tick %d: | pass runs 2 frames 1 ticks | forced" % c), line)
+            if " | switch to " in line:
+                self.assertIn(" | switching: | pass runs 3 frames 0 ticks", line)
             cmd = window[c - 1].commands[0].data.hex() if window[c - 1].commands else ""
-            self.assertTrue(line.split(" | switch")[0].endswith("queued %d cmd %s" % (len(cmd) // 2 if cmd else 0, cmd)),
+            self.assertTrue(line.split(" | switch to")[0].endswith("queued %d cmd %s" % (len(cmd) // 2 if cmd else 0, cmd)),
                             line)
         # the screen gets its own values back, except a pause the simulation made itself
         self.assertIn("after view 7 planet 99 speed 2 paused 1 init 0 anim 0", ticks[0])
@@ -181,6 +210,11 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual([(i + 1, l.split(" | switch to ")[1]) for i, l in enumerate(ticks) if " | switch" in l],
                          [(1, "view 2 planet 0"), (2, "view 6 planet 0"), (3, "view 2 planet 0"),
                           (4, "view 3 planet 15"), (5, "view 2 planet 15")])
+        # streams screen code drew from before a tick get the state the tick started
+        # with: the step's state, or the state before the tick's own first draw;
+        # scenery (stream 12) is left alone
+        self.assertIn("rng3 302c rng4 0 rng12 0 |", ticks[3])  # 0x3000 + recorder tick 44
+        self.assertIn("rng3 302c rng4 abcd rng12 0 |", ticks[4])
         self.assertIn("note: replay: switching to screen 6", lines)
         self.assertIn("note: replay: opening the colony screen of planet 15", lines)
         # after the script the game runs by itself: nothing forced, screen commands kept
@@ -197,7 +231,7 @@ class RecordingTests(unittest.TestCase):
         out = subprocess.run([REPLAYER, script, "3", "3", "108561", "1"], check=True,
                              capture_output=True, text=True).stdout
         self.assertIn("not replaying: save slot 3 is not the file the recording loaded", out)
-        self.assertIn("tick 1: forced view 7 planet 99 speed 2 paused 1", out)
+        self.assertIn("| forced view 7 planet 99 speed 2 paused 1", out)
 
     def test_new_game_script_forces_the_seed(self):
         rec = ig2rec.load(self.files["base"])

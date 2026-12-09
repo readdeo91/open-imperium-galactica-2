@@ -72,14 +72,11 @@ static uint32_t real_elapsed_ms(void)
     return q;
 }
 
-/* The game's clock in a fast replay: real time since speed_up_clock times
-   g_speed, never going back. Any thread may call it (the game's GetTickCount
-   import). While the replay switches screens (replay_switching), readings on the
-   main thread also move G_UI_LastRenderTick up to the clock, so the main loop
-   finds no tick due: the switch's enter and leave handlers call UpdateGameLogic,
-   which would otherwise run ticks with a half-built screen. Screen animations,
-   which wait for the clock, still run. */
-static uint32_t g_main_thread;
+/* The game's clock in a replay: real time since speed_up_clock times g_speed,
+   never going back. Any thread may call it (the game's GetTickCount import).
+   When MainGameLoop_Update reads it, the replayer also sets the loop's timers
+   (replay_on_main_loop_clock), so the pass runs the recorded number of screen
+   frames and then one tick, and nothing while a screen switch is under way. */
 
 static uint32_t WINAPI fast_tick_count(void)
 {
@@ -91,8 +88,8 @@ static uint32_t WINAPI fast_tick_count(void)
             break;
         }
     }
-    if (GetCurrentThreadId() == g_main_thread && replay_switching())
-        I32(G_UI_LastRenderTick) = (int32_t)last;
+    if ((uint32_t)(uintptr_t)__builtin_return_address(0) == SITE_MainLoopClockRead)
+        replay_on_main_loop_clock(last, g_frames, g_tick);
     return last;
 }
 
@@ -376,11 +373,24 @@ static void log_input(const uint32_t *m)
     LeaveCriticalSection(&g_lock);
 }
 
+/* While a replay runs, the player's own mouse and keyboard must not reach the game:
+   clicks cannot send commands (the replayer drops those) but they can still scroll
+   the map, open screens or pick things on them. The game reads input only from
+   window messages, so they are turned into WM_NULL. */
+static void drop_player_input(uint32_t *m)
+{
+    uint32_t id = m[1];
+    if (replay_running() && ((id >= 0x100 && id <= 0x109) || (id >= 0x200 && id <= 0x20e)))
+        m[1] = 0; /* WM_KEYDOWN..WM_UNICHAR, WM_MOUSEMOVE..WM_MOUSEHWHEEL -> WM_NULL */
+}
+
 static int WINAPI my_get_message(void *msg, HANDLE hwnd, uint32_t first, uint32_t last)
 {
     int r = g_real_get_message(msg, hwnd, first, last);
     if (r != -1 && g_log_input)
         log_input((const uint32_t *)msg);
+    if (r != -1)
+        drop_player_input((uint32_t *)msg);
     return r;
 }
 
@@ -401,6 +411,8 @@ static int WINAPI my_peek_message(void *msg, HANDLE hwnd, uint32_t first, uint32
     int r = g_real_peek_message(msg, hwnd, first, last, remove);
     if (r && (remove & 1) && g_log_input) /* PM_REMOVE */
         log_input((const uint32_t *)msg);
+    if (r)
+        drop_player_input((uint32_t *)msg);
     return r;
 }
 
@@ -760,7 +772,6 @@ static int speed_up_clock(uint32_t speed)
     if (QueryPerformanceFrequency(&freq) && freq >= 1000 && (freq / 1000) >> 32 == 0 && QueryPerformanceCounter(&g_qpc_base))
         g_qpc_per_ms = (uint32_t)(freq / 1000);
     g_clock_base = g_clock_last = GetTickCount();
-    g_main_thread = GetCurrentThreadId(); /* DllMain runs on the game's main thread */
     g_speed = speed;
     *slot = (uint32_t)(uintptr_t)fast_tick_count;
     VirtualProtect(slot, 4, old, &old);
@@ -911,14 +922,19 @@ static void start(void)
         uint32_t n = GetEnvironmentVariableA("IG2REPLAY", script, sizeof script);
         if (n && n < sizeof script && replay_load(script, note)) {
             int speed = env_int("IG2REPLAY_SPEED", 1);
-            if (speed > 1 && speed <= 64) {
+            /* The replay's clock is installed at any speed: it also paces screen
+               frames and ticks as recorded (replay_on_main_loop_clock). */
+            if (speed < 1 || speed > 64)
+                speed = 1;
+            {
                 char *p;
                 if (speed_up_clock((uint32_t)speed)) {
                     p = put_str(msg, "replay: the game's clock runs ");
                     p = put_dec(p, (uint32_t)speed, 1);
-                    *put_str(p, " times faster") = 0;
+                    *put_str(p, " times as fast as real time") = 0;
                 } else {
-                    *put_str(msg, "replay: cannot speed up the clock (GetTickCount import slot not as expected)") = 0;
+                    *put_str(msg, "replay: cannot take over the clock (GetTickCount import slot not as expected); "
+                                  "screen frames per tick will not follow the recording") = 0;
                 }
                 note(msg);
             }

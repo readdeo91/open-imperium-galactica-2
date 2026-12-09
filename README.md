@@ -142,7 +142,7 @@ pair of snapshots and lists the differing bytes by global name.
 ```bash
 tools/ig2rec.py script REC -o run/replay.rpl     # --start K: from a later game start
 IG2_REPLAY=run/replay.rpl tools/run.sh game load3  # the command `script` prints
-tools/ig2rec.py diff REC run/game/recordings/replay-*.bin --names ../ig2source/names/names.csv
+tools/ig2rec.py diff --sim REC run/game/recordings/replay-*.bin --names ../ig2source/names/names.csv
 ```
 
 A replay starts where the recording's game started:
@@ -154,15 +154,32 @@ A replay starts where the recording's game started:
   game with the same settings by hand.
 
 Then, for every simulation tick of the script, the DLL gives the tick the recorded
-pause flag, speed, view mode, colony planet and start-up/animation flags (these decide
+pause flag, speed (with the battle speed multiplier `SetGameSpeed` pairs with it),
+view mode, colony planet and start-up/animation flags (these decide
 which parts of the simulation run), and puts the screen's own values back when the
 tick reaches `Net_AdvanceStep`, unless the tick changed them itself. The commands
 then run with the screen's values: forcing the recorded view and colony planet into
 them made the game fail an assertion within a minute, since the replay's screens are
 not the ones the recording had open. The commands of every step are replaced by the
-recorded ones through the game's own `Multiplayer_AddDataToBuffer`; clicks made during
-the replay are dropped. When the script ends, the game goes on by itself. The replay
-is recorded like any run, under the script's name.
+recorded ones through the game's own `Multiplayer_AddDataToBuffer`. The player's own
+mouse and keyboard messages are turned into `WM_NULL` while the replay runs (the game
+reads input only from window messages), so nothing done at the keyboard can change a
+replay; it also runs without focus. Screen code sometimes draws from the
+simulation's random streams: picking a spy mission runs `EstimateSpyEvadeChance`, 4,000
+draws on stream 0. A replay does not repeat the player's clicks, so the script carries,
+for every tick, the state of each stream that screen code drew from since the previous
+tick (scenery stream 12 aside), and the tick starts from it (script version 3). Screen
+code also writes simulation state directly: reading the AI's message on the diplomacy
+screen clears the empire's `g_DiplomaticEventFlag_Array`, and `ProcessDiplomacyAI`
+sends the player no new message while it is set. The script carries the recorded
+screen writes that land in the ranges `SCREEN_SIM_RANGES` in `tools/ig2rec.py` lists
+(each with its reason), and the replayer makes them before the tick they preceded
+(version 4); that list is also what a port's screens may write into the simulation.
+When the script ends, the game goes on by itself. The replay is recorded like any run,
+under the script's name. `diff --sim` compares it with the recording: commands, tick
+values, stream states and the simulation's own draws (in ticks and steps, scenery
+aside), but not draws made by screen code or the whole-memory hash, which include
+screen state a replay does not repeat.
 
 `IG2_REPLAY` makes `run.sh` copy the script into `run/game/recordings/` and set the
 recorder's `IG2REPLAY` (a path relative to the game folder). Replays run as fast
@@ -177,29 +194,43 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
 - **Screen updates:** `Screen_Flip` (the DirectDraw page flip, 60% of a replay's
   time under Wine) is let through only every 50 ms of real time
   (`IG2REPLAY_FLIP_MS`); the game still draws every frame.
-- **Screen switches:** when the loop is behind it runs several ticks per pass, but
-  screens switch only between passes. While a switch waits, the replayer ends the
-  pass after the current tick, so no tick runs with a colony screen that is not
-  built yet (that crashed a 16x replay in `Building_FinishConstruction`). The
-  switch's own enter and leave handlers call `UpdateGameLogic`, which runs ticks
-  in the middle of loading; while a switch is requested or running, the fast clock
-  keeps `g_UI_LastRenderTick` at the clock, so no tick is due until the screen is
-  built. Colony screens are opened one tick ahead like the others (opening them
-  up to 60 ticks early left a scene the simulation did not keep up to date, and a
-  32x replay crashed drawing it at tick 21,028).
+- **Screen frames and ticks:** the main loop (`MainGameLoop_Update`) runs a screen
+  frame for every 10 ms the clock is past `g_UI_CurrentRenderTick`, then a tick for
+  every 50 ms it is past `g_UI_LastRenderTick`. Right after the loop reads the
+  clock, the replayer sets both timers so the pass runs the screen frames the
+  recording ran before the next tick (`frames` in each tick start, carried in the
+  script since version 2), at most 49 a pass, and then exactly one tick. Screen
+  code runs in frames (`ColonyView_Tick` ticks colony effects there), so frame
+  counts are part of what a replay repeats. Replaying at speed 1 still uses this
+  clock.
+- **Screen switches:** while a switch is requested or running, no tick runs (the
+  switch's enter and leave handlers call `UpdateGameLogic`, which would otherwise
+  run ticks with a colony screen that is not built yet; that crashed a 16x replay
+  in `Building_FinishConstruction`). Frames still run, at least one a pass:
+  screen transitions such as the trade screen's sliding panels advance only in
+  frames, and a replay that ran none there hung. These frames count towards the
+  next tick, so ticks right after a switch can have more frames than recorded
+  (leaving a colony takes about 100 in a replay against 3-5 in the original).
+  Colony screens are opened one tick ahead like the others (opening them up to
+  60 ticks early left a scene the simulation did not keep up to date, and a 32x
+  replay crashed drawing it at tick 21,028).
 - `IG2REPLAY_PEEK_MS=N` lets `PeekMessageA` through only every N ms. Off by default:
   it made replays slower.
 
-The full 32x replay of the slot 2 recording matched the original exactly (commands,
-simulation draws, tick values, streams) for 46,245 ticks (38.5 minutes of play).
-At tick 46,246, the first tick after demolishing a building, the original ticked
-four building-blast effects (`g_Colony_EffectList`, 10% `GetRandom` on stream 0
-per effect per tick) and the replay one: `RemoveBuildingFromPlanet` makes one, so
-the others came from the colony screen's per-frame code, and the original ran 5
-screen frames (10 ms UI steps) before that tick where the batched replay ran none.
-Screen frames per tick therefore have to be replayed as recorded (`frames` in
-each tick start). The replay went on, diverged, and crashed at tick 66,537 in
-`SpaceBattle_OrderMove` applying a recorded order to a ship it did not have.
+The full 32x replay of the slot 2 recording matches the original (`diff --sim`) for
+66,337 ticks (55 minutes of play). Each fix on the way was a way the screens reach the
+simulation:
+
+| first difference at | cause | fix |
+|---|---|---|
+| 21,028 (crash) | colony screens opened up to 60 ticks early | open them one tick ahead |
+| 46,246 | `g_BattleSpeedMultiplier` left at 1 while the speed was forced to 16 | force it with the speed |
+| 58,025 | the spy screen's `EstimateSpyEvadeChance`: 4,000 draws on stream 0 | stream states (script v3) |
+| 64,622 | the diplomacy screen clears `g_DiplomaticEventFlag_Array` | screen writes (script v4) |
+| 66,338 | the options screen turned auto space battles off | `g_Debug_*` battle switches added to the ranges |
+
+Replays before the last fix crashed at tick 66,537 in `SpaceBattle_OrderMove`,
+applying a recorded order to a ship of a battle that had been auto-resolved.
 
 `IG2REC_PROFILE=FILE` samples the game's main thread about once a millisecond
 (`recorder/profile.c`); `tools/profile.py FILE --names ...` names the hot spots.

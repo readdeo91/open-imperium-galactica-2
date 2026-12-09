@@ -26,6 +26,7 @@ MAGIC = b"IG2REC01"
 VERSIONS = (1, 2, 3)
 START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
 START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
+PHASE_OTHER, PHASE_FRAME, PHASE_TICK, PHASE_STEP = 0, 1, 2, 3  # recorder/record.h
 PHASE_NAMES = {0: "other", 1: "screen frame", 2: "simulation tick", 3: "step"}
 FLAG_RNG, FLAG_HOOKED = 1, 2
 RNG_STREAMS = 21
@@ -59,16 +60,19 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 1
+RPL_VERSION = 4
 RPL_HEADER = struct.Struct("<8s8I")
-RPL_TICK = struct.Struct("<4BiiiHH")
+RPL_TICK = struct.Struct("<4BiiiHHBH")
+RPL_STREAM = struct.Struct("<BI")
+RPL_WRITE = struct.Struct("<IH")
+VISUAL_STREAM = 12  # UpdateColonyVisuals: scenery only, never read by the simulation
 # Sizes of the C structs, checked by the tests against sizeof() in record.h.
 STRUCT_SIZES = {
     "RecHeader": HEADER.size, "RecSeed": SEED.size, "RecGameStart": GAME_START_V2.size,
     "RecCommandsHead": COMMANDS.size, "RecRng": RNG.size, "RecTickHead": TICK.size,
     "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size, "RecTickStart": TICK_START_V3.size,
     "RecScreenWritesHead": SCREEN_WRITES.size, "RecInput": INPUT.size, "RecCommandOrigin": ORIGIN.size,
-    "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size,
+    "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size, "RplStream": RPL_STREAM.size, "RplWrite": RPL_WRITE.size,
 }
 
 TICK_FIELDS = ("net_step", "game_clock", "view_mode", "speed", "game_day", "sim_ticks",
@@ -575,7 +579,51 @@ def cmd_check(args):
     return 1 if bad else 0
 
 
-def build_script(rec, start_index=0):
+# Simulation state that screen code writes directly, which a replay (whose screens
+# do not follow the player's clicks) has to repeat: [lo, hi) addresses, each with why.
+# Every entry is part of what a port's screens may write into the simulation.
+SCREEN_SIM_RANGES = [
+    # g_DiplomaticEvents_*: one record per empire (0xc4 bytes) up to g_StringTable. The
+    # diplomacy screen clears g_DiplomaticEventFlag_Array when the player reads the AI's
+    # message; ProcessDiplomacyAI sends the player no new message while it is set.
+    (0x8aa638, 0x8aad08, "diplomatic event records"),
+    # g_Debug_AutoSpaceBattles .. g_Cheat_AllResearch: switches the options screen
+    # (auto space/ground battles, no overrun) and console commands set, and the
+    # simulation reads: StartFleetBattle auto-resolves a battle the player chose to
+    # fight when g_Debug_AutoSpaceBattles is still set.
+    (0x9a3008, 0x9a3030, "battle options and console switches"),
+]
+
+
+def screen_sim_writes(rec, t, ranges=None):
+    """(addr, bytes) of the screen writes recorded before tick t that land in the
+    simulation ranges, clipped to them."""
+    out = []
+    for off, b in t.screen_writes or []:
+        lo = rec.header.data_start + off
+        for r_lo, r_hi, _ in (SCREEN_SIM_RANGES if ranges is None else ranges):
+            a, z = max(lo, r_lo), min(lo + len(b), r_hi)
+            if a < z:
+                out.append((a, b[a - lo:z - lo]))
+    return out
+
+
+def screen_stream_states(t):
+    """(stream, state) for each random stream that screen code (draws outside a tick
+    or step) drew from before tick t: the state the tick started with. A tick's
+    record holds the draws since the previous step began, so screen draws come
+    before this tick's own (phase TICK); the state at its start is the state before
+    its first own draw on the stream, or else the state recorded when its step began."""
+    screen = sorted({r.stream for r in t.rng_calls
+                     if r.phase in (PHASE_OTHER, PHASE_FRAME) and r.stream != VISUAL_STREAM})
+    out = []
+    for s in screen:
+        first = next((r for r in t.rng_calls if r.stream == s and r.phase == PHASE_TICK), None)
+        out.append((s, first.state_before if first else t.rng_streams[s]))
+    return out
+
+
+def build_script(rec, start_index=0, ranges=None):
     """Replay script bytes for the run of ticks from a game start (see recorder/replay.h)."""
     starts = start_points(rec)
     if not starts:
@@ -597,10 +645,16 @@ def build_script(rec, start_index=0):
             raise FormatError("tick %d has commands from %d machines" % (t.tick, len(senders)))
         data = senders[0].data if senders else b""
         st = t.start
+        streams = screen_stream_states(t)
+        writes = screen_sim_writes(rec, t, ranges)
         out.append(RPL_TICK.pack(1 if st else 0, st["paused"] if st else 0, st["init_complete"] if st else 0,
                                  st["anim"] if st else 0, st["view_mode"] if st else 0,
-                                 st["current_planet"] if st else 0, st["speed"] if st else 0, len(data), 0))
+                                 st["current_planet"] if st else 0, st["speed"] if st else 0, len(data),
+                                 min(st["frames"], 0xffff) if st else 0, len(streams), len(writes)))
         out.append(data)
+        out.extend(RPL_STREAM.pack(s, v) for s, v in streams)
+        for a, b in writes:
+            out.append(RPL_WRITE.pack(a, len(b)) + b)
     return b"".join(out), g, window
 
 
@@ -707,6 +761,13 @@ def snapshot_diff(ra, ta, rb, tb, names, limit=20):
     return lines
 
 
+def sim_draws(draws):
+    """The draws the simulation itself makes (in a tick or step), scenery aside: what a
+    replay must repeat. Screen code's draws are not repeated by a replay; the stream
+    states they leave are (see screen_stream_states)."""
+    return [r for r in draws if r.phase in (PHASE_TICK, PHASE_STEP) and r.stream != VISUAL_STREAM]
+
+
 def cmd_diff(args):
     ra, rb = load(args.a), load(args.b)
     exe = Exe(args.exe) if args.exe else None
@@ -758,19 +819,20 @@ def cmd_diff(args):
                 print("  B: " + fmt_commands(c))
             return 1
 
-        for k, (x, y) in enumerate(zip(ta.rng_calls, tb.rng_calls)):
+        da, db = ta.rng_calls, tb.rng_calls
+        if args.sim:
+            da, db = sim_draws(da), sim_draws(db)
+        for k, (x, y) in enumerate(zip(da, db)):
             if x.key() != y.key():
                 print("first difference: random draw %d before %s" % (k, where))
                 print("  A: " + fmt_rng(x, exe, names))
                 print("  B: " + fmt_rng(y, exe, names))
                 return 1
-        if len(ta.rng_calls) != len(tb.rng_calls):
-            n = min(len(ta.rng_calls), len(tb.rng_calls))
-            print("first difference: %d random draws in A, %d in B before %s"
-                  % (len(ta.rng_calls), len(tb.rng_calls), where))
-            longer = ta.rng_calls if len(ta.rng_calls) > n else tb.rng_calls
-            print("  first extra draw (%s): %s" % ("A" if longer is ta.rng_calls else "B",
-                                                    fmt_rng(longer[n], exe, names)))
+        if len(da) != len(db):
+            n = min(len(da), len(db))
+            print("first difference: %d random draws in A, %d in B before %s" % (len(da), len(db), where))
+            longer = da if len(da) > n else db
+            print("  first extra draw (%s): %s" % ("A" if longer is da else "B", fmt_rng(longer[n], exe, names)))
             return 1
 
         diffs = [k for k in TICK_FIELDS if ta.values[k] != tb.values[k]]
@@ -787,7 +849,7 @@ def cmd_diff(args):
                     print("  stream %d: 0x%08x vs 0x%08x" % (s, x, y))
             return 1
 
-        if ta.data_hash != tb.data_hash:
+        if ta.data_hash != tb.data_hash and not args.sim:
             pages = sorted(p for p in set(pages_a) | set(pages_b) if pages_a.get(p) != pages_b.get(p))
             pending_diff = (i, where, pages)
             if not args.wait_snapshot:
@@ -855,6 +917,8 @@ def main(argv=None):
     p.add_argument("--start", type=int, default=0, help="line up from this game start (0 = first)")
     p.add_argument("--exe", help="ig2nt.exe, to show GetRandom's source file names")
     p.add_argument("--names", help="ig2source names/names.csv, to name pages, globals and call sites")
+    p.add_argument("--sim", action="store_true",
+                   help="compare a replay with its recording: only the simulation's own draws, no data hashes")
     p.add_argument("--wait-snapshot", action="store_true",
                    help="on a data difference, go on to the next snapshot pair and show the bytes")
     p.set_defaults(fn=cmd_diff)
