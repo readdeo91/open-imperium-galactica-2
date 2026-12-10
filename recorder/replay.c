@@ -410,6 +410,7 @@ static const RplInput *entry_inputs(const RplTick *e)
    handed over; g_in_ready while the current pass waits for the message loop. */
 static uint32_t g_in_call, g_in_next;
 static int g_in_ready;
+static int32_t g_click_x = -1, g_click_y = -1; /* cell of the last recorded message taken */
 static uint32_t g_in_taken; /* pass_frames of a message just taken, 0 if none */
 
 static const RplInput *pending_input(uint32_t call)
@@ -440,13 +441,30 @@ int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t 
         g_in_next++;
         g_in_ready = 0; /* the next pass's clock read decides about the next one */
         g_in_taken = in->pass_frames ? in->pass_frames : 1;
+        g_click_x = in->cell_x;
+        g_click_y = in->cell_y;
     }
+    return 1;
+}
+
+int replay_click_cell(int32_t *x, int32_t *y)
+{
+    if (!replay_running() || g_click_x < 0 || g_click_y < 0)
+        return 0;
+    *x = g_click_x;
+    *y = g_click_y;
     return 1;
 }
 
 /* Passes since the last tick started: a replay whose ticks stop says what the
    screens were doing. */
 static uint32_t g_passes_without_tick, g_stall_tick;
+#define GIVE_UP_PASSES 200000u
+
+int replay_gave_up(void)
+{
+    return replay_running() && g_passes_without_tick >= GIVE_UP_PASSES;
+}
 
 static void note_stall(uint32_t tick)
 {
@@ -479,6 +497,8 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
         g_passes_without_tick = 0;
     } else if (++g_passes_without_tick == 20000) {
         note_stall(tick);
+    } else if (g_passes_without_tick == GIVE_UP_PASSES) {
+        g_note("replay: no tick for 200000 passes: ending the game");
     }
     const RplTick *e = current_entry(tick + 1 - g_start_tick);
     if (!e)
@@ -497,7 +517,9 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
     }
     /* The pass after the message loop took a recorded message runs the frames the
        game's passes ran in real time on that screen (pass_frames): screens see the
-       message only after the pass's frames (the colony screen lands troops then). */
+       message only after the pass's frames (the colony screen lands troops then).
+       pass_frames 255 caps nothing: the pass runs the rest of the frames and the tick,
+       as the original's did when its clock read came just before the tick's. */
     if (g_in_taken) {
         if (run > g_in_taken) {
             run = g_in_taken;

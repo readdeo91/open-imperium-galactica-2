@@ -78,6 +78,8 @@ static uint32_t real_elapsed_ms(void)
    (replay_on_main_loop_clock), so the pass runs the recorded number of screen
    frames and then one tick, and nothing while a screen switch is under way. */
 
+static void flush_to_disk(void);
+
 static uint32_t WINAPI fast_tick_count(void)
 {
     uint32_t t = g_clock_base + real_elapsed_ms() * g_speed;
@@ -88,8 +90,13 @@ static uint32_t WINAPI fast_tick_count(void)
             break;
         }
     }
-    if ((uint32_t)(uintptr_t)__builtin_return_address(0) == SITE_MainLoopClockRead)
+    if ((uint32_t)(uintptr_t)__builtin_return_address(0) == SITE_MainLoopClockRead) {
         replay_on_main_loop_clock(last, g_frames, g_tick);
+        if (replay_gave_up()) {
+            flush_to_disk(); /* the replayer's note says why */
+            ExitProcess(3);
+        }
+    }
     return last;
 }
 
@@ -168,12 +175,32 @@ static int env_int(const char *name, int fallback)
 
 /* ---- output ---- */
 
+/* The output stops growing at IG2REC_MAX_MB (default 8192): an hour and a half of
+   play takes under 1 GB, and a game stuck without ticks (a replay that stalled while
+   the screens went on drawing) wrote 60 GB. */
+static uint64_t g_bytes_written, g_max_bytes = 8192ull << 20;
+static int g_output_full;
+
 static void file_sink(void *ctx, const void *data, uint32_t len)
 {
     uint32_t written;
     (void)ctx;
-    if (g_file != INVALID_HANDLE_VALUE)
-        WriteFile(g_file, data, len, &written, 0);
+    if (g_file == INVALID_HANDLE_VALUE || g_output_full)
+        return;
+    if (g_bytes_written + len > g_max_bytes) {
+        static const char text[] = "recorder: the output reached IG2REC_MAX_MB; nothing more is recorded";
+        uint8_t head[8] = {REC_NOTE, 0, 0, 0, sizeof text - 1, 0, 0, 0};
+        g_output_full = 1;
+        WriteFile(g_file, head, sizeof head, &written, 0);
+        WriteFile(g_file, text, sizeof text - 1, &written, 0);
+        if (replay_running()) { /* a replay that long is stuck: end it */
+            FlushFileBuffers(g_file);
+            ExitProcess(4);
+        }
+        return;
+    }
+    WriteFile(g_file, data, len, &written, 0);
+    g_bytes_written += len;
 }
 
 static void flush_to_disk(void)
@@ -605,18 +632,49 @@ static void landing_note(HookRegs *r, const char *what, int all)
     p = put_dec(p, g_tick, 0);
     p = put_str(p, " after ");
     p = put_dec(p, g_frames, 0);
-    p = put_str(p, " frames");
+    p = put_str(p, " frames; mouse ");
+    p = put_dec(p, U32(0x6e175cu), 0); /* g_MouseX */
+    p = put_str(p, ",");
+    p = put_dec(p, U32(0x6e1760u), 0); /* g_MouseY */
+    p = put_str(p, " scene point ");
+    p = put_dec(p, U32(0x8304c4u) + 100000u, 0); /* g_Colony_MousePointX, +100000 */
+    p = put_str(p, ",");
+    p = put_dec(p, U32(0x8304c8u) + 100000u, 0);
     *p = 0;
     note(m);
 }
 
+/* A replay lands troops on the cell the recording's mouse was over (RplInput). */
+static void use_recorded_cell(HookRegs *r)
+{
+    uint32_t *s = hook_stack(r);
+    int32_t x, y;
+    if (!replay_click_cell(&x, &y) || (s[1] == (uint32_t)x && s[2] == (uint32_t)y))
+        return;
+    char m[120], *p = put_str(m, "replay: the click's cell is ");
+    p = put_dec(p, (uint32_t)x, 0);
+    p = put_str(p, ",");
+    p = put_dec(p, (uint32_t)y, 0);
+    p = put_str(p, " as recorded (the replay's pick gave ");
+    p = put_dec(p, s[1], 0);
+    p = put_str(p, ",");
+    p = put_dec(p, s[2], 0);
+    p = put_str(p, ")");
+    *p = 0;
+    note(m);
+    s[1] = (uint32_t)x;
+    s[2] = (uint32_t)y;
+}
+
 static void __cdecl on_set_camera_target(HookRegs *r)
 {
+    use_recorded_cell(r);
     landing_note(r, "colony click lands a unit", 0);
 }
 
 static void __cdecl on_update_planet_view(HookRegs *r)
 {
+    use_recorded_cell(r);
     landing_note(r, "colony right-click lands troops", 1);
 }
 
@@ -907,6 +965,7 @@ static void start(void)
     uint32_t timestamp = exe_timestamp();
 
     g_snapshot_every = (uint32_t)env_int("IG2REC_SNAPSHOT_EVERY", (int)g_snapshot_every);
+    g_max_bytes = (uint64_t)(uint32_t)env_int("IG2REC_MAX_MB", 8192) << 20;
     g_log_rng = env_int("IG2REC_RNG", 1) != 0;
     g_log_screen = env_int("IG2REC_SCREEN", 1) != 0;
     g_log_input = env_int("IG2REC_INPUT", 1) != 0;

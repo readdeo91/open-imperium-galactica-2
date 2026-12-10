@@ -135,7 +135,11 @@ Ticks are lined up from the first game start (`--start K` for a later one). The 
 names the first difference, in this order within a tick: the commands, a random draw
 (with its call site and source line), the tick's values, the random streams, then the
 `.data` pages, with the named globals in each. `--wait-snapshot` goes on to the next
-pair of snapshots and lists the differing bytes by global name.
+pair of snapshots and lists the differing bytes by global name. The diff reads both
+recordings tick by tick (`iter_ticks`) and takes a few tens of MB; `load()` keeps a
+whole recording in memory, several GB for an hour of play, so scripts that look at a
+stretch of ticks pass `keep=` to keep the details of those ticks only. The reader keeps
+at most 200,000 records of a kind per tick.
 
 ## Replaying a recording
 
@@ -235,12 +239,16 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
   once it can start (no screen animation running), and a tick the recording ran
   during a screen animation runs during the replay's switch too: entering a colony
   for a ground battle on the player's own planet waits for ticks. A replay whose
-  ticks stop for 20,000 passes notes the screen state.
+  ticks stop for 20,000 passes notes the screen state, and after 200,000 it ends the
+  game.
+- **Output size:** the recorder stops writing at `IG2REC_MAX_MB` (default 8192) and
+  ends a replay that gets there. A replay that diverged hung in a ground battle
+  (`ApplyDamageToUnit` drawing for ever inside one tick) and wrote 60 GB before this.
 - `IG2REPLAY_PEEK_MS=N` lets `PeekMessageA` through only every N ms. Off by default:
   it made replays slower.
 
 The full 32x replay of the slot 2 recording matches the original (`diff --sim`) for
-87,128 ticks (73 minutes of play). Each fix on the way was a way the screens reach the
+93,976 ticks (78 minutes of play). Each fix on the way was a way the screens reach the
 simulation:
 
 | first difference at | cause | fix |
@@ -257,6 +265,12 @@ simulation:
 | 70,627 | the space battle's set-up panel changes the battle without commands | its mouse handed over too, with the original's 2 frames a pass there (script v7) |
 | 71,600 (hang) | a requested switch waited for a screen animation that needs ticks | hold ticks only once the switch can start |
 | 71,621 (hang) | entering a colony for a ground battle on the player's planet waits for ticks | ticks the recording ran during a screen animation run during a switch |
+| 87,129 | troops landed one row off: the 3D pick under the same mouse position came out 3 units different, on a cell edge | the recording's mouse cell goes with each colony message, and landings use it (script v8) |
+
+The original read the clock once a pass, and its passes came about every 16.7 ms: a
+message read at most 8 ms before the next tick's clock read was taken in the pass that
+ran that tick, so its screen saw it after the tick (`pass_frames` 255). That puts a
+move order from slot 2's tick 87,020 after the tick, as recorded.
 
 Replays before the 66,338 fix crashed at tick 66,537 in `SpaceBattle_OrderMove`,
 applying a recorded order to a ship of a battle that had been auto-resolved.

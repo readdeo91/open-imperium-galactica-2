@@ -3,8 +3,9 @@
  * A hook replaces the first bytes of a function with a jump to a stub. The stub
  * saves all registers and flags, calls the C callback with a pointer to them,
  * restores everything, runs the replaced instructions and jumps back. The
- * callback sees the function's arguments but cannot change them or the result:
- * the recorder only reads.
+ * callback sees the function's arguments and cannot change registers or the
+ * result; the replayer may change arguments on the stack (hook_stack), which the
+ * function reads afterwards.
  *
  * The replaced bytes must be whole instructions with no relative jumps or
  * calls; each HookSpec states them so a different exe is refused, not patched.

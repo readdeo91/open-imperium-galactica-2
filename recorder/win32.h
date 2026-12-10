@@ -49,6 +49,7 @@ IMPORT void WINAPI DeleteCriticalSection(CRITICAL_SECTION *cs);
 IMPORT int WINAPI DisableThreadLibraryCalls(HANDLE module);
 IMPORT void WINAPI EnterCriticalSection(CRITICAL_SECTION *cs);
 IMPORT int WINAPI FlushFileBuffers(HANDLE h);
+IMPORT void WINAPI ExitProcess(uint32_t code);
 IMPORT int WINAPI FlushInstructionCache(HANDLE process, const void *addr, uint32_t size);
 IMPORT HANDLE WINAPI GetCurrentProcess(void);
 IMPORT uint32_t WINAPI GetEnvironmentVariableA(const char *name, char *buf, uint32_t size);

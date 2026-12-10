@@ -60,10 +60,10 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 7
+RPL_VERSION = 8
 RPL_HEADER = struct.Struct("<8s8I")
 RPL_TICK = struct.Struct("<4BiiiHHBHHB")
-RPL_INPUT = struct.Struct("<HIIIB")
+RPL_INPUT = struct.Struct("<HIIIBhh")
 RPL_NO_UI_FRAME = 0xffff
 RPL_STREAM = struct.Struct("<BI")
 RPL_WRITE = struct.Struct("<IH")
@@ -201,6 +201,14 @@ class Recording:
     pending_screen: list = None
     pending_inputs: list = field(default_factory=list)
     pending_origins: list = field(default_factory=list)
+    dropped: int = 0  # records past MAX_PER_TICK / MAX_NOTES, not kept
+
+
+# A game that stops ticking can go on writing draws and screen records for ever (a
+# stalled replay wrote 60 GB): the reader keeps at most this many of each kind per tick,
+# and this many notes, so it never runs out of memory.
+MAX_PER_TICK = 200000
+MAX_NOTES = 100000
 
 
 def iter_records(path):
@@ -227,8 +235,12 @@ def iter_records(path):
             yield rtype, offset, payload
 
 
-def load(path):
-    rec = Recording(path)
+def iter_ticks(rec):
+    """Reads rec.path tick by tick: yields each Tick once its commands and snapshot are
+    attached, and fills rec's header, notes, seeds and game starts as it goes (seeds and
+    game starts come before the ticks they belong to). Keeps no tick itself, so a
+    recording of any length takes little memory this way."""
+    path, n_ticks, last = rec.path, 0, None
     for seq, (rtype, offset, p) in enumerate(iter_records(path)):
         if rtype == REC_HEADER:
             magic, *rest = HEADER.unpack(p)
@@ -238,19 +250,25 @@ def load(path):
             if rec.header.version not in VERSIONS:
                 raise FormatError("%s: format version %d, expected one of %s" % (path, rec.header.version, VERSIONS))
         elif rtype == REC_NOTE:
-            rec.notes.append(p.decode("latin-1"))
+            if len(rec.notes) < MAX_NOTES:
+                rec.notes.append(p.decode("latin-1"))
+            else:
+                rec.dropped += 1
         elif rtype == REC_SEED:
-            rec.seeds.append(Seed(len(rec.ticks), *SEED.unpack(p), seq))
+            rec.seeds.append(Seed(n_ticks, *SEED.unpack(p), seq))
         elif rtype == REC_GAME_START:
             v = GAME_START_V2.unpack(p) if len(p) >= GAME_START_V2.size else GAME_START.unpack(p) + (0, 0)
-            rec.game_starts.append(GameStart(len(rec.ticks), *v, seq))
+            rec.game_starts.append(GameStart(n_ticks, *v, seq))
         elif rtype == REC_RNG:
-            rec.pending_rng.append(Rng(*RNG.unpack(p)))
+            if len(rec.pending_rng) < MAX_PER_TICK:
+                rec.pending_rng.append(Rng(*RNG.unpack(p)))
+            else:
+                rec.dropped += 1
         elif rtype == REC_COMMANDS:
             obj_step, rec_step, sender, length, net_step = COMMANDS.unpack_from(p)
             c = Commands(obj_step, rec_step, sender, net_step, p[COMMANDS.size:COMMANDS.size + length])
             # Written by Net_AdvanceStep after its TICK record: they belong to that tick.
-            (rec.ticks[-1].commands if rec.ticks else rec.pending_commands).append(c)
+            (last.commands if last else rec.pending_commands).append(c)
         elif rtype == REC_TICK_START:
             v = TICK_START_V3.unpack(p) if len(p) >= TICK_START_V3.size else TICK_START.unpack(p) + (None,)
             rec.pending_start = dict(zip(TICK_START_FIELDS, v))
@@ -262,13 +280,22 @@ def load(path):
             for _ in range(n_runs):
                 off, ln = SCREEN_RUN.unpack_from(p, pos)
                 pos += SCREEN_RUN.size
-                rec.pending_screen.append((off, p[pos:pos + ln]))
+                if len(rec.pending_screen) < MAX_PER_TICK:
+                    rec.pending_screen.append((off, p[pos:pos + ln]))
+                else:
+                    rec.dropped += 1
                 pos += ln
         elif rtype == REC_INPUT:
-            rec.pending_inputs.append(Input(*INPUT.unpack(p)))
+            if len(rec.pending_inputs) < MAX_PER_TICK:
+                rec.pending_inputs.append(Input(*INPUT.unpack(p)))
+            else:
+                rec.dropped += 1
         elif rtype == REC_COMMAND_ORIGIN:
             v = ORIGIN.unpack(p)
-            rec.pending_origins.append(CommandOrigin(*v[:5], tuple(r for r in v[5:] if r)))
+            if len(rec.pending_origins) < MAX_PER_TICK:
+                rec.pending_origins.append(CommandOrigin(*v[:5], tuple(r for r in v[5:] if r)))
+            else:
+                rec.dropped += 1
         elif rtype == REC_TICK:
             v = TICK.unpack_from(p)
             n_changed = v[-1]
@@ -278,12 +305,31 @@ def load(path):
                      inputs=rec.pending_inputs, origins=rec.pending_origins)
             rec.pending_rng, rec.pending_start, rec.pending_screen = [], None, None
             rec.pending_inputs, rec.pending_origins = [], []
-            rec.ticks.append(t)
+            n_ticks += 1
+            if last:
+                yield last
+            last = t
         elif rtype == REC_SNAPSHOT:
             tick, start, length = SNAPSHOT.unpack(p)
             # The snapshot is written right after the tick it belongs to.
-            if rec.ticks and rec.ticks[-1].tick == tick:
-                rec.ticks[-1].snapshot = (offset + SNAPSHOT.size, start, length)
+            if last and last.tick == tick:
+                last.snapshot = (offset + SNAPSHOT.size, start, length)
+    if rec.header is None:
+        raise FormatError("%s: no header record" % path)
+    if last:
+        yield last
+
+
+def load(path, keep=None):
+    """The whole recording in memory. keep(i) (optional) says which ticks (by index)
+    keep their draws, screen writes, inputs, command origins and page hashes; the others
+    keep only their values, start values and commands. A whole recording of an hour
+    takes several GB otherwise."""
+    rec = Recording(path)
+    for i, t in enumerate(iter_ticks(rec)):
+        if keep is not None and not keep(i):
+            t.rng_calls, t.screen_writes, t.inputs, t.origins, t.changed = [], None, [], [], []
+        rec.ticks.append(t)
     if rec.header is None:
         raise FormatError("%s: no header record" % path)
     return rec
@@ -671,6 +717,49 @@ INJECT_MOUSE_VIEWS = {
 }
 
 
+# A pass whose clock read came at most this many ms before the tick's ran the tick
+# too: the game reads the clock once a pass, and passes came every ~16.7 ms (the
+# gaps between a message and the next tick start cluster at 0-3, 16-20 and 32-36 ms).
+SAME_PASS_MS = 8
+RPL_PASS_WITH_TICK = 0xFF
+
+
+def input_pass_frames(t, i):
+    """RplInput.pass_frames for message i, handed over before tick t: the screen's
+    frames a pass, or RPL_PASS_WITH_TICK when the pass that took it also ran the
+    tick (the original's screens saw the click after the tick: a move order the player
+    gave 2 ms before slot 2's tick 87,020 went out after it)."""
+    if t.start["ms"] - i.ms <= SAME_PASS_MS:
+        return RPL_PASS_WITH_TICK
+    return INJECT_MOUSE_VIEWS[t.start["view_mode"]][0]
+
+
+VIEW_COLONY = 3
+# g_Colony_MouseCellX, g_Colony_MouseCellY: the colony map cell under the mouse
+COLONY_MOUSE_CELL = ((0x6aea98, "<i"), (0x6aea9c, "<i"))
+
+
+class ScreenValues:
+    """Values screen code keeps in .data, followed through the recording's screen writes:
+    after update(t), what they were at tick t's start."""
+
+    def __init__(self, rec, fields):
+        self.data_start = rec.header.data_start
+        self.fields = fields
+        self.values = [-1] * len(fields)
+
+    def update(self, t):
+        for off, b in t.screen_writes or ():
+            lo = self.data_start + off
+            for k, (addr, fmt) in enumerate(self.fields):
+                n = struct.calcsize(fmt)
+                if lo <= addr and addr + n <= lo + len(b):
+                    self.values[k] = struct.unpack_from(fmt, b, addr - lo)[0]
+
+    def get(self):
+        return tuple(self.values)
+
+
 def injected_inputs(t):
     """The recorded messages of tick record t that a replay hands to the game: the
     mouse while the screen before the tick was one of INJECT_MOUSE_VIEWS."""
@@ -724,7 +813,12 @@ def build_script(rec, start_index=0, ranges=None):
     out = [RPL_HEADER.pack(RPL_MAGIC, RPL_VERSION, g.kind, g.arg, g.save_size, g.save_hash,
                            has_seed, seed[-1].seed if has_seed else 0, len(window))]
     prev_start = rec.ticks[g.at - 1].start if g.at > 0 else None
+    cell = ScreenValues(rec, COLONY_MOUSE_CELL)
+    for t in rec.ticks[:g.at]:
+        cell.update(t)
     for t in window:
+        cell.update(t)
+        cx, cy = cell.get() if t.start and t.start["view_mode"] == VIEW_COLONY else (-1, -1)
         senders = [c for c in t.commands if c.data]
         if len(senders) > 1:
             raise FormatError("tick %d has commands from %d machines" % (t.tick, len(senders)))
@@ -744,8 +838,8 @@ def build_script(rec, start_index=0, ranges=None):
         out.extend(RPL_STREAM.pack(s, v) for s, v in streams)
         for a, b in writes:
             out.append(RPL_WRITE.pack(a, len(b)) + b)
-        pass_frames = INJECT_MOUSE_VIEWS[st["view_mode"]][0] if inputs else 0
-        out.extend(RPL_INPUT.pack(min(i.frames, 0xffff), i.message, i.wparam, i.lparam, pass_frames)
+        out.extend(RPL_INPUT.pack(min(i.frames, 0xffff), i.message, i.wparam, i.lparam, input_pass_frames(t, i),
+                                  cx, cy)
                    for i in inputs)
     return b"".join(out), g, window
 
@@ -860,25 +954,40 @@ def sim_draws(draws):
     return [r for r in draws if r.phase in (PHASE_TICK, PHASE_STEP) and r.stream != VISUAL_STREAM]
 
 
+def window_stream(rec, start_index, pages, counts):
+    """Streams rec's ticks from game start start_index on (see tick_window), keeping the
+    page hashes of the ticks before it in pages; counts[0] counts the ticks yielded."""
+    for i, t in enumerate(iter_ticks(rec)):
+        starts = start_points(rec)
+        if starts and (start_index >= len(starts) or i < starts[start_index].at):
+            pages.update(t.changed)
+            continue
+        counts[0] += 1
+        yield t
+    if start_points(rec) and start_index >= len(start_points(rec)):
+        raise SystemExit("%s has only %d game starts" % (rec.path, len(start_points(rec))))
+
+
 def cmd_diff(args):
-    ra, rb = load(args.a), load(args.b)
+    # Streamed tick by tick: two recordings of an hour each would take many GB loaded.
+    ra, rb = Recording(args.a), Recording(args.b)
     exe = Exe(args.exe) if args.exe else None
     names = Names(args.names) if args.names else None
-    if ra.header.exe_timestamp != rb.header.exe_timestamp:
-        print("warning: recorded from different executables")
-    seeds_a = [e.seed for e in ra.seeds]
-    seeds_b = [e.seed for e in rb.seeds]
-    if seeds_a != seeds_b:
-        print("note: random seeds differ: %s vs %s" % (seeds_a, seeds_b))
-    wa, wb = tick_window(ra, args.start), tick_window(rb, args.start)
     pages_a, pages_b = {}, {}
-    for t in ra.ticks[:len(ra.ticks) - len(wa)]:
-        pages_a.update(t.changed)
-    for t in rb.ticks[:len(rb.ticks) - len(wb)]:
-        pages_b.update(t.changed)
+    na, nb = [0], [0]
+    sa, sb = window_stream(ra, args.start, pages_a, na), window_stream(rb, args.start, pages_b, nb)
     pending_diff = None  # (index, pages) of a data difference waiting for a snapshot pair
+    noted = False
 
-    for i, (ta, tb) in enumerate(zip(wa, wb)):
+    for i, (ta, tb) in enumerate(zip(sa, sb)):
+        if not noted:  # header and seeds are read once the first ticks are
+            noted = True
+            if ra.header.exe_timestamp != rb.header.exe_timestamp:
+                print("warning: recorded from different executables")
+            seeds_a = [e.seed for e in ra.seeds]
+            seeds_b = [e.seed for e in rb.seeds]
+            if seeds_a != seeds_b:
+                print("note: random seeds differ: %s vs %s" % (seeds_a, seeds_b))
         pages_a.update(ta.changed)
         pages_b.update(tb.changed)
         where = "tick %d of A / %d of B (game-start tick +%d)" % (ta.tick, tb.tick, i)
@@ -961,9 +1070,13 @@ def cmd_diff(args):
         print("\n".join(describe_pages(pages, ra.header, names)))
         return 1
 
-    n = min(len(wa), len(wb))
-    if len(wa) != len(wb):
-        print("no difference in the %d ticks both have (A has %d, B has %d)" % (n, len(wa), len(wb)))
+    for _ in sa:  # count the rest
+        pass
+    for _ in sb:
+        pass
+    n = min(na[0], nb[0])
+    if na[0] != nb[0]:
+        print("no difference in the %d ticks both have (A has %d, B has %d)" % (n, na[0], nb[0]))
     else:
         print("no difference in %d ticks" % n)
     return 0

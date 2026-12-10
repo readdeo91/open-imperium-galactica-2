@@ -9,6 +9,7 @@ EXPORTS
   DisableThreadLibraryCalls@4
   EnterCriticalSection@4
   FlushFileBuffers@4
+  ExitProcess@4
   FlushInstructionCache@12
   GetCurrentProcess@0
   GetEnvironmentVariableA@12

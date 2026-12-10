@@ -30,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 7
+#define RPL_VERSION 8
 
 #pragma pack(push, 1)
 typedef struct {
@@ -87,13 +87,21 @@ typedef struct {
    INJECT_MOUSE_VIEWS lists the screens. The pass after the message loop took it
    runs at most pass_frames frames (version 7): screens see the message only after
    those, and the original's passes ran 1 frame on the colony screen, 2 on the
-   space battle's. */
+   space battle's. 255: the pass that took it ran the rest of the frames and the
+   tick, so screens saw it after the tick.
+   cell_x, cell_y (version 8): on the colony screen, the map cell under the mouse in
+   the recording (g_Colony_MouseCellX/Y at the next tick start); -1 elsewhere. The
+   cell comes from a 3D pick that a replay does not repeat exactly (at slot 2's tick
+   86,900 the same mouse position picked a point 3 units off, one row over), so troops
+   that a click lands go to this cell. */
 typedef struct {
     uint16_t frame;
     uint32_t message;
     uint32_t wparam;
     uint32_t lparam;
     uint8_t pass_frames;
+    int16_t cell_x;
+    int16_t cell_y;
 } RplInput;
 #pragma pack(pop)
 
@@ -125,5 +133,11 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
    so that the message loop can take it): returns 1 and fills message, wparam and
    lparam; remove takes it (GetMessageA, or PeekMessageA with PM_REMOVE). */
 int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t *lparam);
+/* The recorded colony map cell of the last recorded message taken (cell_x, cell_y):
+   returns 0 when there is none. */
+int replay_click_cell(int32_t *x, int32_t *y);
+/* 1 once a replay has run 200,000 passes without a tick: it will not tick again, and
+   the recorder ends the game rather than record the screens for ever. */
+int replay_gave_up(void);
 
 #endif

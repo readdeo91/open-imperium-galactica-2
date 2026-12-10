@@ -166,9 +166,10 @@ int main(int argc, char **argv)
                 rec_write(&w, REC_SCREEN_WRITES, &sw, sizeof sw, runs, sizeof runs);
             }
             if (t == 5) { /* on the colony screen: the mouse (handed to the replayed game after 1 frame), S (not) */
-                RecInput e = {44, 1, 2000, 0x10, 0x200, 0, 0x010c01b9u, 0, 441, 268};
-                RecInput c = {44, 1, 2000, 0x10, 0x204, 2, 0x010c01b9u, 0, 441, 268};
-                RecInput s = {44, 2, 2010, 0x10, 0x100, 0x53, 0x1f0001u, 0, 0, 0};
+                /* taken 20 ms before the tick's clock read (1250): a pass before the tick's */
+                RecInput e = {44, 1, 1230, 0x10, 0x200, 0, 0x010c01b9u, 0, 441, 268};
+                RecInput c = {44, 1, 1230, 0x10, 0x204, 2, 0x010c01b9u, 0, 441, 268};
+                RecInput s = {44, 2, 1240, 0x10, 0x100, 0x53, 0x1f0001u, 0, 0, 0};
                 rec_write(&w, REC_INPUT, &e, sizeof e, 0, 0);
                 rec_write(&w, REC_INPUT, &c, sizeof c, 0, 0);
                 rec_write(&w, REC_INPUT, &s, sizeof s, 0, 0);

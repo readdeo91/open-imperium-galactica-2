@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import struct
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -167,6 +168,37 @@ class RecordingTests(unittest.TestCase):
                          [(0x10011, b"\xbb"), (0x10040, b"\xcc")])
         self.assertEqual(ig2rec.screen_sim_writes(rec, t, [(0x10020, 0x10030, "test")]), [])
         self.assertEqual(ig2rec.screen_sim_writes(rec, rec.ticks[2], [(0x10000, 0x10100, "test")]), [])
+
+    def test_screen_values_follow_screen_writes(self):
+        class Rec:
+            class header:
+                data_start = 0x6a0000
+
+        class T:
+            def __init__(self, writes):
+                self.screen_writes = writes
+        v = ig2rec.ScreenValues(Rec, ig2rec.COLONY_MOUSE_CELL)
+        self.assertEqual(v.get(), (-1, -1))
+        v.update(T([(0xea90, bytes(8) + struct.pack("<ii", 94, 82))]))
+        self.assertEqual(v.get(), (94, 82))
+        v.update(T([(0xea9c, struct.pack("<i", 83))]))  # only Y written: X keeps its value
+        self.assertEqual(v.get(), (94, 83))
+        v.update(T(None))
+        self.assertEqual(v.get(), (94, 83))
+
+    def test_input_pass_frames_follow_the_clock(self):
+        t = ig2rec.Tick.__new__(ig2rec.Tick)
+        t.start = {"ms": 1250, "view_mode": 3}
+
+        class Msg:
+            pass
+        m = Msg()
+        for ms, want in ((1230, 1), (1241, 1), (1242, ig2rec.RPL_PASS_WITH_TICK), (1250, ig2rec.RPL_PASS_WITH_TICK)):
+            m.ms = ms
+            self.assertEqual(ig2rec.input_pass_frames(t, m), want, ms)
+        t.start["view_mode"] = 11
+        m.ms = 1233
+        self.assertEqual(ig2rec.input_pass_frames(t, m), 2)
 
     def test_ui_change_frame_follows_the_key_that_changed_pause_or_speed(self):
         from types import SimpleNamespace as NS
