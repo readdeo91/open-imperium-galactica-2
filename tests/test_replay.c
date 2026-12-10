@@ -140,6 +140,10 @@ int main(int argc, char **argv)
             if (!replay_take_input(1, &m2, &wp2, &lp2) || m2 != m || wp2 != wp || lp2 != lp)
                 p += sprintf(p, " | peek and take differ");
             p += sprintf(p, " | key %x %x %x", m, wp, lp);
+            if (replay_take_input(0, &m2, &wp2, &lp2)) { /* read in the same pass in the recording */
+                p += sprintf(p, " | same pass");
+                continue;
+            }
             p = pace(p, 1, tick);
         }
         replay_on_frame_start(1, tick);

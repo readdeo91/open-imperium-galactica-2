@@ -60,10 +60,10 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 8
+RPL_VERSION = 9
 RPL_HEADER = struct.Struct("<8s8I")
 RPL_TICK = struct.Struct("<4BiiiHHBHHB")
-RPL_INPUT = struct.Struct("<HIIIBhh")
+RPL_INPUT = struct.Struct("<HIIIBhhB")
 RPL_NO_UI_FRAME = 0xffff
 RPL_STREAM = struct.Struct("<BI")
 RPL_WRITE = struct.Struct("<IH")
@@ -838,9 +838,11 @@ def build_script(rec, start_index=0, ranges=None):
         out.extend(RPL_STREAM.pack(s, v) for s, v in streams)
         for a, b in writes:
             out.append(RPL_WRITE.pack(a, len(b)) + b)
-        out.extend(RPL_INPUT.pack(min(i.frames, 0xffff), i.message, i.wparam, i.lparam, input_pass_frames(t, i),
-                                  cx, cy)
-                   for i in inputs)
+        for k, i in enumerate(inputs):
+            prev = inputs[k - 1] if k else None
+            same_pass = int(prev is not None and prev.frames == i.frames and prev.ms == i.ms)
+            out.append(RPL_INPUT.pack(min(i.frames, 0xffff), i.message, i.wparam, i.lparam, input_pass_frames(t, i),
+                                      cx, cy, same_pass))
     return b"".join(out), g, window
 
 

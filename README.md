@@ -270,6 +270,7 @@ simulation:
 | 70,627 | the space battle's set-up panel changes the battle without commands | its mouse handed over too, with the original's 2 frames a pass there (script v7) |
 | 71,600 (hang) | a requested switch waited for a screen animation that needs ticks | hold ticks only once the switch can start |
 | 71,621 (hang) | entering a colony for a ground battle on the player's planet waits for ticks | ticks the recording ran during a screen animation run during a switch |
+| 93,987 (second run after the focus fix) | the colony screen timed button presses with the real clock, and took a press with the mouse move read in the same pass at a different spot | replays run on a game clock of 10 ms per screen frame; script v9 marks messages the recording read in one pass (`same_pass`) and hands them over together |
 | 67,036, 93,977 (varied by run) | the replay's window lost the focus: the game ran its screens' input and drawing (`Game_DrawFrame`) only while `0x9961f4` (window active) was 1 | the recorder holds it at 1 and hides `WM_ACTIVATE` from the window procedure |
 | 87,129 | troops landed one row off: the 3D pick under the same mouse position came out 3 units different, on a cell edge | the recording's mouse cell goes with each colony message, and landings use it (script v8) |
 

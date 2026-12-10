@@ -243,7 +243,9 @@ class RecordingTests(unittest.TestCase):
             # the recording ran 3 screen frames before each tick; 1 already ran. Before
             # tick 5 (colony screen) the recorded mouse is due after that frame: the pass
             # runs nothing until the message loop took it (keys are not handed over)
-            keys = ("| pass runs 0 frames 0 ticks | key 200 0 10c01b9 | pass runs 0 frames 0 ticks "
+            # the mouse move and the right-click were read in one pass (same frame and clock):
+            # the message loop takes both before the screens run
+            keys = ("| pass runs 0 frames 0 ticks | key 200 0 10c01b9 | same pass "
                     "| key 204 2 10c01b9 ") if c == 5 else ""
             # and the pass after it runs one frame only, as a real-time game would
             run = "1 frames 0 ticks" if c == 5 else "2 frames 1 ticks"

@@ -30,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 8
+#define RPL_VERSION 9
 
 #pragma pack(push, 1)
 typedef struct {
@@ -93,7 +93,12 @@ typedef struct {
    the recording (g_Colony_MouseCellX/Y at the next tick start); -1 elsewhere. The
    cell comes from a 3D pick that a replay does not repeat exactly (at slot 2's tick
    86,900 the same mouse position picked a point 3 units off, one row over), so troops
-   that a click lands go to this cell. */
+   that a click lands go to this cell.
+   same_pass (version 9): 1 when the recording took this message in the same pass as
+   the one before it (same frame, same clock reading). The game's message loop takes
+   every queued message before the screens run, so the replay hands such a group over
+   in one pass: at slot 2's tick 93,837 a press and the mouse move right after it came
+   in one pass, and the colony screen took the press with the mouse already moved. */
 typedef struct {
     uint16_t frame;
     uint32_t message;
@@ -102,6 +107,7 @@ typedef struct {
     uint8_t pass_frames;
     int16_t cell_x;
     int16_t cell_y;
+    uint8_t same_pass;
 } RplInput;
 #pragma pack(pop)
 

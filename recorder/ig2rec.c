@@ -80,6 +80,30 @@ static uint32_t real_elapsed_ms(void)
 
 static void flush_to_disk(void);
 
+/* While a replay runs, the game's clock does not follow real time: it is 10 ms a
+   screen frame the replay ran, and 1 ms more for each read on the game's thread
+   between frames (so a wait for time to pass still ends). Screen code decides
+   things from clock differences (the colony build button takes a press released
+   within 301 ms as a click), and real time made two replays of the same script
+   diverge at different ticks (93,977 and 93,987 of slot 2). The pacing in
+   replay_on_main_loop_clock works with any clock value. */
+static uint32_t g_total_frames, g_main_thread, g_vclock, g_vclock_base;
+static int g_vclock_on;
+
+static uint32_t virtual_clock(uint32_t real)
+{
+    if (!g_vclock_on) {
+        g_vclock_on = 1;
+        g_vclock = real;
+        g_vclock_base = real - 10 * g_total_frames;
+    }
+    if (g_main_thread && GetCurrentThreadId() == g_main_thread) {
+        uint32_t f = g_vclock_base + 10 * g_total_frames;
+        g_vclock = (int32_t)(f - g_vclock) > 0 ? f : g_vclock + 1;
+    }
+    return g_vclock;
+}
+
 static uint32_t WINAPI fast_tick_count(void)
 {
     uint32_t t = g_clock_base + real_elapsed_ms() * g_speed;
@@ -90,6 +114,8 @@ static uint32_t WINAPI fast_tick_count(void)
             break;
         }
     }
+    if (replay_running())
+        last = virtual_clock(last);
     if ((uint32_t)(uintptr_t)__builtin_return_address(0) == SITE_MainLoopClockRead) {
         if (replay_running())
             U8(G_Window_Active) = 1; /* see on_main_wnd_proc */
@@ -611,6 +637,9 @@ static void __cdecl on_frame_start(HookRegs *r)
     (void)r;
     g_phase = PHASE_FRAME;
     g_frames++;
+    g_total_frames++;
+    if (!g_main_thread)
+        g_main_thread = GetCurrentThreadId();
     replay_on_frame_start(g_frames, g_tick);
 }
 

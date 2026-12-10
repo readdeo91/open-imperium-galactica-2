@@ -439,7 +439,10 @@ int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t 
     *lparam = in->lparam;
     if (remove) {
         g_in_next++;
-        g_in_ready = 0; /* the next pass's clock read decides about the next one */
+        /* the next pass's clock read decides about the next one, unless the recording
+           took it in this same pass (same_pass) */
+        const RplInput *next = pending_input(g_in_call);
+        g_in_ready = next && next->same_pass;
         g_in_taken = in->pass_frames ? in->pass_frames : 1;
         g_click_x = in->cell_x;
         g_click_y = in->cell_y;
