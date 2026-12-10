@@ -167,9 +167,11 @@ state at every tick (`compare_runs.py` in the session scratchpad; it should move
 - Not covered yet: heap objects (only `.data` is hashed), mouse input on screens
   other than the colony and space-battle set-up, network games, and new games
   (replays start from a save).
-- Wrong names found on the way, to fix in ig2source: `0x9961f4`
-  (`g_Network_IsEnabled`) is "window active"; `0x7891f0` holds a heap pointer, not the
-  retreat bytes named `g_PlanetEmpireRetreatStatus` and `g_GrWar_RetreatE1` over it.
+- A wrong name found on the way: `0x9961f4`, `g_Network_IsEnabled` in ig2source,
+  is the window-active flag; it is now `g_Window_IsActive`. (A heap pointer that
+  differed between runs at `0x7891f0` looked like retreat bytes, but it is
+  `g_ColonyLight_WorldAmbient`, correctly named; the retreat names above it label
+  planet-indexed arrays whose first slot is unused.)
 
 ## Next
 

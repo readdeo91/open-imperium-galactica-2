@@ -245,8 +245,8 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
   ticks stop for 20,000 passes notes the screen state, and after 200,000 it ends the
   game.
 - **Focus:** a replay runs the same whatever window has the focus. The recorder keeps
-  the game's window-active flag (`0x9961f4`, named `g_Network_IsEnabled` in
-  ig2source, wrongly) at 1 and turns `WM_ACTIVATE` into `WM_NULL` for the window
+  the game's window-active flag (`g_Window_IsActive`, 0x9961f4, formerly misnamed
+  `g_Network_IsEnabled`) at 1 and turns `WM_ACTIVATE` into `WM_NULL` for the window
   procedure, which would also clear held mouse buttons and make the window topmost.
   Alt-tabbing away still loses the DirectDraw surface ("DirectDraw error!").
 - **Same result every run (not yet):** a replay's game clock is 10 ms per screen

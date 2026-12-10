@@ -94,7 +94,7 @@
 /* 1 while the game window is active (the window procedure's WM_ACTIVATE sets it; on
    activation it also makes the window topmost and clears the held keys and mouse
    buttons). The main loop calls Game_DrawFrame, where the screens handle input, only
-   while it is 1. Named g_Network_IsEnabled in ig2source, wrongly. */
+   while it is 1. g_Window_IsActive in ig2source (was g_Network_IsEnabled). */
 #define G_Window_Active 0x9961f4u
 #define FN_MainWndProc 0x4becf0u /* stdcall (hwnd, message, wparam, lparam) */
 #define G_UI_CurrentRenderTick 0x99c558u       /* int: clock time up to which screen frames have run (10 ms steps) */
