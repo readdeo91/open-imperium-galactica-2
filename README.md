@@ -246,6 +246,14 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
   ig2source, wrongly) at 1 and turns `WM_ACTIVATE` into `WM_NULL` for the window
   procedure, which would also clear held mouse buttons and make the window topmost.
   Alt-tabbing away still loses the DirectDraw surface ("DirectDraw error!").
+- **Same result every run:** a replay's game clock is 10 ms per screen frame run,
+  plus 1 ms per clock read by the game's other code between frames; real time does
+  not reach it. Two runs of the slot 2 script give the same clock in every tick but
+  one (a 110-frame screen switch after a space battle lands either side of tick
+  67,714's start), and both match the original everywhere.
+- **End of the script:** 2,000 passes after the script's last tick the replayer
+  writes everything out and ends the game (a recording that ends with the player
+  quitting has no later tick to notice the end by).
 - **Output size:** the recorder stops writing at `IG2REC_MAX_MB` (default 8192) and
   ends a replay that gets there. A replay that diverged hung in a ground battle
   (`ApplyDamageToUnit` drawing for ever inside one tick) and wrote 60 GB before this.
@@ -270,6 +278,7 @@ simulation:
 | 70,627 | the space battle's set-up panel changes the battle without commands | its mouse handed over too, with the original's 2 frames a pass there (script v7) |
 | 71,600 (hang) | a requested switch waited for a screen animation that needs ticks | hold ticks only once the switch can start |
 | 71,621 (hang) | entering a colony for a ground battle on the player's planet waits for ticks | ticks the recording ran during a screen animation run during a switch |
+| 93,974 (about every other run) | real time still reached the replay clock: the recorder's own message log read it (each read moves it 1 ms), the main loop's passes moved it, and during a screen switch the replayer held frames for a due message while the game skipped its message pump until the switch was done, so Wine's own messages decided when the wait ended | the recorder's reads and the main loop's read leave the clock alone, `PeekMessage` is not held back during switches, and frames keep running during a switch |
 | 93,987 (second run after the focus fix) | the colony screen timed button presses with the real clock, and took a press with the mouse move read in the same pass at a different spot | replays run on a game clock of 10 ms per screen frame; script v9 marks messages the recording read in one pass (`same_pass`) and hands them over together |
 | 67,036, 93,977 (varied by run) | the replay's window lost the focus: the game ran its screens' input and drawing (`Game_DrawFrame`) only while `0x9961f4` (window active) was 1 | the recorder holds it at 1 and hides `WM_ACTIVATE` from the window procedure |
 | 87,129 | troops landed one row off: the 3D pick under the same mouse position came out 3 units different, on a cell edge | the recording's mouse cell goes with each colony message, and landings use it (script v8) |

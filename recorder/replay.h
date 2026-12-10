@@ -145,5 +145,9 @@ int replay_click_cell(int32_t *x, int32_t *y);
 /* 1 once a replay has run 200,000 passes without a tick: it will not tick again, and
    the recorder ends the game rather than record the screens for ever. */
 int replay_gave_up(void);
+/* 1 while a screen switch or animation runs: the game carries those out through its own
+   window messages, so the recorder must not hold back PeekMessage then (how many passes
+   a switch took followed real time, and each pass moves the replay's clock). */
+int replay_needs_messages(void);
 
 #endif

@@ -1023,7 +1023,12 @@ def cmd_diff(args):
             return 1
 
         da, db = ta.rng_calls, tb.rng_calls
-        if args.sim:
+        if args.sim and i == 0:
+            # the draws of the game start (a load's set-up) carry the phase of whatever
+            # ran before it: all of them are the simulation's
+            da = [r for r in da if r.stream != VISUAL_STREAM]
+            db = [r for r in db if r.stream != VISUAL_STREAM]
+        elif args.sim:
             da, db = sim_draws(da), sim_draws(db)
         for k, (x, y) in enumerate(zip(da, db)):
             if x.key() != y.key():

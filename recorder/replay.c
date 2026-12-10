@@ -375,6 +375,12 @@ void replay_on_step(uint32_t tick)
     }
 }
 
+int replay_needs_messages(void)
+{
+    return replay_running() &&
+           (I32(G_RequestedViewMode) != 0 || U8(G_ViewSwitchPending) || U8(G_UI_AnimInProgress));
+}
+
 int replay_switching(void)
 {
     /* A requested switch starts only once no screen animation runs; until then the
@@ -464,9 +470,18 @@ int replay_click_cell(int32_t *x, int32_t *y)
 static uint32_t g_passes_without_tick, g_stall_tick;
 #define GIVE_UP_PASSES 200000u
 
+/* Passes after the script's last tick before the game is ended: a recording that
+   ends with the player quitting has no tick after its last, so the replay would
+   otherwise wait at the main menu until GIVE_UP_PASSES. */
+#define DONE_PASSES 2000u
+
 int replay_gave_up(void)
 {
-    return replay_running() && g_passes_without_tick >= GIVE_UP_PASSES;
+    if (!replay_running())
+        return 0;
+    if (g_passes_without_tick >= GIVE_UP_PASSES)
+        return 1;
+    return g_ticks_done >= g_head->n_ticks && g_passes_without_tick >= DONE_PASSES;
 }
 
 static void note_stall(uint32_t tick)
@@ -503,6 +518,8 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
     } else if (g_passes_without_tick == GIVE_UP_PASSES) {
         g_note("replay: no tick for 200000 passes: ending the game");
     }
+    if (g_passes_without_tick == DONE_PASSES && g_ticks_done >= g_head->n_ticks)
+        note2("ran all ", g_head->n_ticks, " ticks of the script: ending the game");
     const RplTick *e = current_entry(tick + 1 - g_start_tick);
     if (!e)
         return;
@@ -542,6 +559,11 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
         run = in->frame - frames_done;
         tick_now = 0;
     }
+    /* During a switch the game skips its message pump until the switch is done, and
+       the switch needs frames: holding the frames for a due message left both waiting
+       until one of Wine's own messages came, a different number of passes each run. */
+    if (run == 0 && replay_switching() && !(e->has_gates && e->anim))
+        run = 1;
     I32(G_UI_CurrentRenderTick) = (int32_t)(now - 10 * run - 1);
     I32(G_UI_LastRenderTick) = (int32_t)(now - (tick_now ? 51 : 50));
 }

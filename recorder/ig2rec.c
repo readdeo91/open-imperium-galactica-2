@@ -40,6 +40,8 @@ static int g_log_rng = 1;
 static int g_first_tick = 1;
 static uint16_t g_phase = PHASE_OTHER;
 static uint32_t g_frames; /* screen frames since the last tick start */
+static uint32_t g_vclock; /* the game clock during a replay (virtual_clock) */
+static int g_vclock_on;
 static uint8_t g_file_chunk[65536];
 static int g_log_screen = 1, g_log_input = 1;
 static uint32_t *g_shadow;   /* .data as the last tick's step left it */
@@ -82,15 +84,16 @@ static void flush_to_disk(void);
 
 /* While a replay runs, the game's clock does not follow real time: it is 10 ms a
    screen frame the replay ran, and 1 ms more for each read on the game's thread
-   between frames (so a wait for time to pass still ends). Screen code decides
+   between frames (so a wait for time to pass still ends), except the main loop's
+   own read once a pass. The recorder's own records read it without moving it
+   (game_ms). Screen code decides
    things from clock differences (the colony build button takes a press released
    within 301 ms as a click), and real time made two replays of the same script
    diverge at different ticks (93,977 and 93,987 of slot 2). The pacing in
    replay_on_main_loop_clock works with any clock value. */
-static uint32_t g_total_frames, g_main_thread, g_vclock, g_vclock_base;
-static int g_vclock_on;
+static uint32_t g_total_frames, g_main_thread, g_vclock_base;
 
-static uint32_t virtual_clock(uint32_t real)
+static uint32_t virtual_clock(uint32_t real, uint32_t caller)
 {
     if (!g_vclock_on) {
         g_vclock_on = 1;
@@ -99,7 +102,13 @@ static uint32_t virtual_clock(uint32_t real)
     }
     if (g_main_thread && GetCurrentThreadId() == g_main_thread) {
         uint32_t f = g_vclock_base + 10 * g_total_frames;
-        g_vclock = (int32_t)(f - g_vclock) > 0 ? f : g_vclock + 1;
+        /* The main loop's read, once a pass, does not move it: how many passes a
+           screen switch takes depends on when Wine's own messages arrive, so it
+           differed between runs (slot 2's ticks 78,995, 88,604 and 90,656). */
+        if ((int32_t)(f - g_vclock) > 0)
+            g_vclock = f;
+        else if (caller != SITE_MainLoopClockRead)
+            g_vclock++;
     }
     return g_vclock;
 }
@@ -115,7 +124,7 @@ static uint32_t WINAPI fast_tick_count(void)
         }
     }
     if (replay_running())
-        last = virtual_clock(last);
+        last = virtual_clock(last, (uint32_t)(uintptr_t)__builtin_return_address(0));
     if ((uint32_t)(uintptr_t)__builtin_return_address(0) == SITE_MainLoopClockRead) {
         if (replay_running())
             U8(G_Window_Active) = 1; /* see on_main_wnd_proc */
@@ -128,8 +137,13 @@ static uint32_t WINAPI fast_tick_count(void)
     return last;
 }
 
+/* The game clock's time for the recorder's own records. During a replay it reads the
+   virtual clock without moving it: logging a stray message (Wine makes up mouse
+   moves at screen switches) advanced it by 1 ms, a different amount in each run. */
 static uint32_t game_ms(void)
 {
+    if (g_vclock_on)
+        return g_vclock;
     return g_speed > 1 ? fast_tick_count() : GetTickCount();
 }
 
@@ -484,7 +498,7 @@ static int WINAPI my_peek_message(void *msg, HANDLE hwnd, uint32_t first, uint32
 {
     if (recorded_input((uint32_t *)msg, hwnd, first, last, remove & 1))
         return 1;
-    if (g_peek_every_ms) {
+    if (g_peek_every_ms && !replay_needs_messages()) {
         uint32_t now = real_elapsed_ms();
         if (now - g_last_peek < g_peek_every_ms)
             return 0;
@@ -583,6 +597,8 @@ static void __cdecl on_init_random_table(HookRegs *r)
 static void game_start(uint32_t kind, uint32_t caller, uint32_t arg, uint32_t save_size, uint32_t save_hash)
 {
     RecGameStart e = {kind, caller, arg, save_size, save_hash};
+    /* the game set-up's draws are no screen frame's or tick's, whichever ran last */
+    g_phase = PHASE_OTHER;
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_GAME_START, &e, sizeof e, 0, 0);
     g_snapshot_pending = 1;
