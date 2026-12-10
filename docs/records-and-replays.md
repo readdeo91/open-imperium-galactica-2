@@ -1,0 +1,196 @@
+# Recordings and replays: what it took
+
+This is the story of the recorder and the replayer so far: what they are for, what
+had to be solved to make a replay of the original game repeat a recorded session,
+where things stand, and what is still open. The [README](../README.md) is the
+reference (settings, hooks, file format, commands); this document explains why the
+pieces are there. Written 2026-12-10, two days after the first recording.
+
+## Why record and replay
+
+The port has to behave exactly like the original `ig2nt.exe`, bugs included. To check
+that, we need the original's behaviour in a form a program can compare against:
+
+1. **Record** a real session of the original: every simulation tick, every random
+   draw, every command, the clock, the player's input, and what changed in memory.
+2. **Replay** that recording back into the original, and check the replay does the
+   same thing in every tick. This proves the recording holds everything that
+   decides the simulation. If the original cannot reproduce itself from a recording,
+   a port cannot be checked against one.
+3. Later, feed the same recording to the port and find the first tick where it
+   differs.
+
+Step 2 is where nearly all the work so far went. The reference session is
+`~/ig2-recordings/2026-12-08-slot2/ig2rec-20261208-221457.bin`: 86 minutes of play
+from save slot 2, 103,513 ticks, with its save file and checksums kept beside it.
+
+## The pieces
+
+| Piece | What it does |
+|---|---|
+| `recorder/` (`binkw32.dll`) | Takes the place of the game's Bink video DLL, forwards the real Bink calls, and hooks the game before its first instruction. It records, and it also contains the replayer. |
+| `tools/ig2rec.py script` | Turns a recording into a replay script (`.rpl`): per tick, the commands, the values the tick ran with, and everything else a replay must reproduce. |
+| replayer (`recorder/replay.c`) | Reads the script inside the running game and steers it tick by tick. |
+| `tools/ig2rec.py diff --sim` | Compares the replay's own recording with the original, tick by tick, and names the first difference with its source line. |
+
+A replay is recorded like any other run, so checking it is just a diff.
+
+## Stage 1: a recorder that sees everything (format 1 to 3)
+
+The game's simulation advances in 50 ms ticks; the screens run in 10 ms frames in
+between. The recorder hooks:
+
+- **every random draw**: `GetRandom`, `Random_Range`, and six places where the
+  generator step is compiled inline into other functions (revolts, viruses, weighted
+  picks). A stream check (`ig2rec.py check`) follows every random stream from draw to
+  draw. The second recording had 0 unexplained stream changes in 800,207 draws, which
+  showed no draw is missed.
+- **every tick** (`Net_AdvanceStep`): the 21 random streams, the tick's values
+  (pause, speed, view, colony planet, start-up and animation flags), and a hash of
+  every 4 KB page of `.data`, the game's globals.
+- **every command** (`Multiplayer_ProcessGameData`). Even in single player, each
+  player action goes through the network command queue.
+- **game starts and loads** (with the save file's size and hash), crashes, and the
+  game's fatal-error messages.
+- **format 3** added what screens write into `.data` between ticks, the player's
+  window messages, where each command was queued from, and the clock each tick saw.
+
+## Stage 2: a replay that follows the simulation
+
+The first replayer fed the recorded commands back and forced each tick's recorded
+values. It crashed at tick 3,573 on a missing colony scene: the simulation updates the
+colony screen's 3D scene directly (about 130 places check the current view). So the
+replay has to open **the same screens** the recording had open, through the game's own
+screen switch, one tick before the recording shows them.
+
+From there, each run of the replay found the next place where the original's
+**screens** change the simulation without going through a command. The table in the
+README lists every first difference and its fix. In groups:
+
+- **Random draws made by screens.** Picking a spy mission makes 4,000 draws on
+  stream 0. The script carries each stream's state at every tick start (script v3).
+- **Memory written by screens.** The diplomacy screen clears an AI message flag; the
+  options screen switches auto-battles off; the colony camera decides which map cell a
+  click hits. The script carries the recorded writes to a list of simulation ranges,
+  each with its reason (`SCREEN_SIM_RANGES`, script v4). That list is also the
+  contract for what a port's screens may write into the simulation.
+- **The C library's `rand()`.** Screen effects use it constantly, and the
+  simulation uses it too: a landing ground unit's height is `rand() % 500 - 1650`. Its
+  state is in the ranges.
+- **Keys that change pause or speed** take effect in the frame the recording read them
+  (`ui_frame`, script v5).
+- **Clicks that act without a command.** Invading troops wait in orbit until the
+  player right-clicks the colony map, and land on the clicked cell; the space battle's
+  set-up panel changes the battle directly. On those screens the replay hands the game
+  the recorded mouse messages at the frame they were read (`RplInput`, script v6 and v7;
+  `INJECT_MOUSE_VIEWS`). The 3D pick under the same mouse position can land on a
+  neighbouring cell, so the recording's cell goes with each message and landings use it
+  (script v8).
+- **Frame and pass timing.** Screen code runs in frames, so each tick gets the number
+  of frames it had in the recording. A screen sees a message only after the pass's
+  frames, and the original read the clock once per pass of about 16.7 ms. So the pass
+  after a handed-over message runs the frames the original did (`pass_frames`), and a
+  message the original read just before a tick is handled after that tick. Messages the
+  original read in one pass are handed over in one pass (`same_pass`, script v9).
+- **Screen switches.** No tick runs while a screen switch is being set up (its handlers
+  run ticks, sometimes against a half-built colony scene), except ticks the recording
+  ran during a screen animation (entering a colony for a ground battle waits for
+  them). Frames keep running during a switch, as screen transitions need them.
+
+## Stage 3: a replay fast enough to use
+
+Replaying 86 minutes in real time would make every check take 86 minutes. The replay
+runs the game's clock 32 times faster, and now takes about 10 minutes:
+
+- The recorder gives the game its own clock (`GetTickCount`). Wine's froze for tens
+  of seconds under load, and sometimes went backwards.
+- The DirectDraw page flip, which took 60% of the time under Wine, is let through only
+  every 50 ms of real time.
+- The replayer sets the main loop's two timers itself, so each pass runs the recorded
+  frames and then exactly one tick, whatever real time says.
+
+## Stage 4: the same result in every run
+
+Runs of the same script diverged at different ticks (67,036 in one, 93,977 in
+another). After the focus fix below, a replay matched the original in all 103,513
+ticks on 2026-12-10, but the next run diverged at 93,987, and later ones at 93,974.
+**A replay that matches only sometimes proves nothing**, so the work turned to making
+runs repeatable. Everything found so far was a way real time reached the game:
+
+| Found | How real time got in | Fix |
+|---|---|---|
+| window focus | The game handles screen input and drawing only while its window is active. A replay that lost the focus ran its screens differently from then on. | The recorder holds the window-active flag at 1 and hides `WM_ACTIVATE` from the game. |
+| colony button timing | The colony screen takes a press released within 301 ms as a click, measured on the clock. | The replay's clock runs from frames (10 ms each), not from real time. |
+| the recorder itself | Logging a message read the game's clock, and during a replay each read moved it. Wine makes up mouse moves at screen switches at real-time moments. | The recorder reads the clock without moving it. |
+| `PeekMessage` throttle | To save time the recorder let message checks through only every few ms. Screen switches run on the game's own messages, so a switch took a different number of passes each run. | No throttle during switches. |
+| switch standoff | The replayer held frames until the game took a due message, while the game skipped its message pump until its switch was done. Whatever came along first ended the wait. | Frames keep running during a switch. |
+| clock reads between frames | The space battle times its camera glide and exit from clock differences; any stray read that moved the clock moved the battle's exit by up to two ticks. | Reads between frames move the clock only 1 ms per 1,000 (to end busy waits). |
+| `rand()` between ticks | When the recording's screens had not touched `rand()` before a tick, the tick started from whatever the replay's own drawing left. | The replayer carries the state from the end of one tick to the start of the next. |
+| `rand()` in drawing | The game draws once a pass and drawing calls `rand()`; a different number of passes per run left frame code (landing troops) with different numbers. | Drawing leaves the `rand()` state as it found it. |
+| drawing in empty passes | Passes that only wait for a message still drew, moving the colony camera's per-draw glides. | Being tested: no drawing in passes that run neither a frame nor a tick. |
+
+The last four rows are not committed yet. With them, two runs have identical clocks,
+screen switches and simulation draws up to the planet 87 ground battle at tick 93,973,
+but the `rand()` state still parts at tick 45,260 on the colony screen, and about every
+other run still diverges at 93,974.
+
+**How runs are compared now.** A run matching the original is not enough: two runs
+of the same script are compared with each other, frames, clock steps and `rand()`
+state at every tick (`compare_runs.py` in the session scratchpad; it should move into
+`tools/`). The replay only counts as repeatable when those are identical.
+
+## Tooling and safety that came out of it
+
+- **Memory.** Loading two hour-long recordings in Python ran the 28 GB machine out
+  of memory twice and the OOM killer took the desktop session with it. The diff now
+  streams tick by tick (`iter_ticks`, tens of MB), ad-hoc scripts pass `keep=`, and the
+  reader caps records per tick. **Never load a whole recording.**
+- **Disk.** A diverged replay once looped in `ApplyDamageToUnit` inside one tick and
+  wrote 60 GB. The recorder stops at `IG2REC_MAX_MB` and ends a replay that reaches it.
+- **Stalls.** A replay whose ticks stop notes the screen state after 20,000 passes and
+  ends the game after 200,000.
+- **The end.** The slot 2 session ends with the player quitting, so no tick ever
+  follows the last one. The replayer now ends the game 2,000 passes after the script's
+  last tick, after writing everything to disk.
+- **Loads.** The draws made while loading a save carried the phase of whatever ran
+  last, so one diff missed them; the recorder now marks them, and the diff counts all
+  of a load's draws.
+- **The game install** on the Windows partition is never written; everything runs
+  from the copy in `run/game`.
+
+## Where things stand
+
+- A 32x replay of the 86-minute slot 2 session can match the original in all
+  103,513 ticks: commands, every simulation draw, tick values and random streams.
+- It does not yet do so in every run. The remaining variation is in the C library's
+  `rand()` state during screen frames.
+- Not covered yet: heap objects (only `.data` is hashed), mouse input on screens
+  other than the colony and space-battle set-up, network games, and new games
+  (replays start from a save).
+- Wrong names found on the way, to fix in ig2source: `0x9961f4`
+  (`g_Network_IsEnabled`) is "window active"; `0x7891f0` holds a heap pointer, not the
+  retreat bytes named `g_PlanetEmpireRetreatStatus` and `g_GrWar_RetreatE1` over it.
+
+## Next
+
+1. Make two runs of the slot 2 script identical at every tick, then commit the open
+   changes and correct the README's "same result every run" section.
+2. Record more sessions that use other screens (research, design, trade, more ground
+   battles) and replay each until it matches in every run.
+3. Decide the port's language, then port the simulation and check it against the
+   recordings; screens come after.
+
+## How to run a check
+
+```bash
+cd ~/repositories/ig2port
+make && make test
+tools/ig2rec.py script ~/ig2-recordings/2026-12-08-slot2/ig2rec-20261208-221457.bin -o SLOT2.rpl
+IG2_DESKTOP=off IG2_REPLAY=SLOT2.rpl IG2REC_OUT='recordings\slot2-check.bin' IG2REC_MAX_MB=2048 \
+    tools/run.sh game load2
+tools/ig2rec.py diff --sim ~/ig2-recordings/2026-12-08-slot2/ig2rec-20261208-221457.bin \
+    run/game/recordings/slot2-check.bin --names ../ig2source/names/names.csv --exe run/game/ig2nt.exe
+```
+
+The game ends by itself after the script. Leave its window alone while it runs.
+Replay recordings are 0.6 to 2 GB each; delete old ones.

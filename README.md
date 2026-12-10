@@ -5,6 +5,9 @@ exactly like the original, built on the decompilation and names in
 [ig2source](../ig2source). Private: the work is derived from a copyrighted executable,
 and the game's data files are not part of it.
 
+[docs/records-and-replays.md](docs/records-and-replays.md) tells how the recorder and
+replayer got where they are, and what is open.
+
 The first piece is the **recorder**: it records what the original `ig2nt.exe` does,
 tick by tick, so a port (or any rewrite) can be checked against it and the first
 difference found automatically. The **replayer**, in the same DLL, plays a recording
@@ -246,11 +249,11 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
   ig2source, wrongly) at 1 and turns `WM_ACTIVATE` into `WM_NULL` for the window
   procedure, which would also clear held mouse buttons and make the window topmost.
   Alt-tabbing away still loses the DirectDraw surface ("DirectDraw error!").
-- **Same result every run:** a replay's game clock is 10 ms per screen frame run,
-  plus 1 ms per clock read by the game's other code between frames; real time does
-  not reach it. Two runs of the slot 2 script give the same clock in every tick but
-  one (a 110-frame screen switch after a space battle lands either side of tick
-  67,714's start), and both match the original everywhere.
+- **Same result every run (not yet):** a replay's game clock is 10 ms per screen
+  frame run; the recorder's own reads and the main loop's read do not move it. Runs of
+  the slot 2 script still differ in the C library's `rand()` state during screen
+  frames, and about every other run diverges at tick 93,974. See
+  [docs/records-and-replays.md](docs/records-and-replays.md).
 - **End of the script:** 2,000 passes after the script's last tick the replayer
   writes everything out and ends the game (a recording that ends with the player
   quitting has no later tick to notice the end by).
@@ -260,8 +263,8 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
 - `IG2REPLAY_PEEK_MS=N` lets `PeekMessageA` through only every N ms. Off by default:
   it made replays slower.
 
-The full 32x replay of the slot 2 recording matches the original (`diff --sim`) in
-all 103,513 ticks (86 minutes of play). Each fix on the way was a way the screens reach the
+The full 32x replay of the slot 2 recording can match the original (`diff --sim`) in
+all 103,513 ticks (86 minutes of play), but not yet in every run. Each fix on the way was a way the screens reach the
 simulation:
 
 | first difference at | cause | fix |
