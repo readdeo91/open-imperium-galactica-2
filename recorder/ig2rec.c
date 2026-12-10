@@ -91,6 +91,8 @@ static uint32_t WINAPI fast_tick_count(void)
         }
     }
     if ((uint32_t)(uintptr_t)__builtin_return_address(0) == SITE_MainLoopClockRead) {
+        if (replay_running())
+            U8(G_Window_Active) = 1; /* see on_main_wnd_proc */
         replay_on_main_loop_clock(last, g_frames, g_tick);
         if (replay_gave_up()) {
             flush_to_disk(); /* the replayer's note says why */
@@ -672,6 +674,19 @@ static void __cdecl on_set_camera_target(HookRegs *r)
     landing_note(r, "colony click lands a unit", 0);
 }
 
+/* A replay keeps the game window active whatever has the focus: the recording's
+   was (the screens handle input only then), and a replay that lost the focus at tick
+   704 ran its screens differently from there on and diverged at 67,036 (a space
+   battle ending at another time). WM_ACTIVATE becomes WM_NULL for the window
+   procedure, which would otherwise also clear held mouse buttons and make the window
+   topmost. */
+static void __cdecl on_main_wnd_proc(HookRegs *r)
+{
+    uint32_t *s = hook_stack(r);
+    if (replay_running() && s[2] == 6 /* WM_ACTIVATE */)
+        s[2] = 0;
+}
+
 static void __cdecl on_update_planet_view(HookRegs *r)
 {
     use_recorded_cell(r);
@@ -812,6 +827,7 @@ static const HookSpec g_hooks[] = {
     {"GrWar_SetCameraTarget", FN_GrWar_SetCameraTarget, 5, {0x53, 0x55, 0x8b, 0xe9, 0x56}, on_set_camera_target},
     {"UpdatePlanetViewPosition", FN_UpdatePlanetViewPosition, 8, {0x83, 0xec, 0x08, 0xb8, 0x0b, 0x00, 0x00, 0x00},
      on_update_planet_view},
+    {"MainWndProc", FN_MainWndProc, 5, {0x8b, 0x54, 0x24, 0x10, 0x53}, on_main_wnd_proc},
 #define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
     {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
     {"Planet_ResolveRevolt step 2", SITE_ResolveRevolt_S8a, 5, LCG_STEP, on_revolt_s8a},

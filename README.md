@@ -241,14 +241,19 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
   for a ground battle on the player's own planet waits for ticks. A replay whose
   ticks stop for 20,000 passes notes the screen state, and after 200,000 it ends the
   game.
+- **Focus:** a replay runs the same whatever window has the focus. The recorder keeps
+  the game's window-active flag (`0x9961f4`, named `g_Network_IsEnabled` in
+  ig2source, wrongly) at 1 and turns `WM_ACTIVATE` into `WM_NULL` for the window
+  procedure, which would also clear held mouse buttons and make the window topmost.
+  Alt-tabbing away still loses the DirectDraw surface ("DirectDraw error!").
 - **Output size:** the recorder stops writing at `IG2REC_MAX_MB` (default 8192) and
   ends a replay that gets there. A replay that diverged hung in a ground battle
   (`ApplyDamageToUnit` drawing for ever inside one tick) and wrote 60 GB before this.
 - `IG2REPLAY_PEEK_MS=N` lets `PeekMessageA` through only every N ms. Off by default:
   it made replays slower.
 
-The full 32x replay of the slot 2 recording matches the original (`diff --sim`) for
-93,976 ticks (78 minutes of play). Each fix on the way was a way the screens reach the
+The full 32x replay of the slot 2 recording matches the original (`diff --sim`) in
+all 103,513 ticks (86 minutes of play). Each fix on the way was a way the screens reach the
 simulation:
 
 | first difference at | cause | fix |
@@ -265,6 +270,7 @@ simulation:
 | 70,627 | the space battle's set-up panel changes the battle without commands | its mouse handed over too, with the original's 2 frames a pass there (script v7) |
 | 71,600 (hang) | a requested switch waited for a screen animation that needs ticks | hold ticks only once the switch can start |
 | 71,621 (hang) | entering a colony for a ground battle on the player's planet waits for ticks | ticks the recording ran during a screen animation run during a switch |
+| 67,036, 93,977 (varied by run) | the replay's window lost the focus: the game ran its screens' input and drawing (`Game_DrawFrame`) only while `0x9961f4` (window active) was 1 | the recorder holds it at 1 and hides `WM_ACTIVATE` from the window procedure |
 | 87,129 | troops landed one row off: the 3D pick under the same mouse position came out 3 units different, on a cell edge | the recording's mouse cell goes with each colony message, and landings use it (script v8) |
 
 The original read the clock once a pass, and its passes came about every 16.7 ms: a

@@ -91,6 +91,12 @@
 #define G_CurrentTickCount 0x99c550u           /* int: the main loop's GetTickCount reading */
 #define G_UI_LastRenderTick 0x99c554u          /* int: clock time up to which ticks have run (50 ms steps) */
 #define G_Window_Main_Handle 0x8307acu      /* HWND of the game window */
+/* 1 while the game window is active (the window procedure's WM_ACTIVATE sets it; on
+   activation it also makes the window topmost and clears the held keys and mouse
+   buttons). The main loop calls Game_DrawFrame, where the screens handle input, only
+   while it is 1. Named g_Network_IsEnabled in ig2source, wrongly. */
+#define G_Window_Active 0x9961f4u
+#define FN_MainWndProc 0x4becf0u /* stdcall (hwnd, message, wparam, lparam) */
 #define G_UI_CurrentRenderTick 0x99c558u       /* int: clock time up to which screen frames have run (10 ms steps) */
 #define SITE_MainLoopClockRead 0x4c11aeu       /* MainGameLoop_Update: return address of its GetTickCount call */
 #define G_Multiplayer_DataRecord 0xa089d0u     /* outgoing commands {+0 step, +4 short len, +6 sender, +8 data, +0xc capacity} */
