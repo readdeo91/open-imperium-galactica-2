@@ -13,8 +13,10 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 3 /* 2: TICK_START records, draw phases, load starts with the save file's hash
-                       3: screen writes, input messages, command origins, clock in TICK_START */
+#define REC_VERSION 4 /* 2: TICK_START records, draw phases, load starts with the save file's hash
+                       3: screen writes, input messages, command origins, clock in TICK_START
+                       4: FRAME_RAND (the C library's rand() state at each frame and tick start);
+                          landing notes give it too */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
@@ -28,7 +30,8 @@ enum {
     REC_TICK_START = 9, /* RecTickStart: the values a simulation tick is about to use */
     REC_SCREEN_WRITES = 10, /* RecScreenWritesHead + runs: .data bytes changed between ticks (version 3) */
     REC_INPUT = 11,         /* RecInput: a window message the game took from its queue (version 3) */
-    REC_COMMAND_ORIGIN = 12 /* RecCommandOrigin: SyncMultiplayerState was called (version 3) */
+    REC_COMMAND_ORIGIN = 12, /* RecCommandOrigin: SyncMultiplayerState was called (version 3) */
+    REC_FRAME_RAND = 13      /* RecFrameRandHead + n u32: rand() states before a tick (version 4) */
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
@@ -167,6 +170,17 @@ typedef struct {
     uint32_t size; /* first data block's size */
     uint32_t ret[REC_ORIGIN_RETS];
 } RecCommandOrigin;
+
+/* Written just before each TICK_START: the C library's rand() state (g_CRT_holdrand)
+   at the start of each screen frame since the previous tick start, in order, then the
+   state the tick starts with (after a replay has set it). Screen code and the
+   simulation share rand(); a ground unit's landing height is rand() % 500 - 1650. */
+#define REC_FRAME_RAND_MAX 64 /* frames kept per tick; more are counted in n_frames only */
+typedef struct {
+    uint32_t tick_rand;  /* state at the tick start */
+    uint16_t n_frames;   /* frames since the previous tick start */
+    uint16_t n_states;   /* u32 states that follow: min(n_frames, REC_FRAME_RAND_MAX) */
+} RecFrameRandHead;
 
 typedef struct {
     uint32_t page; /* page index from data_start */

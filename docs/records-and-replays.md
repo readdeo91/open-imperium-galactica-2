@@ -190,6 +190,10 @@ Crashes and hangs no longer wait for someone: a replay ends on an access violati
 (exit code 5) after the crash note, and a watchdog ends it when nothing moved for
 three minutes (exit code 6).
 
+**Format 4** (2026-12-11) records the `rand()` state at every screen frame start and
+tick start, and in the landing notes, so the next recording can show where runs of
+the same script part in it.
+
 ## Where things stand
 
 - A 32x replay of the 86-minute slot 2 session can match the original in all

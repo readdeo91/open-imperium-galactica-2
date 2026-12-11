@@ -671,9 +671,16 @@ static void __cdecl on_send_data(HookRegs *r)
     replay_on_send_data(g_tick);
 }
 
+/* rand() state at each frame start since the last tick start (REC_FRAME_RAND) */
+static uint32_t g_frame_rand[REC_FRAME_RAND_MAX], g_frame_rand_n;
+
 static void __cdecl on_frame_start(HookRegs *r)
 {
     (void)r;
+    if (g_frame_rand_n < REC_FRAME_RAND_MAX)
+        g_frame_rand[g_frame_rand_n] = U32(G_CRT_Holdrand);
+    if (g_frame_rand_n < 0xffff)
+        g_frame_rand_n++;
     g_phase = PHASE_FRAME;
     g_frames++;
     g_total_frames++;
@@ -711,6 +718,8 @@ static void landing_note(HookRegs *r, const char *what, int all)
     p = put_dec(p, U32(0x8304c4u) + 100000u, 0); /* g_Colony_MousePointX, +100000 */
     p = put_str(p, ",");
     p = put_dec(p, U32(0x8304c8u) + 100000u, 0);
+    p = put_str(p, " rand ");
+    p = put_hex(p, U32(G_CRT_Holdrand));
     *p = 0;
     note(m);
 }
@@ -837,6 +846,9 @@ static void __cdecl on_tick_start(HookRegs *r)
     write_screen_writes();        /* before the replay touches anything */
     replay_on_tick_start(g_tick); /* may set the values recorded below */
     if (U8(G_Multiplayer_GameActiveFlag)) {
+        RecFrameRandHead fh = {U32(G_CRT_Holdrand), (uint16_t)g_frame_rand_n,
+                               (uint16_t)(g_frame_rand_n < REC_FRAME_RAND_MAX ? g_frame_rand_n : REC_FRAME_RAND_MAX)};
+        rec_write(&g_w, REC_FRAME_RAND, &fh, sizeof fh, g_frame_rand, fh.n_states * 4u);
         RecTickStart e = {g_frames,
                           I32(G_CurrentViewMode),
                           I32(G_CurrentPlanetID),
@@ -849,6 +861,7 @@ static void __cdecl on_tick_start(HookRegs *r)
         rec_write(&g_w, REC_TICK_START, &e, sizeof e, 0, 0);
         g_frames = 0;
     }
+    g_frame_rand_n = 0;
     g_phase = PHASE_TICK;
     LeaveCriticalSection(&g_lock);
 }

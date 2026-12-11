@@ -109,6 +109,13 @@ replay needs to reproduce player actions that write memory directly instead of
 going through commands. A vectored exception handler notes access violations and
 breakpoints with the tick and a short stack.
 
+Format version 4 also records the C library's `rand()` state (`g_CRT_holdrand`) at
+the start of every screen frame and at each tick start (`REC_FRAME_RAND`, `frame_rand`
+in `ig2rec.py`), and the troop-landing notes give it too. Screen effects and the
+simulation share `rand()` (a landing ground unit's height is `rand() % 500 - 1650`),
+and runs of the slot 2 replay part in it during screen frames; tick boundaries alone
+do not show where. About 30 bytes per tick.
+
 Every random draw also records which pass made it (screen frame, tick,
 `Net_AdvanceStep`, or anything else, such as drawing the screen), so draws from
 screen code show up as such.

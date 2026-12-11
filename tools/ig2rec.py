@@ -21,9 +21,9 @@ import sys
 from dataclasses import dataclass, field
 
 (REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START,
- REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN) = range(1, 13)
+ REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN, REC_FRAME_RAND) = range(1, 14)
 MAGIC = b"IG2REC01"
-VERSIONS = (1, 2, 3)
+VERSIONS = (1, 2, 3, 4)
 START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
 START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
 PHASE_OTHER, PHASE_FRAME, PHASE_TICK, PHASE_STEP = 0, 1, 2, 3  # recorder/record.h
@@ -52,6 +52,7 @@ SCREEN_RUN = struct.Struct("<IH")
 INPUT = struct.Struct("<8I2i")
 ORIGIN_RETS = 12
 ORIGIN = struct.Struct("<IHhiI%dI" % ORIGIN_RETS)
+FRAME_RAND = struct.Struct("<IHH")  # version 4: tick_rand, n_frames, n_states; then n_states u32
 WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIVATEAPP", 0x100: "WM_KEYDOWN",
             0x101: "WM_KEYUP", 0x102: "WM_CHAR", 0x104: "WM_SYSKEYDOWN", 0x105: "WM_SYSKEYUP", 0x113: "WM_TIMER",
             0x200: "WM_MOUSEMOVE", 0x201: "WM_LBUTTONDOWN", 0x202: "WM_LBUTTONUP", 0x203: "WM_LBUTTONDBLCLK",
@@ -75,7 +76,7 @@ STRUCT_SIZES = {
     "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size, "RecTickStart": TICK_START_V3.size,
     "RecScreenWritesHead": SCREEN_WRITES.size, "RecInput": INPUT.size, "RecCommandOrigin": ORIGIN.size,
     "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size, "RplStream": RPL_STREAM.size, "RplWrite": RPL_WRITE.size,
-    "RplInput": RPL_INPUT.size,
+    "RplInput": RPL_INPUT.size, "RecFrameRandHead": FRAME_RAND.size,
 }
 
 TICK_FIELDS = ("net_step", "game_clock", "view_mode", "speed", "game_day", "sim_ticks",
@@ -185,6 +186,9 @@ class Tick:
     screen_writes: list = None                     # [(offset from data_start, new bytes)] made outside steps
     inputs: list = field(default_factory=list)     # [Input] messages the game took
     origins: list = field(default_factory=list)    # [CommandOrigin] commands queued
+    # Version 4: rand() state at each frame start since the previous tick start, and at
+    # this tick's start: (frame states tuple, n_frames, tick start state)
+    frame_rand: tuple = None
 
 
 @dataclass
@@ -198,6 +202,7 @@ class Recording:
     pending_rng: list = field(default_factory=list)  # draws after the last tick
     pending_commands: list = field(default_factory=list)  # commands before the first tick
     pending_start: dict = None
+    pending_frame_rand: tuple = None
     pending_screen: list = None
     pending_inputs: list = field(default_factory=list)
     pending_origins: list = field(default_factory=list)
@@ -269,6 +274,9 @@ def iter_ticks(rec):
             c = Commands(obj_step, rec_step, sender, net_step, p[COMMANDS.size:COMMANDS.size + length])
             # Written by Net_AdvanceStep after its TICK record: they belong to that tick.
             (last.commands if last else rec.pending_commands).append(c)
+        elif rtype == REC_FRAME_RAND:
+            tick_rand, n_frames, n_states = FRAME_RAND.unpack_from(p)
+            rec.pending_frame_rand = (struct.unpack_from("<%dI" % n_states, p, FRAME_RAND.size), n_frames, tick_rand)
         elif rtype == REC_TICK_START:
             v = TICK_START_V3.unpack(p) if len(p) >= TICK_START_V3.size else TICK_START.unpack(p) + (None,)
             rec.pending_start = dict(zip(TICK_START_FIELDS, v))
@@ -302,8 +310,10 @@ def iter_ticks(rec):
             changed = [PAGE.unpack_from(p, TICK.size + i * PAGE.size) for i in range(n_changed)]
             t = Tick(v[0], dict(zip(TICK_FIELDS, v[1:15])), tuple(v[15:15 + RNG_STREAMS]), v[-2], changed,
                      rec.pending_rng, [], start=rec.pending_start, screen_writes=rec.pending_screen,
-                     inputs=rec.pending_inputs, origins=rec.pending_origins)
+                     inputs=rec.pending_inputs, origins=rec.pending_origins,
+                     frame_rand=rec.pending_frame_rand)
             rec.pending_rng, rec.pending_start, rec.pending_screen = [], None, None
+            rec.pending_frame_rand = None
             rec.pending_inputs, rec.pending_origins = [], []
             n_ticks += 1
             if last:

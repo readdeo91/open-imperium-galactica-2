@@ -161,6 +161,11 @@ class RecordingTests(unittest.TestCase):
         self.assertIn("queued cmd 0x3e empire 1 (8 bytes) [screen frame] from 0x004e6000 < 0x00450000", out)
         self.assertIn("screen writes 2 runs, 3 bytes: 0x10010=aabb 0x10040=cc", out)
 
+    def test_version_4_frame_rand(self):
+        t = ig2rec.load(self.files["replay"]).ticks
+        self.assertEqual(t[2].frame_rand, ((0x1111, 0x2222, 0x3333), 3, 0x7777))
+        self.assertIsNone(t[1].frame_rand)
+
     def test_screen_sim_writes_are_clipped_to_the_ranges(self):
         rec = ig2rec.load(self.files["replay"])
         t = rec.ticks[1]  # the screen wrote 0x10010=aabb and 0x10040=cc before it

@@ -97,11 +97,13 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--sizes") == 0) {
         printf("RecHeader %zu\nRecSeed %zu\nRecGameStart %zu\nRecCommandsHead %zu\nRecRng %zu\n"
                "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\nRecTickStart %zu\nRplHeader %zu\n"
-               "RplTick %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\nRplStream %zu\nRplWrite %zu\nRplInput %zu\n",
+               "RplTick %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\nRplStream %zu\nRplWrite %zu\nRplInput %zu\n"
+               "RecFrameRandHead %zu\n",
                sizeof(RecHeader), sizeof(RecSeed), sizeof(RecGameStart), sizeof(RecCommandsHead),
                sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead),
                sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick), sizeof(RecScreenWritesHead),
-               sizeof(RecInput), sizeof(RecCommandOrigin), sizeof(RplStream), sizeof(RplWrite), sizeof(RplInput));
+               sizeof(RecInput), sizeof(RecCommandOrigin), sizeof(RplStream), sizeof(RplWrite), sizeof(RplInput),
+               sizeof(RecFrameRandHead));
         return 0;
     }
     if (argc != 3)
@@ -180,6 +182,11 @@ int main(int argc, char **argv)
                 RecRng s4 = {RNG_GET_RANDOM, 4, PHASE_FRAME, 0, 99, 0x333u, 0x4f0000u, 0, 9};
                 rec_write(&w, REC_RNG, t == 4 ? &s3 : &s4, sizeof s3, 0, 0);
                 rec_write(&w, REC_RNG, &s12, sizeof s12, 0, 0);
+            }
+            if (t == 3) { /* version 4: rand() at each of the 3 frames, then at the tick start */
+                RecFrameRandHead fh = {0x7777u, 3, 3};
+                uint32_t states[3] = {0x1111u, 0x2222u, 0x3333u};
+                rec_write(&w, REC_FRAME_RAND, &fh, sizeof fh, states, sizeof states);
             }
             RecTickStart ts = {3, t == 5 ? 3 : t == 3 ? 6 : 2, 10 + (int32_t)t, t >= 4 ? 16 : 1, t == 3, 0, t == 6, 1,
                                1000 + 50 * t};
