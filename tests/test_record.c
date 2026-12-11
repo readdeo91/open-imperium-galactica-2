@@ -202,9 +202,9 @@ int main(int argc, char **argv)
                     obj[k] = (uint8_t)(0xcd ^ k);
                 RecNewObject no = {42, NEW_OBJ_TANK, PHASE_STEP, 0, 0x0a001000u, 0x290, 0x5eed1234u};
                 rec_write(&w, REC_NEW_OBJECT, &no, sizeof no, obj, sizeof obj);
-                /* version 7: a building table the previous tick changed (written at its step) */
+                /* version 7: a unit's member hit points the previous tick changed (written at its step) */
                 uint8_t bld[0x20] = {0x2b, 0, 0, 0, 100};
-                RecHeld hd = {42, HELD_BUILDINGS, 0, 3, 0, sizeof bld};
+                RecHeld hd = {42, HELD_MEMBERS, 0, 3, 0, sizeof bld};
                 rec_write(&w, REC_HELD, &hd, sizeof hd, bld, sizeof bld);
             }
             if (t == 3) { /* version 4: rand() at each of the 3 frames, then at the tick start */

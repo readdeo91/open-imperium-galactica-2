@@ -287,7 +287,10 @@ typedef struct {
    left out of the comparison), and a replay puts them back at the same point: the
    next tick starts from the original's state. A replay's own HELD records are what
    its tick computed, so comparing them with the original's checks every tick. */
-enum { HELD_OBJECT = 1, HELD_MEMBERS = 2, HELD_PATH = 3, HELD_BUILDINGS = 4, HELD_STREAMS = 5 };
+/* HELD_GONE (no bytes): the object at planet/index went away; a replay forgets the
+   state it holds for it. HELD_BUILDINGS: g_Planet_BuildingSlotsAlloc * 0x20 bytes. */
+enum { HELD_OBJECT = 1, HELD_MEMBERS = 2, HELD_PATH = 3, HELD_BUILDINGS = 4, HELD_STREAMS = 5, HELD_GONE = 6 };
+#define HELD_MAX_INDEX 1024u /* objects per planet the hold covers */
 typedef struct {
     uint32_t tick;
     uint8_t kind;   /* HELD_* */

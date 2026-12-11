@@ -534,16 +534,31 @@ static int recorded_input(uint32_t *m, HANDLE hwnd, uint32_t first, uint32_t las
     return 1;
 }
 
+/* 1 for the player's own mouse or keyboard message while a replay runs. Such a
+   message is taken off the queue and the game never sees it (not even as WM_NULL):
+   an extra message made an extra pass of the main loop, and during a screen switch
+   every pass runs a frame (2026-12-12: a replay ran 4 frames before a tick where
+   its recording ran 3, and landing troops fell one frame further). */
+static int player_input_in_replay(const uint32_t *m)
+{
+    uint32_t id = m[1];
+    return (replay_running() || g_autoplay_drop_input) && ((id >= 0x100 && id <= 0x109) || (id >= 0x200 && id <= 0x20e));
+}
+
 static int WINAPI my_get_message(void *msg, HANDLE hwnd, uint32_t first, uint32_t last)
 {
-    if (recorded_input((uint32_t *)msg, hwnd, first, last, 1))
-        return 1;
-    int r = g_real_get_message(msg, hwnd, first, last);
-    if (r != -1 && g_log_input)
-        log_input((const uint32_t *)msg);
-    if (r != -1)
-        drop_player_input((uint32_t *)msg);
-    return r;
+    for (;;) {
+        if (recorded_input((uint32_t *)msg, hwnd, first, last, 1))
+            return 1;
+        int r = g_real_get_message(msg, hwnd, first, last);
+        if (r != -1 && player_input_in_replay((const uint32_t *)msg))
+            continue;
+        if (r != -1 && g_log_input)
+            log_input((const uint32_t *)msg);
+        if (r != -1)
+            drop_player_input((uint32_t *)msg);
+        return r;
+    }
 }
 
 /* During a fast replay: let PeekMessageA through only every g_peek_every_ms of real
@@ -562,7 +577,16 @@ static int WINAPI my_peek_message(void *msg, HANDLE hwnd, uint32_t first, uint32
             return 0;
         g_last_peek = now;
     }
-    int r = g_real_peek_message(msg, hwnd, first, last, remove);
+    int r;
+    for (;;) {
+        r = g_real_peek_message(msg, hwnd, first, last, remove);
+        if (!r || !player_input_in_replay((const uint32_t *)msg))
+            break;
+        if (!(remove & 1)) { /* only looked at: take it off the queue */
+            uint32_t id = ((const uint32_t *)msg)[1];
+            g_real_peek_message(msg, hwnd, id, id, remove | 1);
+        }
+    }
     if (r && (remove & 1) && g_log_input) /* PM_REMOVE */
         log_input((const uint32_t *)msg);
     if (r)
@@ -1021,6 +1045,11 @@ static void __cdecl on_tick_start(HookRegs *r)
     EnterCriticalSection(&g_lock);
     write_screen_writes();        /* before the replay touches anything */
     replay_on_tick_start(g_tick); /* may set the values recorded below */
+    /* and what the replay wrote over them: a script made from this recording must
+       write it too (2026-12-12: a replay of a replay lost the colony camera values its
+       own script set, and landing troops started falling a tick later) */
+    if (replay_running())
+        write_screen_writes();
     if (U8(G_Multiplayer_GameActiveFlag)) {
         RecFrameRandHead fh = {U32(G_CRT_Holdrand), (uint16_t)g_frame_rand_n,
                                (uint16_t)(g_frame_rand_n < REC_FRAME_RAND_MAX ? g_frame_rand_n : REC_FRAME_RAND_MAX)};
@@ -1199,6 +1228,7 @@ static void hash_one(uint16_t kind, uint16_t owner, uint32_t index, uint32_t add
 /* ---- held ground state (format 7; RecHeld) ---- */
 static const uint32_t g_held_ptr_offsets[HELD_POINTER_COUNT] = HELD_POINTER_OFFSETS;
 static uint32_t *g_held_hash; /* PLANET_GROUND_SLOTS * HEAP_MAX_OBJECTS * 3: object, members, path */
+static uint32_t g_held_bld_hash[PLANET_GROUND_SLOTS];
 
 static uint32_t held_object_hash(uint32_t obj)
 {
@@ -1246,11 +1276,13 @@ static void write_held(void)
         uint32_t base = G_PlanetGround + pl * PLANET_GROUND_STRIDE;
         int32_t n = I32(base + 0x180);
         uint32_t flags = U32(base + 0x188), ptrs = U32(base + 0x330);
-        if (n > 0 && n <= (int32_t)HEAP_MAX_OBJECTS && plausible_ptr(flags) && plausible_ptr(ptrs)) {
+        if (n > 0 && n <= (int32_t)HELD_MAX_INDEX && plausible_ptr(flags) && plausible_ptr(ptrs)) {
             for (uint32_t i = 0; i < (uint32_t)n; i++) {
                 uint32_t obj = U32(ptrs + i * 4);
                 uint32_t *slot = &g_held_hash[(pl * HEAP_MAX_OBJECTS + i) * 3];
                 if (!U8(flags + i) || !plausible_ptr(obj)) {
+                    if (slot[0] && g_held_valid)
+                        held_write(HELD_GONE, (uint16_t)pl, i, 0, 0);
                     slot[0] = slot[1] = slot[2] = 0;
                     continue;
                 }
@@ -1266,9 +1298,13 @@ static void write_held(void)
                     held_part(&slot[2], HELD_PATH, (uint16_t)pl, i, path, 8u * (uint32_t)np);
             }
         }
-        /* Building tables are not held: (g_Planet_BuildingSlotsAlloc + 1) * 0x20 bytes
-           ran past the table into other heap memory (strings, addresses), and putting
-           that back overwrote it (2026-12-12). Their real size is still to be found. */
+        /* The building table: g_Planet_BuildingSlotsAlloc entries of 0x20 bytes (the
+           resize sets it to the new count; the save code's (alloc + 1) * 0x20 reads one
+           entry past the end). Ground units read it: GrWar_FindTarget skips turrets
+           whose building is down. */
+        uint32_t bld = U32(G_Planet_Buildings + 4u * pl), slots = U32(G_Planet_BuildingSlotsAlloc + 4u * pl);
+        if (plausible_ptr(bld) && slots > 0 && slots <= 1024)
+            held_part(&g_held_bld_hash[pl], HELD_BUILDINGS, (uint16_t)pl, 0, bld, slots * 0x20u);
     }
     g_held_valid = 1;
 }

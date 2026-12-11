@@ -381,57 +381,99 @@ void replay_on_tick_start(uint32_t tick)
     g_forced = 1;
 }
 
-/* Puts the ground state the recording's tick left back (RplTick.n_held). Heap and
-   stack addresses inside objects stay this run's; a member array or path whose length
-   differs keeps this run's, with its count. */
+/* Ground state held from the recording (RplTick.n_held): the latest bytes the
+   recording wrote for every object, member array, path and building table, pointing
+   into the script. All of it is put back at every step, so an object this run's tick
+   changed and the recording's did not goes back too. Heap and stack addresses inside
+   objects stay this run's; a member array or path whose length differs keeps this
+   run's, with its count. */
 static const RplInput *entry_inputs(const RplTick *e);
 static uint32_t g_held_missing;
 static int g_held_applied;
 int replay_held_applied(void) { return g_held_applied; }
-static void apply_held(const RplTick *e)
+static const RplHeld *g_held_img[PLANET_GROUND_SLOTS][HELD_MAX_INDEX][3];
+static const RplHeld *g_held_bld[PLANET_GROUND_SLOTS];
+static uint8_t g_held_planet[PLANET_GROUND_SLOTS]; /* 1: something held there */
+static int g_held_any;
+
+static void copy_bytes(uint32_t dst, const uint8_t *src, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
+        ((uint8_t *)(uintptr_t)dst)[i] = src[i];
+}
+
+static void put_held(const RplHeld *h, uint32_t obj)
 {
     static const uint32_t skip[HELD_POINTER_COUNT] = HELD_POINTER_OFFSETS;
+    const uint8_t *src = (const uint8_t *)(h + 1);
+    if (h->kind == HELD_OBJECT && h->size == PLANET_OBJECT_SIZE) {
+        uint32_t *dst = (uint32_t *)(uintptr_t)obj;
+        const uint32_t *w = (const uint32_t *)src;
+        int keep_members = w[0x190 / 4] != dst[0x190 / 4];
+        int keep_path = w[0x22c / 4] != dst[0x22c / 4];
+        for (uint32_t i = 0; i < PLANET_OBJECT_SIZE / 4; i++) {
+            uint32_t off = 4u * i;
+            int ptr = 0;
+            for (uint32_t s = 0; s < HELD_POINTER_COUNT; s++)
+                ptr |= skip[s] == off;
+            if (ptr || (keep_members && off == 0x190) || (keep_path && (off == 0x22c || off == 0x230)))
+                continue;
+            dst[i] = w[i];
+        }
+    } else if (h->kind == HELD_MEMBERS || h->kind == HELD_PATH) {
+        uint32_t arr = U32(obj + (h->kind == HELD_MEMBERS ? 0x154u : 0x234u));
+        uint32_t len = h->kind == HELD_MEMBERS ? 4u * U32(obj + 0x190) : 8u * U32(obj + 0x22c);
+        if (arr && len == h->size)
+            copy_bytes(arr, src, h->size);
+    }
+}
+
+static void apply_held(const RplTick *e)
+{
     const uint8_t *p = (const uint8_t *)(entry_inputs(e) + e->n_inputs) + 4u * e->n_frame_rands;
     for (uint32_t k = 0; k < e->n_held; k++) {
         const RplHeld *h = (const RplHeld *)p;
-        const uint8_t *src = (const uint8_t *)(h + 1);
-        p = src + h->size;
+        p = (const uint8_t *)(h + 1) + h->size;
         if (h->kind == HELD_STREAMS) {
             for (uint32_t s = 0; s < 21 && 4u * s + 4 <= h->size; s++)
-                U32(G_RandomTable + 4u * s) = ((const uint32_t *)src)[s];
+                U32(G_RandomTable + 4u * s) = ((const uint32_t *)(h + 1))[s];
             continue;
         }
+        if (h->planet >= PLANET_GROUND_SLOTS)
+            continue;
+        g_held_planet[h->planet] = 1;
+        g_held_any = 1;
         if (h->kind == HELD_BUILDINGS)
-            continue; /* not held: see write_held */
-        uint32_t base = G_PlanetGround + h->planet * PLANET_GROUND_STRIDE;
+            g_held_bld[h->planet] = h;
+        else if (h->index < HELD_MAX_INDEX && h->kind == HELD_GONE)
+            g_held_img[h->planet][h->index][0] = g_held_img[h->planet][h->index][1] =
+                g_held_img[h->planet][h->index][2] = 0;
+        else if (h->index < HELD_MAX_INDEX && h->kind >= HELD_OBJECT && h->kind <= HELD_PATH)
+            g_held_img[h->planet][h->index][h->kind - 1] = h;
+    }
+    for (uint32_t pl = 0; g_held_any && pl < PLANET_GROUND_SLOTS; pl++) {
+        if (!g_held_planet[pl])
+            continue;
+        const RplHeld *b = g_held_bld[pl];
+        uint32_t bld = U32(G_Planet_Buildings + 4u * pl);
+        if (b && bld && U32(G_Planet_BuildingSlotsAlloc + 4u * pl) * 0x20u == b->size)
+            copy_bytes(bld, (const uint8_t *)(b + 1), b->size);
+        uint32_t base = G_PlanetGround + pl * PLANET_GROUND_STRIDE;
         int32_t n = I32(base + 0x180);
         uint32_t flags = U32(base + 0x188), ptrs = U32(base + 0x330);
-        uint32_t obj = (flags && ptrs && h->index < (uint32_t)n && U8(flags + h->index)) ? U32(ptrs + 4u * h->index) : 0;
-        if (!obj) {
-            if (g_held_missing++ < 3)
-                note2("held ground state for an object this run does not have, index ", h->index, "");
-            continue;
-        }
-        if (h->kind == HELD_OBJECT && h->size == PLANET_OBJECT_SIZE) {
-            uint32_t *dst = (uint32_t *)(uintptr_t)obj;
-            const uint32_t *w = (const uint32_t *)src;
-            int keep_members = w[0x190 / 4] != dst[0x190 / 4];
-            int keep_path = w[0x22c / 4] != dst[0x22c / 4];
-            for (uint32_t i = 0; i < PLANET_OBJECT_SIZE / 4; i++) {
-                uint32_t off = 4u * i;
-                int ptr = 0;
-                for (uint32_t s = 0; s < HELD_POINTER_COUNT; s++)
-                    ptr |= skip[s] == off;
-                if (ptr || (keep_members && off == 0x190) || (keep_path && (off == 0x22c || off == 0x230)))
-                    continue;
-                dst[i] = w[i];
+        for (uint32_t i = 0; i < HELD_MAX_INDEX; i++) {
+            const RplHeld **img = g_held_img[pl][i];
+            if (!img[0] && !img[1] && !img[2])
+                continue;
+            uint32_t obj = (flags && ptrs && (int32_t)i < n && U8(flags + i)) ? U32(ptrs + 4u * i) : 0;
+            if (!obj) {
+                if (g_held_missing++ < 3)
+                    note2("held ground state for an object this run does not have, index ", i, "");
+                continue;
             }
-        } else if (h->kind == HELD_MEMBERS || h->kind == HELD_PATH) {
-            uint32_t arr = U32(obj + (h->kind == HELD_MEMBERS ? 0x154u : 0x234u));
-            uint32_t len = h->kind == HELD_MEMBERS ? 4u * U32(obj + 0x190) : 8u * U32(obj + 0x22c);
-            if (arr && len == h->size)
-                for (uint32_t i = 0; i < h->size; i++)
-                    ((uint8_t *)(uintptr_t)arr)[i] = src[i];
+            for (int k = 0; k < 3; k++)
+                if (img[k])
+                    put_held(img[k], obj);
         }
     }
 }
@@ -447,9 +489,9 @@ void replay_on_step(uint32_t tick)
         return;
     g_ticks_done = tick - g_start_tick;
     const RplTick *held = current_entry(g_ticks_done);
-    g_held_applied = held && held->n_held;
-    if (g_held_applied)
+    if (held)
         apply_held(held);
+    g_held_applied = held && g_held_any;
     if (g_ticks_done > g_head->n_ticks) {
         g_finished = 1;
         note2("finished after ", g_head->n_ticks, " ticks; the game goes on by itself");

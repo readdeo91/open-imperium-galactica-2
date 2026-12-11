@@ -119,6 +119,23 @@ int main(int argc, char **argv)
         printf("cannot map the C library's globals\n");
         return 1;
     }
+    /* and the planets' ground state, with one unit on planet 3 (8 members) */
+    void *ground = mmap((void *)0x788000, 0x800000 - 0x788000, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (ground != (void *)0x788000) {
+        printf("cannot map the planets' ground state\n");
+        return 1;
+    }
+    {
+        uint32_t planet = G_PlanetGround + 3 * PLANET_GROUND_STRIDE, unit = 0x7f9100;
+        I32(planet + 0x180) = 1;
+        U32(planet + 0x188) = 0x7f9000; /* active flags */
+        U8(0x7f9000) = 1;
+        U32(planet + 0x330) = 0x7f9010; /* unit pointers */
+        U32(0x7f9010) = unit;
+        U32(unit + 0x154) = 0x7f9400; /* member hit points */
+        I32(unit + 0x190) = 8;
+    }
     if (!replay_load(argv[1], note))
         return 1;
 
@@ -169,6 +186,10 @@ int main(int argc, char **argv)
             replay_new_object(NEW_OBJ_TANK, tick, obj, sizeof obj);
             if (obj[0] || obj[0x24c])
                 p += sprintf(p, " | new object %02x %02x rand %x", obj[0], obj[0x24c], U32(G_CRT_Holdrand));
+        }
+        if (U32(0x7f9400)) { /* held member hit points put back */
+            p += sprintf(p, " | held members %x %x", U32(0x7f9400), U32(0x7f9404));
+            U32(0x7f9400) = 0;
         }
         I16(G_Multiplayer_DataLength) = 5; /* commands the screens queued */
         added_len = 0;

@@ -69,8 +69,8 @@ NEW_OBJECT_SITES = {1: "tank", 2: "turret", 3: "mine", 4: "loaded"}
 RPL_NEW_OBJECT = struct.Struct("<IBHI")  # RplNewObject: tick from the script's start, site, size, rand
 HELD = struct.Struct("<IBBHII")  # RecHeld: tick, kind, reserved, planet, index, size
 RPL_HELD = struct.Struct("<BHHH")  # RplHeld: kind, planet, index, size
-HELD_OBJECT, HELD_MEMBERS, HELD_PATH, HELD_BUILDINGS, HELD_STREAMS = 1, 2, 3, 4, 5
-HELD_NAMES = {1: "object", 2: "members", 3: "path", 4: "buildings", 5: "streams"}
+HELD_OBJECT, HELD_MEMBERS, HELD_PATH, HELD_BUILDINGS, HELD_STREAMS, HELD_GONE = 1, 2, 3, 4, 5, 6
+HELD_NAMES = {1: "object", 2: "members", 3: "path", 4: "buildings", 5: "streams", 6: "gone"}
 HELD_POINTER_OFFSETS = (0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x178, 0x19c, 0x234, 0x270)  # recorder/record.h
 HEAP_FLEET, HEAP_PLANET_OBJECT = 1, 2
 HEAP_KIND_NAMES = {1: "fleet", 2: "planet object"}
@@ -465,8 +465,11 @@ def load_for_script(path):
     dropped. A three-hour recording (1.4 GB) needed more than 10 GB with load()."""
     rec = Recording(path)
     recent = {}
+    prev = None
     for t in iter_ticks(rec):
         t.script_streams = screen_stream_states(t, recent)
+        t.script_streams += unexplained_streams(prev, t, t.script_streams)
+        prev = t
         t.rng_calls, t.origins, t.changed = [], [], []
         rec.ticks.append(t)
     if rec.header is None:
@@ -1094,6 +1097,19 @@ def screen_stream_states(t, recent=None):
     return out
 
 
+def unexplained_streams(prev, t, forced):
+    """(stream, state) for streams that changed between two tick records without a
+    draw on them in between: something set them (a replay forcing them, a load). The
+    recording's tick started with the new state, so the replay's is set to it."""
+    if prev is None:
+        return []
+    drawn = {r.stream for r in t.rng_calls}
+    have = {k for k, _ in forced}
+    return [(k, t.rng_streams[k]) for k in range(min(len(prev.rng_streams), len(t.rng_streams)))
+            if k not in drawn and k not in have and k != VISUAL_STREAM
+            and prev.rng_streams[k] != t.rng_streams[k]]
+
+
 def fnv1a(data, h=2166136261):
     """The recorder's byte hash (rec_hash_bytes)."""
     for b in data:
@@ -1148,6 +1164,7 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
     held_presses = {}
     recent_streams = {}
     held_file = open(rec.path, "rb")
+    prev_tick = rec.ticks[g.at - 1] if g.at > 0 else None
     for t in window:
         cell.update(t)
         held.update(t)
@@ -1159,8 +1176,10 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
         data = senders[0].data if senders else b""
         st = t.start
         streams = getattr(t, "script_streams", None)
-        if streams is None:
+        if streams is None:  # a fully loaded recording: its draws are still there
             streams = screen_stream_states(t, recent_streams)
+            streams = streams + unexplained_streams(prev_tick, t, streams)
+        prev_tick = t
         writes = screen_sim_writes(rec, t, ranges)
         writes = held_state_writes(held, t) + writes
         if t is window[0]:
@@ -1430,8 +1449,15 @@ def cmd_held(args):
             break
         ticks += 1
         before = dict(state)
-        wrote_a = {(kd, pl, ix): held_bytes(fa, kd, off, n) for kd, pl, ix, off, n in ta.held}
-        wrote_b = {(kd, pl, ix): held_bytes(fb, kd, off, n) for kd, pl, ix, off, n in tb.held}
+        wrote_a = {(kd, pl, ix): held_bytes(fa, kd, off, n) for kd, pl, ix, off, n in ta.held
+                  if kd not in (HELD_GONE, HELD_BUILDINGS) or args.buildings and kd == HELD_BUILDINGS}
+        gone_a = {(pl, ix) for kd, pl, ix, _o, _n in ta.held if kd == HELD_GONE}
+        wrote_b = {(kd, pl, ix): held_bytes(fb, kd, off, n) for kd, pl, ix, off, n in tb.held
+                  if kd not in (HELD_GONE, HELD_BUILDINGS) or args.buildings and kd == HELD_BUILDINGS}
+        gone_b = {(pl, ix) for kd, pl, ix, _o, _n in tb.held if kd == HELD_GONE}
+        for pl, ix in gone_a:
+            for kd in (HELD_OBJECT, HELD_MEMBERS, HELD_PATH):
+                state.pop((kd, pl, ix), None)
         state.update(wrote_a)
         if k == 0:
             continue  # the load: everything is written once
@@ -1661,6 +1687,8 @@ def main(argv=None):
     p.add_argument("--to", type=int, default=0, help="stop after this many ticks")
     p.add_argument("--show", type=int, default=20, help="ticks to list")
     p.add_argument("--commands", action="store_true", help="also count ticks whose commands differ")
+    p.add_argument("--buildings", action="store_true",
+                   help="also compare building tables (recordings from before 2026-12-12 wrote them past their end)")
     p.set_defaults(fn=cmd_held)
 
     p = sub.add_parser("diff", help="first difference between two recordings")

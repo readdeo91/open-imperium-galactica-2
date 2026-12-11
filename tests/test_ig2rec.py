@@ -184,7 +184,7 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual((kind, owner, index, length), (1, 0, 3, 0x80))
         # version 7: held ground state goes with the tick record before it (its step)
         ((kind, planet, index, _off, length),) = t[1].held
-        self.assertEqual((kind, planet, index, length), (ig2rec.HELD_BUILDINGS, 3, 0, 0x20))
+        self.assertEqual((kind, planet, index, length), (ig2rec.HELD_MEMBERS, 3, 0, 0x20))
         # version 6: a ground object as allocated goes with the next tick record
         ((tick, site, phase, off, length, rand_state),) = t[2].new_objects
         self.assertEqual((tick, site, phase, length, rand_state), (42, 1, 3, 0x290, 0x5eed1234))
@@ -298,8 +298,8 @@ class RecordingTests(unittest.TestCase):
         # with: the step's state, or the state before the tick's own first draw;
         # scenery (stream 12) is left alone
         # 0x3000 + recorder tick 44; streams 4 and 12 kept what the held step before set
-        # (the recording's states at tick 42's step)
-        self.assertIn("rng3 302c rng4 402a rng12 c02a |", ticks[3])
+        # (the recording's states at tick 42's step), then 4 changed with no draw: forced
+        self.assertIn("rng3 302c rng4 402c rng12 c02a |", ticks[3])
         # and keep getting it for STREAM_CARRY_TICKS after (recorder tick 45)
         self.assertIn("rng3 302d rng4 abcd rng12 c02a |", ticks[4])
         self.assertIn("note: replay: switching to screen 6", lines)
@@ -309,7 +309,10 @@ class RecordingTests(unittest.TestCase):
         self.assertTrue(ticks[6].endswith("queued 5 cmd "), ticks[6])
         self.assertIn("note: replay: finished after 6 ticks; the game goes on by itself", lines)
         # a tick with held state carries it and every stream; the step puts the streams back
-        self.assertIn(ig2rec.RPL_HELD.pack(ig2rec.HELD_BUILDINGS, 3, 0, 0x20), data)
+        self.assertIn(ig2rec.RPL_HELD.pack(ig2rec.HELD_MEMBERS, 3, 0, 0x20), data)
+        # and the step puts the member hit points back into the unit, and again at every
+        # later step (the fake game clears them after each)
+        self.assertEqual(out.count(" | held members 2b 64"), 5)
         self.assertIn(ig2rec.RPL_HELD.pack(ig2rec.HELD_STREAMS, 0, 0, 84) + struct.pack("<21I", *rec.ticks[1].rng_streams),
                       data)
         # the script carries the ground object's bytes as the recording allocated it,
