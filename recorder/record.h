@@ -13,12 +13,13 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 6 /* 2: TICK_START records, draw phases, load starts with the save file's hash
+#define REC_VERSION 7 /* 2: TICK_START records, draw phases, load starts with the save file's hash
                        3: screen writes, input messages, command origins, clock in TICK_START
                        4: FRAME_RAND (the C library's rand() state at each frame and tick start);
                           landing notes give it too
                        5: SAVE, PASS, SCREEN_STATE, HEAP; screen state in INPUT
-                       6: NEW_OBJECT (a ground object's bytes as allocated) */
+                       6: NEW_OBJECT (a ground object's bytes as allocated)
+                       7: HELD (ground state that changed in a tick) */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
@@ -39,7 +40,8 @@ enum {
     REC_SCREEN_STATE = 16,   /* RecScreenState: the screen or a switch changed (version 5) */
     REC_HEAP = 17,           /* RecHeapHead + n RecHeapItem: heap objects that changed (version 5) */
     REC_HEAP_COPY = 18,      /* RecHeapItem + the object's bytes: a raw copy, with each snapshot (version 5) */
-    REC_NEW_OBJECT = 19      /* RecNewObject + the bytes: a ground object just allocated (version 6) */
+    REC_NEW_OBJECT = 19,     /* RecNewObject + the bytes: a ground object just allocated (version 6) */
+    REC_HELD = 20            /* RecHeld + the bytes: ground state that changed this tick (version 7) */
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
@@ -276,6 +278,28 @@ typedef struct {
                        object's drop height from it, and a load is not a tick, so a
                        replay does not set rand() there otherwise */
 } RecNewObject;
+
+/* Ground battles read memory the game never set and heap memory past the end of
+   lists (a defender's guard post of 0x01010101 used as an index), so two runs of one
+   script part however much is recorded. Every tick, at Net_AdvanceStep, the recorder
+   writes each planet ground object, member hit-point array, path and building table
+   whose contents changed since it last wrote them (heap addresses inside objects
+   left out of the comparison), and a replay puts them back at the same point: the
+   next tick starts from the original's state. A replay's own HELD records are what
+   its tick computed, so comparing them with the original's checks every tick. */
+enum { HELD_OBJECT = 1, HELD_MEMBERS = 2, HELD_PATH = 3, HELD_BUILDINGS = 4, HELD_STREAMS = 5 };
+typedef struct {
+    uint32_t tick;
+    uint8_t kind;   /* HELD_* */
+    uint8_t reserved;
+    uint16_t planet;
+    uint32_t index; /* object index on the planet (0 for buildings) */
+    uint32_t size;  /* bytes that follow */
+} RecHeld;
+/* Words of a planet ground object that hold heap or stack addresses (byte offsets):
+   compared and held without them. */
+#define HELD_POINTER_OFFSETS {0x0u, 0x94u, 0x154u, 0x160u, 0x168u, 0x170u, 0x178u, 0x19cu, 0x234u, 0x270u}
+#define HELD_POINTER_COUNT 10
 
 typedef struct {
     uint32_t page; /* page index from data_start */

@@ -54,6 +54,7 @@ static uint16_t g_phase = PHASE_OTHER;
 static uint32_t g_frames; /* screen frames since the last tick start */
 static void check_screen_state(void);
 static uint32_t g_heap_every = 10, g_heap_valid; /* format 5 heap hashing, see write_heap */
+static int g_held_valid; /* write_held: 0 = write all ground state at the next tick */
 static uint32_t g_pass_frames, g_pass_ticks; /* in the current main-loop pass */
 static uint32_t g_vclock; /* the game clock during a replay (virtual_clock) */
 static int g_vclock_on;
@@ -688,6 +689,7 @@ static void game_start(uint32_t kind, uint32_t caller, uint32_t arg, uint32_t sa
     g_snapshot_pending = 1;
     g_shadow_valid = 0; /* a new game or a load is not a screen write */
     g_heap_valid = 0;   /* all objects again in the next heap record */
+    g_held_valid = 0;   /* and all ground state in the next tick */
     replay_on_game_start(kind, arg, save_size, save_hash, g_tick);
     flush_to_disk();
     LeaveCriticalSection(&g_lock);
@@ -1194,6 +1196,83 @@ static void hash_one(uint16_t kind, uint16_t owner, uint32_t index, uint32_t add
     *slot = h;
 }
 
+/* ---- held ground state (format 7; RecHeld) ---- */
+static const uint32_t g_held_ptr_offsets[HELD_POINTER_COUNT] = HELD_POINTER_OFFSETS;
+static uint32_t *g_held_hash; /* PLANET_GROUND_SLOTS * HEAP_MAX_OBJECTS * 3: object, members, path */
+
+static uint32_t held_object_hash(uint32_t obj)
+{
+    static uint32_t w[PLANET_OBJECT_SIZE / 4];
+    const uint32_t *src = (const uint32_t *)(uintptr_t)obj;
+    for (uint32_t i = 0; i < PLANET_OBJECT_SIZE / 4; i++)
+        w[i] = src[i];
+    for (uint32_t k = 0; k < HELD_POINTER_COUNT; k++)
+        w[g_held_ptr_offsets[k] / 4] = 0;
+    uint32_t h = rec_hash_words(w, PLANET_OBJECT_SIZE / 4);
+    return h ? h : 1;
+}
+
+static int g_held_quiet; /* rehash only: the state a replay just put back */
+
+static void held_write(uint8_t kind, uint16_t planet, uint32_t index, uint32_t addr, uint32_t size)
+{
+    if (g_held_quiet)
+        return;
+    RecHeld e = {g_tick, kind, 0, planet, index, size};
+    rec_write(&g_w, REC_HELD, &e, sizeof e, (const void *)(uintptr_t)addr, size);
+}
+
+static void held_part(uint32_t *slot, uint8_t kind, uint16_t pl, uint32_t i, uint32_t addr, uint32_t size)
+{
+    uint32_t h = rec_hash_words((const uint32_t *)(uintptr_t)addr, size / 4) ^ size;
+    if (!h)
+        h = 1;
+    if (*slot != h || !g_held_valid)
+        held_write(kind, pl, i, addr, size);
+    *slot = h;
+}
+
+/* With g_lock held, after the tick's record. */
+static void write_held(void)
+{
+    if (!g_heap_every || !U8(G_Multiplayer_GameActiveFlag))
+        return;
+    if (!g_held_hash) {
+        g_held_hash = (uint32_t *)VirtualAlloc(0, PLANET_GROUND_SLOTS * HEAP_MAX_OBJECTS * 12, 0x3000, 4);
+        if (!g_held_hash)
+            return;
+    }
+    for (uint32_t pl = 0; pl < PLANET_GROUND_SLOTS; pl++) {
+        uint32_t base = G_PlanetGround + pl * PLANET_GROUND_STRIDE;
+        int32_t n = I32(base + 0x180);
+        uint32_t flags = U32(base + 0x188), ptrs = U32(base + 0x330);
+        if (n > 0 && n <= (int32_t)HEAP_MAX_OBJECTS && plausible_ptr(flags) && plausible_ptr(ptrs)) {
+            for (uint32_t i = 0; i < (uint32_t)n; i++) {
+                uint32_t obj = U32(ptrs + i * 4);
+                uint32_t *slot = &g_held_hash[(pl * HEAP_MAX_OBJECTS + i) * 3];
+                if (!U8(flags + i) || !plausible_ptr(obj)) {
+                    slot[0] = slot[1] = slot[2] = 0;
+                    continue;
+                }
+                uint32_t h = held_object_hash(obj);
+                if (slot[0] != h || !g_held_valid)
+                    held_write(HELD_OBJECT, (uint16_t)pl, i, obj, PLANET_OBJECT_SIZE);
+                slot[0] = h;
+                uint32_t members = U32(obj + 0x154), path = U32(obj + 0x234);
+                int32_t nm = I32(obj + 0x190), np = I32(obj + 0x22c);
+                if (plausible_ptr(members) && nm > 0 && nm <= 64)
+                    held_part(&slot[1], HELD_MEMBERS, (uint16_t)pl, i, members, 4u * (uint32_t)nm);
+                if (plausible_ptr(path) && np > 0 && np <= 4096)
+                    held_part(&slot[2], HELD_PATH, (uint16_t)pl, i, path, 8u * (uint32_t)np);
+            }
+        }
+        /* Building tables are not held: (g_Planet_BuildingSlotsAlloc + 1) * 0x20 bytes
+           ran past the table into other heap memory (strings, addresses), and putting
+           that back overwrote it (2026-12-12). Their real size is still to be found. */
+    }
+    g_held_valid = 1;
+}
+
 /* With g_lock held, after the tick's record. */
 static void write_heap(void)
 {
@@ -1261,7 +1340,13 @@ static void __cdecl on_net_advance_step(HookRegs *r)
     g_phase = PHASE_STEP;
     write_tick();           /* the values the tick ran with, as in the original */
     write_heap();
-    replay_on_step(g_tick); /* then the screen gets its own values back */
+    write_held();           /* the ground state this run's tick left */
+    replay_on_step(g_tick); /* then the screen gets its own values back (and held state) */
+    if (replay_held_applied()) { /* compare the next tick with what was put back */
+        g_held_quiet = 1;
+        write_held();
+        g_held_quiet = 0;
+    }
     if (g_snapshot_pending || (g_snapshot_every && g_tick % g_snapshot_every == 0)) {
         write_snapshot();
         write_heap_copies();

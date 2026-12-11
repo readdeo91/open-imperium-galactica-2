@@ -135,6 +135,8 @@ int replay_load(const char *path, ReplayNoteFn note)
             off += sizeof(RplWrite) + ((const RplWrite *)(g_script + off))->len;
         off += t->n_inputs * (uint32_t)sizeof(RplInput);
         off += t->n_frame_rands * 4u;
+        for (uint32_t k = 0; k < t->n_held && off + sizeof(RplHeld) <= size; k++)
+            off += sizeof(RplHeld) + ((const RplHeld *)(g_script + off))->size;
         if (off > size)
             break;
         if (i + 1 == g_head->n_ticks && off + 4 <= size) {
@@ -379,6 +381,61 @@ void replay_on_tick_start(uint32_t tick)
     g_forced = 1;
 }
 
+/* Puts the ground state the recording's tick left back (RplTick.n_held). Heap and
+   stack addresses inside objects stay this run's; a member array or path whose length
+   differs keeps this run's, with its count. */
+static const RplInput *entry_inputs(const RplTick *e);
+static uint32_t g_held_missing;
+static int g_held_applied;
+int replay_held_applied(void) { return g_held_applied; }
+static void apply_held(const RplTick *e)
+{
+    static const uint32_t skip[HELD_POINTER_COUNT] = HELD_POINTER_OFFSETS;
+    const uint8_t *p = (const uint8_t *)(entry_inputs(e) + e->n_inputs) + 4u * e->n_frame_rands;
+    for (uint32_t k = 0; k < e->n_held; k++) {
+        const RplHeld *h = (const RplHeld *)p;
+        const uint8_t *src = (const uint8_t *)(h + 1);
+        p = src + h->size;
+        if (h->kind == HELD_STREAMS) {
+            for (uint32_t s = 0; s < 21 && 4u * s + 4 <= h->size; s++)
+                U32(G_RandomTable + 4u * s) = ((const uint32_t *)src)[s];
+            continue;
+        }
+        if (h->kind == HELD_BUILDINGS)
+            continue; /* not held: see write_held */
+        uint32_t base = G_PlanetGround + h->planet * PLANET_GROUND_STRIDE;
+        int32_t n = I32(base + 0x180);
+        uint32_t flags = U32(base + 0x188), ptrs = U32(base + 0x330);
+        uint32_t obj = (flags && ptrs && h->index < (uint32_t)n && U8(flags + h->index)) ? U32(ptrs + 4u * h->index) : 0;
+        if (!obj) {
+            if (g_held_missing++ < 3)
+                note2("held ground state for an object this run does not have, index ", h->index, "");
+            continue;
+        }
+        if (h->kind == HELD_OBJECT && h->size == PLANET_OBJECT_SIZE) {
+            uint32_t *dst = (uint32_t *)(uintptr_t)obj;
+            const uint32_t *w = (const uint32_t *)src;
+            int keep_members = w[0x190 / 4] != dst[0x190 / 4];
+            int keep_path = w[0x22c / 4] != dst[0x22c / 4];
+            for (uint32_t i = 0; i < PLANET_OBJECT_SIZE / 4; i++) {
+                uint32_t off = 4u * i;
+                int ptr = 0;
+                for (uint32_t s = 0; s < HELD_POINTER_COUNT; s++)
+                    ptr |= skip[s] == off;
+                if (ptr || (keep_members && off == 0x190) || (keep_path && (off == 0x22c || off == 0x230)))
+                    continue;
+                dst[i] = w[i];
+            }
+        } else if (h->kind == HELD_MEMBERS || h->kind == HELD_PATH) {
+            uint32_t arr = U32(obj + (h->kind == HELD_MEMBERS ? 0x154u : 0x234u));
+            uint32_t len = h->kind == HELD_MEMBERS ? 4u * U32(obj + 0x190) : 8u * U32(obj + 0x22c);
+            if (arr && len == h->size)
+                for (uint32_t i = 0; i < h->size; i++)
+                    ((uint8_t *)(uintptr_t)arr)[i] = src[i];
+        }
+    }
+}
+
 void replay_on_step(uint32_t tick)
 {
     /* The step's commands run with the screen's values: forcing the view and colony
@@ -389,6 +446,10 @@ void replay_on_step(uint32_t tick)
     if (!replay_running())
         return;
     g_ticks_done = tick - g_start_tick;
+    const RplTick *held = current_entry(g_ticks_done);
+    g_held_applied = held && held->n_held;
+    if (g_held_applied)
+        apply_held(held);
     if (g_ticks_done > g_head->n_ticks) {
         g_finished = 1;
         note2("finished after ", g_head->n_ticks, " ticks; the game goes on by itself");

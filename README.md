@@ -188,6 +188,7 @@ at most 200,000 records of a kind per tick.
 tools/ig2rec.py script REC -o run/replay.rpl     # --start K: from a later game start
 IG2_REPLAY=run/replay.rpl tools/run.sh game load3  # the command `script` prints
 tools/ig2rec.py diff --sim REC run/game/recordings/replay-*.bin --names ../ig2source/names/names.csv
+tools/ig2rec.py held REC run/game/recordings/replay-*.bin   # format 7: ground state, tick by tick
 ```
 
 A replay starts where the recording's game started:

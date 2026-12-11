@@ -30,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 11
+#define RPL_VERSION 12
 
 #pragma pack(push, 1)
 typedef struct {
@@ -68,6 +68,9 @@ typedef struct {
                               the recorded state instead. Slot 1 f5 play, 2026-12-11: a
                               projectile hit at tick 125,086 in the replay where the
                               original's unit picked a target. */
+    uint16_t n_held; /* RplHeld entries, each followed by its bytes, after the frame rand()
+                        states (version 12): ground state the recording's tick left, put
+                        back at the step (record.h, RecHeld) */
 } RplTick;
 #define RPL_NO_UI_FRAME 0xffffu
 
@@ -176,9 +179,19 @@ typedef struct {
     uint32_t rand; /* rand() state: the replayer sets it (the constructor draws from it) */
 } RplNewObject;
 #pragma pack(pop)
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t kind; /* HELD_* */
+    uint16_t planet;
+    uint16_t index;
+    uint16_t size;
+} RplHeld;
+#pragma pack(pop)
 /* At a new ground object: copies the next recorded object's bytes into it when its
    site matches (the fields its constructor leaves unset then hold what the original's
    had); notes and stops at the first mismatch. */
+/* 1 when the last step put held ground state back */
+int replay_held_applied(void);
 void replay_new_object(uint8_t site, uint32_t tick, uint8_t *obj, uint32_t size);
 int replay_frame_rand(uint32_t frame, uint32_t tick, uint32_t *state); /* frame: 0-based since the tick */
 /* 1 once a replay has run 200,000 passes without a tick: it will not tick again, and

@@ -26,9 +26,9 @@ from dataclasses import dataclass, field
 
 (REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START,
  REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN, REC_FRAME_RAND, REC_SAVE, REC_PASS, REC_SCREEN_STATE, REC_HEAP,
- REC_HEAP_COPY, REC_NEW_OBJECT) = range(1, 20)
+ REC_HEAP_COPY, REC_NEW_OBJECT, REC_HELD) = range(1, 21)
 MAGIC = b"IG2REC01"
-VERSIONS = (1, 2, 3, 4, 5, 6)
+VERSIONS = (1, 2, 3, 4, 5, 6, 7)
 START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
 START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
 PHASE_OTHER, PHASE_FRAME, PHASE_TICK, PHASE_STEP = 0, 1, 2, 3  # recorder/record.h
@@ -67,6 +67,11 @@ HEAP_ITEM = struct.Struct("<HHII")
 NEW_OBJECT = struct.Struct("<IBBHIII")  # RecNewObject: tick, site, phase, reserved, addr, size, rand
 NEW_OBJECT_SITES = {1: "tank", 2: "turret", 3: "mine", 4: "loaded"}
 RPL_NEW_OBJECT = struct.Struct("<IBHI")  # RplNewObject: tick from the script's start, site, size, rand
+HELD = struct.Struct("<IBBHII")  # RecHeld: tick, kind, reserved, planet, index, size
+RPL_HELD = struct.Struct("<BHHH")  # RplHeld: kind, planet, index, size
+HELD_OBJECT, HELD_MEMBERS, HELD_PATH, HELD_BUILDINGS, HELD_STREAMS = 1, 2, 3, 4, 5
+HELD_NAMES = {1: "object", 2: "members", 3: "path", 4: "buildings", 5: "streams"}
+HELD_POINTER_OFFSETS = (0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x178, 0x19c, 0x234, 0x270)  # recorder/record.h
 HEAP_FLEET, HEAP_PLANET_OBJECT = 1, 2
 HEAP_KIND_NAMES = {1: "fleet", 2: "planet object"}
 WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIVATEAPP", 0x100: "WM_KEYDOWN",
@@ -77,9 +82,9 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 11
+RPL_VERSION = 12
 RPL_HEADER = struct.Struct("<8s8I")
-RPL_TICK = struct.Struct("<4BiiiHHBHHBB")
+RPL_TICK = struct.Struct("<4BiiiHHBHHBBH")
 RPL_INPUT = struct.Struct("<HIIIBhhBBIBii")
 RPL_NO_UI_FRAME = 0xffff
 RPL_STREAM = struct.Struct("<BI")
@@ -254,6 +259,9 @@ class Tick:
     # Version 6: planet ground objects allocated since the previous tick record, before
     # their constructors ran: [(tick, site, phase, file offset of the bytes, length, rand() state)]
     new_objects: list = field(default_factory=list)
+    # Version 7: ground state that changed in this tick, written at its step:
+    # [(kind, planet, index, file offset of the bytes, length)]
+    held: list = field(default_factory=list)
 
 
 @dataclass
@@ -368,6 +376,10 @@ def iter_ticks(rec):
             kind, owner, index, _ = HEAP_ITEM.unpack_from(p)
             if last:  # written with the snapshot, after the tick record
                 last.heap_copies.append((kind, owner, index, offset + HEAP_ITEM.size, len(p) - HEAP_ITEM.size))
+        elif rtype == REC_HELD:
+            _tick, kind, _, planet, index, n = HELD.unpack_from(p)
+            if last:  # written at the step, after the tick record
+                last.held.append((kind, planet, index, offset + HELD.size, n))
         elif rtype == REC_NEW_OBJECT:
             tick, site, phase, _, _addr, n, rand_state = NEW_OBJECT.unpack_from(p)
             rec.pending_new_objects.append((tick, site, phase, offset + NEW_OBJECT.size, n, rand_state))
@@ -1135,6 +1147,7 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
             frame_counter.update(t)
     held_presses = {}
     recent_streams = {}
+    held_file = open(rec.path, "rb")
     for t in window:
         cell.update(t)
         held.update(t)
@@ -1167,12 +1180,13 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
         ui_frame = ui_change_frame(prev_start, t)
         inputs = carry_presses(held_presses, t, injected_inputs(t))
         frame_rands = list(t.frame_rand[0][:255]) if t.frame_rand else []
+        held_state = [h for h in t.held if h[4] <= 0xffff]
         prev_start = t.start or prev_start
         out.append(RPL_TICK.pack(1 if st else 0, st["paused"] if st else 0, st["init_complete"] if st else 0,
                                  st["anim"] if st else 0, st["view_mode"] if st else 0,
                                  st["current_planet"] if st else 0, st["speed"] if st else 0, len(data),
                                  min(st["frames"], 0xffff) if st else 0, len(streams), len(writes), ui_frame,
-                                 len(inputs), len(frame_rands)))
+                                 len(inputs), len(frame_rands), len(held_state) + bool(held_state)))
         out.append(data)
         out.extend(RPL_STREAM.pack(s, v) for s, v in streams)
         for a, b in writes:
@@ -1188,6 +1202,13 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
                                       cx, cy, same_pass, int(lands), land_rand if lands else 0,
                                       int(pt is not None), pt[0] if pt else 0, pt[1] if pt else 0))
         out.extend(struct.pack("<I", v) for v in frame_rands)
+        # ground state the tick left (format 7), and every stream at that point
+        for kind, planet, index, off, n in held_state:
+            held_file.seek(off)
+            out.append(RPL_HELD.pack(kind, planet, index, n) + held_file.read(n))
+        if held_state:
+            out.append(RPL_HELD.pack(HELD_STREAMS, 0, 0, 4 * RNG_STREAMS) + struct.pack("<21I", *t.rng_streams))
+    held_file.close()
     # Every ground object allocated from the game start on, with its bytes as allocated
     # (format 6): the replayer puts them into its own objects (replay_new_object).
     base = window[0].tick - 1 if window else 0
@@ -1380,6 +1401,60 @@ def heap_difference(ha, hb):
             return "%s (%s of %d objects)" % (what, "hash", ha["objects"] or 0)
     return "totals 0x%08x vs 0x%08x over %s and %s objects" % (ha["total"] or 0, hb["total"] or 0,
                                                               ha["objects"], hb["objects"])
+
+
+def held_bytes(f, kind, off, n):
+    f.seek(off)
+    b = bytearray(f.read(n))
+    if kind == HELD_OBJECT:
+        for o in HELD_POINTER_OFFSETS:
+            b[o:o + 4] = bytes(4)
+    return bytes(b)
+
+
+def cmd_held(args):
+    """Tick by tick, the ground state a replay's ticks left against the recording's
+    (format 7). The replay puts the recording's state back at every step, so each
+    tick is checked on its own: a tick whose result differs is listed, and the next
+    one starts from the recording's state again."""
+    ra, rb = Recording(args.a), Recording(args.b)
+    fa, fb = open(args.a, "rb"), open(args.b, "rb")
+    ta_iter, tb_iter = iter_ticks(ra), iter_ticks(rb)
+    for _ in range(args.skip_a):
+        next(ta_iter)
+    state = {}  # (kind, planet, index) -> the recording's bytes so far
+    bad = ticks = 0
+    first_bad = []
+    for k, (ta, tb) in enumerate(zip(ta_iter, tb_iter)):
+        if args.to and k >= args.to:
+            break
+        ticks += 1
+        before = dict(state)
+        wrote_a = {(kd, pl, ix): held_bytes(fa, kd, off, n) for kd, pl, ix, off, n in ta.held}
+        wrote_b = {(kd, pl, ix): held_bytes(fb, kd, off, n) for kd, pl, ix, off, n in tb.held}
+        state.update(wrote_a)
+        if k == 0:
+            continue  # the load: everything is written once
+        diffs = []
+        for key in set(wrote_a) | set(wrote_b):
+            want = state.get(key)
+            got = wrote_b[key] if key in wrote_b else before.get(key)
+            if want != got:
+                diffs.append(key)
+        draws_a = [(r.stream, r.lo, r.hi, r.state_before, r.caller) for r in ta.rng_calls
+                   if r.phase != PHASE_FRAME and r.stream != VISUAL_STREAM]
+        draws_b = [(r.stream, r.lo, r.hi, r.state_before, r.caller) for r in tb.rng_calls
+                   if r.phase != PHASE_FRAME and r.stream != VISUAL_STREAM]
+        if diffs or draws_a != draws_b or ta.commands != tb.commands and args.commands:
+            bad += 1
+            if len(first_bad) < args.show:
+                first_bad.append((ta.tick, tb.tick, sorted(diffs)[:6], draws_a != draws_b))
+    for a_tick, b_tick, diffs, draws in first_bad:
+        print("tick %d of A / %d of B: %s%s" % (a_tick, b_tick,
+              ", ".join("%s planet %d #%d" % (HELD_NAMES.get(kd, kd), pl, ix) for kd, pl, ix in diffs),
+              "; draws differ" if draws else ""))
+    print("%d of %d ticks left different ground state or draws" % (bad, ticks))
+    return 1 if bad else 0
 
 
 def cmd_diff(args):
@@ -1578,6 +1653,15 @@ def main(argv=None):
     p.add_argument("--exe", help="ig2nt.exe, to show GetRandom's source file names")
     p.add_argument("--names", help="ig2source names/names.csv, to name call sites")
     p.set_defaults(fn=cmd_dump)
+
+    p = sub.add_parser("held", help="tick by tick, a replay's ground state against its recording's (format 7)")
+    p.add_argument("a")
+    p.add_argument("b")
+    p.add_argument("--skip-a", type=int, default=0, help="tick records of A before the replay's first")
+    p.add_argument("--to", type=int, default=0, help="stop after this many ticks")
+    p.add_argument("--show", type=int, default=20, help="ticks to list")
+    p.add_argument("--commands", action="store_true", help="also count ticks whose commands differ")
+    p.set_defaults(fn=cmd_held)
 
     p = sub.add_parser("diff", help="first difference between two recordings")
     p.add_argument("a")

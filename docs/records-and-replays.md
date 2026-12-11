@@ -243,6 +243,25 @@ which the game uses as an index into the planet's object list, reading heap memo
 past its end; what lies there depends on where each run's allocations went. Zeroing
 the unused stack at every tick and frame (`IG2REC_STACK_FILL`) did not help.
 
+**Format 7** (2026-12-12) holds ground state. Every tick, at `Net_AdvanceStep`, the
+recorder writes each planet ground object, member hit-point array and path whose
+contents changed since it last wrote them (`REC_HELD`; heap and stack addresses in
+objects are left out of the comparison). Outside ground battles almost nothing
+changes, so it costs little; in a battle it is about 50 KB a tick. Replay scripts
+(version 12) carry it with every stream's state, and the replayer puts it back at the
+same step, so each tick starts from the original's state. A replay's own records are
+what its ticks computed: `ig2rec.py held REC REPLAY` compares them tick by tick and
+lists the ticks that left different state or made different draws.
+
+First check (a reference recorded from slot 6, then two replays of it): both replays
+ran all 9,012 ticks of the script and agreed with each other exactly; against the
+reference, draws and streams matched to tick 8,830 (stream 6 then differs; not yet
+looked at). Of 9,012 ticks, 546 left different ground state: 543 by float rounding
+only (rotation matrices off in the last bit, likely the FPU precision the drawing
+code leaves set) and 3 for real (the landing units' drop heights, which advance per
+screen frame, and one field twice). Building tables are not held yet: the size taken
+from `g_Planet_BuildingSlotsAlloc` ran past them.
+
 Tooling from it: `diff --start-b` and `--from-tick-a` align runs that start apart;
 saves are compared by their own bytes only (the game writes them over the old file
 without truncating it); crash notes walk the whole stack and list each return
