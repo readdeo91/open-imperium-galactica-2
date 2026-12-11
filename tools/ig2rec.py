@@ -15,9 +15,11 @@ whose hashes differ (with the named globals that live in them).
 import argparse
 import bisect
 import csv
+import hashlib
 import os
 import struct
 import sys
+import zlib
 from dataclasses import dataclass, field
 
 (REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START,
@@ -810,6 +812,14 @@ SCREEN_SIM_RANGES = [
     (0xad2778, 0xad2784, "spy screen: carousel angle, order parameter"),
     (0xad27c8, 0xad27cc, "spy screen: mission list open"),
     (0xad2980, 0xad2984, "spy screen: empire list open"),
+    # The spy report queue (g_SpyReport_*, 51 records of 0x30, and g_SpyReport_Count):
+    # the simulation adds a report at the count, the spy screen takes the first off when
+    # the player answers it (ProcessSpyUIAction, element 0x21). A replay's spy screen
+    # did not take them (slot 1 f5 play, 2026-12-11): the queue filled to 50 and
+    # SpyUI_DrawInfo drew a report's target name out of g_SpyLevelNames_Minus1 with a
+    # NULL entry, crashing in DrawText at tick 78,977.
+    (0x96e8f8, 0x96f288, "spy report queue"),
+    (0x992cc4, 0x992cc8, "spy report count"),
 ]
 
 
@@ -1169,6 +1179,35 @@ def window_stream(rec, start_index, pages, counts):
         raise SystemExit("%s has only %d game starts" % (rec.path, len(start_points(rec))))
 
 
+def save_bytes(data):
+    """A save's own bytes: the game does not truncate the file it writes over, so a
+    shorter save leaves the end of an earlier one behind. Version 0x6a saves end after
+    the compressed data (size at offset 72, data from 80)."""
+    if len(data) >= 80 and struct.unpack_from("<I", data, 40)[0] == 0x6a:
+        end = 80 + struct.unpack_from("<I", data, 72)[0]
+        if end <= len(data):
+            return data[:end]
+    return data
+
+
+def save_data(data):
+    """A save's uncompressed data (zlib from offset 80), or None."""
+    try:
+        return zlib.decompress(data[80:])
+    except zlib.error:
+        return None
+
+
+def save_copy(rec, save):
+    """The recorder's copy of a save, beside the recording (NAME-saves), or None."""
+    path = os.path.join(os.path.splitext(rec.path)[0] + "-saves", "t%d-slot%d.sav" % (save.tick, save.slot))
+    try:
+        with open(path, "rb") as f:
+            return save_bytes(f.read())
+    except OSError:
+        return None
+
+
 def heap_difference(ha, hb):
     """The first heap object whose hash differs between two ticks' heap records."""
     a = {(k, o, i): h for k, o, i, h in ha["items"]}
@@ -1189,7 +1228,7 @@ def cmd_diff(args):
     names = Names(args.names) if args.names else None
     pages_a, pages_b = {}, {}
     na, nb = [0], [0]
-    sa, sb = window_stream(ra, args.start, pages_a, na), window_stream(rb, args.start, pages_b, nb)
+    sa, sb = window_stream(ra, args.start, pages_a, na), window_stream(rb, args.start if args.start_b is None else args.start_b, pages_b, nb)
     pending_diff = None  # (index, pages) of a data difference waiting for a snapshot pair
     noted = False
     heap_noted = False  # heap hashes hold pointers and screen fields: reported, not failed
@@ -1226,7 +1265,10 @@ def cmd_diff(args):
                     print("  %s: %d vs %d" % (k, ta.start[k], tb.start[k]))
                 return 1
 
-        ca, cb = [c.key() for c in ta.commands], [c.key() for c in tb.commands]
+        if i == 0:  # the step counter goes on from before a load in A but starts at the load in a replay
+            step_a, step_b = ta.values["net_step"], tb.values["net_step"]
+        ca = [(c.obj_step - step_a,) + c.key()[1:] for c in ta.commands]
+        cb = [(c.obj_step - step_b,) + c.key()[1:] for c in tb.commands]
         if ca != cb:
             print("first difference: commands applied at " + where)
             for c in ta.commands:
@@ -1256,7 +1298,8 @@ def cmd_diff(args):
             print("  first extra draw (%s): %s" % ("A" if longer is da else "B", fmt_rng(longer[n], exe, names)))
             return 1
 
-        diffs = [k for k in TICK_FIELDS if ta.values[k] != tb.values[k]]
+        diffs = [k for k in TICK_FIELDS if ta.values[k] != tb.values[k]
+                 and not (k == "net_step" and ta.values[k] - step_a == tb.values[k] - step_b)]
         if diffs:
             print("first difference: tick values at " + where)
             for k in diffs:
@@ -1299,13 +1342,33 @@ def cmd_diff(args):
     for _ in sb:
         pass
     for k, (x, y) in enumerate(zip(ra.saves, rb.saves)):
-        if (x.slot, x.size, x.hash) != (y.slot, y.size, y.hash):
-            print("first difference: save %d (slot %d), written at tick %d of A / %d of B: %d bytes hash 0x%08x vs "
-                  "%d bytes hash 0x%08x" % (k + 1, x.slot, x.tick, y.tick, x.size, x.hash, y.size, y.hash))
-            return 1
-    if ra.saves or rb.saves:
-        print("saves: %d in A, %d in B, the first %d identical" % (len(ra.saves), len(rb.saves),
-                                                                    min(len(ra.saves), len(rb.saves))))
+        # the copies beside the recordings, when both are there: their own bytes (older
+        # recordings hashed the whole file, the stale tail of an earlier save included)
+        ca, cb = save_copy(ra, x), save_copy(rb, y)
+        if ca is not None and cb is not None:
+            same = x.slot == y.slot and ca == cb
+            ka = "%d bytes sha256 %s" % (len(ca), hashlib.sha256(ca).hexdigest()[:12])
+            kb = "%d bytes sha256 %s" % (len(cb), hashlib.sha256(cb).hexdigest()[:12])
+        else:
+            same = (x.slot, x.size, x.hash) == (y.slot, y.size, y.hash)
+            ka, kb = "%d bytes hash 0x%08x" % (x.size, x.hash), "%d bytes hash 0x%08x" % (y.size, y.hash)
+        if not same:
+            # saves hold heap pointers and screen-side fields (and a stack byte at 39):
+            # reported, not failed, until masks for those are known
+            print("note: save %d (slot %d) first differs, written at tick %d of A / %d of B: %s vs %s"
+                  % (k + 1, x.slot, x.tick, y.tick, ka, kb))
+            if ca is not None and cb is not None:
+                ua, ub = save_data(ca), save_data(cb)
+                if ua is not None and ub is not None:
+                    n = sum(1 for p, q in zip(ua, ub) if p != q)
+                    j = next((j for j in range(min(len(ua), len(ub))) if ua[j] != ub[j]), None)
+                    print("  uncompressed: %d and %d bytes, %d differ, the first at 0x%x"
+                          % (len(ua), len(ub), n, j if j is not None else -1))
+            break
+    else:
+        if ra.saves or rb.saves:
+            print("saves: %d in A, %d in B, the first %d identical" % (len(ra.saves), len(rb.saves),
+                                                                        min(len(ra.saves), len(rb.saves))))
     n = min(na[0], nb[0])
     if na[0] != nb[0]:
         print("no difference in the %d ticks both have (A has %d, B has %d)" % (n, na[0], nb[0]))
@@ -1352,6 +1415,8 @@ def main(argv=None):
     p.add_argument("a")
     p.add_argument("b")
     p.add_argument("--start", type=int, default=0, help="line up from this game start (0 = first)")
+    p.add_argument("--start-b", type=int, help="game start of B to line up with, if not the same as --start "
+                   "(a replay of a load starts at the load)")
     p.add_argument("--exe", help="ig2nt.exe, to show GetRandom's source file names")
     p.add_argument("--names", help="ig2source names/names.csv, to name pages, globals and call sites")
     p.add_argument("--sim", action="store_true",

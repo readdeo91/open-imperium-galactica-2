@@ -714,11 +714,20 @@ static void copy_and_record_save(void)
         *put_str(p, ".sav") = 0;
         out = CreateFileA(dst, GENERIC_WRITE, 0, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
     }
-    uint32_t got, put, ok = out != INVALID_HANDLE_VALUE;
+    /* The game opens a save without truncating it (open flags 0x8102, an original bug
+       kept), so a save shorter than the file's last one leaves that one's tail behind.
+       The save itself ends after its compressed data: version 0x6a at 40, the
+       compressed size at 72, the data from 80. Only that part is hashed and counted;
+       the copy is the whole file. */
+    uint32_t got, put, ok = out != INVALID_HANDLE_VALUE, pos = 0, end = 0xffffffffu;
     if (in != INVALID_HANDLE_VALUE) {
         while (ReadFile(in, g_file_chunk, sizeof g_file_chunk, &got, 0) && got) {
-            e.hash = rec_hash_bytes(e.hash, g_file_chunk, got);
-            e.size += got;
+            if (pos == 0 && got >= 80 && *(uint32_t *)(g_file_chunk + 40) == 0x6a)
+                end = 80 + *(uint32_t *)(g_file_chunk + 72);
+            uint32_t use = pos >= end ? 0 : end - pos < got ? end - pos : got;
+            e.hash = rec_hash_bytes(e.hash, g_file_chunk, use);
+            e.size += use;
+            pos += got;
             if (ok && !(WriteFile(out, g_file_chunk, got, &put, 0) && put == got))
                 ok = 0;
         }
@@ -1251,7 +1260,7 @@ static uint32_t exe_timestamp(void)
 static long WINAPI on_exception(void *pointers)
 {
     static uint32_t count;
-    static char text[400];
+    static char text[700];
     const uint32_t *rec = ((const uint32_t *const *)pointers)[0];
     const uint8_t *ctx = ((const uint8_t *const *)pointers)[1];
     uint32_t code = rec[0];
@@ -1271,12 +1280,28 @@ static long WINAPI on_exception(void *pointers)
     p = put_dec(p, g_tick, 1);
     p = put_str(p, "; stack:");
     const uint32_t *sp = (const uint32_t *)(uintptr_t)esp;
-    for (int i = 0, shown = 0; i < 96 && shown < 20; i++) {
+    uint32_t top; /* the thread's stack base, from its TEB: functions with big local
+                     buffers (DrawText) put their return address far above esp */
+    __asm__ volatile("movl %%fs:4, %0" : "=r"(top));
+    int words = top > esp ? (int)((top - esp) / 4) : 96;
+    uint32_t found[40]; /* each address once: stale frames in big buffers repeat */
+    for (int i = 0, shown = 0; i < words && i < 16384 && shown < 40; i++) {
         uint32_t v = sp[i];
-        if (v >= 0x401000u && v < 0x67e000u) { /* inside ig2nt.exe's code */
+        const uint8_t *c = (const uint8_t *)(uintptr_t)v;
+        /* inside ig2nt.exe's code, just after a call (e8 rel32, or ff /2 of 2, 3, 6
+           or 7 bytes): the rest is data that only looks like an address */
+        if (v >= 0x401006u && v < 0x67e000u &&
+            (c[-5] == 0xe8 || (c[-2] == 0xff && (c[-1] & 0x38) == 0x10) ||
+             (c[-3] == 0xff && (c[-2] & 0x38) == 0x10) || (c[-6] == 0xff && (c[-5] & 0x38) == 0x10) ||
+             (c[-7] == 0xff && (c[-6] & 0x38) == 0x10))) {
+            int k = 0;
+            while (k < shown && found[k] != v)
+                k++;
+            if (k < shown)
+                continue;
+            found[shown++] = v;
             *p++ = ' ';
             p = put_hex(p, v);
-            shown++;
         }
     }
     *p = 0;
