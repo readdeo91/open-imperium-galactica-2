@@ -101,6 +101,12 @@
 #define FN_MainWndProc 0x4becf0u /* stdcall (hwnd, message, wparam, lparam) */
 #define FN_Game_DrawFrame 0x4b9f20u   /* draws the screen; the main loop calls it once a pass */
 #define SITE_DrawFrameExit 0x4ba680u  /* Game_DrawFrame's only way out (its early return jumps here) */
+/* Right after operator_new(0x290) returns a planet ground object (EAX), before the
+   constructor: `mov esi,eax; add esp,4; cmp esi,ebx` at each. */
+#define SITE_NewTank 0x40c345u   /* AddTankToPlanet */
+#define SITE_NewTurret 0x40d0e1u /* AddTurretToPlanet */
+#define SITE_NewMine 0x429292u   /* GrWar_PlaceMine */
+#define SITE_NewLoaded 0x42e379u /* SaveGroundWarState, loading a save */
 #define G_UI_CurrentRenderTick 0x99c558u       /* int: clock time up to which screen frames have run (10 ms steps) */
 #define SITE_MainLoopClockRead 0x4c11aeu       /* MainGameLoop_Update: return address of its GetTickCount call */
 #define G_Multiplayer_DataRecord 0xa089d0u     /* outgoing commands {+0 step, +4 short len, +6 sender, +8 data, +0xc capacity} */

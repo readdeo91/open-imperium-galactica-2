@@ -26,9 +26,9 @@ from dataclasses import dataclass, field
 
 (REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START,
  REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN, REC_FRAME_RAND, REC_SAVE, REC_PASS, REC_SCREEN_STATE, REC_HEAP,
- REC_HEAP_COPY) = range(1, 19)
+ REC_HEAP_COPY, REC_NEW_OBJECT) = range(1, 20)
 MAGIC = b"IG2REC01"
-VERSIONS = (1, 2, 3, 4, 5)
+VERSIONS = (1, 2, 3, 4, 5, 6)
 START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
 START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
 PHASE_OTHER, PHASE_FRAME, PHASE_TICK, PHASE_STEP = 0, 1, 2, 3  # recorder/record.h
@@ -64,6 +64,9 @@ PASS = struct.Struct("<II4B")
 SCREEN_STATE = struct.Struct("<IIIiiBBH")
 HEAP_HEAD = struct.Struct("<4I")
 HEAP_ITEM = struct.Struct("<HHII")
+NEW_OBJECT = struct.Struct("<IBBHII")  # RecNewObject: tick, site, phase, reserved, addr, size
+NEW_OBJECT_SITES = {1: "tank", 2: "turret", 3: "mine", 4: "loaded"}
+RPL_NEW_OBJECT = struct.Struct("<IBH")  # RplNewObject: tick from the script's start, site, size
 HEAP_FLEET, HEAP_PLANET_OBJECT = 1, 2
 HEAP_KIND_NAMES = {1: "fleet", 2: "planet object"}
 WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIVATEAPP", 0x100: "WM_KEYDOWN",
@@ -74,7 +77,7 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 10
+RPL_VERSION = 11
 RPL_HEADER = struct.Struct("<8s8I")
 RPL_TICK = struct.Struct("<4BiiiHHBHHBB")
 RPL_INPUT = struct.Struct("<HIIIBhhBBIBii")
@@ -248,6 +251,9 @@ class Tick:
     screen_states: list = field(default_factory=list)
     heap: dict = None
     heap_copies: list = field(default_factory=list)
+    # Version 6: planet ground objects allocated since the previous tick record, before
+    # their constructors ran: [(tick, site, phase, file offset of the bytes, length)]
+    new_objects: list = field(default_factory=list)
 
 
 @dataclass
@@ -268,6 +274,7 @@ class Recording:
     pending_screen: list = None
     pending_inputs: list = field(default_factory=list)
     pending_origins: list = field(default_factory=list)
+    pending_new_objects: list = field(default_factory=list)
     dropped: int = 0  # records past MAX_PER_TICK / MAX_NOTES, not kept
 
 
@@ -326,6 +333,7 @@ def iter_ticks(rec):
         elif rtype == REC_GAME_START:
             v = GAME_START_V2.unpack(p) if len(p) >= GAME_START_V2.size else GAME_START.unpack(p) + (0, 0)
             rec.game_starts.append(GameStart(n_ticks, *v, seq))
+            rec.pending_new_objects = []  # a load allocates its objects after this
         elif rtype == REC_RNG:
             if len(rec.pending_rng) < MAX_PER_TICK:
                 rec.pending_rng.append(Rng(*RNG.unpack(p)))
@@ -360,6 +368,9 @@ def iter_ticks(rec):
             kind, owner, index, _ = HEAP_ITEM.unpack_from(p)
             if last:  # written with the snapshot, after the tick record
                 last.heap_copies.append((kind, owner, index, offset + HEAP_ITEM.size, len(p) - HEAP_ITEM.size))
+        elif rtype == REC_NEW_OBJECT:
+            tick, site, phase, _, _addr, n = NEW_OBJECT.unpack_from(p)
+            rec.pending_new_objects.append((tick, site, phase, offset + NEW_OBJECT.size, n))
         elif rtype == REC_FRAME_RAND:
             tick_rand, n_frames, n_states = FRAME_RAND.unpack_from(p)
             rec.pending_frame_rand = (struct.unpack_from("<%dI" % n_states, p, FRAME_RAND.size), n_frames, tick_rand)
@@ -399,7 +410,8 @@ def iter_ticks(rec):
                      rec.pending_rng, [], start=rec.pending_start, screen_writes=rec.pending_screen,
                      inputs=rec.pending_inputs, origins=rec.pending_origins,
                      frame_rand=rec.pending_frame_rand, passes=rec.pending_passes,
-                     screen_states=rec.pending_screen_states)
+                     screen_states=rec.pending_screen_states, new_objects=rec.pending_new_objects)
+            rec.pending_new_objects = []
             rec.pending_rng, rec.pending_start, rec.pending_screen = [], None, None
             rec.pending_frame_rand = None
             rec.pending_passes, rec.pending_screen_states = [], []
@@ -1176,6 +1188,15 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
                                       cx, cy, same_pass, int(lands), land_rand if lands else 0,
                                       int(pt is not None), pt[0] if pt else 0, pt[1] if pt else 0))
         out.extend(struct.pack("<I", v) for v in frame_rands)
+    # Every ground object allocated from the game start on, with its bytes as allocated
+    # (format 6): the replayer puts them into its own objects (replay_new_object).
+    base = window[0].tick - 1 if window else 0
+    objs = [o for t in window for o in t.new_objects]
+    out.append(struct.pack("<I", len(objs)))
+    with open(rec.path, "rb") as f:
+        for tick, site, _phase, off, n in objs:
+            f.seek(off)
+            out.append(RPL_NEW_OBJECT.pack(max(tick - base, 0), site, n) + f.read(n))
     return b"".join(out), g, window
 
 

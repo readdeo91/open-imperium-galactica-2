@@ -13,6 +13,8 @@ static ReplayNoteFn g_note;
 static uint8_t *g_script;
 static const RplHeader *g_head;
 static uint32_t *g_offsets; /* offset of each RplTick in g_script */
+static uint32_t g_new_count, g_new_off, g_new_done; /* RplNewObject trailer, entries used */
+static int g_new_stopped;
 static int g_started;
 static int g_finished;
 static uint32_t g_rand_after_tick; /* rand() state at the end of the last tick */
@@ -135,8 +137,16 @@ int replay_load(const char *path, ReplayNoteFn note)
         off += t->n_frame_rands * 4u;
         if (off > size)
             break;
-        if (i + 1 == g_head->n_ticks && off == size) {
+        if (i + 1 == g_head->n_ticks && off + 4 <= size) {
+            g_new_count = *(const uint32_t *)(g_script + off);
+            g_new_off = off + 4;
+            uint32_t o = g_new_off;
+            for (uint32_t k = 0; k < g_new_count && o + sizeof(RplNewObject) <= size; k++)
+                o += sizeof(RplNewObject) + ((const RplNewObject *)(g_script + o))->size;
+            if (o != size)
+                break;
             note2("loaded a script of ", g_head->n_ticks, " ticks");
+            note2("with ", g_new_count, " new ground objects");
             return 1;
         }
     }
@@ -471,6 +481,25 @@ int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t 
         g_click_py = in->point_y;
     }
     return 1;
+}
+
+void replay_new_object(uint8_t site, uint32_t tick, uint8_t *obj, uint32_t size)
+{
+    if (!g_head || !g_started || g_finished || g_new_stopped || g_new_done >= g_new_count)
+        return;
+    const RplNewObject *e = (const RplNewObject *)(g_script + g_new_off);
+    if (e->site != site || e->size != size) {
+        note2("new ground objects part from the recording's at object ", g_new_done, "; not copying more");
+        g_new_stopped = 1;
+        return;
+    }
+    if (e->tick + g_start_tick != tick)
+        note2("a new ground object in another tick than the recording's, object ", g_new_done, "");
+    const uint8_t *src = (const uint8_t *)(e + 1);
+    for (uint32_t i = 0; i < size; i++)
+        obj[i] = src[i];
+    g_new_off += sizeof(RplNewObject) + e->size;
+    g_new_done++;
 }
 
 int replay_frame_rand(uint32_t frame, uint32_t tick, uint32_t *state)

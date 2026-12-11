@@ -163,6 +163,13 @@ int main(int argc, char **argv)
             U8(G_Game_Paused) = 1; /* the simulation pauses the game itself (a story event) */
         tick++;
         replay_on_step(tick);
+        { /* the game allocates a ground object in every step: the first gets the recorded bytes */
+            static uint8_t obj[0x290];
+            memset(obj, 0, sizeof obj);
+            replay_new_object(NEW_OBJ_TANK, tick, obj, sizeof obj);
+            if (obj[0] || obj[0x24c])
+                p += sprintf(p, " | new object %02x %02x", obj[0], obj[0x24c]);
+        }
         I16(G_Multiplayer_DataLength) = 5; /* commands the screens queued */
         added_len = 0;
         replay_on_send_data(tick);

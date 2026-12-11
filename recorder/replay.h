@@ -30,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 10
+#define RPL_VERSION 11
 
 #pragma pack(push, 1)
 typedef struct {
@@ -165,6 +165,20 @@ int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t 
 int replay_click_cell(int32_t *x, int32_t *y);
 int replay_click_rand(uint32_t *state); /* once per landing message taken */
 int replay_click_point(int32_t *x, int32_t *y);
+/* After the ticks (version 11): u32 count, then count RplNewObject entries, each
+   followed by its bytes: every planet ground object the recording allocated after
+   the script's game start, in order. */
+#pragma pack(push, 1)
+typedef struct {
+    uint32_t tick; /* the recording's tick count, relative to the script's start */
+    uint8_t site;  /* NEW_OBJ_* */
+    uint16_t size;
+} RplNewObject;
+#pragma pack(pop)
+/* At a new ground object: copies the next recorded object's bytes into it when its
+   site matches (the fields its constructor leaves unset then hold what the original's
+   had); notes and stops at the first mismatch. */
+void replay_new_object(uint8_t site, uint32_t tick, uint8_t *obj, uint32_t size);
 int replay_frame_rand(uint32_t frame, uint32_t tick, uint32_t *state); /* frame: 0-based since the tick */
 /* 1 once a replay has run 200,000 passes without a tick: it will not tick again, and
    the recorder ends the game rather than record the screens for ever. */

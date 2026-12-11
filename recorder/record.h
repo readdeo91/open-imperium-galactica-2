@@ -13,11 +13,12 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 5 /* 2: TICK_START records, draw phases, load starts with the save file's hash
+#define REC_VERSION 6 /* 2: TICK_START records, draw phases, load starts with the save file's hash
                        3: screen writes, input messages, command origins, clock in TICK_START
                        4: FRAME_RAND (the C library's rand() state at each frame and tick start);
                           landing notes give it too
-                       5: SAVE, PASS, SCREEN_STATE, HEAP; screen state in INPUT */
+                       5: SAVE, PASS, SCREEN_STATE, HEAP; screen state in INPUT
+                       6: NEW_OBJECT (a ground object's bytes as allocated) */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
@@ -37,7 +38,8 @@ enum {
     REC_PASS = 15,           /* RecPass: one main-loop pass that did something (version 5) */
     REC_SCREEN_STATE = 16,   /* RecScreenState: the screen or a switch changed (version 5) */
     REC_HEAP = 17,           /* RecHeapHead + n RecHeapItem: heap objects that changed (version 5) */
-    REC_HEAP_COPY = 18       /* RecHeapItem + the object's bytes: a raw copy, with each snapshot (version 5) */
+    REC_HEAP_COPY = 18,      /* RecHeapItem + the object's bytes: a raw copy, with each snapshot (version 5) */
+    REC_NEW_OBJECT = 19      /* RecNewObject + the bytes: a ground object just allocated (version 6) */
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
@@ -253,6 +255,21 @@ typedef struct {
     uint32_t index; /* fleet slot, or object index on the planet */
     uint32_t hash;  /* 0: gone */
 } RecHeapItem;
+
+/* A planet ground object (0x290 bytes) the moment operator_new returned it, before
+   its constructor ran. The constructors leave many fields unset, and the game reads
+   some of them (GrWarAI_ReturnGroupToPost's guard post at +0x24c, slot 1 f5 play,
+   2026-12-11), so what was in that memory decides what the units do. A replay puts
+   these bytes into its own new object (replay_new_object). */
+enum { NEW_OBJ_TANK = 1, NEW_OBJ_TURRET = 2, NEW_OBJ_MINE = 3, NEW_OBJ_LOADED = 4 };
+typedef struct {
+    uint32_t tick;  /* the recorder's tick count */
+    uint8_t site;   /* NEW_OBJ_* */
+    uint8_t phase;  /* PHASE_* */
+    uint16_t reserved;
+    uint32_t addr;
+    uint32_t size;  /* bytes that follow */
+} RecNewObject;
 
 typedef struct {
     uint32_t page; /* page index from data_start */

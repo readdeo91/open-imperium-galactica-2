@@ -225,6 +225,14 @@ Its replays found:
   `IG2REC_COPY_FROM`/`_TO` (object copies every tick in a range) and
   `IG2REC_STACK_TICK`/`_CALLER` (the call stack of a draw).
 
+**Format 6** (2026-12-11) records every planet ground object (unit, turret, mine,
+or one read from a save) the moment `operator_new` returns it, before its
+constructor runs (`REC_NEW_OBJECT`, 0x290 bytes). Replay scripts (version 11) end
+with these, and the replayer writes each into the game's own new object at the same
+point, so fields the constructors leave unset hold what the original's held.
+Pointers among those bytes still point into the original's memory; a field read
+through one cannot be reproduced.
+
 Tooling from it: `diff --start-b` and `--from-tick-a` align runs that start apart;
 saves are compared by their own bytes only (the game writes them over the old file
 without truncating it); crash notes walk the whole stack and list each return

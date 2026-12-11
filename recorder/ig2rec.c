@@ -1239,6 +1239,21 @@ static void __cdecl on_net_advance_step(HookRegs *r)
 
 /* ---- installation ---- */
 
+static void new_object(uint8_t site, uint32_t addr)
+{
+    if (!addr)
+        return;
+    replay_new_object(site, g_tick, (uint8_t *)(uintptr_t)addr, PLANET_OBJECT_SIZE);
+    RecNewObject e = {g_tick, site, g_phase, 0, addr, PLANET_OBJECT_SIZE};
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_NEW_OBJECT, &e, sizeof e, (const void *)(uintptr_t)addr, PLANET_OBJECT_SIZE);
+    LeaveCriticalSection(&g_lock);
+}
+static void __cdecl on_new_tank(HookRegs *r) { new_object(NEW_OBJ_TANK, r->eax); }
+static void __cdecl on_new_turret(HookRegs *r) { new_object(NEW_OBJ_TURRET, r->eax); }
+static void __cdecl on_new_mine(HookRegs *r) { new_object(NEW_OBJ_MINE, r->eax); }
+static void __cdecl on_new_loaded(HookRegs *r) { new_object(NEW_OBJ_LOADED, r->eax); }
+
 static const HookSpec g_hooks[] = {
     {"GetRandom", FN_GetRandom, 9, {0x55, 0x8b, 0xec, 0x81, 0xec, 0xc8, 0x00, 0x00, 0x00}, on_get_random},
     {"Random_Range", FN_Random_Range, 6, {0x55, 0x8b, 0xec, 0x8b, 0x4d, 0x08}, on_random_range},
@@ -1263,6 +1278,12 @@ static const HookSpec g_hooks[] = {
     {"MainWndProc", FN_MainWndProc, 5, {0x8b, 0x54, 0x24, 0x10, 0x53}, on_main_wnd_proc},
     {"Game_DrawFrame", FN_Game_DrawFrame, 6, {0x64, 0xa1, 0x00, 0x00, 0x00, 0x00}, on_draw_frame},
     {"Game_DrawFrame exit", SITE_DrawFrameExit, 5, {0x8b, 0x4c, 0x24, 0x48, 0x5d}, on_draw_frame_exit},
+#define NEW_OBJ_SITE {0x8b, 0xf0, 0x83, 0xc4, 0x04, 0x3b, 0xf3} /* mov esi,eax; add esp,4; cmp esi,ebx */
+    {"new tank", SITE_NewTank, 7, NEW_OBJ_SITE, on_new_tank},
+    {"new turret", SITE_NewTurret, 7, NEW_OBJ_SITE, on_new_turret},
+    {"new mine", SITE_NewMine, 7, NEW_OBJ_SITE, on_new_mine},
+    {"new loaded ground object", SITE_NewLoaded, 7, NEW_OBJ_SITE, on_new_loaded},
+#undef NEW_OBJ_SITE
 #define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
     {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
     {"Planet_ResolveRevolt step 2", SITE_ResolveRevolt_S8a, 5, LCG_STEP, on_revolt_s8a},

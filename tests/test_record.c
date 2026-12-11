@@ -196,6 +196,12 @@ int main(int argc, char **argv)
                 rec_write(&w, REC_HEAP, &hh, sizeof hh, items, sizeof items);
                 uint8_t fleet[0x80] = {1, 2, 3};
                 rec_write(&w, REC_HEAP_COPY, &items[0], sizeof items[0], fleet, sizeof fleet);
+                /* version 6: a ground object as allocated, before its constructor */
+                static uint8_t obj[0x290];
+                for (int k = 0; k < 0x290; k++)
+                    obj[k] = (uint8_t)(0xcd ^ k);
+                RecNewObject no = {42, NEW_OBJ_TANK, PHASE_STEP, 0, 0x0a001000u, 0x290};
+                rec_write(&w, REC_NEW_OBJECT, &no, sizeof no, obj, sizeof obj);
             }
             if (t == 3) { /* version 4: rand() at each of the 3 frames, then at the tick start */
                 RecFrameRandHead fh = {0x7777u, 3, 3};
