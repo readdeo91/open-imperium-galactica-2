@@ -61,6 +61,7 @@ Recorder settings (environment variables, passed through Wine):
 | `IG2REC_SCREEN` | 1 | 0 = do not record what screens write between ticks |
 | `IG2REC_INPUT` | 1 | 0 = do not record the player's input messages |
 | `IG2REC_DISABLE` | 0 | 1 = only forward Bink calls |
+| `IG2REC_HEAP_EVERY` | 10 | ticks between heap object hashes (fleets, every planet's ground objects); 0 = off |
 | `IG2REC_AUTOPLAY` | 0 | 1 with `ig2nt.exe demomode`: the computer plays all 8 empires of the quick start (mode 3, 80 planets) as an ordinary game, a recording of the simulation alone; window held active and input dropped |
 | `IG2REC_AUTOPLAY_INPUT` | 0 | 1 = keep input and normal focus in an autoplay game (to watch it) |
 | `IG2REC_SPEED` | 1 | game clock this many times faster (at most 64), for recordings nobody plays; not in replays, which set their own |
@@ -115,6 +116,29 @@ in `ig2rec.py`), and the troop-landing notes give it too. Screen effects and the
 simulation share `rand()` (a landing ground unit's height is `rand() % 500 - 1650`),
 and runs of the slot 2 replay part in it during screen frames; tick boundaries alone
 do not show where. About 30 bytes per tick.
+
+Format version 5 adds:
+
+- **Saves.** Every save the game writes (the player's, and the autosave the
+  simulation makes every half game year, about every 28 s at full speed) is copied to
+  `recordings\NAME-saves\t<tick>-slot<slot>.sav` and its size and hash recorded
+  (`REC_SAVE`). A replay writes its saves to slot + 100 (`save124.sav`), never over
+  the player's, and `diff` compares their hashes with the original's: an autosave
+  holds the whole game state, heap included. `tools/save_watch.sh` also copies every
+  save version from outside the game (`~/ig2-recordings/saves/<date>/`).
+- **Main-loop passes** (`REC_PASS`, hooked at 0x4c1147 in `MainGameLoop_Update`): each
+  pass that ran a frame or a tick or followed input messages, with its clock, frames,
+  ticks and the number of messages taken before it.
+- **Screen state with each message** (`RecInput` grows): the screen, the UI element
+  under the mouse, the requested screen, and whether a switch or a screen animation
+  was running.
+- **Screen switches** (`REC_SCREEN_STATE`): every change of the screen, the requested
+  screen, the switch flag or the animation flag, with tick, frame and clock.
+- **Heap objects** (`REC_HEAP`): every 10 ticks the 101 fleets (0x80 bytes) and every
+  planet's ground objects (0x290 bytes) are hashed and the changed ones written, with
+  a raw copy of all of them at each snapshot (`REC_HEAP_COPY`). They contain pointers
+  and screen-side fields, so `diff` reports the first heap difference as a note, not
+  as a failure, until the copies show which fields to leave out.
 
 Every random draw also records which pass made it (screen frame, tick,
 `Net_AdvanceStep`, or anything else, such as drawing the screen), so draws from

@@ -166,6 +166,25 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(t[2].frame_rand, ((0x1111, 0x2222, 0x3333), 3, 0x7777))
         self.assertIsNone(t[1].frame_rand)
 
+    def test_version_5_records(self):
+        rec = ig2rec.load(self.files["replay"])
+        t = rec.ticks
+        (i,) = t[1].inputs
+        self.assertEqual((i.view, i.hover, i.requested, i.switching, i.animating, i.window_active), (2, 19, -1, 0, 1, 1))
+        (ps,) = t[2].passes
+        self.assertEqual((ps.ms, ps.inputs, ps.frames, ps.ticks), (1140, 1, 3, 0))
+        (ss,) = t[2].screen_states
+        self.assertEqual((ss.view, ss.requested, ss.switching), (2, 6, 1))
+        (sv,) = rec.saves
+        self.assertEqual((sv.slot, sv.file_slot, sv.size, sv.hash, sv.copied), (24, 124, 181895, 0x12345678, 1))
+        # heap records and copies follow the tick record they belong to (tick 42 = t[1])
+        self.assertEqual(t[1].heap, {"total": 0xcccc, "objects": 150,
+                                     "items": [(1, 0, 3, 0xaaaa), (2, 29, 7, 0xbbbb)]})
+        ((kind, owner, index, _off, length),) = t[1].heap_copies
+        self.assertEqual((kind, owner, index, length), (1, 0, 3, 0x80))
+        code, out = run("summary", self.files["replay"])
+        self.assertIn("save: slot 24 (file slot 124) at tick 42, 181895 bytes, hash 0x12345678, copied", out)
+
     def test_screen_sim_writes_are_clipped_to_the_ranges(self):
         rec = ig2rec.load(self.files["replay"])
         t = rec.ticks[1]  # the screen wrote 0x10010=aabb and 0x10040=cc before it

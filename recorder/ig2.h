@@ -111,4 +111,20 @@
 #define U8(addr) (*(volatile uint8_t *)(uintptr_t)(addr))
 #define I16(addr) (*(volatile int16_t *)(uintptr_t)(addr))
 
+/* Heap objects (format 5, REC_HEAP). g_Fleets points at a malloc'd table of 101
+   fleets of 0x80 bytes (InitGameVariables: malloc(0x3280)). Each planet has ground
+   data in .data at G_PlanetGround + planet * 0x8ec: +0x180 object count, +0x188
+   pointer to the objects' active flags (bytes), +0x330 pointer to the object pointers;
+   each object (building, tank, unit group) is 0x290 bytes (operator new(0x290)). */
+#define G_Fleets_Ptr 0x999b70u
+#define FLEET_SLOTS 101u
+#define FLEET_SIZE 0x80u
+#define G_PlanetGround 0x788954u
+#define PLANET_GROUND_STRIDE 0x8ecu
+#define PLANET_GROUND_SLOTS 200u
+#define PLANET_OBJECT_SIZE 0x290u
+#define SITE_MainLoopPass 0x4c1147u /* MainGameLoop_Update, after Socket_PollAll: a pass starts */
+#define G_UI_HoverElement 0x990394u /* int: the UI element under the mouse */
+
 #endif
+

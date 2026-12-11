@@ -19,6 +19,7 @@
  *                          plays, e.g. demomode); also lets several run at once
  *   IG2REC_SCREEN          0 = do not record what screens write between ticks
  *   IG2REC_INPUT           0 = do not record window messages (the player's input)
+ *   IG2REC_HEAP_EVERY      ticks between heap object hashes (default 10; 0 = off)
  */
 #include "hook.h"
 #include "ig2.h"
@@ -45,6 +46,9 @@ static int g_log_rng = 1;
 static int g_first_tick = 1;
 static uint16_t g_phase = PHASE_OTHER;
 static uint32_t g_frames; /* screen frames since the last tick start */
+static void check_screen_state(void);
+static uint32_t g_heap_every = 10, g_heap_valid; /* format 5 heap hashing, see write_heap */
+static uint32_t g_pass_frames, g_pass_ticks; /* in the current main-loop pass */
 static uint32_t g_vclock; /* the game clock during a replay (virtual_clock) */
 static int g_vclock_on;
 static uint8_t g_file_chunk[65536];
@@ -279,6 +283,29 @@ static void note_now(const char *text)
     flush_to_disk();
 }
 
+/* Copies of the saves written during the recording go to a folder beside it:
+   recordings\NAME.bin -> recordings\NAME-saves\ (made on the first save). */
+static char g_save_dir[280];
+
+static void set_save_dir(const char *rec_path)
+{
+    uint32_t len = str_len(rec_path), dot = len;
+    for (uint32_t i = len; i > 0; i--) {
+        if (rec_path[i - 1] == '.') {
+            dot = i - 1;
+            break;
+        }
+        if (rec_path[i - 1] == '\\' || rec_path[i - 1] == '/')
+            break;
+    }
+    if (dot + 8 >= sizeof g_save_dir)
+        return;
+    char *q = g_save_dir;
+    for (uint32_t i = 0; i < dot; i++)
+        *q++ = rec_path[i];
+    *put_str(q, "-saves") = 0;
+}
+
 static void open_output(void)
 {
     char path[260];
@@ -324,7 +351,11 @@ static void open_output(void)
                 *q++ = path[i];
             *q = 0;
             g_file = CreateFileA(alt, GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+            if (g_file != INVALID_HANDLE_VALUE)
+                set_save_dir(alt);
         }
+    } else {
+        set_save_dir(path);
     }
 }
 
@@ -456,11 +487,17 @@ typedef int(WINAPI *PeekMessageFn)(void *msg, HANDLE hwnd, uint32_t first, uint3
 static GetMessageFn g_real_get_message;
 static PeekMessageFn g_real_peek_message;
 
+static uint32_t g_pass_inputs; /* messages taken since the last pass started */
+
 static void log_input(const uint32_t *m)
 {
-    RecInput e = {g_tick, g_frames, game_ms(), m[0], m[1], m[2], m[3], m[4], (int32_t)m[5], (int32_t)m[6]};
+    RecInput e = {g_tick, g_frames, game_ms(), m[0], m[1], m[2], m[3], m[4], (int32_t)m[5], (int32_t)m[6],
+                  I32(G_CurrentViewMode), I32(G_UI_HoverElement), I32(G_RequestedViewMode),
+                  U8(G_ViewSwitchPending), U8(G_UI_AnimInProgress), U8(G_Window_Active), 0};
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_INPUT, &e, sizeof e, 0, 0);
+    if (g_pass_inputs < 255)
+        g_pass_inputs++;
     LeaveCriticalSection(&g_lock);
 }
 
@@ -626,6 +663,7 @@ static void game_start(uint32_t kind, uint32_t caller, uint32_t arg, uint32_t sa
     rec_write(&g_w, REC_GAME_START, &e, sizeof e, 0, 0);
     g_snapshot_pending = 1;
     g_shadow_valid = 0; /* a new game or a load is not a screen write */
+    g_heap_valid = 0;   /* all objects again in the next heap record */
     replay_on_game_start(kind, arg, save_size, save_hash, g_tick);
     flush_to_disk();
     LeaveCriticalSection(&g_lock);
@@ -654,11 +692,72 @@ static void hash_save_file(uint32_t slot, uint32_t *size, uint32_t *hash)
     CloseHandle(f);
 }
 
+/* A save the game is writing (slot asked for, slot written; 0 slot: none). Handled at
+   the next frame or tick start, once ProcessGameSaveLoad has closed the file. */
+static uint32_t g_save_slot, g_save_file_slot, g_save_pending;
+#define REPLAY_SAVE_SLOT_OFFSET 100u
+
+static void copy_and_record_save(void)
+{
+    char src[64], dst[340];
+    char *p = put_dec(put_str(src, "saves\\save"), g_save_file_slot, 1);
+    *put_str(p, ".sav") = 0;
+    RecSave e = {g_tick, g_save_slot, g_save_file_slot, 0, REC_HASH_INIT, 0};
+    HANDLE in = CreateFileA(src, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING,
+                            FILE_ATTRIBUTE_NORMAL, 0);
+    HANDLE out = INVALID_HANDLE_VALUE;
+    if (g_save_dir[0] && in != INVALID_HANDLE_VALUE) {
+        CreateDirectoryA(g_save_dir, 0);
+        p = put_str(dst, g_save_dir);
+        p = put_dec(put_str(p, "\\t"), g_tick, 1);
+        p = put_dec(put_str(p, "-slot"), g_save_slot, 1);
+        *put_str(p, ".sav") = 0;
+        out = CreateFileA(dst, GENERIC_WRITE, 0, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+    }
+    uint32_t got, put, ok = out != INVALID_HANDLE_VALUE;
+    if (in != INVALID_HANDLE_VALUE) {
+        while (ReadFile(in, g_file_chunk, sizeof g_file_chunk, &got, 0) && got) {
+            e.hash = rec_hash_bytes(e.hash, g_file_chunk, got);
+            e.size += got;
+            if (ok && !(WriteFile(out, g_file_chunk, got, &put, 0) && put == got))
+                ok = 0;
+        }
+        CloseHandle(in);
+    }
+    if (out != INVALID_HANDLE_VALUE) {
+        FlushFileBuffers(out);
+        CloseHandle(out);
+    }
+    e.copied = ok;
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_SAVE, &e, sizeof e, 0, 0);
+    flush_to_disk();
+    LeaveCriticalSection(&g_lock);
+}
+
+static void save_done(void)
+{
+    if (g_save_pending) {
+        g_save_pending = 0;
+        copy_and_record_save();
+    }
+}
+
 static void __cdecl on_save_load(HookRegs *r)
 {
-    /* ProcessGameSaveLoad(slot, name, mode): only loads (mode 1) start a game */
+    /* ProcessGameSaveLoad(slot, name, mode): mode 2 writes saves\save<slot>.sav; only
+       loads (mode 1) start a game */
     uint32_t *s = hook_stack(r);
     uint32_t size, hash;
+    if (s[3] == 2) {
+        save_done(); /* a previous one not handled yet */
+        g_save_slot = s[1];
+        if (replay_running())
+            s[1] += REPLAY_SAVE_SLOT_OFFSET; /* never overwrite the player's saves */
+        g_save_file_slot = s[1];
+        g_save_pending = 1;
+        return;
+    }
     if (s[3] != 1)
         return;
     hash_save_file(s[1], &size, &hash);
@@ -671,6 +770,7 @@ static void __cdecl on_send_data(HookRegs *r)
     replay_on_send_data(g_tick);
 }
 
+
 /* rand() state at each frame start since the last tick start (REC_FRAME_RAND) */
 static uint32_t g_frame_rand[REC_FRAME_RAND_MAX], g_frame_rand_n;
 
@@ -681,6 +781,9 @@ static void __cdecl on_frame_start(HookRegs *r)
         g_frame_rand[g_frame_rand_n] = U32(G_CRT_Holdrand);
     if (g_frame_rand_n < 0xffff)
         g_frame_rand_n++;
+    save_done();
+    g_pass_frames++;
+    check_screen_state();
     g_phase = PHASE_FRAME;
     g_frames++;
     g_total_frames++;
@@ -842,6 +945,9 @@ static void __cdecl on_step_done(HookRegs *r)
 static void __cdecl on_tick_start(HookRegs *r)
 {
     (void)r;
+    save_done();
+    g_pass_ticks++;
+    check_screen_state();
     EnterCriticalSection(&g_lock);
     write_screen_writes();        /* before the replay touches anything */
     replay_on_tick_start(g_tick); /* may set the values recorded below */
@@ -896,6 +1002,172 @@ static void __cdecl on_process_game_data(HookRegs *r)
    (0x99c68e) is cleared at the end of the first tick the starmap is set up in. */
 static int g_autoplay_clear_demo;
 
+/* ---- passes and screen state (format 5) ---- */
+
+static uint32_t g_pass_open, g_pass_ms, g_pass_tick, g_pass_in;
+
+/* The previous pass, if it did anything (called with g_lock held). */
+static void end_pass(void)
+{
+    if (g_pass_open && (g_pass_frames || g_pass_ticks || g_pass_in)) {
+        RecPass e = {g_pass_ms, g_pass_tick, (uint8_t)g_pass_in, (uint8_t)(g_pass_frames < 255 ? g_pass_frames : 255),
+                     (uint8_t)(g_pass_ticks < 255 ? g_pass_ticks : 255), 0};
+        rec_write(&g_w, REC_PASS, &e, sizeof e, 0, 0);
+    }
+}
+
+static int32_t g_ss_view = -99, g_ss_requested = -99;
+static int g_ss_switching = -1, g_ss_animating = -1;
+
+static void check_screen_state(void)
+{
+    int32_t view = I32(G_CurrentViewMode), req = I32(G_RequestedViewMode);
+    int sw = U8(G_ViewSwitchPending), an = U8(G_UI_AnimInProgress);
+    if (view == g_ss_view && req == g_ss_requested && sw == g_ss_switching && an == g_ss_animating)
+        return;
+    g_ss_view = view;
+    g_ss_requested = req;
+    g_ss_switching = sw;
+    g_ss_animating = an;
+    RecScreenState e = {g_tick, g_frames, game_ms(), view, req, (uint8_t)sw, (uint8_t)an, 0};
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_SCREEN_STATE, &e, sizeof e, 0, 0);
+    LeaveCriticalSection(&g_lock);
+}
+
+static void __cdecl on_main_loop_pass(HookRegs *r)
+{
+    (void)r;
+    EnterCriticalSection(&g_lock);
+    end_pass();
+    g_pass_open = 1;
+    g_pass_ms = game_ms();
+    g_pass_tick = g_tick;
+    g_pass_frames = g_pass_ticks = 0;
+    g_pass_in = g_pass_inputs;
+    g_pass_inputs = 0;
+    LeaveCriticalSection(&g_lock);
+    check_screen_state();
+}
+
+/* ---- heap objects (format 5) ----
+   Every IG2REC_HEAP_EVERY ticks (default 10; 0 = off) the fleets and every planet's
+   ground objects are hashed; the objects whose hash changed are written (REC_HEAP).
+   Each snapshot also gets a raw copy of them (REC_HEAP_COPY). They hold pointers to
+   3D objects and screen-side fields too, so two runs' hashes can differ where the
+   simulation does not: the copies show which fields. */
+
+static uint32_t g_fleet_hash[FLEET_SLOTS];
+#define HEAP_MAX_OBJECTS 1024u /* per planet */
+static uint32_t *g_obj_hash; /* PLANET_GROUND_SLOTS * HEAP_MAX_OBJECTS, 0 = none */
+#define HEAP_ITEMS_PER_RECORD 4096u
+static RecHeapItem g_heap_items[HEAP_ITEMS_PER_RECORD];
+
+static int plausible_ptr(uint32_t p)
+{
+    return p >= 0x10000u && p < 0x7fff0000u;
+}
+
+/* Calls fn for every live object: kind, owner, index, address, size. */
+typedef void (*HeapFn)(uint16_t kind, uint16_t owner, uint32_t index, uint32_t addr, uint32_t size);
+
+static void for_each_heap_object(HeapFn fn)
+{
+    uint32_t fleets = U32(G_Fleets_Ptr);
+    if (plausible_ptr(fleets))
+        for (uint32_t i = 0; i < FLEET_SLOTS; i++)
+            fn(HEAP_FLEET, 0, i, fleets + i * FLEET_SIZE, FLEET_SIZE);
+    for (uint32_t pl = 0; pl < PLANET_GROUND_SLOTS; pl++) {
+        uint32_t base = G_PlanetGround + pl * PLANET_GROUND_STRIDE;
+        int32_t n = I32(base + 0x180);
+        uint32_t flags = U32(base + 0x188), ptrs = U32(base + 0x330);
+        if (n <= 0 || n > (int32_t)HEAP_MAX_OBJECTS || !plausible_ptr(flags) || !plausible_ptr(ptrs))
+            continue;
+        for (uint32_t i = 0; i < (uint32_t)n; i++) {
+            uint32_t obj = U32(ptrs + i * 4);
+            if (U8(flags + i) && plausible_ptr(obj))
+                fn(HEAP_PLANET_OBJECT, (uint16_t)pl, i, obj, PLANET_OBJECT_SIZE);
+        }
+    }
+}
+
+static uint32_t g_heap_n_items, g_heap_total, g_heap_objects;
+static uint8_t g_obj_seen[PLANET_GROUND_SLOTS][HEAP_MAX_OBJECTS];
+
+static void heap_flush_items(void)
+{
+    if (!g_heap_n_items)
+        return;
+    RecHeapHead h = {g_tick, g_heap_n_items, 0, 0};
+    rec_write(&g_w, REC_HEAP, &h, sizeof h, g_heap_items, g_heap_n_items * (uint32_t)sizeof(RecHeapItem));
+    g_heap_n_items = 0;
+}
+
+static void heap_item(uint16_t kind, uint16_t owner, uint32_t index, uint32_t hash)
+{
+    RecHeapItem it = {kind, owner, index, hash};
+    g_heap_items[g_heap_n_items++] = it;
+    if (g_heap_n_items == HEAP_ITEMS_PER_RECORD)
+        heap_flush_items();
+}
+
+static void hash_one(uint16_t kind, uint16_t owner, uint32_t index, uint32_t addr, uint32_t size)
+{
+    uint32_t h = rec_hash_words((const uint32_t *)(uintptr_t)addr, size / 4);
+    if (!h)
+        h = 1; /* 0 means gone */
+    uint32_t *slot = kind == HEAP_FLEET ? &g_fleet_hash[index] : &g_obj_hash[owner * HEAP_MAX_OBJECTS + index];
+    if (kind == HEAP_PLANET_OBJECT)
+        g_obj_seen[owner][index] = 1;
+    g_heap_total = g_heap_total * 31u + h;
+    g_heap_objects++;
+    if (!g_heap_valid || *slot != h)
+        heap_item(kind, owner, index, h);
+    *slot = h;
+}
+
+/* With g_lock held, after the tick's record. */
+static void write_heap(void)
+{
+    if (!g_heap_every || g_tick % g_heap_every || !U8(G_Multiplayer_GameActiveFlag))
+        return;
+    if (!g_obj_hash) {
+        g_obj_hash = (uint32_t *)VirtualAlloc(0, PLANET_GROUND_SLOTS * HEAP_MAX_OBJECTS * 4, 0x3000, 4);
+        if (!g_obj_hash)
+            return;
+    }
+    memset(g_obj_seen, 0, sizeof g_obj_seen);
+    g_heap_total = 0;
+    g_heap_objects = 0;
+    g_heap_n_items = 0;
+    for_each_heap_object(hash_one);
+    /* objects that went away */
+    for (uint32_t pl = 0; pl < PLANET_GROUND_SLOTS; pl++)
+        for (uint32_t i = 0; i < HEAP_MAX_OBJECTS; i++)
+            if (g_obj_hash[pl * HEAP_MAX_OBJECTS + i] && !g_obj_seen[pl][i]) {
+                g_obj_hash[pl * HEAP_MAX_OBJECTS + i] = 0;
+                if (g_heap_valid)
+                    heap_item(HEAP_PLANET_OBJECT, (uint16_t)pl, i, 0);
+            }
+    RecHeapHead h = {g_tick, g_heap_n_items, g_heap_total, g_heap_objects};
+    rec_write(&g_w, REC_HEAP, &h, sizeof h, g_heap_items, g_heap_n_items * (uint32_t)sizeof(RecHeapItem));
+    g_heap_n_items = 0;
+    g_heap_valid = 1;
+}
+
+static void copy_one(uint16_t kind, uint16_t owner, uint32_t index, uint32_t addr, uint32_t size)
+{
+    RecHeapItem it = {kind, owner, index, 0};
+    rec_write(&g_w, REC_HEAP_COPY, &it, sizeof it, (const void *)(uintptr_t)addr, size);
+}
+
+/* With g_lock held, with each snapshot. */
+static void write_heap_copies(void)
+{
+    if (g_heap_every && U8(G_Multiplayer_GameActiveFlag))
+        for_each_heap_object(copy_one);
+}
+
 static void __cdecl on_net_advance_step(HookRegs *r)
 {
     (void)r;
@@ -908,9 +1180,11 @@ static void __cdecl on_net_advance_step(HookRegs *r)
     g_tick++;
     g_phase = PHASE_STEP;
     write_tick();           /* the values the tick ran with, as in the original */
+    write_heap();
     replay_on_step(g_tick); /* then the screen gets its own values back */
     if (g_snapshot_pending || (g_snapshot_every && g_tick % g_snapshot_every == 0)) {
         write_snapshot();
+        write_heap_copies();
         g_snapshot_pending = 0;
         flush_to_disk();
     } else if (g_tick % FLUSH_EVERY_TICKS == 0) {
@@ -935,6 +1209,7 @@ static const HookSpec g_hooks[] = {
     {"Multiplayer_SendData", FN_Multiplayer_SendData, 5, {0xa0, 0x82, 0xc5, 0x99, 0x00}, on_send_data},
     {"tick start", SITE_TickStart, 6, {0x8b, 0x15, 0x54, 0xc5, 0x99, 0x00}, on_tick_start},
     {"frame start", SITE_FrameStart, 6, {0x01, 0x3d, 0x58, 0xc5, 0x99, 0x00}, on_frame_start},
+    {"main loop pass", SITE_MainLoopPass, 5, {0xa1, 0xb4, 0x89, 0xa0, 0x00}, on_main_loop_pass},
     {"step done", SITE_StepDone, 5, {0xa0, 0x34, 0x8c, 0xa0, 0x00}, on_step_done},
     {"SyncMultiplayerState", FN_SyncMultiplayerState, 6, {0x51, 0xa0, 0x81, 0xc5, 0x99, 0x00}, on_sync_state},
     {"fatal message", SITE_FatalMessage, 6, {0xff, 0x15, 0xc8, 0xe1, 0x67, 0x00}, on_fatal_message},
@@ -1232,6 +1507,7 @@ static void start(void)
     uint32_t timestamp = exe_timestamp();
 
     g_snapshot_every = (uint32_t)env_int("IG2REC_SNAPSHOT_EVERY", (int)g_snapshot_every);
+    g_heap_every = (uint32_t)env_int("IG2REC_HEAP_EVERY", (int)g_heap_every);
     g_max_bytes = (uint64_t)(uint32_t)env_int("IG2REC_MAX_MB", 8192) << 20;
     g_log_rng = env_int("IG2REC_RNG", 1) != 0;
     g_log_screen = env_int("IG2REC_SCREEN", 1) != 0;

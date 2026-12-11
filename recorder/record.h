@@ -13,10 +13,11 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 4 /* 2: TICK_START records, draw phases, load starts with the save file's hash
+#define REC_VERSION 5 /* 2: TICK_START records, draw phases, load starts with the save file's hash
                        3: screen writes, input messages, command origins, clock in TICK_START
                        4: FRAME_RAND (the C library's rand() state at each frame and tick start);
-                          landing notes give it too */
+                          landing notes give it too
+                       5: SAVE, PASS, SCREEN_STATE, HEAP; screen state in INPUT */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
@@ -31,7 +32,12 @@ enum {
     REC_SCREEN_WRITES = 10, /* RecScreenWritesHead + runs: .data bytes changed between ticks (version 3) */
     REC_INPUT = 11,         /* RecInput: a window message the game took from its queue (version 3) */
     REC_COMMAND_ORIGIN = 12, /* RecCommandOrigin: SyncMultiplayerState was called (version 3) */
-    REC_FRAME_RAND = 13      /* RecFrameRandHead + n u32: rand() states before a tick (version 4) */
+    REC_FRAME_RAND = 13,     /* RecFrameRandHead + n u32: rand() states before a tick (version 4) */
+    REC_SAVE = 14,           /* RecSave: the game wrote a save file (version 5) */
+    REC_PASS = 15,           /* RecPass: one main-loop pass that did something (version 5) */
+    REC_SCREEN_STATE = 16,   /* RecScreenState: the screen or a switch changed (version 5) */
+    REC_HEAP = 17,           /* RecHeapHead + n RecHeapItem: heap objects that changed (version 5) */
+    REC_HEAP_COPY = 18       /* RecHeapItem + the object's bytes: a raw copy, with each snapshot (version 5) */
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
@@ -156,6 +162,14 @@ typedef struct {
     uint32_t lparam;
     uint32_t time; /* MSG.time */
     int32_t x, y;  /* MSG.pt */
+    /* version 5: the screen as the message was taken */
+    int32_t view;      /* g_CurrentViewMode */
+    int32_t hover;     /* g_UI_HoverElement: the UI element under the mouse */
+    int32_t requested; /* g_RequestedViewMode */
+    uint8_t switching; /* g_ViewSwitchPending */
+    uint8_t animating; /* g_UI_AnimInProgress */
+    uint8_t window_active;
+    uint8_t reserved;
 } RecInput;
 
 #define REC_ORIGIN_RETS 12
@@ -181,6 +195,64 @@ typedef struct {
     uint16_t n_frames;   /* frames since the previous tick start */
     uint16_t n_states;   /* u32 states that follow: min(n_frames, REC_FRAME_RAND_MAX) */
 } RecFrameRandHead;
+
+/* The game wrote a save (ProcessGameSaveLoad mode 2: the player's saves, and the
+   half-yearly autosave from inside a tick). The recorder copies the file to the
+   recording's NAME-saves folder as t<tick>-slot<slot>.sav. A replay writes its saves
+   to slot + 100 instead (file_slot), so it never overwrites the player's, and the
+   diff compares their hashes with the original's: an autosave holds the whole game. */
+typedef struct {
+    uint32_t tick;      /* recorder tick count when the save was written */
+    uint32_t slot;      /* slot the game asked for */
+    uint32_t file_slot; /* saves\save<file_slot>.sav actually written */
+    uint32_t size;
+    uint32_t hash;      /* rec_hash_bytes of the file */
+    uint32_t copied;    /* 1: copied beside the recording */
+} RecSave;
+
+/* One pass of the main loop (MainGameLoop_Update), written when the next one starts,
+   and only if it ran a frame or a tick or was preceded by input messages: the game
+   reads the window messages, then runs the frames and ticks its clock read allows,
+   then draws. A replay can repeat the original's passes from these instead of
+   inferring them from message times. */
+typedef struct {
+    uint32_t ms;     /* game clock at the pass start */
+    uint32_t tick;   /* recorder tick count at the pass start */
+    uint8_t inputs;  /* input messages taken just before the pass (capped at 255) */
+    uint8_t frames;  /* screen frames it ran */
+    uint8_t ticks;   /* simulation ticks it ran */
+    uint8_t reserved;
+} RecPass;
+
+/* The screen state, written whenever one of its values changes (checked at every
+   frame, tick and pass start): which screen, which one is requested, and whether a
+   switch or a screen animation is running. */
+typedef struct {
+    uint32_t tick;
+    uint32_t frames; /* screen frames since the last tick start */
+    uint32_t ms;
+    int32_t view;      /* g_CurrentViewMode */
+    int32_t requested; /* g_RequestedViewMode */
+    uint8_t switching; /* g_ViewSwitchPending */
+    uint8_t animating; /* g_UI_AnimInProgress */
+    uint16_t reserved;
+} RecScreenState;
+
+/* Game objects outside .data, hashed each tick: one item per object whose hash
+   changed since the last tick (all of them in the first tick after a game start). */
+enum { HEAP_FLEET = 1, HEAP_PLANET_OBJECT = 2 };
+typedef struct {
+    uint32_t tick;
+    uint32_t n_items;
+    uint32_t total_hash; /* over every object's hash, changed or not */
+    uint32_t n_objects;  /* objects hashed */
+} RecHeapHead;
+typedef struct {
+    uint16_t kind;  /* HEAP_* */
+    uint16_t owner; /* planet for planet objects, else 0 */
+    uint32_t index; /* fleet slot, or object index on the planet */
+    uint32_t hash;  /* 0: gone */
+} RecHeapItem;
 
 typedef struct {
     uint32_t page; /* page index from data_start */

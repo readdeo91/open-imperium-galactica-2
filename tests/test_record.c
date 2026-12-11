@@ -98,12 +98,13 @@ int main(int argc, char **argv)
         printf("RecHeader %zu\nRecSeed %zu\nRecGameStart %zu\nRecCommandsHead %zu\nRecRng %zu\n"
                "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\nRecTickStart %zu\nRplHeader %zu\n"
                "RplTick %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\nRplStream %zu\nRplWrite %zu\nRplInput %zu\n"
-               "RecFrameRandHead %zu\n",
+               "RecFrameRandHead %zu\nRecSave %zu\nRecPass %zu\nRecScreenState %zu\nRecHeapHead %zu\nRecHeapItem %zu\n",
                sizeof(RecHeader), sizeof(RecSeed), sizeof(RecGameStart), sizeof(RecCommandsHead),
                sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead),
                sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick), sizeof(RecScreenWritesHead),
                sizeof(RecInput), sizeof(RecCommandOrigin), sizeof(RplStream), sizeof(RplWrite), sizeof(RplInput),
-               sizeof(RecFrameRandHead));
+               sizeof(RecFrameRandHead), sizeof(RecSave), sizeof(RecPass), sizeof(RecScreenState),
+               sizeof(RecHeapHead), sizeof(RecHeapItem));
         return 0;
     }
     if (argc != 3)
@@ -159,7 +160,7 @@ int main(int argc, char **argv)
         rec_write(&w, REC_GAME_START, &start, sizeof start, 0, 0);
         for (uint32_t t = 1; t <= 6; t++) {
             if (t == 2) { /* a click that queues a command, then the screen's writes */
-                RecInput in = {41, 2, 1040, 0x10, 0x201, 1, 0x00640032u, 77, 50, 100};
+                RecInput in = {41, 2, 1040, 0x10, 0x201, 1, 0x00640032u, 77, 50, 100, 2, 19, -1, 0, 1, 1, 0};
                 rec_write(&w, REC_INPUT, &in, sizeof in, 0, 0);
                 RecCommandOrigin o = {41, PHASE_FRAME, 0x3e, 1, 8, {0x4e6000u, 0x450000u}};
                 rec_write(&w, REC_COMMAND_ORIGIN, &o, sizeof o, 0, 0);
@@ -169,9 +170,9 @@ int main(int argc, char **argv)
             }
             if (t == 5) { /* on the colony screen: the mouse (handed to the replayed game after 1 frame), S (not) */
                 /* taken 20 ms before the tick's clock read (1250): a pass before the tick's */
-                RecInput e = {44, 1, 1230, 0x10, 0x200, 0, 0x010c01b9u, 0, 441, 268};
-                RecInput c = {44, 1, 1230, 0x10, 0x204, 2, 0x010c01b9u, 0, 441, 268};
-                RecInput s = {44, 2, 1240, 0x10, 0x100, 0x53, 0x1f0001u, 0, 0, 0};
+                RecInput e = {44, 1, 1230, 0x10, 0x200, 0, 0x010c01b9u, 0, 441, 268, 3, 19, -1, 0, 0, 1, 0};
+                RecInput c = {44, 1, 1230, 0x10, 0x204, 2, 0x010c01b9u, 0, 441, 268, 3, 19, -1, 0, 0, 1, 0};
+                RecInput s = {44, 2, 1240, 0x10, 0x100, 0x53, 0x1f0001u, 0, 0, 0, 3, 19, -1, 0, 0, 1, 0};
                 rec_write(&w, REC_INPUT, &e, sizeof e, 0, 0);
                 rec_write(&w, REC_INPUT, &c, sizeof c, 0, 0);
                 rec_write(&w, REC_INPUT, &s, sizeof s, 0, 0);
@@ -182,6 +183,19 @@ int main(int argc, char **argv)
                 RecRng s4 = {RNG_GET_RANDOM, 4, PHASE_FRAME, 0, 99, 0x333u, 0x4f0000u, 0, 9};
                 rec_write(&w, REC_RNG, t == 4 ? &s3 : &s4, sizeof s3, 0, 0);
                 rec_write(&w, REC_RNG, &s12, sizeof s12, 0, 0);
+            }
+            if (t == 3) { /* version 5: a pass, a screen switch, a save, heap objects and a copy */
+                RecPass ps = {1140, 42, 1, 3, 0, 0};
+                rec_write(&w, REC_PASS, &ps, sizeof ps, 0, 0);
+                RecScreenState ss = {42, 1, 1145, 2, 6, 1, 0, 0};
+                rec_write(&w, REC_SCREEN_STATE, &ss, sizeof ss, 0, 0);
+                RecSave sv = {42, 24, 124, 181895, 0x12345678u, 1};
+                rec_write(&w, REC_SAVE, &sv, sizeof sv, 0, 0);
+                RecHeapItem items[2] = {{HEAP_FLEET, 0, 3, 0xaaaau}, {HEAP_PLANET_OBJECT, 29, 7, 0xbbbbu}};
+                RecHeapHead hh = {42, 2, 0xcccc, 150};
+                rec_write(&w, REC_HEAP, &hh, sizeof hh, items, sizeof items);
+                uint8_t fleet[0x80] = {1, 2, 3};
+                rec_write(&w, REC_HEAP_COPY, &items[0], sizeof items[0], fleet, sizeof fleet);
             }
             if (t == 3) { /* version 4: rand() at each of the 3 frames, then at the tick start */
                 RecFrameRandHead fh = {0x7777u, 3, 3};

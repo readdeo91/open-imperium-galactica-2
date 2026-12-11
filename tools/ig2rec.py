@@ -21,9 +21,10 @@ import sys
 from dataclasses import dataclass, field
 
 (REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START,
- REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN, REC_FRAME_RAND) = range(1, 14)
+ REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN, REC_FRAME_RAND, REC_SAVE, REC_PASS, REC_SCREEN_STATE, REC_HEAP,
+ REC_HEAP_COPY) = range(1, 19)
 MAGIC = b"IG2REC01"
-VERSIONS = (1, 2, 3, 4)
+VERSIONS = (1, 2, 3, 4, 5)
 START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
 START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
 PHASE_OTHER, PHASE_FRAME, PHASE_TICK, PHASE_STEP = 0, 1, 2, 3  # recorder/record.h
@@ -53,6 +54,14 @@ INPUT = struct.Struct("<8I2i")
 ORIGIN_RETS = 12
 ORIGIN = struct.Struct("<IHhiI%dI" % ORIGIN_RETS)
 FRAME_RAND = struct.Struct("<IHH")  # version 4: tick_rand, n_frames, n_states; then n_states u32
+INPUT_V5 = struct.Struct("<8I2i3i4B")
+SAVE = struct.Struct("<6I")
+PASS = struct.Struct("<II4B")
+SCREEN_STATE = struct.Struct("<IIIiiBBH")
+HEAP_HEAD = struct.Struct("<4I")
+HEAP_ITEM = struct.Struct("<HHII")
+HEAP_FLEET, HEAP_PLANET_OBJECT = 1, 2
+HEAP_KIND_NAMES = {1: "fleet", 2: "planet object"}
 WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIVATEAPP", 0x100: "WM_KEYDOWN",
             0x101: "WM_KEYUP", 0x102: "WM_CHAR", 0x104: "WM_SYSKEYDOWN", 0x105: "WM_SYSKEYUP", 0x113: "WM_TIMER",
             0x200: "WM_MOUSEMOVE", 0x201: "WM_LBUTTONDOWN", 0x202: "WM_LBUTTONUP", 0x203: "WM_LBUTTONDBLCLK",
@@ -74,9 +83,10 @@ STRUCT_SIZES = {
     "RecHeader": HEADER.size, "RecSeed": SEED.size, "RecGameStart": GAME_START_V2.size,
     "RecCommandsHead": COMMANDS.size, "RecRng": RNG.size, "RecTickHead": TICK.size,
     "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size, "RecTickStart": TICK_START_V3.size,
-    "RecScreenWritesHead": SCREEN_WRITES.size, "RecInput": INPUT.size, "RecCommandOrigin": ORIGIN.size,
+    "RecScreenWritesHead": SCREEN_WRITES.size, "RecInput": INPUT_V5.size, "RecCommandOrigin": ORIGIN.size,
     "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size, "RplStream": RPL_STREAM.size, "RplWrite": RPL_WRITE.size,
-    "RplInput": RPL_INPUT.size, "RecFrameRandHead": FRAME_RAND.size,
+    "RplInput": RPL_INPUT.size, "RecFrameRandHead": FRAME_RAND.size, "RecSave": SAVE.size, "RecPass": PASS.size,
+    "RecScreenState": SCREEN_STATE.size, "RecHeapHead": HEAP_HEAD.size, "RecHeapItem": HEAP_ITEM.size,
 }
 
 TICK_FIELDS = ("net_step", "game_clock", "view_mode", "speed", "game_day", "sim_ticks",
@@ -159,6 +169,43 @@ class Input:
     time: int
     x: int
     y: int
+    # version 5: the screen as the message was taken (None before)
+    view: int = None
+    hover: int = None
+    requested: int = None
+    switching: int = None
+    animating: int = None
+    window_active: int = None
+
+
+@dataclass
+class Save:
+    tick: int       # recorder tick count
+    slot: int       # slot the game asked for
+    file_slot: int  # file written (a replay writes slot + 100)
+    size: int
+    hash: int
+    copied: int
+
+
+@dataclass
+class Pass:
+    ms: int
+    tick: int
+    inputs: int
+    frames: int
+    ticks: int
+
+
+@dataclass
+class ScreenState:
+    tick: int
+    frames: int
+    ms: int
+    view: int
+    requested: int
+    switching: int
+    animating: int
 
 
 @dataclass
@@ -189,6 +236,14 @@ class Tick:
     # Version 4: rand() state at each frame start since the previous tick start, and at
     # this tick's start: (frame states tuple, n_frames, tick start state)
     frame_rand: tuple = None
+    # Version 5: main-loop passes and screen state changes since the previous tick
+    # record; heap objects hashed at this tick: {"total", "objects", "items": [(kind,
+    # owner, index, hash)]}; raw copies written with its snapshot: [(kind, owner, index,
+    # file offset of the bytes, length)]
+    passes: list = field(default_factory=list)
+    screen_states: list = field(default_factory=list)
+    heap: dict = None
+    heap_copies: list = field(default_factory=list)
 
 
 @dataclass
@@ -203,6 +258,9 @@ class Recording:
     pending_commands: list = field(default_factory=list)  # commands before the first tick
     pending_start: dict = None
     pending_frame_rand: tuple = None
+    pending_passes: list = field(default_factory=list)
+    pending_screen_states: list = field(default_factory=list)
+    saves: list = field(default_factory=list)  # [Save] (version 5)
     pending_screen: list = None
     pending_inputs: list = field(default_factory=list)
     pending_origins: list = field(default_factory=list)
@@ -274,6 +332,30 @@ def iter_ticks(rec):
             c = Commands(obj_step, rec_step, sender, net_step, p[COMMANDS.size:COMMANDS.size + length])
             # Written by Net_AdvanceStep after its TICK record: they belong to that tick.
             (last.commands if last else rec.pending_commands).append(c)
+        elif rtype == REC_SAVE:
+            rec.saves.append(Save(*SAVE.unpack(p)))
+        elif rtype == REC_PASS:
+            if len(rec.pending_passes) < MAX_PER_TICK:
+                rec.pending_passes.append(Pass(*PASS.unpack(p)[:5]))
+            else:
+                rec.dropped += 1
+        elif rtype == REC_SCREEN_STATE:
+            if len(rec.pending_screen_states) < MAX_PER_TICK:
+                rec.pending_screen_states.append(ScreenState(*SCREEN_STATE.unpack(p)[:7]))
+        elif rtype == REC_HEAP:
+            # written right after the tick record of the same tick
+            tick, n_items, total, n_objects = HEAP_HEAD.unpack_from(p)
+            if last and last.tick == tick:
+                if last.heap is None:
+                    last.heap = {"total": None, "objects": None, "items": []}
+                last.heap["items"].extend(HEAP_ITEM.unpack_from(p, HEAP_HEAD.size + k * HEAP_ITEM.size)
+                                          for k in range(n_items))
+                if n_objects:
+                    last.heap["total"], last.heap["objects"] = total, n_objects
+        elif rtype == REC_HEAP_COPY:
+            kind, owner, index, _ = HEAP_ITEM.unpack_from(p)
+            if last:  # written with the snapshot, after the tick record
+                last.heap_copies.append((kind, owner, index, offset + HEAP_ITEM.size, len(p) - HEAP_ITEM.size))
         elif rtype == REC_FRAME_RAND:
             tick_rand, n_frames, n_states = FRAME_RAND.unpack_from(p)
             rec.pending_frame_rand = (struct.unpack_from("<%dI" % n_states, p, FRAME_RAND.size), n_frames, tick_rand)
@@ -295,7 +377,8 @@ def iter_ticks(rec):
                 pos += ln
         elif rtype == REC_INPUT:
             if len(rec.pending_inputs) < MAX_PER_TICK:
-                rec.pending_inputs.append(Input(*INPUT.unpack(p)))
+                v = INPUT_V5.unpack(p) if len(p) >= INPUT_V5.size else INPUT.unpack(p)
+                rec.pending_inputs.append(Input(*v[:16]))
             else:
                 rec.dropped += 1
         elif rtype == REC_COMMAND_ORIGIN:
@@ -311,9 +394,11 @@ def iter_ticks(rec):
             t = Tick(v[0], dict(zip(TICK_FIELDS, v[1:15])), tuple(v[15:15 + RNG_STREAMS]), v[-2], changed,
                      rec.pending_rng, [], start=rec.pending_start, screen_writes=rec.pending_screen,
                      inputs=rec.pending_inputs, origins=rec.pending_origins,
-                     frame_rand=rec.pending_frame_rand)
+                     frame_rand=rec.pending_frame_rand, passes=rec.pending_passes,
+                     screen_states=rec.pending_screen_states)
             rec.pending_rng, rec.pending_start, rec.pending_screen = [], None, None
             rec.pending_frame_rand = None
+            rec.pending_passes, rec.pending_screen_states = [], []
             rec.pending_inputs, rec.pending_origins = [], []
             n_ticks += 1
             if last:
@@ -589,6 +674,15 @@ def cmd_summary(args):
         types = Counter(o.type for t in ticks for o in t.origins)
         print("  %d commands queued%s" % (sum(types.values()), ": " + ", ".join(
             "0x%x %d" % (k, n) for k, n in types.most_common(12)) if types else ""))
+    if h.version >= 5:
+        n_pass = sum(len(t.passes) for t in ticks)
+        n_ss = sum(len(t.screen_states) for t in ticks)
+        heap_ticks = [t for t in ticks if t.heap]
+        print("  %d main-loop passes, %d screen state changes, heap hashed in %d ticks (%s objects at the last)"
+              % (n_pass, n_ss, len(heap_ticks), heap_ticks[-1].heap["objects"] if heap_ticks else 0))
+        for v in rec.saves:
+            print("  save: slot %d (file slot %d) at tick %d, %d bytes, hash 0x%08x%s"
+                  % (v.slot, v.file_slot, v.tick, v.size, v.hash, ", copied" if v.copied else ", NOT copied"))
     return 0
 
 
@@ -1075,6 +1169,19 @@ def window_stream(rec, start_index, pages, counts):
         raise SystemExit("%s has only %d game starts" % (rec.path, len(start_points(rec))))
 
 
+def heap_difference(ha, hb):
+    """The first heap object whose hash differs between two ticks' heap records."""
+    a = {(k, o, i): h for k, o, i, h in ha["items"]}
+    b = {(k, o, i): h for k, o, i, h in hb["items"]}
+    for key in sorted(set(a) | set(b)):
+        if a.get(key) != b.get(key):
+            k, o, i = key
+            what = "fleet %d" % i if k == HEAP_FLEET else "planet %d object %d" % (o, i)
+            return "%s (%s of %d objects)" % (what, "hash", ha["objects"] or 0)
+    return "totals 0x%08x vs 0x%08x over %s and %s objects" % (ha["total"] or 0, hb["total"] or 0,
+                                                              ha["objects"], hb["objects"])
+
+
 def cmd_diff(args):
     # Streamed tick by tick: two recordings of an hour each would take many GB loaded.
     ra, rb = Recording(args.a), Recording(args.b)
@@ -1085,6 +1192,7 @@ def cmd_diff(args):
     sa, sb = window_stream(ra, args.start, pages_a, na), window_stream(rb, args.start, pages_b, nb)
     pending_diff = None  # (index, pages) of a data difference waiting for a snapshot pair
     noted = False
+    heap_noted = False  # heap hashes hold pointers and screen fields: reported, not failed
 
     for i, (ta, tb) in enumerate(zip(sa, sb)):
         if not noted:  # header and seeds are read once the first ticks are
@@ -1162,6 +1270,10 @@ def cmd_diff(args):
                     print("  stream %d: 0x%08x vs 0x%08x" % (s, x, y))
             return 1
 
+        if ta.heap and tb.heap and not heap_noted and ta.heap["total"] != tb.heap["total"]:
+            heap_noted = True
+            print("note: heap objects first differ at %s: %s" % (where, heap_difference(ta.heap, tb.heap)))
+
         if ta.data_hash != tb.data_hash and not args.sim:
             pages = sorted(p for p in set(pages_a) | set(pages_b) if pages_a.get(p) != pages_b.get(p))
             pending_diff = (i, where, pages)
@@ -1186,6 +1298,14 @@ def cmd_diff(args):
         pass
     for _ in sb:
         pass
+    for k, (x, y) in enumerate(zip(ra.saves, rb.saves)):
+        if (x.slot, x.size, x.hash) != (y.slot, y.size, y.hash):
+            print("first difference: save %d (slot %d), written at tick %d of A / %d of B: %d bytes hash 0x%08x vs "
+                  "%d bytes hash 0x%08x" % (k + 1, x.slot, x.tick, y.tick, x.size, x.hash, y.size, y.hash))
+            return 1
+    if ra.saves or rb.saves:
+        print("saves: %d in A, %d in B, the first %d identical" % (len(ra.saves), len(rb.saves),
+                                                                    min(len(ra.saves), len(rb.saves))))
     n = min(na[0], nb[0])
     if na[0] != nb[0]:
         print("no difference in the %d ticks both have (A has %d, B has %d)" % (n, na[0], nb[0]))
