@@ -242,7 +242,10 @@ typedef struct {
 
 /* Game objects outside .data, hashed each tick: one item per object whose hash
    changed since the last tick (all of them in the first tick after a game start). */
-enum { HEAP_FLEET = 1, HEAP_PLANET_OBJECT = 2 };
+enum { HEAP_FLEET = 1, HEAP_PLANET_OBJECT = 2,
+       /* copies only: a planet object's member hit points (+0x154, +0x190 ints) and
+          path (+0x234, +0x22c points of 8 bytes) */
+       HEAP_MEMBERS = 3, HEAP_PATH = 4 };
 typedef struct {
     uint32_t tick;
     uint32_t n_items;
@@ -269,6 +272,9 @@ typedef struct {
     uint16_t reserved;
     uint32_t addr;
     uint32_t size;  /* bytes that follow */
+    uint32_t rand;  /* the C library's rand() state then: the constructor draws the
+                       object's drop height from it, and a load is not a tick, so a
+                       replay does not set rand() there otherwise */
 } RecNewObject;
 
 typedef struct {

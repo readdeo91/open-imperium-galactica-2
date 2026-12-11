@@ -233,6 +233,16 @@ point, so fields the constructors leave unset hold what the original's held.
 Pointers among those bytes still point into the original's memory; a field read
 through one cannot be reproduced.
 
+Checked by replaying from the slot 6 save (a menu save, written between ticks, so a
+replay can start there): that replay matched the original up to the same battle, and
+two replays of its own recording, with the objects copied in, then agreed with each
+other for about 180 ticks longer than before. Each new object also records the
+`rand()` state, since its constructor draws its drop height and a load is not a tick.
+What still parts two replays: some defenders' guard posts hold values like 0x01010101,
+which the game uses as an index into the planet's object list, reading heap memory far
+past its end; what lies there depends on where each run's allocations went. Zeroing
+the unused stack at every tick and frame (`IG2REC_STACK_FILL`) did not help.
+
 Tooling from it: `diff --start-b` and `--from-tick-a` align runs that start apart;
 saves are compared by their own bytes only (the game writes them over the old file
 without truncating it); crash notes walk the whole stack and list each return

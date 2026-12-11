@@ -495,6 +495,7 @@ void replay_new_object(uint8_t site, uint32_t tick, uint8_t *obj, uint32_t size)
     }
     if (e->tick + g_start_tick != tick)
         note2("a new ground object in another tick than the recording's, object ", g_new_done, "");
+    U32(G_CRT_Holdrand) = e->rand;
     const uint8_t *src = (const uint8_t *)(e + 1);
     for (uint32_t i = 0; i < size; i++)
         obj[i] = src[i];

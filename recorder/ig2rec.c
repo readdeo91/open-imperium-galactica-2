@@ -20,6 +20,8 @@
  *   IG2REC_SCREEN          0 = do not record what screens write between ticks
  *   IG2REC_INPUT           0 = do not record window messages (the player's input)
  *   IG2REC_HEAP_EVERY      ticks between heap object hashes (default 10; 0 = off)
+ *   IG2REC_STACK_FILL      bytes of unused stack zeroed at each tick and frame start
+ *                          (default 0; debugging)
  *   IG2REC_COPY_FROM, _TO  raw heap object copies at every tick in this range (debugging)
  *   IG2REC_STACK_TICK, IG2REC_STACK_CALLER  note the call stack of GetRandom calls from
  *                          that caller (decimal address) in that tick (debugging)
@@ -805,8 +807,31 @@ static void __cdecl on_send_data(HookRegs *r)
 /* rand() state at each frame start since the last tick start (REC_FRAME_RAND) */
 static uint32_t g_frame_rand[REC_FRAME_RAND_MAX], g_frame_rand_n;
 
+/* IG2REC_STACK_FILL (bytes, default 0): at every tick and screen frame start, zero
+   that much unused stack below the hook. Game code leaves locals unset (a planet
+   object's +0x94 holds a stack address); this was a test of whether stack leftovers
+   made two replays of one script part. They still parted (2026-12-11), earlier, so it
+   is off. */
+static int32_t g_stack_fill;
+
+static __attribute__((noinline)) void fill_stack(void)
+{
+    if (g_stack_fill <= 0)
+        return;
+    volatile uint32_t here = 0;
+    uint32_t top = ((uint32_t)(uintptr_t)&here - 1024u) & ~3u, limit; /* below this function's frame */
+    __asm__ volatile("movl %%fs:8, %0" : "=r"(limit)); /* the lowest committed stack address */
+    uint32_t low = top - (uint32_t)g_stack_fill;
+    if (low < limit + 4096u)
+        low = limit + 4096u;
+    for (uint32_t a = top; a > low; a -= 4)
+        *(volatile uint32_t *)(uintptr_t)(a - 4) = 0;
+    (void)here;
+}
+
 static void __cdecl on_frame_start(HookRegs *r)
 {
+    fill_stack();
     (void)r;
     uint32_t fr;
     if (replay_frame_rand(g_frame_rand_n, g_tick, &fr)) /* RplTick.n_frame_rands */
@@ -987,6 +1012,7 @@ static void __cdecl on_step_done(HookRegs *r)
 static void __cdecl on_tick_start(HookRegs *r)
 {
     (void)r;
+    fill_stack();
     save_done();
     g_pass_ticks++;
     check_screen_state();
@@ -1201,6 +1227,18 @@ static void copy_one(uint16_t kind, uint16_t owner, uint32_t index, uint32_t add
 {
     RecHeapItem it = {kind, owner, index, 0};
     rec_write(&g_w, REC_HEAP_COPY, &it, sizeof it, (const void *)(uintptr_t)addr, size);
+    if (kind != HEAP_PLANET_OBJECT)
+        return;
+    uint32_t members = U32(addr + 0x154), path = U32(addr + 0x234);
+    int32_t n_members = I32(addr + 0x190), n_path = I32(addr + 0x22c);
+    if (plausible_ptr(members) && n_members > 0 && n_members <= 64) {
+        RecHeapItem m = {HEAP_MEMBERS, owner, index, 0};
+        rec_write(&g_w, REC_HEAP_COPY, &m, sizeof m, (const void *)(uintptr_t)members, 4u * (uint32_t)n_members);
+    }
+    if (plausible_ptr(path) && n_path > 0 && n_path <= 4096) {
+        RecHeapItem pa = {HEAP_PATH, owner, index, 0};
+        rec_write(&g_w, REC_HEAP_COPY, &pa, sizeof pa, (const void *)(uintptr_t)path, 8u * (uint32_t)n_path);
+    }
 }
 
 /* With g_lock held, with each snapshot. */
@@ -1244,7 +1282,7 @@ static void new_object(uint8_t site, uint32_t addr)
     if (!addr)
         return;
     replay_new_object(site, g_tick, (uint8_t *)(uintptr_t)addr, PLANET_OBJECT_SIZE);
-    RecNewObject e = {g_tick, site, g_phase, 0, addr, PLANET_OBJECT_SIZE};
+    RecNewObject e = {g_tick, site, g_phase, 0, addr, PLANET_OBJECT_SIZE, U32(G_CRT_Holdrand)};
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_NEW_OBJECT, &e, sizeof e, (const void *)(uintptr_t)addr, PLANET_OBJECT_SIZE);
     LeaveCriticalSection(&g_lock);
@@ -1596,6 +1634,7 @@ static void start(void)
     uint32_t timestamp = exe_timestamp();
 
     g_snapshot_every = (uint32_t)env_int("IG2REC_SNAPSHOT_EVERY", (int)g_snapshot_every);
+    g_stack_fill = env_int("IG2REC_STACK_FILL", 0);
     g_copy_from = (uint32_t)env_int("IG2REC_COPY_FROM", 0);
     g_copy_to = (uint32_t)env_int("IG2REC_COPY_TO", 0);
     g_heap_every = (uint32_t)env_int("IG2REC_HEAP_EVERY", (int)g_heap_every);

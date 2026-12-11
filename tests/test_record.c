@@ -200,7 +200,7 @@ int main(int argc, char **argv)
                 static uint8_t obj[0x290];
                 for (int k = 0; k < 0x290; k++)
                     obj[k] = (uint8_t)(0xcd ^ k);
-                RecNewObject no = {42, NEW_OBJ_TANK, PHASE_STEP, 0, 0x0a001000u, 0x290};
+                RecNewObject no = {42, NEW_OBJ_TANK, PHASE_STEP, 0, 0x0a001000u, 0x290, 0x5eed1234u};
                 rec_write(&w, REC_NEW_OBJECT, &no, sizeof no, obj, sizeof obj);
             }
             if (t == 3) { /* version 4: rand() at each of the 3 frames, then at the tick start */

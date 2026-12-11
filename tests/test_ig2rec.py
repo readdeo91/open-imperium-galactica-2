@@ -183,8 +183,8 @@ class RecordingTests(unittest.TestCase):
         ((kind, owner, index, _off, length),) = t[1].heap_copies
         self.assertEqual((kind, owner, index, length), (1, 0, 3, 0x80))
         # version 6: a ground object as allocated goes with the next tick record
-        ((tick, site, phase, off, length),) = t[2].new_objects
-        self.assertEqual((tick, site, phase, length), (42, 1, 3, 0x290))
+        ((tick, site, phase, off, length, rand_state),) = t[2].new_objects
+        self.assertEqual((tick, site, phase, length, rand_state), (42, 1, 3, 0x290, 0x5eed1234))
         code, out = run("summary", self.files["replay"])
         self.assertIn("save: slot 24 (file slot 124) at tick 42, 181895 bytes, hash 0x12345678, copied", out)
 
@@ -306,7 +306,7 @@ class RecordingTests(unittest.TestCase):
         # the script carries the ground object's bytes as the recording allocated it,
         # and the replayer puts them into the game's next new object (once)
         self.assertIn("note: replay: with 1 new ground objects", lines)
-        self.assertIn(" | new object cd 81 |", ticks[0])
+        self.assertIn(" | new object cd 81 rand 5eed1234 |", ticks[0])
         self.assertEqual(sum(" | new object " in l for l in ticks), 1)
 
     def test_replay_refuses_a_different_save(self):

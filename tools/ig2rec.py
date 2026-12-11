@@ -64,9 +64,9 @@ PASS = struct.Struct("<II4B")
 SCREEN_STATE = struct.Struct("<IIIiiBBH")
 HEAP_HEAD = struct.Struct("<4I")
 HEAP_ITEM = struct.Struct("<HHII")
-NEW_OBJECT = struct.Struct("<IBBHII")  # RecNewObject: tick, site, phase, reserved, addr, size
+NEW_OBJECT = struct.Struct("<IBBHIII")  # RecNewObject: tick, site, phase, reserved, addr, size, rand
 NEW_OBJECT_SITES = {1: "tank", 2: "turret", 3: "mine", 4: "loaded"}
-RPL_NEW_OBJECT = struct.Struct("<IBH")  # RplNewObject: tick from the script's start, site, size
+RPL_NEW_OBJECT = struct.Struct("<IBHI")  # RplNewObject: tick from the script's start, site, size, rand
 HEAP_FLEET, HEAP_PLANET_OBJECT = 1, 2
 HEAP_KIND_NAMES = {1: "fleet", 2: "planet object"}
 WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIVATEAPP", 0x100: "WM_KEYDOWN",
@@ -252,7 +252,7 @@ class Tick:
     heap: dict = None
     heap_copies: list = field(default_factory=list)
     # Version 6: planet ground objects allocated since the previous tick record, before
-    # their constructors ran: [(tick, site, phase, file offset of the bytes, length)]
+    # their constructors ran: [(tick, site, phase, file offset of the bytes, length, rand() state)]
     new_objects: list = field(default_factory=list)
 
 
@@ -369,8 +369,8 @@ def iter_ticks(rec):
             if last:  # written with the snapshot, after the tick record
                 last.heap_copies.append((kind, owner, index, offset + HEAP_ITEM.size, len(p) - HEAP_ITEM.size))
         elif rtype == REC_NEW_OBJECT:
-            tick, site, phase, _, _addr, n = NEW_OBJECT.unpack_from(p)
-            rec.pending_new_objects.append((tick, site, phase, offset + NEW_OBJECT.size, n))
+            tick, site, phase, _, _addr, n, rand_state = NEW_OBJECT.unpack_from(p)
+            rec.pending_new_objects.append((tick, site, phase, offset + NEW_OBJECT.size, n, rand_state))
         elif rtype == REC_FRAME_RAND:
             tick_rand, n_frames, n_states = FRAME_RAND.unpack_from(p)
             rec.pending_frame_rand = (struct.unpack_from("<%dI" % n_states, p, FRAME_RAND.size), n_frames, tick_rand)
@@ -1194,9 +1194,9 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
     objs = [o for t in window for o in t.new_objects]
     out.append(struct.pack("<I", len(objs)))
     with open(rec.path, "rb") as f:
-        for tick, site, _phase, off, n in objs:
+        for tick, site, _phase, off, n, rand_state in objs:
             f.seek(off)
-            out.append(RPL_NEW_OBJECT.pack(max(tick - base, 0), site, n) + f.read(n))
+            out.append(RPL_NEW_OBJECT.pack(max(tick - base, 0), site, n, rand_state) + f.read(n))
     return b"".join(out), g, window
 
 

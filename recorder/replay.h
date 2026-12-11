@@ -173,6 +173,7 @@ typedef struct {
     uint32_t tick; /* the recording's tick count, relative to the script's start */
     uint8_t site;  /* NEW_OBJ_* */
     uint16_t size;
+    uint32_t rand; /* rand() state: the replayer sets it (the constructor draws from it) */
 } RplNewObject;
 #pragma pack(pop)
 /* At a new ground object: copies the next recorded object's bytes into it when its

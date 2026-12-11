@@ -168,7 +168,7 @@ int main(int argc, char **argv)
             memset(obj, 0, sizeof obj);
             replay_new_object(NEW_OBJ_TANK, tick, obj, sizeof obj);
             if (obj[0] || obj[0x24c])
-                p += sprintf(p, " | new object %02x %02x", obj[0], obj[0x24c]);
+                p += sprintf(p, " | new object %02x %02x rand %x", obj[0], obj[0x24c], U32(G_CRT_Holdrand));
         }
         I16(G_Multiplayer_DataLength) = 5; /* commands the screens queued */
         added_len = 0;
