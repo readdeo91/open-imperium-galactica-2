@@ -30,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 9
+#define RPL_VERSION 10
 
 #pragma pack(push, 1)
 typedef struct {
@@ -61,6 +61,13 @@ typedef struct {
                           in this screen frame before it (1 = the first); RPL_NO_UI_FRAME if not
                           (version 5) */
     uint8_t n_inputs;  /* RplInput entries that follow the writes (version 6) */
+    uint8_t n_frame_rands; /* uint32 rand() states that follow the inputs, one per screen
+                              frame before this tick (version 10): the original's drawing
+                              calls rand() between frames and a replay's does not (it
+                              leaves the state as it found it), so each frame starts from
+                              the recorded state instead. Slot 1 f5 play, 2026-12-11: a
+                              projectile hit at tick 125,086 in the replay where the
+                              original's unit picked a target. */
 } RplTick;
 #define RPL_NO_UI_FRAME 0xffffu
 
@@ -98,7 +105,16 @@ typedef struct {
    the one before it (same frame, same clock reading). The game's message loop takes
    every queued message before the screens run, so the replay hands such a group over
    in one pass: at slot 2's tick 93,837 a press and the mouse move right after it came
-   in one pass, and the colony screen took the press with the mouse already moved. */
+   in one pass, and the colony screen took the press with the mouse already moved.
+   has_rand, rand (version 10): when this message landed troops in the recording, the
+   C library's rand() state they landed with (the recorder's landing note). The
+   landing gives each unit its height from rand(), and the replay's screens call
+   rand() a different number of times before it: at the slot 1 f5 play's tick 124,950
+   the troops landed with another state, came down at another time, and a unit group
+   formed at tick 125,135 in the original came later in the replay.
+   has_point, point_x, point_y (version 10): the scene point under the mouse the
+   troops landed at (g_Colony_MousePointX/Y); the replay's 3D pick gives another, and
+   the units are placed from it. */
 typedef struct {
     uint16_t frame;
     uint32_t message;
@@ -108,6 +124,11 @@ typedef struct {
     int16_t cell_x;
     int16_t cell_y;
     uint8_t same_pass;
+    uint8_t has_rand;
+    uint32_t rand;
+    uint8_t has_point;
+    int32_t point_x; /* g_Colony_MousePointX/Y the troops landed at (version 10) */
+    int32_t point_y;
 } RplInput;
 #pragma pack(pop)
 
@@ -142,6 +163,9 @@ int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t 
 /* The recorded colony map cell of the last recorded message taken (cell_x, cell_y):
    returns 0 when there is none. */
 int replay_click_cell(int32_t *x, int32_t *y);
+int replay_click_rand(uint32_t *state); /* once per landing message taken */
+int replay_click_point(int32_t *x, int32_t *y);
+int replay_frame_rand(uint32_t frame, uint32_t tick, uint32_t *state); /* frame: 0-based since the tick */
 /* 1 once a replay has run 200,000 passes without a tick: it will not tick again, and
    the recorder ends the game rather than record the screens for ever. */
 int replay_gave_up(void);

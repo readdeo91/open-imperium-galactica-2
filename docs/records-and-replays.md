@@ -194,6 +194,43 @@ three minutes (exit code 6).
 tick start, and in the landing notes, so the next recording can show where runs of
 the same script part in it.
 
+## Stage 6: a format 5 session (slot 1, 2026-12-11)
+
+A 2.3-hour session from slot 1 (168,844 ticks, kept in
+`~/ig2-recordings/2026-12-11-slot1-f5/` with copies of its 96 saves) is the first in
+format 5, which adds heap object hashes and copies of every save the game writes.
+Its replays found:
+
+- **The spy report queue.** The spy screen pops reports off a queue the simulation
+  fills; without its writes in `SCREEN_SIM_RANGES` the replay drew a report that
+  was not there and crashed in `DrawText` (tick 78,977).
+- **Troops landing in the right place.** A landing right-click is now pressed in a
+  pass of its own, and the script carries the `rand()` state and the scene point the
+  original's landing used, both from the recorder's landing note (version 10).
+  A press that went with an earlier record is carried to the release's record.
+- **Streams screens drew from, for 50 ticks.** An arrival on the colony screen took
+  one frame more in the replay, and a stream state the screen set a tick late
+  shifted every later draw. The script now carries a stream's state for 50 ticks
+  after a screen last drew from it.
+- **`rand()` at every frame.** The original's drawing calls `rand()` between frames;
+  a replay's leaves the state as it found it. Ground battle code that runs in frames
+  draws from it, so each frame now starts from the recorded state (version 10).
+  That moved the divergence on 17 January 2367 (planet 92's ground battle) from
+  tick 125,086 to 125,106.
+- **Two replays of one script do not agree there.** Two runs of the same script
+  part at tick 125,082 in the same ground battle: a unit picks a target in one and
+  fires in the other. Their objects match at the 120,000 snapshot; the objects
+  of the units that landed at 124,902 hold fields the game never sets, so what is
+  left in the memory they were allocated from decides. Being found with
+  `IG2REC_COPY_FROM`/`_TO` (object copies every tick in a range) and
+  `IG2REC_STACK_TICK`/`_CALLER` (the call stack of a draw).
+
+Tooling from it: `diff --start-b` and `--from-tick-a` align runs that start apart;
+saves are compared by their own bytes only (the game writes them over the old file
+without truncating it); crash notes walk the whole stack and list each return
+address once; `script --from-save TICK --slot N` starts a script at an autosave
+(abandoned for now: autosaves are written in the middle of a tick).
+
 ## Where things stand
 
 - A 32x replay of the 86-minute slot 2 session can match the original in all

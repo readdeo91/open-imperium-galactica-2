@@ -292,7 +292,8 @@ class RecordingTests(unittest.TestCase):
         # with: the step's state, or the state before the tick's own first draw;
         # scenery (stream 12) is left alone
         self.assertIn("rng3 302c rng4 0 rng12 0 |", ticks[3])  # 0x3000 + recorder tick 44
-        self.assertIn("rng3 302c rng4 abcd rng12 0 |", ticks[4])
+        # and keep getting it for STREAM_CARRY_TICKS after (recorder tick 45)
+        self.assertIn("rng3 302d rng4 abcd rng12 0 |", ticks[4])
         self.assertIn("note: replay: switching to screen 6", lines)
         self.assertIn("note: replay: opening the colony screen of planet 15", lines)
         # after the script the game runs by itself: nothing forced, screen commands kept

@@ -15,8 +15,10 @@ whose hashes differ (with the named globals that live in them).
 import argparse
 import bisect
 import csv
+import dataclasses
 import hashlib
 import os
+import re
 import struct
 import sys
 import zlib
@@ -72,10 +74,10 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 9
+RPL_VERSION = 10
 RPL_HEADER = struct.Struct("<8s8I")
-RPL_TICK = struct.Struct("<4BiiiHHBHHB")
-RPL_INPUT = struct.Struct("<HIIIBhhB")
+RPL_TICK = struct.Struct("<4BiiiHHBHHBB")
+RPL_INPUT = struct.Struct("<HIIIBhhBBIBii")
 RPL_NO_UI_FRAME = 0xffff
 RPL_STREAM = struct.Struct("<BI")
 RPL_WRITE = struct.Struct("<IH")
@@ -438,8 +440,9 @@ def load_for_script(path):
     the script carries (screen_stream_states), and page hashes and command origins are
     dropped. A three-hour recording (1.4 GB) needed more than 10 GB with load()."""
     rec = Recording(path)
+    recent = {}
     for t in iter_ticks(rec):
-        t.script_streams = screen_stream_states(t)
+        t.script_streams = screen_stream_states(t, recent)
         t.rng_calls, t.origins, t.changed = [], [], []
         rec.ticks.append(t)
     if rec.header is None:
@@ -891,6 +894,28 @@ VIEW_COLONY = 3
 COLONY_MOUSE_CELL = ((0x6aea98, "<i"), (0x6aea9c, "<i"))
 
 
+LANDING_NOTE = re.compile(r"colony (?:right-)?click lands (?:troops|a unit): planet \d+ cell (\d+),(\d+) .* in tick (\d+)(?:.* scene point (-?\d+),(-?\d+))?(?:.* rand ([0-9a-f]{8}))?")
+
+
+def landing_cells(rec):
+    """{tick record: (x, y, rand or None, (point x, y) or None)}: the cell, rand() state
+    and scene point each landing used
+    (rand from format 4 on), from the recorder's landing
+    notes. The landing in tick N follows the messages of record N + 1. The cell under
+    the mouse that screens keep (COLONY_MOUSE_CELL) is only updated by a drawn frame:
+    a click right after a screen switch lands where the game picks from the mouse,
+    not there (slot 1 f5 play, 2026-12-11: planet 92 at tick 124,950 landed on 111,101
+    with g_Colony_MouseCell still 109,96)."""
+    out = {}
+    for n in rec.notes:
+        m = LANDING_NOTE.search(n)
+        if m:
+            point = (int(m.group(4)) - 100000, int(m.group(5)) - 100000) if m.group(4) else None
+            out[int(m.group(3)) + 1] = (int(m.group(1)), int(m.group(2)),
+                                        int(m.group(6), 16) if m.group(6) else None, point)
+    return out
+
+
 class ScreenValues:
     """Values screen code keeps in .data, followed through the recording's screen writes:
     after update(t), what they were at tick t's start."""
@@ -918,6 +943,39 @@ def injected_inputs(t):
     if not t.start or t.start.get("view_mode") not in INJECT_MOUSE_VIEWS:
         return []
     return [i for i in t.inputs if WM_MOUSEFIRST <= i.message <= WM_MOUSELAST][:255]
+
+
+BUTTON_PRESS = {0x201: 0x202, 0x204: 0x205, 0x207: 0x208}  # down -> up
+BUTTON_RELEASE = {v: k for k, v in BUTTON_PRESS.items()}
+
+
+def carry_presses(pressed, t, inputs):
+    """A button pressed on a screen whose mouse the replay does not hand over and
+    released on one it does: the game takes the release as the end of a click only
+    after the press, so the press goes in just before the release. pressed holds the
+    presses not released yet, across ticks. (slot 1 f5 play, 2026-12-11: a right press
+    on planet 92 on the starmap opened its colony screen at tick 124,950, and the
+    release there landed the waiting troops; the replay handed over only the release,
+    landed nothing, and the next right-click 21 ticks later landed them elsewhere.)"""
+    if not inputs:
+        for i in t.inputs:
+            if i.message in BUTTON_PRESS:
+                pressed[i.message] = i
+            elif i.message in BUTTON_RELEASE:
+                pressed.pop(BUTTON_RELEASE[i.message], None)
+        return inputs
+    out = []
+    for i in inputs:
+        if i.message in BUTTON_PRESS:
+            pressed.pop(i.message, None)
+        elif i.message in BUTTON_RELEASE and BUTTON_RELEASE[i.message] in pressed:
+            down = pressed.pop(BUTTON_RELEASE[i.message])
+            # in a pass of its own before the release's (not same_pass): the game takes
+            # a press and release in one pass as no click edge, and handled the release
+            # a frame later than the original, whose press came passes before
+            out.append(dataclasses.replace(down, frames=i.frames, ms=i.ms - 10))
+        out.append(i)
+    return out[:255]
 
 
 # Option switches the player can set in the menus before loading a game: no tick runs
@@ -977,32 +1035,72 @@ def screen_sim_writes(rec, t, ranges=None):
     return out
 
 
-def screen_stream_states(t):
+# Ticks a stream's state stays carried after the original's screens last drew from it:
+# the replay's screens can draw from it a frame longer or shorter (slot 1 f5 play,
+# 2026-12-11: troop arrival animation, GrWar_UpdateGroupArrival, 7 draws on stream 0 a
+# frame; the original's ended a tick before the replay's, no state was carried for that
+# tick, and the simulation's next draws at tick 125,103 started 7 draws off).
+STREAM_CARRY_TICKS = 50
+
+
+def screen_stream_states(t, recent=None):
     """(stream, state) for each random stream that screen code (draws outside a tick
-    or step) drew from before tick t: the state the tick started with. A tick's
-    record holds the draws since the previous step began, so screen draws come
-    before this tick's own (phase TICK); the state at its start is the state before
-    its first own draw on the stream, or else the state recorded when its step began."""
-    screen = sorted({r.stream for r in t.rng_calls
-                     if r.phase in (PHASE_OTHER, PHASE_FRAME) and r.stream != VISUAL_STREAM})
+    or step) drew from before tick t, or in the STREAM_CARRY_TICKS before it (recent:
+    {stream: ticks left}, kept by the caller across ticks): the state the tick started
+    with. A tick's record holds the draws since the previous step began, so screen
+    draws come before this tick's own (phase TICK); the state at its start is the
+    state before its first own draw on the stream, or else the state recorded when
+    its step began."""
+    screen = {r.stream for r in t.rng_calls
+              if r.phase in (PHASE_OTHER, PHASE_FRAME) and r.stream != VISUAL_STREAM}
+    if recent is not None:
+        for s in list(recent):
+            recent[s] -= 1
+            if recent[s] <= 0:
+                del recent[s]
+        carried = screen | set(recent)
+        for s in screen:
+            recent[s] = STREAM_CARRY_TICKS
+    else:
+        carried = screen
     out = []
-    for s in screen:
+    for s in sorted(carried):
         first = next((r for r in t.rng_calls if r.stream == s and r.phase == PHASE_TICK), None)
         out.append((s, first.state_before if first else t.rng_streams[s]))
     return out
 
 
-def build_script(rec, start_index=0, ranges=None):
-    """Replay script bytes for the run of ticks from a game start (see recorder/replay.h)."""
+def fnv1a(data, h=2166136261):
+    """The recorder's byte hash (rec_hash_bytes)."""
+    for b in data:
+        h = ((h ^ b) * 16777619) & 0xffffffff
+    return h
+
+
+def build_script(rec, start_index=0, ranges=None, from_save=None):
+    """Replay script bytes for the run of ticks from a game start (see recorder/replay.h).
+    from_save = (tick, save file, slot): instead, from a save the recording wrote in
+    tick `tick` (an autosave copy), loaded from `slot`; the script begins with the
+    next tick, which also gets every random stream, rand() and the frame counter as
+    the recording had them (a save does not hold the last two)."""
     starts = start_points(rec)
     if not starts:
         raise FormatError("%s: no game start to replay from" % rec.path)
-    if start_index >= len(starts):
-        raise FormatError("%s has only %d game starts" % (rec.path, len(starts)))
-    g = starts[start_index]
+    if from_save is not None:
+        save_tick, save_path, slot = from_save
+        with open(save_path, "rb") as f:
+            data = f.read()
+        at = next(k for k, t in enumerate(rec.ticks) if t.tick == save_tick + 1)
+        g = GameStart(at, START_LOAD, 0, slot, len(data), fnv1a(data), 1 << 30)
+        later = [x for x in starts if x.at > at]
+        end = later[0].at if later else len(rec.ticks)
+    else:
+        if start_index >= len(starts):
+            raise FormatError("%s has only %d game starts" % (rec.path, len(starts)))
+        g = starts[start_index]
+        end = starts[start_index + 1].at if start_index + 1 < len(starts) else len(rec.ticks)
     if g.kind == START_MULTI:
         raise FormatError("network games cannot be replayed yet")
-    end = starts[start_index + 1].at if start_index + 1 < len(starts) else len(rec.ticks)
     window = rec.ticks[g.at:end]
     seed = [e for e in rec.seeds if e.seq < g.seq]
     has_seed = int(g.kind == START_SINGLE and bool(seed))
@@ -1010,6 +1108,7 @@ def build_script(rec, start_index=0, ranges=None):
                            has_seed, seed[-1].seed if has_seed else 0, len(window))]
     prev_start = rec.ticks[g.at - 1].start if g.at > 0 else None
     cell = ScreenValues(rec, COLONY_MOUSE_CELL)
+    landed = landing_cells(rec)
     held = ScreenValues(rec, [(addr, fmt) for addr, fmt, _, _ in HELD_SCREEN_STATE])
     first = next((t for t in window if t.snapshot), None)
     if first is not None:
@@ -1017,12 +1116,18 @@ def build_script(rec, start_index=0, ranges=None):
         held.values = [struct.unpack_from(fmt, snap, addr - start)[0]
                        if start <= addr and addr + struct.calcsize(fmt) <= start + len(snap) else -1
                        for addr, fmt, _, _ in HELD_SCREEN_STATE]
+    frame_counter = ScreenValues(rec, [(0x830440, "<I")])  # g_GameTime_Frames
     for t in rec.ticks[:g.at]:
         cell.update(t)
+        if from_save is not None:
+            frame_counter.update(t)
+    held_presses = {}
+    recent_streams = {}
     for t in window:
         cell.update(t)
         held.update(t)
         cx, cy = cell.get() if t.start and t.start["view_mode"] == VIEW_COLONY else (-1, -1)
+        cx, cy, land_rand, land_point = landed.get(t.tick, (cx, cy, None, None))
         senders = [c for c in t.commands if c.data]
         if len(senders) > 1:
             raise FormatError("tick %d has commands from %d machines" % (t.tick, len(senders)))
@@ -1030,19 +1135,32 @@ def build_script(rec, start_index=0, ranges=None):
         st = t.start
         streams = getattr(t, "script_streams", None)
         if streams is None:
-            streams = screen_stream_states(t)
+            streams = screen_stream_states(t, recent_streams)
         writes = screen_sim_writes(rec, t, ranges)
         writes = held_state_writes(held, t) + writes
         if t is window[0]:
             writes = start_option_writes(rec, window) + writes
+            if from_save is not None:
+                frame_counter.update(t)
+                have = dict(streams)
+                # rng_streams is the state at the step after a tick's draws: the
+                # tick before's is this tick's start, unless screens drew (have)
+                before = rec.ticks[g.at - 1].rng_streams
+                streams = [(k, have.get(k, before[k])) for k in range(len(before)) if k != VISUAL_STREAM]
+                if t.frame_rand:
+                    writes = [(0x71c160, struct.pack("<I", t.frame_rand[2]))] + writes
+                fc = frame_counter.get()[0]
+                if fc >= 0:
+                    writes = [(0x830440, struct.pack("<I", fc))] + writes
         ui_frame = ui_change_frame(prev_start, t)
-        inputs = injected_inputs(t)
+        inputs = carry_presses(held_presses, t, injected_inputs(t))
+        frame_rands = list(t.frame_rand[0][:255]) if t.frame_rand else []
         prev_start = t.start or prev_start
         out.append(RPL_TICK.pack(1 if st else 0, st["paused"] if st else 0, st["init_complete"] if st else 0,
                                  st["anim"] if st else 0, st["view_mode"] if st else 0,
                                  st["current_planet"] if st else 0, st["speed"] if st else 0, len(data),
                                  min(st["frames"], 0xffff) if st else 0, len(streams), len(writes), ui_frame,
-                                 len(inputs)))
+                                 len(inputs), len(frame_rands)))
         out.append(data)
         out.extend(RPL_STREAM.pack(s, v) for s, v in streams)
         for a, b in writes:
@@ -1050,8 +1168,14 @@ def build_script(rec, start_index=0, ranges=None):
         for k, i in enumerate(inputs):
             prev = inputs[k - 1] if k else None
             same_pass = int(prev is not None and prev.frames == i.frames and i.ms - prev.ms <= SAME_LOOP_MS)
+            # the rand() a landing used goes with the button messages of its record
+            button = i.message in (0x201, 0x202, 0x204, 0x205)
+            lands = land_rand is not None and button
+            pt = land_point if button and land_point else None
             out.append(RPL_INPUT.pack(min(i.frames, 0xffff), i.message, i.wparam, i.lparam, input_pass_frames(t, i),
-                                      cx, cy, same_pass))
+                                      cx, cy, same_pass, int(lands), land_rand if lands else 0,
+                                      int(pt is not None), pt[0] if pt else 0, pt[1] if pt else 0))
+        out.extend(struct.pack("<I", v) for v in frame_rands)
     return b"".join(out), g, window
 
 
@@ -1059,7 +1183,15 @@ def cmd_script(args):
     rec = load_for_script(args.rec)
     if rec.header.version < 2:
         print("note: a version 1 recording has no tick start values; only seed and commands are replayed")
-    data, g, window = build_script(rec, args.start)
+    from_save = None
+    if args.from_save is not None:
+        save = next((v for v in rec.saves if v.tick == args.from_save), None)
+        if save is None:
+            raise SystemExit("no save written in tick %d" % args.from_save)
+        path = os.path.join(os.path.splitext(rec.path)[0] + "-saves", "t%d-slot%d.sav" % (save.tick, save.slot))
+        from_save = (args.from_save, path, args.slot)
+        print("copy %s to the game's saves\\save%d.sav first" % (path, args.slot))
+    data, g, window = build_script(rec, args.start, from_save=from_save)
     with open(args.output, "wb") as f:
         f.write(data)
     n_cmd = sum(1 for t in window if any(c.data for c in t.commands))
@@ -1165,10 +1297,18 @@ def sim_draws(draws):
     return [r for r in draws if r.phase in (PHASE_TICK, PHASE_STEP) and r.stream != VISUAL_STREAM]
 
 
-def window_stream(rec, start_index, pages, counts):
-    """Streams rec's ticks from game start start_index on (see tick_window), keeping the
-    page hashes of the ticks before it in pages; counts[0] counts the ticks yielded."""
+def window_stream(rec, start_index, pages, counts, from_tick=None):
+    """Streams rec's ticks from game start start_index on (see tick_window), or from
+    tick record from_tick on, keeping the page hashes of the ticks before it in pages;
+    counts[0] counts the ticks yielded."""
     for i, t in enumerate(iter_ticks(rec)):
+        if from_tick is not None:
+            if t.tick < from_tick:
+                pages.update(t.changed)
+                continue
+            counts[0] += 1
+            yield t
+            continue
         starts = start_points(rec)
         if starts and (start_index >= len(starts) or i < starts[start_index].at):
             pages.update(t.changed)
@@ -1228,7 +1368,7 @@ def cmd_diff(args):
     names = Names(args.names) if args.names else None
     pages_a, pages_b = {}, {}
     na, nb = [0], [0]
-    sa, sb = window_stream(ra, args.start, pages_a, na), window_stream(rb, args.start if args.start_b is None else args.start_b, pages_b, nb)
+    sa, sb = window_stream(ra, args.start, pages_a, na, args.from_tick_a), window_stream(rb, args.start if args.start_b is None else args.start_b, pages_b, nb)
     pending_diff = None  # (index, pages) of a data difference waiting for a snapshot pair
     noted = False
     heap_noted = False  # heap hashes hold pointers and screen fields: reported, not failed
@@ -1278,7 +1418,10 @@ def cmd_diff(args):
             return 1
 
         da, db = ta.rng_calls, tb.rng_calls
-        if args.sim and i == 0:
+        if args.sim and i == 0 and args.from_tick_a is not None:
+            # B loaded a save A only wrote: B's load set-up has no counterpart in A
+            da, db = sim_draws(da), [r for r in db if r.phase == PHASE_TICK]
+        elif args.sim and i == 0:
             # the draws of the game start (a load's set-up) carry the phase of whatever
             # ran before it: all of them are the simulation's
             da = [r for r in da if r.stream != VISUAL_STREAM]
@@ -1341,7 +1484,8 @@ def cmd_diff(args):
         pass
     for _ in sb:
         pass
-    for k, (x, y) in enumerate(zip(ra.saves, rb.saves)):
+    saves_a = [v for v in ra.saves if args.from_tick_a is None or v.tick >= args.from_tick_a]
+    for k, (x, y) in enumerate(zip(saves_a, rb.saves)):
         # the copies beside the recordings, when both are there: their own bytes (older
         # recordings hashed the whole file, the stale tail of an earlier save included)
         ca, cb = save_copy(ra, x), save_copy(rb, y)
@@ -1367,8 +1511,8 @@ def cmd_diff(args):
             break
     else:
         if ra.saves or rb.saves:
-            print("saves: %d in A, %d in B, the first %d identical" % (len(ra.saves), len(rb.saves),
-                                                                        min(len(ra.saves), len(rb.saves))))
+            print("saves: %d in A, %d in B, the first %d identical" % (len(saves_a), len(rb.saves),
+                                                                        min(len(saves_a), len(rb.saves))))
     n = min(na[0], nb[0])
     if na[0] != nb[0]:
         print("no difference in the %d ticks both have (A has %d, B has %d)" % (n, na[0], nb[0]))
@@ -1396,6 +1540,9 @@ def main(argv=None):
     p.add_argument("rec")
     p.add_argument("-o", "--output", required=True)
     p.add_argument("--start", type=int, default=0, help="replay from this game start (0 = first)")
+    p.add_argument("--from-save", type=int, metavar="TICK",
+                   help="replay from the save the recording wrote in this tick (its copy in NAME-saves)")
+    p.add_argument("--slot", type=int, default=9, help="the slot that save is loaded from (default 9)")
     p.set_defaults(fn=cmd_script)
 
     p = sub.add_parser("dump", help="print ticks, and optionally draws and commands")
@@ -1415,6 +1562,8 @@ def main(argv=None):
     p.add_argument("a")
     p.add_argument("b")
     p.add_argument("--start", type=int, default=0, help="line up from this game start (0 = first)")
+    p.add_argument("--from-tick-a", type=int, metavar="TICK",
+                   help="line A up from this tick record (a replay from a save A wrote in the tick before)")
     p.add_argument("--start-b", type=int, help="game start of B to line up with, if not the same as --start "
                    "(a replay of a load starts at the load)")
     p.add_argument("--exe", help="ig2nt.exe, to show GetRandom's source file names")

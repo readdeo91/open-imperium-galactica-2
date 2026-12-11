@@ -62,6 +62,8 @@ Recorder settings (environment variables, passed through Wine):
 | `IG2REC_INPUT` | 1 | 0 = do not record the player's input messages |
 | `IG2REC_DISABLE` | 0 | 1 = only forward Bink calls |
 | `IG2REC_HEAP_EVERY` | 10 | ticks between heap object hashes (fleets, every planet's ground objects); 0 = off |
+| `IG2REC_COPY_FROM`, `IG2REC_COPY_TO` | off | raw heap object copies at every tick in this range (debugging) |
+| `IG2REC_STACK_TICK`, `IG2REC_STACK_CALLER` | off | a note with the call stack of every `GetRandom` from that caller (decimal address) in that tick |
 | `IG2REC_AUTOPLAY` | 0 | 1 with `ig2nt.exe demomode`: the computer plays all 8 empires of the quick start (mode 3, 80 planets) as an ordinary game, a recording of the simulation alone; window held active and input dropped |
 | `IG2REC_AUTOPLAY_INPUT` | 0 | 1 = keep input and normal focus in an autoplay game (to watch it) |
 | `IG2REC_SPEED` | 1 | game clock this many times faster (at most 64), for recordings nobody plays; not in replays, which set their own |
@@ -234,7 +236,13 @@ The replayer stops a pass's frames where a recorded message is due and runs noth
 until the message loop has taken it; the pass after that runs one frame at most, as
 the game running in real time did (screens handle a click after the pass's frames). The recorder notes every landing ("colony
 right-click lands troops: planet ... cell ... in tick ... after ... frames"), so
-replays can be checked against it.
+replays can be checked against it. The script gives the landing the `rand()` state and
+scene point from that note (version 10): the heights of the landing units come from
+`rand()`. The original's drawing also calls `rand()` between screen frames and a
+replay's does not, so every frame starts from the `rand()` state the recording had
+there (`n_frame_rands`, version 10). A stream state a screen set is carried for 50
+ticks after it last drew from it (`STREAM_CARRY_TICKS`), so a screen that runs a
+frame late still gets it.
 When the script ends, the game goes on by itself. The replay is recorded like any run,
 under the script's name. `diff --sim` compares it with the recording: commands, tick
 values, stream states and the simulation's own draws (in ticks and steps, scenery

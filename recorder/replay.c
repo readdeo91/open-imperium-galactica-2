@@ -132,6 +132,7 @@ int replay_load(const char *path, ReplayNoteFn note)
         for (uint32_t k = 0; k < t->n_writes && off + sizeof(RplWrite) <= size; k++)
             off += sizeof(RplWrite) + ((const RplWrite *)(g_script + off))->len;
         off += t->n_inputs * (uint32_t)sizeof(RplInput);
+        off += t->n_frame_rands * 4u;
         if (off > size)
             break;
         if (i + 1 == g_head->n_ticks && off == size) {
@@ -427,6 +428,8 @@ static uint32_t g_in_call, g_in_next;
 static int g_in_ready;
 static int32_t g_click_x = -1, g_click_y = -1; /* cell of the last recorded message taken */
 static uint32_t g_in_taken; /* pass_frames of a message just taken, 0 if none */
+static uint32_t g_click_rand, g_click_has_rand; /* rand() a taken message landed troops with */
+static int32_t g_click_px, g_click_py, g_click_has_point;
 
 static const RplInput *pending_input(uint32_t call)
 {
@@ -461,7 +464,41 @@ int replay_take_input(int remove, uint32_t *message, uint32_t *wparam, uint32_t 
         g_in_taken = in->pass_frames ? in->pass_frames : 1;
         g_click_x = in->cell_x;
         g_click_y = in->cell_y;
+        g_click_has_rand = in->has_rand;
+        g_click_rand = in->rand;
+        g_click_has_point = in->has_point;
+        g_click_px = in->point_x;
+        g_click_py = in->point_y;
     }
+    return 1;
+}
+
+int replay_frame_rand(uint32_t frame, uint32_t tick, uint32_t *state)
+{
+    const RplTick *e = current_entry(tick + 1 - g_start_tick);
+    if (!e || frame >= e->n_frame_rands)
+        return 0;
+    const uint8_t *p = (const uint8_t *)(entry_inputs(e) + e->n_inputs) + 4u * frame;
+    *state = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    return 1;
+}
+
+int replay_click_point(int32_t *x, int32_t *y)
+{
+    if (!replay_running() || !g_click_has_point)
+        return 0;
+    g_click_has_point = 0;
+    *x = g_click_px;
+    *y = g_click_py;
+    return 1;
+}
+
+int replay_click_rand(uint32_t *state)
+{
+    if (!replay_running() || !g_click_has_rand)
+        return 0;
+    g_click_has_rand = 0;
+    *state = g_click_rand;
     return 1;
 }
 

@@ -20,6 +20,9 @@
  *   IG2REC_SCREEN          0 = do not record what screens write between ticks
  *   IG2REC_INPUT           0 = do not record window messages (the player's input)
  *   IG2REC_HEAP_EVERY      ticks between heap object hashes (default 10; 0 = off)
+ *   IG2REC_COPY_FROM, _TO  raw heap object copies at every tick in this range (debugging)
+ *   IG2REC_STACK_TICK, IG2REC_STACK_CALLER  note the call stack of GetRandom calls from
+ *                          that caller (decimal address) in that tick (debugging)
  */
 #include "hook.h"
 #include "ig2.h"
@@ -41,6 +44,7 @@ static uint32_t g_page_hash[PAGE_COUNT];
 static RecPage g_changed[PAGE_COUNT];
 static uint32_t g_tick;
 static uint32_t g_snapshot_every = 6000;
+static uint32_t g_copy_from, g_copy_to; /* IG2REC_COPY_FROM, IG2REC_COPY_TO */
 static int g_snapshot_pending = 1;
 static int g_log_rng = 1;
 static int g_first_tick = 1;
@@ -596,9 +600,27 @@ static uint32_t rng_state(int32_t stream)
     return U32(addr);
 }
 
+/* IG2REC_STACK_TICK, IG2REC_STACK_CALLER (decimal): a note with the call stack of
+   every GetRandom made from that caller in that tick, to see which path made a draw. */
+static uint32_t g_stack_tick, g_stack_caller;
+static char *put_stack(char *p, uint32_t esp);
+
 static void __cdecl on_get_random(HookRegs *r)
 {
     uint32_t *s = hook_stack(r);
+    if (g_stack_tick && g_tick == g_stack_tick && s[0] == g_stack_caller) {
+        static char m[700];
+        char *p = put_str(m, "draw stack: caller ");
+        p = put_hex(p, s[0]);
+        p = put_str(p, " in tick ");
+        p = put_dec(p, g_tick, 1);
+        p = put_str(p, "; stack:");
+        p = put_stack(p, (uint32_t)(uintptr_t)(s + 1));
+        *p = 0;
+        EnterCriticalSection(&g_lock);
+        note(m);
+        LeaveCriticalSection(&g_lock);
+    }
     if (!g_log_rng)
         return;
     RecRng e = {RNG_GET_RANDOM, (uint8_t)s[1], g_phase, (int32_t)s[2], (int32_t)s[3],
@@ -786,6 +808,9 @@ static uint32_t g_frame_rand[REC_FRAME_RAND_MAX], g_frame_rand_n;
 static void __cdecl on_frame_start(HookRegs *r)
 {
     (void)r;
+    uint32_t fr;
+    if (replay_frame_rand(g_frame_rand_n, g_tick, &fr)) /* RplTick.n_frame_rands */
+        U32(G_CRT_Holdrand) = fr;
     if (g_frame_rand_n < REC_FRAME_RAND_MAX)
         g_frame_rand[g_frame_rand_n] = U32(G_CRT_Holdrand);
     if (g_frame_rand_n < 0xffff)
@@ -841,6 +866,14 @@ static void use_recorded_cell(HookRegs *r)
 {
     uint32_t *s = hook_stack(r);
     int32_t x, y;
+    uint32_t rs;
+    if (replay_click_rand(&rs)) /* the units' heights come from rand() (RplInput) */
+        U32(G_CRT_Holdrand) = rs;
+    int32_t px, py;
+    if (replay_click_point(&px, &py)) { /* g_Colony_MousePointX/Y */
+        U32(0x8304c4u) = (uint32_t)px;
+        U32(0x8304c8u) = (uint32_t)py;
+    }
     if (!replay_click_cell(&x, &y) || (s[1] == (uint32_t)x && s[2] == (uint32_t)y))
         return;
     char m[120], *p = put_str(m, "replay: the click's cell is ");
@@ -1199,6 +1232,8 @@ static void __cdecl on_net_advance_step(HookRegs *r)
     } else if (g_tick % FLUSH_EVERY_TICKS == 0) {
         flush_to_disk();
     }
+    if (g_copy_from && g_tick >= g_copy_from && g_tick <= g_copy_to)
+        write_heap_copies(); /* IG2REC_COPY_FROM..TO: every tick, to find a field */
     LeaveCriticalSection(&g_lock);
 }
 
@@ -1252,6 +1287,38 @@ static uint32_t exe_timestamp(void)
 
 /* ---- crashes ---- */
 
+/* The return addresses into ig2nt.exe's code found on the stack from esp up to the
+   thread's stack base, each once, at most 40 (crash notes, IG2REC_STACK_TICK). */
+static char *put_stack(char *p, uint32_t esp)
+{
+    const uint32_t *sp = (const uint32_t *)(uintptr_t)esp;
+    uint32_t top; /* the thread's stack base, from its TEB: functions with big local
+                     buffers (DrawText) put their return address far above esp */
+    __asm__ volatile("movl %%fs:4, %0" : "=r"(top));
+    int words = top > esp ? (int)((top - esp) / 4) : 96;
+    uint32_t found[40]; /* each address once: stale frames in big buffers repeat */
+    for (int i = 0, shown = 0; i < words && i < 16384 && shown < 40; i++) {
+        uint32_t v = sp[i];
+        const uint8_t *c = (const uint8_t *)(uintptr_t)v;
+        /* inside ig2nt.exe's code, just after a call (e8 rel32, or ff /2 of 2, 3, 6
+           or 7 bytes): the rest is data that only looks like an address */
+        if (v >= 0x401006u && v < 0x67e000u &&
+            (c[-5] == 0xe8 || (c[-2] == 0xff && (c[-1] & 0x38) == 0x10) ||
+             (c[-3] == 0xff && (c[-2] & 0x38) == 0x10) || (c[-6] == 0xff && (c[-5] & 0x38) == 0x10) ||
+             (c[-7] == 0xff && (c[-6] & 0x38) == 0x10))) {
+            int k = 0;
+            while (k < shown && found[k] != v)
+                k++;
+            if (k < shown)
+                continue;
+            found[shown++] = v;
+            *p++ = ' ';
+            p = put_hex(p, v);
+        }
+    }
+    return p;
+}
+
 /* Notes the first few access violations and breakpoints (the game's assertion
    "Generate exception?" ends in int3) with the faulting address and the return
    addresses found on the stack, so a crash can be traced to its callers. The
@@ -1279,31 +1346,7 @@ static long WINAPI on_exception(void *pointers)
     p = put_str(p, " in tick ");
     p = put_dec(p, g_tick, 1);
     p = put_str(p, "; stack:");
-    const uint32_t *sp = (const uint32_t *)(uintptr_t)esp;
-    uint32_t top; /* the thread's stack base, from its TEB: functions with big local
-                     buffers (DrawText) put their return address far above esp */
-    __asm__ volatile("movl %%fs:4, %0" : "=r"(top));
-    int words = top > esp ? (int)((top - esp) / 4) : 96;
-    uint32_t found[40]; /* each address once: stale frames in big buffers repeat */
-    for (int i = 0, shown = 0; i < words && i < 16384 && shown < 40; i++) {
-        uint32_t v = sp[i];
-        const uint8_t *c = (const uint8_t *)(uintptr_t)v;
-        /* inside ig2nt.exe's code, just after a call (e8 rel32, or ff /2 of 2, 3, 6
-           or 7 bytes): the rest is data that only looks like an address */
-        if (v >= 0x401006u && v < 0x67e000u &&
-            (c[-5] == 0xe8 || (c[-2] == 0xff && (c[-1] & 0x38) == 0x10) ||
-             (c[-3] == 0xff && (c[-2] & 0x38) == 0x10) || (c[-6] == 0xff && (c[-5] & 0x38) == 0x10) ||
-             (c[-7] == 0xff && (c[-6] & 0x38) == 0x10))) {
-            int k = 0;
-            while (k < shown && found[k] != v)
-                k++;
-            if (k < shown)
-                continue;
-            found[shown++] = v;
-            *p++ = ' ';
-            p = put_hex(p, v);
-        }
-    }
+    p = put_stack(p, esp);
     *p = 0;
     EnterCriticalSection(&g_lock);
     note(text);
@@ -1532,7 +1575,11 @@ static void start(void)
     uint32_t timestamp = exe_timestamp();
 
     g_snapshot_every = (uint32_t)env_int("IG2REC_SNAPSHOT_EVERY", (int)g_snapshot_every);
+    g_copy_from = (uint32_t)env_int("IG2REC_COPY_FROM", 0);
+    g_copy_to = (uint32_t)env_int("IG2REC_COPY_TO", 0);
     g_heap_every = (uint32_t)env_int("IG2REC_HEAP_EVERY", (int)g_heap_every);
+    g_stack_tick = (uint32_t)env_int("IG2REC_STACK_TICK", 0);
+    g_stack_caller = (uint32_t)env_int("IG2REC_STACK_CALLER", 0);
     g_max_bytes = (uint64_t)(uint32_t)env_int("IG2REC_MAX_MB", 8192) << 20;
     g_log_rng = env_int("IG2REC_RNG", 1) != 0;
     g_log_screen = env_int("IG2REC_SCREEN", 1) != 0;
