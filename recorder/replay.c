@@ -15,6 +15,8 @@ static const RplHeader *g_head;
 static uint32_t *g_offsets; /* offset of each RplTick in g_script */
 static int g_started;
 static int g_finished;
+static uint32_t g_rand_after_tick; /* rand() state at the end of the last tick */
+static int g_rand_saved;
 static uint32_t g_start_tick; /* recorder tick count at the game start */
 static uint32_t g_ticks_done;
 
@@ -323,6 +325,13 @@ void replay_on_tick_start(uint32_t tick)
     for (uint32_t i = 0; i < e->n_streams; i++)
         if (st[i].stream < 21)
             U32(G_RandomTable + 4u * st[i].stream) = st[i].state;
+    /* The C library's rand() state as the last tick left it: the replay's own screens
+       call rand() as they draw, a different number of times each run, and when the
+       recording's screens did not change it (no write below) the tick must start
+       where the last one ended. Slot 2's space battle at tick 67,322 ended two ticks
+       apart in two runs of the same script. */
+    if (g_rand_saved)
+        U32(G_CRT_Holdrand) = g_rand_after_tick;
     /* Simulation state the recording's screens wrote since the last tick. */
     const uint8_t *w = (const uint8_t *)(st + e->n_streams);
     for (uint32_t i = 0; i < e->n_writes; i++) {
@@ -470,10 +479,10 @@ int replay_click_cell(int32_t *x, int32_t *y)
 static uint32_t g_passes_without_tick, g_stall_tick;
 #define GIVE_UP_PASSES 200000u
 
-/* Passes after the script's last tick before the game is ended: a recording that
-   ends with the player quitting has no tick after its last, so the replay would
-   otherwise wait at the main menu until GIVE_UP_PASSES. */
-#define DONE_PASSES 2000u
+/* Passes after the script's last tick before the game is ended. Nothing after it is
+   compared, and a recording that ends with the player quitting has no later tick: the
+   game went on to the main menu and its intro video (2,000 passes took minutes there). */
+#define DONE_PASSES 2u
 
 int replay_gave_up(void)
 {
@@ -573,6 +582,8 @@ void replay_on_step_done(void)
     restore_gates(); /* nothing left to do unless Net_AdvanceStep was skipped */
     if (!replay_running())
         return;
+    g_rand_after_tick = U32(G_CRT_Holdrand);
+    g_rand_saved = 1;
     /* When the main loop is behind (fast replays) it runs several ticks in one
        pass, but screens switch only between passes. If a switch is waiting, end
        the pass after this tick (the loop runs ticks while the clock is more than

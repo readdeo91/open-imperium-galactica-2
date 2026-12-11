@@ -335,6 +335,21 @@ def load(path, keep=None):
     return rec
 
 
+def load_for_script(path):
+    """The recording with only what build_script uses: each tick keeps its commands,
+    start values, screen writes and inputs; its draws are reduced to the stream states
+    the script carries (screen_stream_states), and page hashes and command origins are
+    dropped. A three-hour recording (1.4 GB) needed more than 10 GB with load()."""
+    rec = Recording(path)
+    for t in iter_ticks(rec):
+        t.script_streams = screen_stream_states(t)
+        t.rng_calls, t.origins, t.changed = [], [], []
+        rec.ticks.append(t)
+    if rec.header is None:
+        raise FormatError("%s: no header record" % path)
+    return rec
+
+
 def read_snapshot(rec, tick):
     off, start, length = tick.snapshot
     with open(rec.path, "rb") as f:
@@ -674,6 +689,23 @@ SCREEN_SIM_RANGES = [
     (0x982d24, 0x982d28, "colony camera: pitch"),
     (0x98fd4c, 0x98fd50, "colony camera: centre x"),
     (0x9961ec, 0x9961f0, "colony camera: yaw"),
+    # The spy screen (g_SpyUI_*): the agent carousel turns while the mouse is near its
+    # left or right edge, and a click picks the spy in front. The turn is not a function
+    # of the mouse messages alone, so handing the replay the clicks picked other spies
+    # (slot 1 play, 2026-12-11: a release at tick 76,869 ran spy.cpp 3607's 2,000 draws
+    # the original never made); without them the screen drifted and crashed in DrawText
+    # at tick 101,419. So the replay keeps its state as the original had it. Object,
+    # light and texture handles are left out (each run has its own).
+    (0x99bf98, 0x99bf9c, "spy screen: selected spy"),
+    (0x70a304, 0x70a308, "spy screen: carousel's last spy"),
+    (0xad25a0, 0xad25a4, "spy screen: fire confirmation open"),
+    (0xad25cc, 0xad25d0, "spy screen: order changed"),
+    (0xad25e0, 0xad25e4, "spy screen: carousel centred"),
+    (0xad25f8, 0xad25fc, "spy screen: carousel speed"),
+    (0xad2620, 0xad2628, "spy screen: report shown, target list kind"),
+    (0xad2778, 0xad2784, "spy screen: carousel angle, order parameter"),
+    (0xad27c8, 0xad27cc, "spy screen: mission list open"),
+    (0xad2980, 0xad2984, "spy screen: empire list open"),
 ]
 
 
@@ -722,6 +754,12 @@ INJECT_MOUSE_VIEWS = {
 # gaps between a message and the next tick start cluster at 0-3, 16-20 and 32-36 ms).
 SAME_PASS_MS = 8
 RPL_PASS_WITH_TICK = 0xFF
+# Messages read at most this many ms apart, with no frame between them, came out of
+# one message loop (one pass): passes came every ~16.7 ms. Slot 1 play, tick 152,330: a
+# set-up click at 563 ms and a mouse move at 564 ms, both before the pass that also ran
+# the tick; the replay took them in two passes, and the screen acted on the click in
+# the first, before the tick instead of after it.
+SAME_LOOP_MS = 2
 
 
 def input_pass_frames(t, i):
@@ -766,6 +804,50 @@ def injected_inputs(t):
     if not t.start or t.start.get("view_mode") not in INJECT_MOUSE_VIEWS:
         return []
     return [i for i in t.inputs if WM_MOUSEFIRST <= i.message <= WM_MOUSELAST][:255]
+
+
+# Option switches the player can set in the menus before loading a game: no tick runs
+# there, so the recorder logs no screen write, and the save does not hold them. The
+# script sets them before its first tick to what the recording's first snapshot has.
+# (slot 1 play, 2026-12-11: auto ground battles off and no ground overrun on, set
+# before the load; the replay kept the defaults and auto-resolved a ground battle at
+# tick 122,132 that the original left to the player.)
+START_OPTION_RANGES = [
+    (0x9a3008, 0x9a3030, "battle options and console switches"),
+]
+
+
+# Screen state the script sets to its recorded value at every tick on its screen, not
+# only when the recording wrote it: a replay's screen can change it where the original
+# never did, and then there is no recorded write to carry. (addr, struct format, view,
+# why.)
+HELD_SCREEN_STATE = [
+    # g_ColonyUI_InfoPanelOpen: the colony screen's full-screen info panel. A left
+    # release over the info button opens it; while it is open the map takes no click.
+    # Slot 1 play, 2026-12-11: the player entered planet 29 with a click at tick 124,868
+    # that the original's colony screen never saw, as its screen switch was still going
+    # on; the replay's switch was done, so the release opened the panel, and the
+    # right-click at tick 125,010 that landed the waiting troops hit the panel instead.
+    (0x808ef2, "<B", 3, "colony screen: info panel open"),
+]
+
+
+def held_state_writes(held, t):
+    """(addr, bytes) setting HELD_SCREEN_STATE on tick t's screen to the recorded values
+    (held: a ScreenValues over those fields, updated to t)."""
+    view = t.start["view_mode"] if t.start else None
+    return [(addr, struct.pack(fmt, v)) for (addr, fmt, v_mode, _), v in zip(HELD_SCREEN_STATE, held.get())
+            if v_mode == view and v >= 0]
+
+
+def start_option_writes(rec, window):
+    """(addr, bytes) for START_OPTION_RANGES from the first snapshot in the window."""
+    first = next((t for t in window if t.snapshot), None)
+    if first is None:
+        return []
+    start, snap = read_snapshot(rec, first)
+    return [(lo, snap[lo - start:hi - start]) for lo, hi, _ in START_OPTION_RANGES
+            if start <= lo and hi <= start + len(snap)]
 
 
 def screen_sim_writes(rec, t, ranges=None):
@@ -814,18 +896,31 @@ def build_script(rec, start_index=0, ranges=None):
                            has_seed, seed[-1].seed if has_seed else 0, len(window))]
     prev_start = rec.ticks[g.at - 1].start if g.at > 0 else None
     cell = ScreenValues(rec, COLONY_MOUSE_CELL)
+    held = ScreenValues(rec, [(addr, fmt) for addr, fmt, _, _ in HELD_SCREEN_STATE])
+    first = next((t for t in window if t.snapshot), None)
+    if first is not None:
+        start, snap = read_snapshot(rec, first)
+        held.values = [struct.unpack_from(fmt, snap, addr - start)[0]
+                       if start <= addr and addr + struct.calcsize(fmt) <= start + len(snap) else -1
+                       for addr, fmt, _, _ in HELD_SCREEN_STATE]
     for t in rec.ticks[:g.at]:
         cell.update(t)
     for t in window:
         cell.update(t)
+        held.update(t)
         cx, cy = cell.get() if t.start and t.start["view_mode"] == VIEW_COLONY else (-1, -1)
         senders = [c for c in t.commands if c.data]
         if len(senders) > 1:
             raise FormatError("tick %d has commands from %d machines" % (t.tick, len(senders)))
         data = senders[0].data if senders else b""
         st = t.start
-        streams = screen_stream_states(t)
+        streams = getattr(t, "script_streams", None)
+        if streams is None:
+            streams = screen_stream_states(t)
         writes = screen_sim_writes(rec, t, ranges)
+        writes = held_state_writes(held, t) + writes
+        if t is window[0]:
+            writes = start_option_writes(rec, window) + writes
         ui_frame = ui_change_frame(prev_start, t)
         inputs = injected_inputs(t)
         prev_start = t.start or prev_start
@@ -840,14 +935,14 @@ def build_script(rec, start_index=0, ranges=None):
             out.append(RPL_WRITE.pack(a, len(b)) + b)
         for k, i in enumerate(inputs):
             prev = inputs[k - 1] if k else None
-            same_pass = int(prev is not None and prev.frames == i.frames and prev.ms == i.ms)
+            same_pass = int(prev is not None and prev.frames == i.frames and i.ms - prev.ms <= SAME_LOOP_MS)
             out.append(RPL_INPUT.pack(min(i.frames, 0xffff), i.message, i.wparam, i.lparam, input_pass_frames(t, i),
                                       cx, cy, same_pass))
     return b"".join(out), g, window
 
 
 def cmd_script(args):
-    rec = load(args.rec)
+    rec = load_for_script(args.rec)
     if rec.header.version < 2:
         print("note: a version 1 recording has no tick start values; only seed and commands are replayed")
     data, g, window = build_script(rec, args.start)

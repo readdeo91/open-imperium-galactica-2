@@ -61,6 +61,10 @@ Recorder settings (environment variables, passed through Wine):
 | `IG2REC_SCREEN` | 1 | 0 = do not record what screens write between ticks |
 | `IG2REC_INPUT` | 1 | 0 = do not record the player's input messages |
 | `IG2REC_DISABLE` | 0 | 1 = only forward Bink calls |
+| `IG2REC_AUTOPLAY` | 0 | 1 with `ig2nt.exe demomode`: the computer plays all 8 empires of the quick start (mode 3, 80 planets) as an ordinary game, a recording of the simulation alone; window held active and input dropped |
+| `IG2REC_AUTOPLAY_INPUT` | 0 | 1 = keep input and normal focus in an autoplay game (to watch it) |
+| `IG2REC_SPEED` | 1 | game clock this many times faster (at most 64), for recordings nobody plays; not in replays, which set their own |
+| `IG2REC_FLIP_MS` | 50 | with `IG2REC_SPEED`: let the page flip through only every this many ms of real time (1000 for unattended runs) |
 
 `tools/make_gamedir.sh ... --logs` also turns on the game's own log files
 (`init/config`: `nolog=0`, `singlelog=1`).
@@ -254,9 +258,16 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
   the slot 2 script still differ in the C library's `rand()` state during screen
   frames, and about every other run diverges at tick 93,974. See
   [docs/records-and-replays.md](docs/records-and-replays.md).
-- **End of the script:** 2,000 passes after the script's last tick the replayer
-  writes everything out and ends the game (a recording that ends with the player
-  quitting has no later tick to notice the end by).
+- **End of the script:** two passes after the script's last tick the replayer writes
+  everything out and ends the game (exit code 3), before the main menu's intro video
+  starts (a recording that ends with the player quitting has no later tick to notice
+  the end by).
+- **Crashes and hangs end the game:** in a replay (and an unattended autoplay
+  game) an access violation ends the game straight after the recorder's crash note
+  (exit code 5) instead of leaving Wine's "unhandled exception" dialog waiting for a
+  click, and a watchdog thread ends it when neither the tick nor the frame count has
+  moved for 180 s (exit code 6): a diverged replay looped inside one tick in
+  `SimulateGroundBattle`, where the pass-count stall check never runs.
 - **Output size:** the recorder stops writing at `IG2REC_MAX_MB` (default 8192) and
   ends a replay that gets there. A replay that diverged hung in a ground battle
   (`ApplyDamageToUnit` drawing for ever inside one tick) and wrote 60 GB before this.
@@ -285,6 +296,16 @@ simulation:
 | 93,987 (second run after the focus fix) | the colony screen timed button presses with the real clock, and took a press with the mouse move read in the same pass at a different spot | replays run on a game clock of 10 ms per screen frame; script v9 marks messages the recording read in one pass (`same_pass`) and hands them over together |
 | 67,036, 93,977 (varied by run) | the replay's window lost the focus: the game ran its screens' input and drawing (`Game_DrawFrame`) only while `0x9961f4` (window active) was 1 | the recorder holds it at 1 and hides `WM_ACTIVATE` from the window procedure |
 | 87,129 | troops landed one row off: the 3D pick under the same mouse position came out 3 units different, on a cell edge | the recording's mouse cell goes with each colony message, and landings use it (script v8) |
+
+The second session, from slot 1 (2026-12-11, 3 hours, 216,506 ticks), found these, and
+a 32x replay then matched it in all 216,506 ticks, in two runs in a row:
+
+| first difference at | cause | fix |
+|---|---|---|
+| 101,419 (crash in `DrawText`) | the spy screen drifted without its clicks; handing it the clicks picked other spies, as its agent carousel turns while the mouse is near its edges | the spy screen's own state (selected spy, carousel angle and speed, open lists) added to the ranges |
+| 122,132 | a ground battle auto-resolved that the original left to the player: auto ground battles off and no ground overrun had been set in the menus before the load, where no tick runs and nothing is recorded, and the save does not hold them | the script sets the battle options and console switches before its first tick, from the recording's first snapshot (`START_OPTION_RANGES`) |
+| 125,119 | troops waiting over planet 29 never landed: the click that entered the colony came while the original's screen switch was still going on, so its colony screen never saw the release; the replay's switch was done, and the release opened the full-screen info panel, which took the landing right-click | the script holds the colony's info panel flag at its recorded value every colony tick (`HELD_SCREEN_STATE`): the original never wrote it, so there was no write to carry |
+| 152,330 | a set-up click 1 ms before a tick acted before it: a mouse move 1 ms later came out of the same message loop, and the replay, which counted only messages with equal times as one pass, waited a pass for it | messages at most 2 ms apart with no frame between them count as one pass (`SAME_LOOP_MS`) |
 
 The original read the clock once a pass, and its passes came about every 16.7 ms: a
 message read at most 8 ms before the next tick's clock read was taken in the pass that

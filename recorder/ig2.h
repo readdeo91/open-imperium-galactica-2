@@ -52,6 +52,7 @@
 #define IAT_GetTickCount 0x67e19cu  /* the game's import slot for GetTickCount (all 48 uses go through it) */
 #define IAT_GetMessageA 0x67e1f8u
 #define IAT_PeekMessageA 0x67e1fcu
+#define IAT_FindWindowA 0x67e214u  /* used once: start-up quits if a game window already exists */
 #define FN_SyncMultiplayerState 0x4e5fd0u /* (short type, empire, size, data, ..., 0): queue a command */
 #define IG2_CODE_START 0x401000u
 #define IG2_CODE_END 0x67e000u
@@ -96,7 +97,10 @@
    buttons). The main loop calls Game_DrawFrame, where the screens handle input, only
    while it is 1. g_Window_IsActive in ig2source (was g_Network_IsEnabled). */
 #define G_Window_Active 0x9961f4u
+#define G_CRT_Holdrand 0x71c160u /* the C library's rand() state (srand(time(0)) at start-up) */
 #define FN_MainWndProc 0x4becf0u /* stdcall (hwnd, message, wparam, lparam) */
+#define FN_Game_DrawFrame 0x4b9f20u   /* draws the screen; the main loop calls it once a pass */
+#define SITE_DrawFrameExit 0x4ba680u  /* Game_DrawFrame's only way out (its early return jumps here) */
 #define G_UI_CurrentRenderTick 0x99c558u       /* int: clock time up to which screen frames have run (10 ms steps) */
 #define SITE_MainLoopClockRead 0x4c11aeu       /* MainGameLoop_Update: return address of its GetTickCount call */
 #define G_Multiplayer_DataRecord 0xa089d0u     /* outgoing commands {+0 step, +4 short len, +6 sender, +8 data, +0xc capacity} */

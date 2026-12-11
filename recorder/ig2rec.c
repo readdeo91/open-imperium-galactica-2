@@ -12,6 +12,11 @@
  *   IG2REC_DISABLE         1 = forward Bink only, record nothing
  *   IG2REPLAY              replay script to play back (tools/ig2rec.py script)
  *   IG2REPLAY_SPEED        with a replay: run the game's clock this many times faster (default 1)
+ *   IG2REC_AUTOPLAY_INPUT  1 = with autoplay: keep mouse and keyboard input (default: dropped)
+ *   IG2REC_FLIP_MS         with IG2REC_SPEED: real ms between screen updates (default 50)
+ *   IG2REC_AUTOPLAY        1 = with `demomode`: the computer plays all 18 empires, no demo script
+ *   IG2REC_SPEED           without a replay: run the clock this many times faster (games nobody
+ *                          plays, e.g. demomode); also lets several run at once
  *   IG2REC_SCREEN          0 = do not record what screens write between ticks
  *   IG2REC_INPUT           0 = do not record window messages (the player's input)
  */
@@ -83,15 +88,13 @@ static uint32_t real_elapsed_ms(void)
 static void flush_to_disk(void);
 
 /* While a replay runs, the game's clock does not follow real time: it is 10 ms a
-   screen frame the replay ran, and 1 ms more for each read on the game's thread
-   between frames (so a wait for time to pass still ends), except the main loop's
-   own read once a pass. The recorder's own records read it without moving it
+   screen frame the replay ran (see virtual_clock for reads between frames). The recorder's own records read it without moving it
    (game_ms). Screen code decides
    things from clock differences (the colony build button takes a press released
    within 301 ms as a click), and real time made two replays of the same script
    diverge at different ticks (93,977 and 93,987 of slot 2). The pacing in
    replay_on_main_loop_clock works with any clock value. */
-static uint32_t g_total_frames, g_main_thread, g_vclock_base;
+static uint32_t g_total_frames, g_main_thread, g_vclock_base, g_gap_reads;
 
 static uint32_t virtual_clock(uint32_t real, uint32_t caller)
 {
@@ -102,16 +105,27 @@ static uint32_t virtual_clock(uint32_t real, uint32_t caller)
     }
     if (g_main_thread && GetCurrentThreadId() == g_main_thread) {
         uint32_t f = g_vclock_base + 10 * g_total_frames;
-        /* The main loop's read, once a pass, does not move it: how many passes a
-           screen switch takes depends on when Wine's own messages arrive, so it
-           differed between runs (slot 2's ticks 78,995, 88,604 and 90,656). */
+        /* Reads move it only 1 ms per 1,000 in a row without a frame, which ends a
+           busy wait on the clock: any read that moved it changed what the screens
+           timed (the space battle's camera glide and exit), and how many reads ran
+           depended on when Wine's own messages and timers came (slot 2's battle
+           exits moved by up to two ticks between runs). The main loop's own read,
+           once a pass, does not count. */
         if ((int32_t)(f - g_vclock) > 0)
             g_vclock = f;
-        else if (caller != SITE_MainLoopClockRead)
+        else if (caller != SITE_MainLoopClockRead && ++g_gap_reads % 1000 == 0)
             g_vclock++;
     }
     return g_vclock;
 }
+
+/* Autoplay (IG2REC_AUTOPLAY, see autoplay_start): nobody plays, so like a replay the
+   window is held active (the game runs its screens and ticks at full pace only while
+   its window is active, and in a headless compositor nothing gives it the focus) and
+   input messages are dropped, unless IG2REC_AUTOPLAY_INPUT=1: then someone is watching,
+   and the window, focus and input behave as in a normal game (the recording holds the
+   input like any player's). */
+static int g_autoplay_drop_input;
 
 static uint32_t WINAPI fast_tick_count(void)
 {
@@ -126,9 +140,9 @@ static uint32_t WINAPI fast_tick_count(void)
     if (replay_running())
         last = virtual_clock(last, (uint32_t)(uintptr_t)__builtin_return_address(0));
     if ((uint32_t)(uintptr_t)__builtin_return_address(0) == SITE_MainLoopClockRead) {
-        if (replay_running())
-            U8(G_Window_Active) = 1; /* see on_main_wnd_proc */
         replay_on_main_loop_clock(last, g_frames, g_tick);
+        if (replay_running() || g_autoplay_drop_input)
+            U8(G_Window_Active) = 1; /* see on_main_wnd_proc */
         if (replay_gave_up()) {
             flush_to_disk(); /* the replayer's note says why */
             ExitProcess(3);
@@ -457,7 +471,7 @@ static void log_input(const uint32_t *m)
 static void drop_player_input(uint32_t *m)
 {
     uint32_t id = m[1];
-    if (replay_running() && ((id >= 0x100 && id <= 0x109) || (id >= 0x200 && id <= 0x20e)))
+    if ((replay_running() || g_autoplay_drop_input) && ((id >= 0x100 && id <= 0x109) || (id >= 0x200 && id <= 0x20e)))
         m[1] = 0; /* WM_KEYDOWN..WM_UNICHAR, WM_MOUSEMOVE..WM_MOUSEHWHEEL -> WM_NULL */
 }
 
@@ -524,6 +538,15 @@ static uint32_t patch_import(uint32_t slot_addr, const void *fn)
     *slot = (uint32_t)(uintptr_t)fn;
     VirtualProtect(slot, 4, old_prot, &old_prot);
     return target;
+}
+
+/* The game's start-up quits quietly when FindWindowA finds another game window. A
+   replay finds none, so several replays can run at once in one Wine prefix. */
+static HANDLE WINAPI my_find_window(const char *cls, const char *title)
+{
+    (void)cls;
+    (void)title;
+    return 0;
 }
 
 /* ---- hook callbacks (run on the game's thread, before the hooked function) ---- */
@@ -654,6 +677,7 @@ static void __cdecl on_frame_start(HookRegs *r)
     g_phase = PHASE_FRAME;
     g_frames++;
     g_total_frames++;
+    g_gap_reads = 0;
     if (!g_main_thread)
         g_main_thread = GetCurrentThreadId();
     replay_on_frame_start(g_frames, g_tick);
@@ -728,8 +752,31 @@ static void __cdecl on_set_camera_target(HookRegs *r)
 static void __cdecl on_main_wnd_proc(HookRegs *r)
 {
     uint32_t *s = hook_stack(r);
-    if (replay_running() && s[2] == 6 /* WM_ACTIVATE */)
+    if ((replay_running() || g_autoplay_drop_input) && s[2] == 6 /* WM_ACTIVATE */)
         s[2] = 0;
+}
+
+/* Drawing calls the C library's rand() (particles, twinkling stars), and a replay draws
+   once a pass, a different number of passes each run: the rand() state that screen
+   frames then used (a landing ground unit's height is rand() % 500 - 1650) differed
+   between runs, and slot 2's ground battle at tick 93,973 went two ways. During a
+   replay drawing leaves the rand() state as it found it. */
+static uint32_t g_draw_depth, g_draw_rand;
+
+static void __cdecl on_draw_frame(HookRegs *r)
+{
+    (void)r;
+    if (replay_running() && g_draw_depth++ == 0) {
+        g_draw_rand = U32(G_CRT_Holdrand);
+    }
+}
+
+static void __cdecl on_draw_frame_exit(HookRegs *r)
+{
+    (void)r;
+    if (g_draw_depth && --g_draw_depth == 0) {
+        U32(G_CRT_Holdrand) = g_draw_rand;
+    }
 }
 
 static void __cdecl on_update_planet_view(HookRegs *r)
@@ -832,9 +879,18 @@ static void __cdecl on_process_game_data(HookRegs *r)
     LeaveCriticalSection(&g_lock);
 }
 
+/* Autoplay (see autoplay_start): set when the demo game has started; g_DemoMode
+   (0x99c68e) is cleared at the end of the first tick the starmap is set up in. */
+static int g_autoplay_clear_demo;
+
 static void __cdecl on_net_advance_step(HookRegs *r)
 {
     (void)r;
+    if (g_autoplay_clear_demo && U32(G_SetUpViewMode) == 2) {
+        U8(0x99c68eu) = 0;
+        g_autoplay_clear_demo = 0;
+        note("autoplay: the starmap is set up; demo mode off, an ordinary game from here");
+    }
     EnterCriticalSection(&g_lock);
     g_tick++;
     g_phase = PHASE_STEP;
@@ -873,6 +929,8 @@ static const HookSpec g_hooks[] = {
     {"UpdatePlanetViewPosition", FN_UpdatePlanetViewPosition, 8, {0x83, 0xec, 0x08, 0xb8, 0x0b, 0x00, 0x00, 0x00},
      on_update_planet_view},
     {"MainWndProc", FN_MainWndProc, 5, {0x8b, 0x54, 0x24, 0x10, 0x53}, on_main_wnd_proc},
+    {"Game_DrawFrame", FN_Game_DrawFrame, 6, {0x64, 0xa1, 0x00, 0x00, 0x00, 0x00}, on_draw_frame},
+    {"Game_DrawFrame exit", SITE_DrawFrameExit, 5, {0x8b, 0x4c, 0x24, 0x48, 0x5d}, on_draw_frame_exit},
 #define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
     {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
     {"Planet_ResolveRevolt step 2", SITE_ResolveRevolt_S8a, 5, LCG_STEP, on_revolt_s8a},
@@ -900,7 +958,8 @@ static uint32_t exe_timestamp(void)
 /* Notes the first few access violations and breakpoints (the game's assertion
    "Generate exception?" ends in int3) with the faulting address and the return
    addresses found on the stack, so a crash can be traced to its callers. The
-   game's own handlers still run afterwards. */
+   game's own handlers still run afterwards, except in a replay or an unattended
+   autoplay game, which end on an access violation (see below). */
 static long WINAPI on_exception(void *pointers)
 {
     static uint32_t count;
@@ -937,6 +996,11 @@ static long WINAPI on_exception(void *pointers)
     note(text);
     flush_to_disk();
     LeaveCriticalSection(&g_lock);
+    /* Nobody is at the keyboard in a replay or an unattended autoplay game: an access
+       violation there ends in Wine's "unhandled exception" dialog, which waits for a
+       click. End the game here instead (exit code 5), the note already on disk. */
+    if (code == 0xc0000005u && (replay_running() || g_autoplay_drop_input))
+        ExitProcess(5);
     return 0;
 }
 
@@ -1016,6 +1080,135 @@ static int throttle_flips(uint32_t every_ms)
     VirtualProtect(site, 6, old, &old);
     FlushInstructionCache(GetCurrentProcess(), site, 6);
     return 1;
+}
+
+/* Demo mode with nobody playing (IG2REC_AUTOPLAY=1 with the `demomode` switch).
+   DemoMode_StartGame sets up 18 empires, the computer playing all but empire 1, starts
+   the session (as the quick start, see quick_start_mode), and ends by starting the tutorial script demo.tut, which the retail game does not ship
+   (the game stops on "File not found"). That last call is redirected to
+   autoplay_start: it hands empire 1 to the computer too (the AI runs every empire whose
+   controller is not 1, mi.c), starts no script, opens the starmap (the script would
+   have chosen the screens; without it the game stays on the main menu). Once the
+   starmap is set up, the tick hook clears g_DemoMode, with which screens load the
+   demo's own models (vector\demo\, also not shipped); the main menu's own set-up
+   and leave handlers still need it until then. From there it is an ordinary
+   single-player game the computer plays. One more original bug needs a nudge: the
+   18-empire start creates no fleets, and the starmap still reads fleet slot 1 (see
+   autoplay_start). It has to come after
+   InitializeGameSession, which asserts exactly one human player when it ends; empire 1
+   was therefore set up as the player's empire (start-up bonuses for the difficulty).
+   Nothing else changes. */
+#define SITE_DemoStartScript 0x4ca1a7u   /* call Tutorial_StartScript("demo", 0) */
+#define FN_Tutorial_StartScript 0x64f300u
+#define G_EmpireController_1 0x992d35u   /* g_EmpireControllerType_Array[1] */
+#define G_FleetCount_Autoplay 0x993a58u  /* g_FleetCount */
+#define G_Fleets_Autoplay 0x999b70u      /* g_Fleets: 0x80-byte records, slot 0 unused */
+
+static int __cdecl autoplay_start(uint32_t a, uint32_t b)
+{
+    (void)a; (void)b;
+    U8(G_EmpireController_1) = 2;
+    g_autoplay_clear_demo = 1;       /* g_DemoMode off once the starmap is set up */
+    if (U32(G_FleetCount_Autoplay) == 0) {
+        /* No empire has a fleet yet, but the starmap's flag model always looks at fleet 1
+           (Starmap_UpdateGlobeAndFlag), whose slot is uninitialised heap; its "owner" picks
+           a race, and race 0 asserts (star3d.cpp 628), which ends the game. Mark the slot
+           as a removed fleet would be; the first fleet built overwrites it. */
+        uint32_t f1 = U32(G_Fleets_Autoplay) + 0x80;
+        U8(f1 + 0x15) = 0xff;
+        U8(f1 + 0x53) = 0x44;
+    }
+    U32(G_RequestedViewMode) = 2;    /* the starmap, through the main loop's screen switch */
+    return 0;
+}
+
+/* DemoMode_ShowModel (0x64e280) shows a model from vector\demo\ when g_DemoMode is set;
+   Starmap_Enter calls it once on the way into the first starmap, before the flag can
+   be cleared. With autoplay its first byte becomes `ret` (it takes no arguments). */
+#define FN_DemoMode_ShowModel 0x64e280u
+static const uint8_t g_show_model_bytes[] = {0x81, 0xec, 0xd8, 0x00, 0x00, 0x00, 0xb0, 0xc8};
+
+static int make_ret(uint32_t fn, const uint8_t *expect, uint32_t n)
+{
+    uint8_t *p = (uint8_t *)(uintptr_t)fn;
+    uint32_t old;
+    for (uint32_t i = 0; i < n; i++)
+        if (p[i] != expect[i])
+            return 0;
+    if (!VirtualProtect(p, 1, PAGE_EXECUTE_READWRITE, &old))
+        return 0;
+    p[0] = 0xc3;
+    VirtualProtect(p, 1, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 1);
+    return 1;
+}
+
+/* DemoMode_StartGame calls InitializeGameSession(seed, 4, 0, 0). Mode 4 builds an empty
+   galaxy: no empire owns a planet or a fleet (the demo script, not shipped, set the
+   scene). Mode 0 with no race is the game's own quick start (main.c: it becomes mode 3,
+   7 computer players, 80 planets, 50,000 money each, as the debug start's
+   MainMenu_StartDebugGame does). The `push 4` becomes `push 0`. */
+#define SITE_DemoSessionMode 0x4ca156u   /* 6a 04: push 4 (gameMode) */
+
+static int quick_start_mode(void)
+{
+    uint8_t *p = (uint8_t *)(uintptr_t)SITE_DemoSessionMode;
+    uint32_t old;
+    if (p[0] != 0x6a || p[1] != 0x04 || !VirtualProtect(p, 2, PAGE_EXECUTE_READWRITE, &old))
+        return 0;
+    p[1] = 0x00;
+    VirtualProtect(p, 2, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 2);
+    return 1;
+}
+
+static int redirect_call(uint32_t site, uint32_t expected_target, const void *to)
+{
+    uint8_t *p = (uint8_t *)(uintptr_t)site;
+    uint32_t rel, old;
+    memcpy(&rel, p + 1, 4);
+    if (p[0] != 0xe8 || site + 5 + rel != expected_target)
+        return 0;
+    if (!VirtualProtect(p, 5, PAGE_EXECUTE_READWRITE, &old))
+        return 0;
+    rel = (uint32_t)(uintptr_t)to - (site + 5);
+    memcpy(p + 1, &rel, 4);
+    VirtualProtect(p, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 5);
+    return 1;
+}
+
+/* ---- watchdog ----
+   A diverged replay can loop for ever inside one tick (SimulateGroundBattle, slot 1
+   play, 2026-12-11), where the pass-count stall check in replay.c never runs. With
+   nobody at the keyboard (a replay, an unattended autoplay game), a thread ends the
+   game when neither the tick nor the frame count has moved for WATCHDOG_S seconds. */
+#define WATCHDOG_S 180u
+
+static uint32_t WINAPI watchdog(void *arg)
+{
+    (void)arg;
+    uint32_t last_tick = g_tick, last_frames = g_frames, still = 0;
+    for (;;) {
+        Sleep(5000);
+        if (g_tick != last_tick || g_frames != last_frames) {
+            last_tick = g_tick;
+            last_frames = g_frames;
+            still = 0;
+            continue;
+        }
+        if ((still += 5) < WATCHDOG_S)
+            continue;
+        char m[120], *p = put_str(m, "watchdog: no tick or frame for 180 s in tick ");
+        p = put_dec(p, g_tick, 1);
+        p = put_str(p, ": ending the game");
+        *p = 0;
+        EnterCriticalSection(&g_lock);
+        note(m);
+        flush_to_disk();
+        LeaveCriticalSection(&g_lock);
+        ExitProcess(6);
+    }
 }
 
 static void start(void)
@@ -1106,7 +1299,11 @@ static void start(void)
         char script[260];
         uint32_t n = GetEnvironmentVariableA("IG2REPLAY", script, sizeof script);
         if (n && n < sizeof script && replay_load(script, note_now)) {
+            CreateThread(0, 0, watchdog, 0, 0, 0);
             int speed = env_int("IG2REPLAY_SPEED", 1);
+            if (!patch_import(IAT_FindWindowA, (const void *)my_find_window))
+                note("replay: the FindWindowA import slot was not as expected; a second game "
+                     "running at the same time will make this one quit");
             /* The replay's clock is installed at any speed: it also paces screen
                frames and ticks as recorded (replay_on_main_loop_clock). */
             if (speed < 1 || speed > 64)
@@ -1139,6 +1336,37 @@ static void start(void)
                 g_peek_every_ms = (uint32_t)peek;
                 char *p = put_str(msg, "replay: window messages checked every ");
                 *put_str(put_dec(p, (uint32_t)peek, 1), " ms") = 0;
+                note(msg);
+            }
+        } else if (env_int("IG2REC_AUTOPLAY", 0) &&
+                   !(redirect_call(SITE_DemoStartScript, FN_Tutorial_StartScript, (const void *)autoplay_start) &&
+                     make_ret(FN_DemoMode_ShowModel, g_show_model_bytes, sizeof g_show_model_bytes) &&
+                     quick_start_mode())) {
+            note("autoplay: DemoMode_StartGame's bytes are not as expected; not changed");
+        } else if (env_int("IG2REC_AUTOPLAY", 0)) {
+            g_autoplay_drop_input = !env_int("IG2REC_AUTOPLAY_INPUT", 0);
+            if (g_autoplay_drop_input)
+                CreateThread(0, 0, watchdog, 0, 0, 0);
+        }
+        if (!replay_loaded() && env_int("IG2REC_SPEED", 1) > 1) {
+            /* A recording nobody plays (demo mode: every empire is the computer's) can run
+               its clock faster too; with a player at the keyboard this would make the game
+               unplayable. Several such games may run at once. */
+            int speed = env_int("IG2REC_SPEED", 1);
+            char *p;
+            if (speed > 64)
+                speed = 64;
+            patch_import(IAT_FindWindowA, (const void *)my_find_window);
+            p = put_str(msg, "recording: the game's clock runs ");
+            if (speed_up_clock((uint32_t)speed))
+                *put_str(put_str(put_dec(p, (uint32_t)speed, 1), " times as fast as real time"), "") = 0;
+            else
+                *put_str(msg, "recording: cannot take over the clock (GetTickCount import slot not as expected)") = 0;
+            note(msg);
+            int flip = env_int("IG2REC_FLIP_MS", 50);
+            if (flip > 0 && throttle_flips((uint32_t)flip)) {
+                p = put_str(msg, "recording: the screen is updated every ");
+                *put_str(put_dec(p, (uint32_t)flip, 1), " ms") = 0;
                 note(msg);
             }
         }

@@ -112,6 +112,13 @@ int main(int argc, char **argv)
         printf("cannot map the game's globals\n");
         return 1;
     }
+    /* and the C library's rand() state (G_CRT_Holdrand) */
+    void *crt = mmap((void *)0x71c000, 0x1000, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (crt != (void *)0x71c000) {
+        printf("cannot map the C library's globals\n");
+        return 1;
+    }
     if (!replay_load(argv[1], note))
         return 1;
 

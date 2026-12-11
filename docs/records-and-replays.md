@@ -129,7 +129,7 @@ runs repeatable. Everything found so far was a way real time reached the game:
 | `rand()` in drawing | The game draws once a pass and drawing calls `rand()`; a different number of passes per run left frame code (landing troops) with different numbers. | Drawing leaves the `rand()` state as it found it. |
 | drawing in empty passes | Passes that only wait for a message still drew, moving the colony camera's per-draw glides. | Being tested: no drawing in passes that run neither a frame nor a tick. |
 
-The last four rows are not committed yet. With them, two runs have identical clocks,
+With the last four rows, two runs have identical clocks,
 screen switches and simulation draws up to the planet 87 ground battle at tick 93,973,
 but the `rand()` state still parts at tick 45,260 on the colony screen, and about every
 other run still diverges at 93,974.
@@ -150,13 +150,45 @@ state at every tick (`compare_runs.py` in the session scratchpad; it should move
 - **Stalls.** A replay whose ticks stop notes the screen state after 20,000 passes and
   ends the game after 200,000.
 - **The end.** The slot 2 session ends with the player quitting, so no tick ever
-  follows the last one. The replayer now ends the game 2,000 passes after the script's
-  last tick, after writing everything to disk.
+  follows the last one. The replayer now ends the game two passes after the script's
+  last tick, after writing everything to disk, before the menu's intro video starts.
 - **Loads.** The draws made while loading a save carried the phase of whatever ran
   last, so one diff missed them; the recorder now marks them, and the diff counts all
   of a load's draws.
 - **The game install** on the Windows partition is never written; everything runs
   from the copy in `run/game`.
+
+## Stage 5: a second session (slot 1, 2026-12-11)
+
+A 3-hour session from save slot 1 (216,506 ticks, kept in
+`~/ig2-recordings/2026-12-11-slot1-play/`) used screens slot 2 hardly touched: the spy
+screen, many space battle set-ups, and ground battles on enemy planets. The script
+builder had to stop holding every tick's draws in memory first (`load_for_script`:
+per tick it keeps only what the script needs). Then four replays each found one thing:
+
+- **The spy screen.** Its agent carousel turns while the mouse is near the screen's
+  edges, and a click picks the spy in front. Handing the replay the clicks picked
+  other spies; without them it drifted and crashed. The spy screen's own state is
+  now in the ranges like the colony camera's.
+- **Menu options set before the load.** The player had switched auto ground battles
+  off in the menus. No tick runs there, so nothing was recorded, and the save does
+  not hold it: the replay auto-resolved a ground battle the original left to the
+  player. The script now sets those switches before its first tick, from the
+  recording's first snapshot.
+- **State the original never wrote.** A click that entered a colony arrived while
+  the original's screen switch was still going on, so its colony screen never saw
+  it; the replay's switch was done, and the click opened a full-screen info panel
+  that then swallowed the right-click that lands troops. A recorded write cannot
+  undo that, as there is none. The script now holds such state at its recorded value
+  every tick on its screen (`HELD_SCREEN_STATE`).
+- **One message loop, two time stamps.** A click and a mouse move read 1 ms apart came
+  out of one message loop; the replay took them in two passes, and the space battle's
+  set-up acted on the click a tick early. Messages up to 2 ms apart with no frame
+  between them now count as one pass.
+
+Crashes and hangs no longer wait for someone: a replay ends on an access violation
+(exit code 5) after the crash note, and a watchdog ends it when nothing moved for
+three minutes (exit code 6).
 
 ## Where things stand
 
@@ -164,6 +196,10 @@ state at every tick (`compare_runs.py` in the session scratchpad; it should move
   103,513 ticks: commands, every simulation draw, tick values and random streams.
 - It does not yet do so in every run. The remaining variation is in the C library's
   `rand()` state during screen frames.
+- A 32x replay of the 3-hour slot 1 session matched the original in all 216,506
+  ticks in two runs in a row (2026-12-11). With the same changes, the next slot 2 run
+  diverged again at the planet 87 ground battle (tick 93,974), as about every other
+  run has.
 - Not covered yet: heap objects (only `.data` is hashed), mouse input on screens
   other than the colony and space-battle set-up, network games, and new games
   (replays start from a save).
