@@ -43,7 +43,8 @@ replays follow the recorded main-loop passes, which removed them (slot 6: 8 tick
 
 ### 2. Every run ends in a crash at its last tick
 
-- **Seen:** `n7ref`, `n7a`, `n7b` all crash at 0x463259 reading 0x188 (a null
+- **Seen:** the slot 6 runs `n7ref`, `n7a`, `n7b` (deleted 2026-12-12; any new
+  slot 6 run shows it) all crash at 0x463259 reading 0x188 (a null
   pointer + 0x188) in their last tick. Before fresh heap blocks were zeroed, the same
   runs crashed at 0x463482 reading a different leftover address each time.
 - **Unknown:** whether it is the game's own bug or how the scripts end the game. The
