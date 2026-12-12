@@ -860,8 +860,84 @@ static void note_dropped_orders(void);
 static uint32_t g_trace_from, g_trace_to;
 /* Debugging, with IG2REC_TRACE_FROM/TO: a note naming the place (frame start, drawing,
    tick start, step) where any planet 92 unit's matrix +0x40..+0x60 changed. */
+/* Debugging, with IG2REC_TRACE_TICKS (up to 16 ticks, comma separated): during each
+   listed tick and the one before it, a "field:" note for every change to a ground
+   object's +0x150, +0x188, +0x264, +0x268, +0x26c, +0x284 (planets 80..95) or a ground
+   record's +0x8d4, naming the place it was seen (frame start, drawing, tick start,
+   step) with the old and new value. */
+static int plausible_ptr(uint32_t p);
+static uint32_t g_trace_ticks[16], g_n_trace_ticks;
+#define FW_FIRST 80u
+#define FW_PLANETS 16u
+#define FW_OBJECTS 128u
+static const uint16_t g_fw_offs[] = {0x150, 0x188, 0x264, 0x268, 0x26c, 0x284};
+#define FW_N (sizeof g_fw_offs / sizeof g_fw_offs[0])
+static uint32_t g_fw_last[FW_PLANETS][FW_OBJECTS][FW_N + 1], g_fw_rec[FW_PLANETS];
+static uint8_t g_fw_have[FW_PLANETS][FW_OBJECTS], g_fw_rec_have[FW_PLANETS];
+
+static void field_note(const char *where, uint32_t pl, int32_t idx, uint32_t off, uint32_t was, uint32_t now)
+{
+    static char m[160];
+    char *p = put_str(m, "field: ");
+    p = put_str(p, where);
+    p = put_str(p, " tick ");
+    p = put_dec(p, g_tick, 1);
+    p = put_str(p, " planet ");
+    p = put_dec(p, pl, 1);
+    if (idx >= 0) {
+        p = put_str(p, " unit ");
+        p = put_dec(p, (uint32_t)idx, 1);
+    } else {
+        p = put_str(p, " record");
+    }
+    p = put_str(p, " +");
+    p = put_hex(p, off);
+    p = put_str(p, " ");
+    p = put_hex(p, was);
+    p = put_str(p, " -> ");
+    p = put_hex(p, now);
+    *p = 0;
+    note(m);
+}
+
+static void watch_fields(const char *where)
+{
+    int on = 0;
+    for (uint32_t k = 0; k < g_n_trace_ticks; k++)
+        on |= g_tick + 1 >= g_trace_ticks[k] && g_tick <= g_trace_ticks[k];
+    if (!on)
+        return;
+    for (uint32_t q = 0; q < FW_PLANETS; q++) {
+        uint32_t pl = FW_FIRST + q, rec = G_PlanetGround + pl * PLANET_GROUND_STRIDE_BYTES;
+        uint32_t v = U32(rec + 0x8d4);
+        if (g_fw_rec_have[q] && v != g_fw_rec[q])
+            field_note(where, pl, -1, 0x8d4, g_fw_rec[q], v);
+        g_fw_rec[q] = v;
+        g_fw_rec_have[q] = 1;
+        int32_t n = I32(rec + 0x180);
+        uint32_t arr = U32(rec + 0x330), flags = U32(rec + 0x188);
+        for (uint32_t i = 0; i < FW_OBJECTS; i++) {
+            uint32_t obj = (plausible_ptr(arr) && plausible_ptr(flags) && (int32_t)i < n && U8(flags + i)) ? U32(arr + 4 * i) : 0;
+            if (!plausible_ptr(obj)) {
+                g_fw_have[q][i] = 0;
+                continue;
+            }
+            uint32_t *last = g_fw_last[q][i];
+            if (g_fw_have[q][i] && last[FW_N] == obj)
+                for (uint32_t f = 0; f < FW_N; f++)
+                    if (U32(obj + g_fw_offs[f]) != last[f])
+                        field_note(where, pl, (int32_t)i, g_fw_offs[f], last[f], U32(obj + g_fw_offs[f]));
+            for (uint32_t f = 0; f < FW_N; f++)
+                last[f] = U32(obj + g_fw_offs[f]);
+            last[FW_N] = obj;
+            g_fw_have[q][i] = 1;
+        }
+    }
+}
+
 static void watch_mats(const char *where)
 {
+    watch_fields(where);
     static uint32_t last;
     if (!g_trace_to || g_tick < g_trace_from || g_tick > g_trace_to)
         return;
@@ -2120,6 +2196,20 @@ static void start(void)
     g_stack_tick = (uint32_t)env_int("IG2REC_STACK_TICK", 0);
     g_trace_from = (uint32_t)env_int("IG2REC_TRACE_FROM", 0);
     g_trace_to = (uint32_t)env_int("IG2REC_TRACE_TO", 0);
+    {
+        char buf[200];
+        uint32_t n = GetEnvironmentVariableA("IG2REC_TRACE_TICKS", buf, sizeof buf), v = 0, any = 0;
+        for (uint32_t i = 0; n && n < sizeof buf && i <= n; i++) {
+            if (i < n && buf[i] >= '0' && buf[i] <= '9') {
+                v = v * 10 + (uint32_t)(buf[i] - '0');
+                any = 1;
+            } else {
+                if (any && g_n_trace_ticks < 16)
+                    g_trace_ticks[g_n_trace_ticks++] = v;
+                v = any = 0;
+            }
+        }
+    }
     g_stack_caller = (uint32_t)env_int("IG2REC_STACK_CALLER", 0);
     g_max_bytes = (uint64_t)(uint32_t)env_int("IG2REC_MAX_MB", 8192) << 20;
     g_log_rng = env_int("IG2REC_RNG", 1) != 0;
