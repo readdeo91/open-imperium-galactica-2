@@ -27,6 +27,7 @@ struct Game {
     WeightedPick pick{&g::WeightedPick_Count(mem), &g::WeightedPick_TotalWeight(mem)};
     DataFiles data;
     StringTable text;
+    bool text_loaded = false; // LoadGameTextFiles has run (Game::load_game_dir)
     KeyedStrings keyed;
     std::vector<ColonySurface> colony_surfaces;      // g_ColonySurfaces (heap)
     std::vector<ColonyBackground> colony_backgrounds; // g_ColonyBackgrounds (heap)

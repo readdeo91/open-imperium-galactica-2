@@ -137,6 +137,13 @@ void tanks_add(Game& game, int owner, int design, int n)
 
 } // namespace
 
+const std::string& default_fleet_name(const Game& game)
+{
+    static const std::string before_texts = "-Fleet";
+    const std::string& t = game.text.get(0x11, 5, 0x2e);
+    return game.text_loaded ? t : before_texts;
+}
+
 int create_new_fleet(Game& game, const std::string& name, int owner, int story_id, float x, float y, float speed)
 {
     auto& m = game.mem;
@@ -171,7 +178,7 @@ int create_new_fleet(Game& game, const std::string& name, int owner, int story_i
     field<float>(f, 0x30) = x;
     field<float>(f, 0x34) = y;
     std::memset(f + 0x40, 0, 0x13); // +0x40..+0x52
-    const bool other_name = std::strcmp(reinterpret_cast<const char*>(f), mem_cstr(m, 0x6db988, 64).c_str()) != 0;
+    const bool other_name = std::strcmp(reinterpret_cast<const char*>(f), default_fleet_name(game).c_str()) != 0;
     f[0x53] = static_cast<uint8_t>((f[0x53] & 0x80) | (other_name ? 8 : 0));
     std::memset(f + 0x54, 0, 0x2c);
     return slot;
@@ -228,7 +235,7 @@ void create_quick_start_fleets(Game& game)
             continue;
         const int planet = story_resolve_planet(game, -e, 2);
         const bool human = m.at<uint8_t>(0x992d35 + static_cast<uint32_t>(k)) == 1;
-        const std::string name = mem_cstr(m, human ? 0x6dd78c : 0x6db988, 64);
+        const std::string name = human ? mem_cstr(m, 0x6dd78c, 64) : default_fleet_name(game);
         const uint32_t prec = g::kPlanetRecords + static_cast<uint32_t>(planet) * g::kPlanetRecordSize;
         const float y = static_cast<float>(static_cast<double>(m.at<float>(prec + 0x1c)) - m.at<float>(0x67e4b8));
         const int f = create_new_fleet(game, name, e, 0, m.at<float>(prec + 0x18), y, 0.0f);
@@ -456,7 +463,7 @@ void fleet_merge(Game& game, int a, int b)
     uint8_t* B = game.fleet(b);
     if (field<float>(A, 0x7c) < field<float>(B, 0x7c))
         field<float>(A, 0x7c) = field<float>(B, 0x7c);
-    const std::string unnamed = mem_cstr(m, 0x6db988, 64); // g_DefaultFleetName
+    const std::string& unnamed = default_fleet_name(game);
     if (std::strcmp(reinterpret_cast<const char*>(A), unnamed.c_str()) == 0)
         std::strcpy(reinterpret_cast<char*>(A), reinterpret_cast<const char*>(B));
     if (field<int16_t>(A, 0x16) == 0)

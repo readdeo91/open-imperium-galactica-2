@@ -1580,9 +1580,11 @@ def cmd_tick_vectors(args):
     the simulation step). `C state`: the C runtime's rand() state at the tick's
     start (the screen frames call rand()). Snapshots after the first tick go to OUTPUT.snap<tick>
     (`N tick` lines name them), up to --snapshots, from tick --snapshots-from on, at
-    ticks that are multiples of --snapshots-every.
+    ticks that are multiples of --snapshots-every; their fleet records (the heap
+    copies, recorder format 5+) to OUTPUT.fleets<tick> as slot (uint32) + 0x80 bytes.
     Streamed: any recording length."""
     ticks = draws = snaps = pre_snaps = 0
+    fleet_file = None  # the snapshot's fleet records (REC_HEAP_COPY): OUTPUT.fleets<tick>
     with open(args.output, "w") as out:
         for rtype, offset, p in iter_records(args.rec):
             if rtype == REC_RNG:
@@ -1605,10 +1607,18 @@ def cmd_tick_vectors(args):
                     break
             elif rtype == REC_SNAPSHOT and not ticks:
                 pre_snaps += 1
+            elif rtype == REC_HEAP_COPY and fleet_file:
+                kind, owner, index, _ = HEAP_ITEM.unpack_from(p)
+                if kind == 1:  # HEAP_FLEET: the fleet record of slot `index`
+                    fleet_file.write(struct.pack("<I", index) + p[HEAP_ITEM.size:])
             elif rtype == REC_SNAPSHOT and snaps < args.snapshots:
                 tick, start, length = SNAPSHOT.unpack(p[:SNAPSHOT.size])
+                if fleet_file:
+                    fleet_file.close()
+                    fleet_file = None
                 if tick < args.snapshots_from or tick % args.snapshots_every:
                     continue
+                fleet_file = open("%s.fleets%d" % (args.output, tick), "wb")
                 with open(args.rec, "rb") as rf, open("%s.snap%d" % (args.output, tick), "wb") as sf:
                     rf.seek(offset + SNAPSHOT.size)  # the records' iterator leaves snapshot bytes in the file
                     sf.write(rf.read(length))

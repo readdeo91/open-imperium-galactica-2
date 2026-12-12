@@ -129,3 +129,24 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 - `g_EmpireUnitDesigns[empire]` points to heap arrays the snapshots do not hold;
   the port's designs are unchecked until something that uses them (fleets, saves)
   is compared.
+
+## The port's simulation tick
+
+### 13. Single-player games queue network messages
+
+- `g_Multiplayer_GameActiveFlag` (0x99c581) is 1 in the s50 single-player recording,
+  so `SyncMultiplayerState` (misc.c 88440) appends its messages to the network
+  buffer there too (`Multiplayer_AddDataToBuffer`). Who reads that buffer in a
+  single-player game, and whether a queued 0x1b (empty fleet: `UpdateStarmapVisuals`
+  deletes it) or 0x41 (a cancelled diplomatic offer) ever acts, is not traced. The
+  port logs these sends as not ported (first at tick 8,534: an AI fleet emptied by
+  `Fleet_RemoveUnit` that belongs to the player's empire).
+
+### 14. The half-year autosave's other side effects
+
+- `ProcessSaveData` (save.c 82) in write mode resizes `g_Fleets` and `g_FleetUnits`
+  to count + 100 (ported). It also rebuilds the mission, story history, pending-story
+  and viewed-message arrays and the wormhole emitters; whether writing leaves any of
+  that changed is not checked yet (`.data` matches after ticks 6,242, 15,242, but
+  the heap lists are not compared).
+

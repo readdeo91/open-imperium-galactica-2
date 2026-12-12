@@ -57,6 +57,7 @@ void Game::open_game_dir(const std::filesystem::path& dir)
     mem.load_exe(find_nocase(dir, "ig2nt.exe"));
     data.mount_game(dir);
     text.load_game_text(data);
+    text_loaded = true;
     keyed.load_game_text(data);
     load_colony_terrain(*this);
 }

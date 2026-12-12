@@ -195,7 +195,13 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
             bool ok = true;
             for (std::size_t i = 0; i < std::max(log.size(), pending.size()); i++) {
                 const bool have_p = i < log.size(), have_r = i < pending.size();
-                if (have_p && have_r && log[i].stream == pending[i].stream && log[i].state_before == pending[i].state)
+                // GetRandom (kind 1) and Random_WeightedPick (4) also carry the range or the
+                // weight and total: a pick with another weight draws the same and parts later
+                const bool same_args = !have_p || !have_r || !log[i].ranged ||
+                                       (pending[i].kind != 1 && pending[i].kind != 4) ||
+                                       (log[i].lo == pending[i].lo && log[i].hi == pending[i].hi);
+                if (have_p && have_r && log[i].stream == pending[i].stream && log[i].state_before == pending[i].state &&
+                    same_args)
                     continue;
                 ok = false;
                 std::printf("tick %d (clock %d, day %d), draw %zu of the step:", tick, clock, day, i);
@@ -205,7 +211,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
                 else
                     std::printf(" original: no more draws;");
                 if (have_p)
-                    std::printf(" port: stream %d state %08x\n", log[i].stream, log[i].state_before);
+                    std::printf(" port: stream %d state %08x range %d..%d\n", log[i].stream, log[i].state_before,
+                                log[i].lo, log[i].hi);
                 else
                     std::printf(" port: no more draws\n");
                 break;
@@ -243,6 +250,13 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
                 std::ofstream out(std::string(dump_dir) + "/port.snap" + std::to_string(tick), std::ios::binary);
                 out.write(reinterpret_cast<const char*>(m.ptr(base, static_cast<uint32_t>(want.size()))),
                           static_cast<std::streamsize>(want.size()));
+                // the fleet records (heap): slot (uint32) + 0x80 bytes, as tick-vectors writes them
+                std::ofstream fl(std::string(dump_dir) + "/port.fleets" + std::to_string(tick), std::ios::binary);
+                for (int i = 0; i <= m.at<int32_t>(0x993a58) && i < static_cast<int>(game.fleets.size()); i++) { // g_FleetCount
+                    const uint32_t slot = static_cast<uint32_t>(i);
+                    fl.write(reinterpret_cast<const char*>(&slot), 4);
+                    fl.write(reinterpret_cast<const char*>(game.fleet(i)), 0x80);
+                }
             }
         }
     }

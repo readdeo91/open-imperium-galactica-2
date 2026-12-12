@@ -86,6 +86,10 @@ public:
     struct Step {
         uint8_t stream;
         uint32_t state_before;
+        // a draw's range, or a weighted pick's weight and total (lo, hi), as the
+        // recorder writes them; set by draw() and WeightedPick::pick
+        int32_t lo = 0, hi = 0;
+        bool ranged = false;
     };
     std::vector<Step>* log = nullptr;
 

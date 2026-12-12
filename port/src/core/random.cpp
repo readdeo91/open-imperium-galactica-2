@@ -18,6 +18,11 @@ void RandomTable::init(uint32_t seed, CrtRand& crt)
 int RandomTable::draw(int stream, int32_t lo, int32_t hi)
 {
     const uint32_t v = step_stream(stream);
+    if (log) {
+        log->back().lo = lo;
+        log->back().hi = hi;
+        log->back().ranged = true;
+    }
     if (hi < lo)
         return lo;
     // ((int)v >> 16) & 0x7fff, then a 64-bit signed remainder by (hi - lo + 1)
@@ -49,6 +54,11 @@ bool WeightedPick::pick(RandomTable& rng, int stream, int32_t weight)
     (*count)++;
     *total = total_now;
     const uint32_t v = rng.step_stream(stream); // GetRandom's log line, file routines.cpp line 0xf65
+    if (rng.log) {
+        rng.log->back().lo = weight;
+        rng.log->back().hi = total_now;
+        rng.log->back().ranged = true;
+    }
     if (total_now < 1)
         return weight > 0;
     const int64_t bits = static_cast<int64_t>((v >> 16) & 0x7fff);

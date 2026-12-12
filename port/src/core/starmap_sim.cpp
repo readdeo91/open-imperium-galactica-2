@@ -384,8 +384,8 @@ void Sim::radar_pass()
 
 // An idle trader (owner 9, story id 10000..10999) picks its next planet: weight
 // (900 - distance) * trade agreement (2, else 1) * relation * 3, tripled when the
-// planet holds buildings of type 0x32 -- but the count is taken on the pick so far,
-// not on the candidate (a bug kept).
+// candidate holds a working building of type 0x32 (a trade centre). (The count reads
+// [esp+0x18] after the 8 bytes pushed for sqrt: the candidate, not the pick so far.)
 void Sim::trader_wander(int f)
 {
     uint8_t* F = game.fleet(f);
@@ -408,7 +408,7 @@ void Sim::trader_wander(int f)
         const float dx = field<float>(F, 0x30) - px(p), dy = field<float>(F, 0x34) - py(p);
         const float dist = static_cast<float>(std::sqrt(static_cast<double>(dy) * dy + static_cast<double>(dx) * dx));
         const int d = static_cast<int>(dist);
-        const int mult = count_units_of_type_on_planet(game, best, 0x32, true) < 1 ? 1 : 3;
+        const int mult = count_units_of_type_on_planet(game, p, 0x32, true) < 1 ? 1 : 3;
         if (game.pick.pick(game.rng, 14, (900 - d) * mult * trade * relation * 3))
             best = p;
     }
@@ -443,7 +443,7 @@ void Sim::on_unit_built(int planet, int fleet, int design, int count, int redire
     }
     if (redirect > 0 || fleet == 0) {
         if (kind == 1)
-            fleet = create_new_fleet(game, mem_cstr(m, 0x6db988, 64), m.at<uint8_t>(R + 0x20), 0, m.at<float>(R + 0x18),
+            fleet = create_new_fleet(game, default_fleet_name(game), m.at<uint8_t>(R + 0x20), 0, m.at<float>(R + 0x18),
                                      m.at<float>(R + 0x1c), 0.0f); // g_DefaultFleetName
         if (fleet == 0)
             return;

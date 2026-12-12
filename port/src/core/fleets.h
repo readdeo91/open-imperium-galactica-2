@@ -43,6 +43,12 @@ void unit_totals_add(Game& game, int owner, int design, int n);
 // ship of design 8 each.
 void create_quick_start_fleets(Game& game);
 
+// g_DefaultFleetName (0x982d30): a CString that starts as "-Fleet" (0x6db988, the
+// static constructor at 0x4b2e70) and that LoadGameTextFiles (0x494c30) sets to text
+// 17/5/46 at start-up ("Flotta" in the Hungarian texts). New computer fleets get it;
+// a fleet whose name differs from it counts as named (+0x53 bit 3).
+const std::string& default_fleet_name(const Game& game);
+
 // Fleet_SetOrder (0x51ddd0)(fleet, order, target kind, target, target 2): orders 13
 // and 14 add a waypoint to a fleet moving to a point (not ported); otherwise they
 // become order 1. A colonizer or terraformer fleet (+0x52 bits 3, 4) gives its unit
