@@ -872,6 +872,11 @@ void Ai::pick_research(int e)
 
 } // namespace
 
+void ai_pick_research(Game& game, int empire)
+{
+    Ai(game).pick_research(empire);
+}
+
 void ai_daily_update(Game& game)
 {
     Ai a(game);

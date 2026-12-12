@@ -13,6 +13,11 @@ namespace ig2 {
 
 void ai_daily_update(Game& game);
 
+// AI_PickResearch (0x4da870): a computer empire without an active research item
+// takes the researchable item (status 3, its labs met) with the lowest non-zero
+// priority for its race (item +0xb7 + race; 0 only when nothing else).
+void ai_pick_research(Game& game, int empire);
+
 // Planet_GetProductionPercent (0x4710c0): the planet's base production percent
 // (+4 of the owner record) times the owner's race factor (0x6bd0d8, the player's
 // race when unowned) plus an info tag bonus (single player: tag 0xc3a or 0x1f41

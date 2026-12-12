@@ -1,7 +1,11 @@
 #include "core/research.h"
 
+#include "core/ai.h"
+#include "core/ai_daily.h"
 #include "core/designs.h"
 #include "core/game.h"
+
+#include "core/trade.h"
 
 #include <cstring>
 #include <string>
@@ -84,6 +88,96 @@ void complete_research(Game& game, int empire, int it)
         if (it != 0x95)
             return;
         it = 0xaa;
+    }
+}
+
+void update_research(Game& game)
+{
+    auto& m = game.mem;
+    const int32_t speed = m.at<int32_t>(0x98ffc4); // g_Game_SimulationSpeedMultiplier
+    for (int e = 1; e <= 18; e++) {
+        double& limit = m.at<double>(0x993328 + static_cast<uint32_t>(e - 1) * 0x30); // g_Empire_MoneyLimits research
+        int32_t& active = m.at<int32_t>(0x9930d0 + static_cast<uint32_t>(e) * 4);    // g_EmpireActiveResearchID
+        const int it = active;
+        if (it <= 0) {
+            limit = 0;
+            continue;
+        }
+        const uint32_t r = item(it);
+        const uint32_t labs = 0x6da9a0 + static_cast<uint32_t>(e) * 16; // g_Empire_LabCounts: ship, tank, building
+        const int need[3] = {m.at<uint8_t>(r + 0x31), m.at<uint8_t>(r + 0x32), m.at<uint8_t>(r + 0x33)};
+        int extra[3];
+        for (int k = 0; k < 3; k++) {
+            const int x = m.at<int32_t>(labs + static_cast<uint32_t>(k) * 4) - need[k];
+            extra[k] = (x <= 0 ? 0 : x) * (need[k] != 0);
+        }
+        const bool fast = m.at<uint8_t>(0x99c0a8 + static_cast<uint32_t>(e)) != 0; // g_EmpireFastResearchFlags
+        const bool human = g::EmpireControllerType(m, e) == 1;
+        const float diff = m.at<float>(0x6bd13c + static_cast<uint32_t>(g::Difficulty(m)) * 4);
+        float add = static_cast<float>((static_cast<double>(extra[2]) + extra[1] + extra[0] + 5.0) / 5.0 * speed);
+        if (fast)
+            add = add + add;
+        if (!human)
+            add = add * diff;
+        if (e == g::Player_EmpireID(m) && !m.at<uint8_t>(0x99c582))
+            add = static_cast<float>((m.at<int32_t>(0xba1404) + 100.0) / 100.0 * add); // g_StoryEventResearchBonus
+        const uint32_t race = g::Empire_Race(m, e);
+        const float pmult = m.at<float>(0x6bd09c + race * 4); // g_Race_ResearchPointsMult
+        int32_t& cur = m.at<int32_t>(r + 0x58 + static_cast<uint32_t>(e) * 4);
+        float full = static_cast<float>(static_cast<float>(m.at<int32_t>(r + 0x38)) * static_cast<double>(pmult));
+        const float rest = static_cast<float>(static_cast<double>(full) - static_cast<float>(cur));
+        if (!(add < rest))
+            add = rest;
+        if (add < m.at<float>(0x67e2fc)) // 1.0
+            add = 1.0f;
+        const bool edit = m.at<int32_t>(0x9a3054) != 0; // g_Debug_ScenarioEdit
+        if ((e == g::Player_EmpireID(m) && edit) ||
+            (need[0] <= m.at<int32_t>(labs) && need[1] <= m.at<int32_t>(labs + 4) && need[2] <= m.at<int32_t>(labs + 8))) {
+            const double cost_base =
+                static_cast<double>(static_cast<float>(m.at<int32_t>(r + 0x34))) * m.at<float>(0x6bd060 + race * 4); // g_Race_ResearchCostMult
+            float cost = static_cast<float>(cost_base * add / full);
+            if (fast)
+                cost = cost + cost;
+            if (!human)
+                cost = static_cast<float>(static_cast<double>(cost) / diff);
+            if (cost <= get_empire_money(game, e, 3)) {
+                add_empire_money(game, e, 3, -static_cast<double>(cost)); // AddEmpireMoney_Logged
+                cur = static_cast<int32_t>(static_cast<double>(static_cast<float>(cur)) + add);
+            }
+            const double month = static_cast<double>(add) * static_cast<double>(31 - m.at<int32_t>(0x993f08)) * m.at<double>(0x67e550) /
+                                 static_cast<double>(speed); // * 50.0
+            full = static_cast<float>(static_cast<float>(m.at<int32_t>(r + 0x38)) * static_cast<double>(pmult));
+            double left = static_cast<double>(full) - static_cast<double>(static_cast<float>(cur));
+            if (fast)
+                left = left + left;
+            const double take = month < left ? month : left;
+            limit = cost_base * take / full;
+        } else {
+            limit = 0;
+        }
+        if (edit)
+            cur = static_cast<int32_t>(static_cast<double>(full) + m.at<float>(0x67e44c)); // + 10.0
+        const double goal = static_cast<double>(static_cast<float>(m.at<int32_t>(r + 0x38))) * pmult;
+        if (goal <= static_cast<float>(cur) || status(m, it, e) == 5) {
+            if (e == g::Player_EmpireID(m)) {
+                game.not_ported("AddGameMessage 2 (research finished)");
+                game.not_ported("ResumeNormalGameSpeed");
+                if (g::CurrentViewMode(m) == 4) {
+                    m.at<int32_t>(0x6e8a48) = 0xcc; // g_ResearchUI_PressedButton
+                    m.at<uint8_t>(0xa2d655) = 1;    // g_ResearchUI_PressStart
+                    m.at<uint8_t>(0xa2d5c4) = 0;    // g_PlayerActiveResearchID
+                }
+                if (active == 0x12)
+                    tutorial_signal_event(game, 9);
+                if (active == 6)
+                    tutorial_signal_event(game, 10);
+            }
+            complete_research(game, e, active);
+            active = 0;
+            game.not_ported("Story_TriggerSpecialEvent 0xd (research finished)");
+            ai_pick_research(game, e);
+            process_ai_agents(game, e, false);
+        }
     }
 }
 

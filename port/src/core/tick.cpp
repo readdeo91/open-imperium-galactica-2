@@ -5,6 +5,7 @@
 #include "core/empires.h"
 #include "core/espionage.h"
 #include "core/game.h"
+#include "core/research.h"
 #include "core/starmap_sim.h"
 #include "core/trade.h"
 
@@ -49,7 +50,9 @@ void sim_tick(Game& game)
         game.not_ported("ProcessDiplomacyAI");
     }
     update_trade_timers(game);
-    for (const char* step : {"InfoUI_SampleChartsMonthly", "UpdateResearch", "Story_TickTimers",
+    game.not_ported("InfoUI_SampleChartsMonthly");
+    update_research(game);
+    for (const char* step : {"Story_TickTimers",
                              "StoryMsg_RemoveExpired", "Diplomacy_DailyUpdate", "Planets_RepairBuildings"})
         game.not_ported(step);
     starmap_update_simulation(game);

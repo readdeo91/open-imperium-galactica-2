@@ -19,6 +19,16 @@ void research_update_unlocks(Game& game);
 // 0x95 also completes 0xaa.
 void complete_research(Game& game, int empire, int item);
 
+// UpdateResearch (0x4fb0a0), every tick for empires 1..18 with an active item:
+// the points per tick ((the labs above the item's needs + 5) / 5 * the speed,
+// doubled with fast research, times the difficulty's factor for a computer, the
+// story bonus for the player), at most what is left, at least 1. With the labs
+// met, the cost (the item's cost * the race's cost factor * points / full points)
+// is paid from the research pool when it can be and the points added; the
+// research money limit (0x993328 + (e-1)*0x30) is the cost of the rest of the
+// month's points (else 0). A finished item is completed, the next one picked.
+void update_research(Game& game);
+
 // InitializeGameData (0x4bf770)(mode): starting research. Campaign: computer
 // empires get items by difficulty. Quick start: every research item up to the
 // starting tech level (+1 for computer players above difficulty 3). Then each
