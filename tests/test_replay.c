@@ -48,6 +48,24 @@ void *WINAPI VirtualAlloc(void *addr, uint32_t size, uint32_t type, uint32_t pro
     return calloc(1, size);
 }
 
+/* ---- the recorder's clock (ig2rec.c) ---- */
+
+static uint32_t followed_ms;
+
+void replay_clock_follow(uint32_t ms)
+{
+    followed_ms = ms;
+}
+
+static char held[512]; /* the pass clocks the replayer set, printed after the tick's line */
+static int held_n;
+
+uint32_t replay_clock_hold(uint32_t ms)
+{
+    held_n += sprintf(held + held_n, " %u", ms);
+    return ms;
+}
+
 /* ---- Multiplayer_AddDataToBuffer stand-in ---- */
 
 static uint8_t added[65536];
@@ -84,8 +102,11 @@ static char *switch_screens(char *p)
    screen frames and ticks the pass would run. */
 static char *pace(char *p, uint32_t frames_done, uint32_t tick)
 {
-    const uint32_t now = 100000;
+    uint32_t now = 100000;
+    int before = held_n;
     replay_on_main_loop_clock(now, frames_done, tick);
+    if (held_n != before) /* the replayer set the clock to the recorded pass's */
+        now = (uint32_t)strtoul(strrchr(held, ' ') + 1, 0, 10);
     int frames = 0, ticks = 0;
     for (int32_t d = (int32_t)(now - (uint32_t)I32(G_UI_CurrentRenderTick)); d > 10; d -= 10)
         frames++;
@@ -217,6 +238,13 @@ int main(int argc, char **argv)
             p += sprintf(p, "%02x", added[i]);
         p = switch_screens(p);
         printf("%s\n", line);
+        if (followed_ms)
+            printf("clock %d: %u\n", c, followed_ms);
+        followed_ms = 0;
+        if (held_n)
+            printf("pass clocks %d:%s\n", c, held);
+        held_n = 0;
+        held[0] = 0;
         if (c == 3)
             U8(G_Game_Paused) = 1;
     }

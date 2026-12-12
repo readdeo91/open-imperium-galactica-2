@@ -20,6 +20,7 @@
 |---|---|---|---|
 | 2026-12-11 | `save6.sav` | copied from `~/ig2-recordings/2026-12-11-slot1-f5/ig2rec-20261211-154515-saves/t122233-slot6.sav` | slot 6 (a menu save written between ticks) is the start of the replays of the planet 92 ground battle |
 | 2026-12-12 | `save1.sav`, `save2.sav` | copied to `kept-save1-20261212.sav` / `kept-save2-20261212.sav`, replaced by the slot 1 and 2 recordings' saves for regression replays, then put back (checked byte for byte) | the run folder's own saves differ from the recordings' |
+| 2026-12-12 | `save24.sav` (again) | overwritten at 12:34 by a mistaken replay (a new-game script for a load, so the game played on its own and autosaved); restored from `t167997-slot24.sav` by the slot 6 chain; the overwritten file kept as `kept-save24-20261212-b.sav` | |
 | 2026-12-12 | `save24.sav` | restored from `.../t167997-slot24.sav` in the same folder | an old-version script was refused and the game ran as an ordinary game, which overwrote the autosave |
 
 The originals stay in `~/ig2-recordings/`; nothing in the Windows-partition install

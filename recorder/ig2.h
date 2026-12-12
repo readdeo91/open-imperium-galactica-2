@@ -132,6 +132,7 @@
 #define SITE_VectorNormalize 0x401c60u /* debug trace */
 #define SITE_Matrix3x3Multiply 0x401750u /* debug trace */
 #define SITE_TerrainFit 0x408e20u /* TransformCoordinate_ViewToGrid: sub esp,0xb4 (debug trace) */
+#define SITE_SpaceBattleGlide 0x58a2c0u /* SpaceBattle_StepCameraGlide (debug notes) */
 #define SITE_HeapAllocBlock 0x661873u /* the CRT's block allocator, called only by __nh_malloc (0x661847) */
 #define SITE_HeapAllocReturn 0x661857u /* in __nh_malloc: test eax,eax after that call */
 #define SITE_SpaceBattle_OrderMove 0x579870u /* thiscall (battle; 4 args), ret 0x10 */

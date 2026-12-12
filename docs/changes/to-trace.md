@@ -9,37 +9,31 @@ entry here. Started 2026-12-12.
 
 ### 1. Ground state differences between a reference and its replays (highest priority)
 
-Most were screen code landing on the other side of a step; script version 14 makes
-replays follow the recorded main-loop passes, which removed them (slot 6: 8 ticks of
-7,284 to 4, two replays identical). What is left:
+Script version 14 makes replays follow the recorded main-loop passes and version 15
+the recorded clock; slot 6 (a 4,797-tick reference): no draw differs, two replays are
+identical, and 4 ticks of ground state differ from the reference. What is left:
 
-- **Drag selection differs between replays (seen at tick 4,757, planet 91):** the same
-  mouse messages in the same passes (a left-button drag on the colony screen) select
-  units 1, 9, 13 in one run and unit 11 in another, and the order goes to them
-  (+0xec target 300 or 240, +0xf0, +0xf4). The old pacing did it too. Selection hits
-  units by their drawn position (scene objects and camera, not held). How: find the
-  selection code in `Colony_HandleInput` / `HandleGroundWarInput`, record what it
-  selected (as the landing cell is recorded) and hand that over.
-- **Another draw at tick 4,265 (planet 90), reference `v7ref`:** both replays agree
-  with each other but not the reference: `GrWar_InitializeUnitGroup` drew in the
-  reference, `ProcessUnitAttack` in the replays. Objects 2, 4–7, 35 differ in
-  +0xa8..+0xdc (small floats, 30 before the tick). Find the writer of +0xa8 and what
-  it reads.
 - **Unit flags at tick 2,717 (planet 92):** after the landing click the reference's
-  units have +0x188 bits 0x260 set, the replays' not; +0x150 differs. Probably the
-  same click handling as the drag selection.
-- **Colony background (ground record +0x8d4) at ticks 1,379 and 3,357:** re-picked
+  units have +0x188 bits 0x260 set, the replays' not; +0x150 differs. Click handling
+  on the colony screen.
+- **Drag selection at tick 4,757 (planet 91):** a left-button drag on the colony
+  screen selects other units than the reference's (objects 4-6 differ). Before
+  version 15 the two replays also picked differently from each other; now they agree.
+  Selection hits units by their drawn position (scene objects and camera, not held).
+  How: find the selection code in `Colony_HandleInput` / `HandleGroundWarInput`,
+  record what it selected (as the landing cell is recorded) and hand that over.
+- **Colony background (ground record +0x8d4) at ticks 1,379 and 3,366:** re-picked
   with the weather in `RecalculateEmpireEconomy` (0x45fc90), `rand() % 20 + 1` steps
   from `g_ColonyBackground_Cursor`; the pick skips the planet on screen when
-  `g_Starmap_CurrentViewMode` is 1. Planet 87 got another value at tick 2,717 and was
-  skipped at 3,356 in a replay. Only drawing reads it.
+  `g_Starmap_CurrentViewMode` is 1. Only drawing reads it.
 - **Tools:** `ig2rec.py held --fields`; `scratchpad/heldbad.py REF REPLAY` (each
   differing field, before / reference / replay); `scratchpad/passes.py` and
   `scratchpad/inputs.py REC TICKS` (passes and messages); `IG2REC_TRACE_TICKS` for
   `field:` notes.
 - **Note:** the slot 6 reference is a replay of the 2026-12-11 recording, which has no
-  held state and leaves it at tick 2,902; each reference run plays on differently from
-  there (7,284 or 4,797 ticks). A fresh recording would give a fixed reference.
+  held state and leaves it at tick 2,902; each reference run plays on from there (the
+  last ones all went the same 4,797-tick way). A fresh recording would give a fixed
+  reference.
 
 ### 2. Every run ends in a crash at its last tick
 
@@ -54,14 +48,17 @@ replays follow the recorded main-loop passes, which removed them (slot 6: 8 tick
 
 ### 3. Slot 2 runs split at tick 93,974
 
-- About every other replay of the 86-minute slot 2 session diverged at the planet 87
-  ground battle (tick 93,974). Still so on 2026-12-12 with format 8, zeroed heap blocks
-  and recorded passes: one of two replays matched all 103,513 ticks, the other drew
-  in `GrWar_SwitchGroupsToDesign` where the original formed a unit group
-  (`GrWar_InitializeUnitGroup`). Two replays of one script choosing differently in a
-  ground battle, like the drag selection in entry 1: trace them together. The slot 2
-  recording is format 4 (no held state), so the replay has nothing to put back there.
-  Kept: `run/game/recordings/x7s2a.bin` (matched) and `x7s2b.bin` (split).
+- Replays of the 86-minute slot 2 session now all go the same way (version 15: the
+  clock follows the recording): through tick 93,973, then the planet 87 ground battle
+  forms other unit groups than the original. Cause: the planet 62 space battle's
+  leaving glide (tick 87,744) ends two ticks late, so the colony screen opens two
+  ticks late. The original drew about three times per tick, at clock values between
+  the ticks, and the glide took its start from one of those draws; the recording is
+  format 4 and has no pass clocks, and a replay draws once per tick at the tick's
+  clock. Made-up passes (two frames each, clocks 10 ms a frame before the tick's) fixed
+  that exit but opened colony screens a tick early elsewhere (tick 1,521), so they
+  were dropped. Not fixable from this recording; a new one has pass clocks. Kept:
+  `run/game/recordings/x7s2a.bin` (a real-clock run that matched all 103,513 ticks).
 
 ### 4. Old user recordings past their first ground battle
 

@@ -85,10 +85,11 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 14
+RPL_VERSION = 15
 RPL_HEADER = struct.Struct("<8s8I")
-RPL_TICK = struct.Struct("<4BiiiHHBHHBBHH")
-RPL_PASS = struct.Struct("<BBB")  # RplPass: frames, ticks, inputs (version 14)
+RPL_TICK = struct.Struct("<4BiiiHHBHHBBHHI")
+RPL_PASS = struct.Struct("<BBBh")  # RplPass: frames, ticks, inputs (version 14), ms from the tick start (15)
+RPL_PASS_NO_MS = -32768
 RPL_INPUT = struct.Struct("<HIIIBhhBBIBii")
 RPL_NO_UI_FRAME = 0xffff
 RPL_STREAM = struct.Struct("<BI")
@@ -1220,7 +1221,8 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
                                  st["anim"] if st else 0, st["view_mode"] if st else 0,
                                  st["current_planet"] if st else 0, st["speed"] if st else 0, len(data),
                                  min(st["frames"], 0xffff) if st else 0, len(streams), len(writes), ui_frame,
-                                 len(inputs), len(frame_rands), len(held_state) + bool(held_state), len(group)))
+                                 len(inputs), len(frame_rands), len(held_state) + bool(held_state), len(group),
+                                 (st.get("ms") or 0) & 0xffffffff if st else 0))
         out.append(data)
         out.extend(RPL_STREAM.pack(s, v) for s, v in streams)
         for a, b in writes:
@@ -1239,7 +1241,8 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
                                       cx, cy, same_pass, int(lands), land_rand if lands else 0,
                                       int(pt is not None), pt[0] if pt else 0, pt[1] if pt else 0))
         out.extend(struct.pack("<I", v) for v in frame_rands)
-        out.extend(RPL_PASS.pack(min(p.frames, 255), min(p.ticks, 255), min(p.inputs, 255)) for p in group)
+        out.extend(RPL_PASS.pack(min(p.frames, 255), min(p.ticks, 255), min(p.inputs, 255), pass_ms(p, st))
+                   for p in group)
         # ground state the tick left (format 7), and every stream at that point
         for kind, planet, index, off, n in held_state:
             held_file.seek(off)
@@ -1287,6 +1290,16 @@ def input_passes(rec):
                 if queue:
                     out[id(queue.popleft())] = n
     return out
+
+
+def pass_ms(p, start):
+    """A recorded pass's clock as an offset from its tick's start clock (RplPass.ms);
+    RPL_PASS_NO_MS when either is missing or it does not fit."""
+    if not start or not start.get("ms"):
+        return RPL_PASS_NO_MS
+    d = (p.ms - start["ms"]) & 0xffffffff
+    d = d - (1 << 32) if d >= 1 << 31 else d
+    return d if -32767 <= d <= 32767 else RPL_PASS_NO_MS
 
 
 def tick_passes(groups, t):

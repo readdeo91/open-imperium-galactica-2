@@ -48,6 +48,7 @@ In `DllMain`, before the game's first instruction, the recorder:
 | enemy members read | 0x43a0d6 | a read past an enemy's member list (format 8) | replay: hands the recorded value |
 | guard post read | 0x43a9d5 | a guard post read past the unit list (format 8) | replay: redirects to the recorded cell |
 | terrain fit, vector normalize, matrix multiply | 0x408e20, 0x401c60, 0x401750 | debug notes on unit matrix writes (`IG2REC_TRACE_FROM`/`TO`); the terrain fit's return goes through a stub that notes its result | no |
+| battle glide | 0x58a2c0 (`SpaceBattle_StepCameraGlide`) | debug notes on a space battle's leaving glide: the clock, the last draw's clock, the float start (`IG2REC_TRACE_FROM`/`TO`) | no |
 | inline random steps | 0x521988, 0x521a9d, 0x521bd3, 0x52477d, 0x524889, 0x5253aa | draws compiled inline (revolt, virus, weighted pick) | no |
 
 ## Import slots

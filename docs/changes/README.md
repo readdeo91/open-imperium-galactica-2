@@ -13,7 +13,7 @@ State as of 2026-12-12 (ig2port commit c75ff56 and later).
 |---|---|
 | [game.md](game.md) | The original game: files never changed; every runtime hook and every code patch the DLL makes in memory, including the two game bugs it removes |
 | [recorder.md](recorder.md) | Record format versions 1–8, record types, recorder settings, notes it writes |
-| [replayer.md](replayer.md) | Replay script versions 1–14 and everything a replay forces on the game |
+| [replayer.md](replayer.md) | Replay script versions 1–15 and everything a replay forces on the game |
 | [saves.md](saves.md) | Save files: copies, replay slots, hashes, the save files restored or copied by hand, what differs between saves |
 | [files-and-environment.md](files-and-environment.md) | The working game folder, Wine, where recordings live, what may be deleted |
 | [tools-and-tests.md](tools-and-tests.md) | `tools/` scripts, `ig2rec.py` commands, the build and the tests |

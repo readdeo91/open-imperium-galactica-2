@@ -67,6 +67,7 @@ static uint8_t g_runs[1u << 16]; /* one REC_SCREEN_WRITES record's runs */
 /* The game's clock; replays can run it faster (see speed_up_clock). */
 static uint32_t g_speed = 1, g_clock_base;
 static uint32_t g_clock_last; /* the latest time fast_tick_count handed out */
+static uint32_t g_clock_start; /* what fast_tick_count starts from */
 
 /* Real milliseconds since speed_up_clock, from QueryPerformanceCounter. Not from
    GetTickCount: under Wine 11 its shared tick count froze for 20-50 s at a time
@@ -130,6 +131,42 @@ static uint32_t virtual_clock(uint32_t real, uint32_t caller)
     return g_vclock;
 }
 
+static void note_now(const char *text);
+
+/* The replayer at each tick start (script version 15): the recording's clock then.
+   Frames go on adding 10 ms from here. */
+void replay_clock_follow(uint32_t ms)
+{
+    static int told;
+    if (!g_vclock_on) {
+        g_vclock_on = 1;
+        g_vclock = ms;
+    }
+    if (!told && (int32_t)(g_vclock - ms) > 1000) {
+        told = 1;
+        note_now("replay: the clock is already past the recording's; it waits for it");
+    }
+    g_vclock_base = ms - 10 * g_total_frames;
+    if ((int32_t)(ms - g_vclock) > 0)
+        g_vclock = ms;
+}
+
+/* The replayer at a recorded pass (version 15): the clock stays at ms through the
+   pass's frames, its tick and its drawing, as the original's barely moved within a
+   pass. If the recorded passes stop (a replay's own screen switch), frames move it
+   again after 64 of them. */
+uint32_t replay_clock_hold(uint32_t ms)
+{
+    if (!g_vclock_on) {
+        g_vclock_on = 1;
+        g_vclock = ms;
+    }
+    if ((int32_t)(ms - g_vclock) > 0)
+        g_vclock = ms;
+    g_vclock_base = g_vclock - 10 * g_total_frames - 10 * 64;
+    return g_vclock;
+}
+
 /* Autoplay (IG2REC_AUTOPLAY, see autoplay_start): nobody plays, so like a replay the
    window is held active (the game runs its screens and ticks at full pace only while
    its window is active, and in a headless compositor nothing gives it the focus) and
@@ -140,7 +177,7 @@ static int g_autoplay_drop_input;
 
 static uint32_t WINAPI fast_tick_count(void)
 {
-    uint32_t t = g_clock_base + real_elapsed_ms() * g_speed;
+    uint32_t t = g_clock_start + real_elapsed_ms() * g_speed;
     uint32_t last = __atomic_load_n(&g_clock_last, __ATOMIC_RELAXED);
     while ((int32_t)(t - last) > 0) {
         if (__atomic_compare_exchange_n(&g_clock_last, &last, t, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
@@ -152,6 +189,8 @@ static uint32_t WINAPI fast_tick_count(void)
         last = virtual_clock(last, (uint32_t)(uintptr_t)__builtin_return_address(0));
     if ((uint32_t)(uintptr_t)__builtin_return_address(0) == SITE_MainLoopClockRead) {
         replay_on_main_loop_clock(last, g_frames, g_tick);
+        if (g_vclock_on && replay_running())
+            last = g_vclock; /* the replayer may have set it to the recording's pass */
         if (replay_running() || g_autoplay_drop_input)
             U8(G_Window_Active) = 1; /* see on_main_wnd_proc */
         if (replay_gave_up()) {
@@ -1728,6 +1767,31 @@ static void __cdecl on_mat_multiply(HookRegs *r)
     note_mat_write("multiply", st[0], st[3]);
 }
 
+/* IG2REC_TRACE_FROM/TO: each screen frame of a space battle's leaving glide, the
+   clock values it works from (the glide ends when the float clock is 4,000 ms past
+   its float start). */
+static void __cdecl on_battle_glide(HookRegs *r)
+{
+    if (!g_trace_to || g_tick < g_trace_from || g_tick > g_trace_to)
+        return;
+    uint32_t b = r->ecx;
+    if (!U8(b + 0x2008) || !U8(b + 0x1d8e))
+        return;
+    static char m[200];
+    char *p = put_str(m, "glide: tick ");
+    p = put_dec(p, g_tick, 1);
+    p = put_str(p, " frame ");
+    p = put_dec(p, g_total_frames, 1);
+    p = put_str(p, " clock ");
+    p = put_dec(p, g_vclock, 1);
+    p = put_str(p, " last draw ");
+    p = put_dec(p, U32(b + 0x1de0), 1);
+    p = put_str(p, " start ");
+    p = put_hex(p, U32(b + 0x1d9c));
+    *p = 0;
+    note(m);
+}
+
 static void __cdecl on_terrain_fit(HookRegs *r)
 {
     watch_mats("before a fit");
@@ -1871,6 +1935,7 @@ static const HookSpec g_hooks[] = {
     {"vector normalize", SITE_VectorNormalize, 8, {0x83, 0xec, 0x08, 0x56, 0x8b, 0x74, 0x24, 0x10}, on_vec_normalize},
     {"matrix multiply", SITE_Matrix3x3Multiply, 8, {0x8b, 0x44, 0x24, 0x04, 0x8b, 0x4c, 0x24, 0x08}, on_mat_multiply},
     {"terrain fit", SITE_TerrainFit, 6, {0x81, 0xec, 0xb4, 0x00, 0x00, 0x00}, on_terrain_fit},
+    {"battle glide", SITE_SpaceBattleGlide, 6, {0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf8}, on_battle_glide},
     {"heap block", SITE_HeapAllocBlock, 5, {0xa1, 0x68, 0x73, 0xc2, 0x00}, on_heap_alloc},
     {"enemy members read", SITE_EnemyMembersRead, 9, {0x99, 0xf7, 0xfe, 0x8b, 0x97, 0xa0, 0x01, 0x00, 0x00},
      on_members_read},
@@ -1989,7 +2054,7 @@ static int speed_up_clock(uint32_t speed)
     uint64_t freq;
     if (QueryPerformanceFrequency(&freq) && freq >= 1000 && (freq / 1000) >> 32 == 0 && QueryPerformanceCounter(&g_qpc_base))
         g_qpc_per_ms = (uint32_t)(freq / 1000);
-    g_clock_base = g_clock_last = GetTickCount();
+    g_clock_base = g_clock_last = g_clock_start = GetTickCount();
     g_speed = speed;
     *slot = (uint32_t)(uintptr_t)fast_tick_count;
     VirtualProtect(slot, 4, old, &old);
@@ -2312,6 +2377,12 @@ static void start(void)
             {
                 char *p;
                 if (speed_up_clock((uint32_t)speed)) {
+                    /* The replay's clock follows the recording's from the first tick
+                       on (replay_clock_follow) and never goes back: until then it runs
+                       an hour of game time behind that tick's. */
+                    uint32_t first = replay_first_ms();
+                    if (first)
+                        g_clock_start = g_clock_last = first - 3600000u;
                     p = put_str(msg, "replay: the game's clock runs ");
                     p = put_dec(p, (uint32_t)speed, 1);
                     *put_str(p, " times as fast as real time") = 0;

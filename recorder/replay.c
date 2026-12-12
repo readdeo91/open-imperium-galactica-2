@@ -177,6 +177,16 @@ int replay_load(const char *path, ReplayNoteFn note)
     return 0;
 }
 
+uint32_t replay_first_ms(void)
+{
+    for (uint32_t k = 0; g_head && k < g_head->n_ticks && k < 1000; k++) {
+        const RplTick *e = (const RplTick *)(g_script + g_offsets[k]);
+        if (e->has_gates && e->ms)
+            return e->ms;
+    }
+    return 0;
+}
+
 int replay_loaded(void)
 {
     return g_head != 0;
@@ -373,6 +383,8 @@ void replay_on_tick_start(uint32_t tick)
     }
     if (!e->has_gates)
         return;
+    if (e->ms)
+        replay_clock_follow(e->ms);
     g_ui.view_mode = I32(G_CurrentViewMode);
     g_ui.current_planet = I32(G_CurrentPlanetID);
     g_ui.speed = I32(G_Game_SimulationSpeedMultiplier);
@@ -590,6 +602,7 @@ int replay_switching(void)
 #define MAX_FRAMES_PER_PASS 49
 static uint32_t g_pass_call, g_pass_at, g_pass_left; /* recorded pass being followed */
 static int g_pass_loaded;
+static uint32_t g_timed_call, g_timed_at = 0xffffffffu; /* the recorded pass whose clock was set */
 
 static const RplInput *entry_inputs(const RplTick *e)
 {
@@ -822,6 +835,13 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
         }
         if (g_pass_at < e->n_passes) {
             rp = &ps[g_pass_at];
+            /* the recording's clock at this pass (version 15), once per pass */
+            if (rp->ms != RPL_PASS_NO_MS && e->has_gates && e->ms &&
+                (g_timed_call != call || g_timed_at != g_pass_at)) {
+                g_timed_call = call;
+                g_timed_at = g_pass_at;
+                now = replay_clock_hold(e->ms + (uint32_t)(int32_t)rp->ms);
+            }
             /* frames this run already ran past the recording's (the first tick after a
                load counts the loading screen's) are not owed again */
             if (g_pass_left > owed)

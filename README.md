@@ -65,7 +65,7 @@ Recorder settings (environment variables, passed through Wine):
 | `IG2REC_DISABLE` | 0 | 1 = only forward Bink calls |
 | `IG2REC_HEAP_EVERY` | 10 | ticks between heap object hashes (fleets, every planet's ground objects); 0 = off |
 | `IG2REC_COPY_FROM`, `IG2REC_COPY_TO` | off | raw heap object copies at every tick in this range (debugging) |
-| `IG2REC_TRACE_FROM`, `IG2REC_TRACE_TO` | off | notes on unit matrix writes in this tick range: terrain fit calls (`fit:`), where planet 92's unit matrices changed (`mats:`), normalize and multiply calls into them (`matw:`) (debugging) |
+| `IG2REC_TRACE_FROM`, `IG2REC_TRACE_TO` | off | notes on unit matrix writes in this tick range: terrain fit calls (`fit:`), where planet 92's unit matrices changed (`mats:`), normalize and multiply calls into them (`matw:`) and each frame of a space battle's leaving glide (`glide:`) (debugging) |
 | `IG2REC_TRACE_TICKS` | off | up to 16 ticks, comma separated: `field:` notes on every change to ground objects' +0x150, +0x188, +0x264..+0x26c, +0x284 and ground records' +0x8d4 (planets 80–95) in each tick and the one before, naming where it happened (debugging) |
 | `IG2REC_STACK_TICK`, `IG2REC_STACK_CALLER` | off | a note with the call stack of every `GetRandom` from that caller (decimal address) in that tick |
 | `IG2REC_STACK_FILL` | 0 | bytes of unused stack zeroed at each tick and frame start (debugging) |

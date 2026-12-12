@@ -23,6 +23,7 @@ replay is recorded like any run, so it can be compared with its recording.
 | 12 | held ground state per tick (`RplHeld`) with stream states |
 | 13 | after the new objects: reads past lists (`RplStrayRead`) |
 | 14 | per tick, after the frame `rand()` states: the recording's main-loop passes (`RplPass`: frames, ticks, inputs) from the one after the last tick's to the one that ran this tick, when that group is whole; messages handed over in one pass only when one recorded pass took them |
+| 15 | the recording's clock at each tick start (`RplTick.ms`) and at each recorded pass (`RplPass.ms`, from the tick's start) |
 
 The recorder refuses a script of another version, or one whose save differs from
 the recorded one (size and hash), and ends the game (exit code 7).
@@ -45,6 +46,15 @@ the recorded one (size and hash), and ends the game (exit code 7).
 - **Input:** the player's own mouse and keys become `WM_NULL`; recorded mouse
   messages are handed over on the colony screen and the space battle set-up
   (`INJECT_MOUSE_VIEWS`), with the recorded map cell and landing point.
+- **Clock values (version 15):** until the first tick the clock runs an hour of
+  game time behind the recording's first tick; from then on it is set to the
+  recording's clock at every tick start, and held at the recording's value through
+  each recorded pass (frames, tick and drawing), never going back. Without pass
+  clocks (recordings before format 5) frames add 10 ms each from the tick's value.
+  Screens keep times as floats, so absolute values matter: the space battle's
+  leaving glide ends when the float clock is 4,000 ms past its float start (16 or
+  64 ms steps), and a clock started from real time ended it up to two ticks apart
+  in two runs.
 - **Timing:** a game clock of 10 ms per screen frame, the clock N times faster
   (`IG2REPLAY_SPEED`, default 32), the main loop's timers set so each pass runs the
   next recorded pass (version 14: its frames, then the tick in the pass that ran it;

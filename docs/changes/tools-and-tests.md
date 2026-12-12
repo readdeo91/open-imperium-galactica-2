@@ -34,7 +34,7 @@ make test     # all tests below
 |---|---|
 | `tests/test_hook.c` (32-bit Linux) | the hook stub: registers, flags, replaced bytes |
 | `tests/test_hook_bytes.py` | every hook's expected bytes against the real exe (`IG2_EXE=run/game/ig2nt.exe`; skipped without it) |
-| `tests/test_record.c` + `test_ig2rec.py` | the C writer and the Python reader agree on every record type, including held state and stray reads; `held`'s matrix tolerance; recorded passes in the script (`RecordedPassTests`) and a replay that runs them (`test_replayer_follows_recorded_passes`) |
+| `tests/test_record.c` + `test_ig2rec.py` | the C writer and the Python reader agree on every record type, including held state and stray reads; `held`'s matrix tolerance; recorded passes in the script (`RecordedPassTests`) and a replay that runs them (`test_replayer_follows_recorded_passes`, which also checks each pass's clock); the replay clock set at each tick start (`test_replayer_follows_recorded_clock`) |
 | `tests/test_hook_bytes.py` (needs `IG2_EXE`) | every hook's expected bytes are the exe's; reads byte-list macros (`LCG_STEP`, `NEW_OBJ_SITE`) and checks every `g_hooks` entry was parsed (it used to expect a fixed 20) |
 | `tests/test_replay.c` (32-bit Linux) | the replayer on a fake game memory (0x788000–0x800000 mapped): commands, streams, writes, inputs, held members, guard post reads; `tests/replay_fake.h` gives it a fake `operator new`/`free` |
 

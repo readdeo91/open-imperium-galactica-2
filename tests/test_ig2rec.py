@@ -256,7 +256,8 @@ class RecordingTests(unittest.TestCase):
             if t is not t2:
                 t.passes = [p for p in t.passes if p.tick + 1 != t2.tick]
         data, g, window = ig2rec.build_script(rec, ranges=[])
-        self.assertIn(ig2rec.RPL_PASS.pack(1, 0, 0) + ig2rec.RPL_PASS.pack(2, 1, 0), data)
+        off = -t2.start["ms"]  # the test's passes have clock 0
+        self.assertIn(ig2rec.RPL_PASS.pack(1, 0, 0, off) + ig2rec.RPL_PASS.pack(2, 1, 0, off), data)
         script = os.path.join(self.tmp.name, "passes.rpl")
         with open(script, "wb") as f:
             f.write(data)
@@ -269,6 +270,22 @@ class RecordingTests(unittest.TestCase):
         self.assertIn(" | switching: | pass runs 1 frames 0 ticks", ticks[0])
         self.assertTrue(ticks[1].startswith("tick 2: | pass runs 2 frames 1 ticks | forced"), ticks[1])
         self.assertTrue(ticks[0].startswith("tick 1: | pass runs 2 frames 1 ticks"), ticks[0])
+        # each recorded pass sets the replay's clock to the recording's (version 15): the
+        # first of tick 2's passes ran during tick 1's switch, the second with tick 2
+        self.assertIn("pass clocks 1: 0\n", out)
+        self.assertIn("pass clocks 2: 0\n", out)
+
+    def test_replayer_follows_recorded_clock(self):
+        rec = ig2rec.load(self.files["replay"])
+        data, g, window = ig2rec.build_script(rec, ranges=[])
+        script = os.path.join(self.tmp.name, "clock.rpl")
+        with open(script, "wb") as f:
+            f.write(data)
+        out = subprocess.run([REPLAYER, script, "3", "3", "108561", str(0xabcdef01)], check=True,
+                             capture_output=True, text=True).stdout
+        clocks = [l for l in out.splitlines() if l.startswith("clock ")]
+        # each tick start sets the replay's clock to the recording's (script version 15)
+        self.assertEqual(clocks, ["clock %d: %d" % (k + 1, t.start["ms"]) for k, t in enumerate(window)])
 
     def test_script_drives_the_replayer(self):
         rec = ig2rec.load(self.files["replay"])

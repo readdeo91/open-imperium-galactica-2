@@ -357,6 +357,23 @@ the old replayer left 91 differing ticks and 817 matrix-only ones, the new one 2
 both make the same other draw at tick 4,265, and with both the two replays differ at
 tick 4,757 (a drag selection on planet 91: to-trace.md).
 
+### The replay clock follows the recording (script version 15)
+
+Slot 2's replays split at a ground battle in about every other run. The first
+difference between two runs was 5,000 ticks earlier: a space battle's exit at tick
+88,975 came two ticks apart. Leaving a battle glides the camera out for 4,000 ms of
+game clock, and the game stores the clock in a float; at the replay's clock values
+(~570 million ms, from real time) a float holds 64 ms steps, so where the steps fell
+differed with each run's start time. Scripts now carry the recording's clock at
+each tick start and at each recorded pass, and the replay's clock takes those
+values. Two replays are now identical (slot 2: 96,242 ticks; slot 6: 4,797), and on
+slot 6 no draw differs from the reference (the other draw at tick 4,265 is gone).
+
+Slot 2's recording has no pass clocks. The original drew about three times a tick,
+between ticks, and a glide takes its start from one of those draws; the replay
+draws once a tick, at the tick's clock, and ends the planet 62 glide two ticks late
+(tick 87,744), which leads to the split at 93,974 in every run.
+
 ## Next
 
 1. Make two runs of the slot 2 script identical at every tick, then commit the open

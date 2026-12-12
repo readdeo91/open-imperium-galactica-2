@@ -30,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 14
+#define RPL_VERSION 15
 
 #pragma pack(push, 1)
 typedef struct {
@@ -75,6 +75,12 @@ typedef struct {
                           recording's main-loop passes from the one after the last tick's
                           to the one that ran this tick; 0 when the recording's group was
                           not whole (the replayer then paces the tick itself) */
+    uint32_t ms; /* the recording's game clock at this tick start (version 15; 0: not
+                    recorded). The replay's clock follows it (replay_clock_follow):
+                    screens keep times as floats, so their absolute value matters. The
+                    space battle's exit glide stores the clock in a float (64 ms steps
+                    at 2^29 ms) and ended up to two ticks apart in two replays that
+                    started their clocks from real time (slot 2, tick 88,975). */
 } RplTick;
 /* One main-loop pass of the recording (record.h, RecPass): the frames it ran, then the
    ticks. Screen code runs per frame (the colony scene update clears unit flags,
@@ -86,7 +92,12 @@ typedef struct {
     uint8_t frames;
     uint8_t ticks;
     uint8_t inputs; /* input messages the recording took just before it */
+    int16_t ms;     /* its clock read, from the tick's start clock (version 15);
+                       RPL_PASS_NO_MS if not known. The game draws once a pass, after its
+                       frames and tick, and screens time things from the clock then: the
+                       replay holds its clock at this value for the pass. */
 } RplPass;
+#define RPL_PASS_NO_MS (-32768)
 #define RPL_NO_UI_FRAME 0xffffu
 
 /* A random stream that screen code drew from since the previous tick (the spy
@@ -169,6 +180,15 @@ void replay_on_send_data(uint32_t tick);
 /* 1 while a replay is switching screens (requested or running): no tick then runs,
    so none runs with a half-built screen. */
 int replay_switching(void);
+/* Provided by the recorder (ig2rec.c): from now on the replay's game clock reads ms
+   at this point and goes on 10 ms a screen frame; it never goes back (if it is
+   already past ms it waits for the frames to catch up). */
+void replay_clock_follow(uint32_t ms);
+/* The recording's clock at the script's first tick that has it; 0 if none. */
+uint32_t replay_first_ms(void);
+/* Provided by the recorder: hold the replay's clock at ms (never going back) for the
+   pass that starts now; returns the clock. */
+uint32_t replay_clock_hold(uint32_t ms);
 /* The main loop has just read the clock (MainGameLoop_Update): sets its two
    timers so that this pass runs the screen frames still owed before the next
    recorded tick, then that tick if none are left. frames_done: screen frames
