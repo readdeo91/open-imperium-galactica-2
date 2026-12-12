@@ -87,7 +87,7 @@ recorder turns on debug mode and runs the commands in `IG2REC_CONSOLE`, separate
 `;`, through the game's console (`Console_ProcessCommand`, 0x4ba740; the commands are
 in ig2source docs/cheats.md). `complete N` is the recorder's own: it finishes item N
 for the player through `CompleteResearch` (0x4faf80), which also adds a design for a
-new hull. With `IG2REC_CONSOLE_SAVE=N` it then saves to slot N as
+new hull. `colonize free` (also the recorder's own) makes every planet with no owner the player's colony, as a colony ship's landing does (`Planet_ChangeOwner` 0x521190, then `Planet_Colonize` 0x5b9760) but with the Colony Hub already built, as `dcol` does. With `IG2REC_CONSOLE_SAVE=N` it then saves to slot N as
 `IG2REC_CONSOLE_NAME` (`ProcessGameSaveLoad`, 0x529e3c) and ends the game. Each
 command is noted in the recording as `console: …`.
 

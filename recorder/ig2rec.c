@@ -1193,19 +1193,48 @@ static void __cdecl on_step_done(HookRegs *r)
 static char g_console[512], g_console_name[32], g_msg_console[300];
 static uint32_t g_console_tick, g_console_slot, g_console_ticks;
 
-static uint32_t g_call_args[4]; /* fn, a, b, c: absolute addresses, unaffected by the pushes */
+static uint32_t g_call_args[8]; /* fn, then up to 7 arguments: absolute addresses, unaffected by the pushes */
 
-static void call_cdecl(uint32_t fn, uint32_t a, uint32_t b, uint32_t c)
+static void call_cdecl7(uint32_t fn, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g)
 {
     g_call_args[0] = fn;
     g_call_args[1] = a;
     g_call_args[2] = b;
     g_call_args[3] = c;
+    g_call_args[4] = d;
+    g_call_args[5] = e;
+    g_call_args[6] = f;
+    g_call_args[7] = g;
     __asm__ volatile("mov %%esp, %%esi\n\t"
+                     "push %c0+28\n\tpush %c0+24\n\tpush %c0+20\n\tpush %c0+16\n\t"
                      "push %c0+12\n\tpush %c0+8\n\tpush %c0+4\n\t"
                      "call *%c0\n\t"
                      "mov %%esi, %%esp"
                      : : "i"(g_call_args) : "eax", "ecx", "edx", "esi", "memory", "cc");
+}
+
+static void call_cdecl(uint32_t fn, uint32_t a, uint32_t b, uint32_t c)
+{
+    call_cdecl7(fn, a, b, c, 0, 0, 0, 0);
+}
+
+/* "colonize free": every planet on the map with no owner becomes the player's colony,
+   as a colony ship's landing does (Planet_ChangeOwner, then Planet_Colonize), but with
+   the Colony Hub already built, as the dcol cheat does. */
+static void colonize_free(void)
+{
+    uint32_t me = U32(G_Player_EmpireID), race = U8(G_Empire_Race + me), n = 0;
+    for (uint32_t p = 1; p <= U32(G_MaxPlanets_Global); p++) {
+        if (U8(G_PlanetOwnerIDs + p * 0x188) ||
+            U32(G_PlanetXCoordinates + p * 0x188) == 0xc3960000u) /* -300.0f */
+            continue;
+        call_cdecl(FN_Planet_ChangeOwner, p, me, 0);
+        call_cdecl7(FN_Planet_Colonize, p, me, race, 1, 0, 0, 0);
+        n++;
+    }
+    char *m = put_str(g_msg_console, "console: colonized ");
+    *put_dec(m, n, 1) = 0;
+    note(g_msg_console);
 }
 
 static void run_console(void)
@@ -1228,7 +1257,11 @@ static void run_console(void)
         /* "complete N": not a game command. Finishes item N for the player the way
            research does (CompleteResearch); the `r` cheat skips items whose AI
            priority for the race is 99. */
-        if (n > 9 && line[0] == 'c' && line[1] == 'o' && line[2] == 'm' && line[3] == 'p' &&
+        if (n == 13 && line[0] == 'c' && line[1] == 'o' && line[2] == 'l' && line[3] == 'o' && line[4] == 'n' &&
+            line[5] == 'i' && line[6] == 'z' && line[7] == 'e' && line[8] == ' ' && line[9] == 'f' && line[10] == 'r' &&
+            line[11] == 'e' && line[12] == 'e') {
+            colonize_free();
+        } else if (n > 9 && line[0] == 'c' && line[1] == 'o' && line[2] == 'm' && line[3] == 'p' &&
             line[4] == 'l' && line[5] == 'e' && line[6] == 't' && line[7] == 'e' && line[8] == ' ') {
             uint32_t item = 0;
             for (char *q = line + 9; *q >= '0' && *q <= '9'; q++)

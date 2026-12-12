@@ -86,6 +86,12 @@
 #define G_DebugMode 0x99c68du /* byte: init/config debugmode=; lets the console run commands */
 #define G_Player_EmpireID 0x6d2c68u /* int */
 #define FN_CompleteResearch 0x4faf80u /* (empire, item), cdecl: what finishing an invention does */
+#define FN_Planet_ChangeOwner 0x521190u /* (planet, owner), cdecl */
+#define FN_Planet_Colonize 0x5b9760u /* (planet, owner, race, built, full, rmin, rmax), cdecl */
+#define G_MaxPlanets_Global 0x6d2cf4u /* int: highest planet id */
+#define G_Empire_Race 0x96e438u /* byte per empire */
+#define G_PlanetOwnerIDs 0x96f540u /* byte, planet record stride 0x188 */
+#define G_PlanetXCoordinates 0x96f538u /* float, same stride; -300 for a removed planet */
 #define FN_Console_ProcessCommand 0x4ba740u /* (char *line), cdecl */
 #define FN_ProcessGameSaveLoad 0x529e3cu /* (slot, char *name, 2 = save), cdecl */
 #define G_Net_SessionOpen 0x99c583u            /* byte */
