@@ -20,8 +20,15 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   screen selects other units than the reference's (objects 4-6 differ). Before
   version 15 the two replays also picked differently from each other; now they agree.
   Selection hits units by their drawn position (scene objects and camera, not held).
+  The player's habit (2026-12-12): right-click the landing spot, then at once drag a
+  box over it; nothing is selected while the units are still coming down, small
+  circles appear at their landing places, and on release every unit that has landed
+  is selected. So the release takes the units inside the box in that frame, and the
+  landing drop (+0x264..+0x26c) advances per drawn frame: how many have landed at the
+  release depends on frame timing, which a replay does not repeat exactly.
   How: find the selection code in `Colony_HandleInput` / `HandleGroundWarInput`,
-  record what it selected (as the landing cell is recorded) and hand that over.
+  record which units the release selected (as the landing cell is recorded) and
+  hand that over.
 - **Colony background (ground record +0x8d4) at ticks 1,379 and 3,366:** re-picked
   with the weather in `RecalculateEmpireEconomy` (0x45fc90), `rand() % 20 + 1` steps
   from `g_ColonyBackground_Cursor`; the pick skips the planet on screen when
