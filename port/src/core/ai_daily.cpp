@@ -952,7 +952,7 @@ void ai_daily_update(Game& game)
         if (e <= a.majors() && m.at<uint8_t>(0x9965b2)) // g_Feature_EspionageEnabled
             a.process_research_and_spying(e);
         a.process_colonization(e);
-        game.not_ported("AI_UpdateEmpireStrategy");
+        ai_update_empire_strategy(game, e);
         a.pick_research(e);
         // The budget percentages (6 doubles from 0x96df78 + e*0x30) by the war state.
         static constexpr double kBudget[3][6] = {{0, 40, 30, 30, 10, 10}, {0, 50, 30, 20, 10, 10}, {0, 80, 10, 10, 10, 10}};

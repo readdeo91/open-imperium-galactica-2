@@ -41,6 +41,7 @@ add_library(ig2core
     src/core/fleets.cpp
     src/core/ai.cpp
     src/core/ai_daily.cpp
+    src/core/ai_strategy.cpp
     src/core/economy.cpp
     src/core/espionage.cpp
     src/core/tick.cpp

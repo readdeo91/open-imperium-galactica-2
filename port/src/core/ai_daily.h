@@ -13,6 +13,14 @@ namespace ig2 {
 
 void ai_daily_update(Game& game);
 
+// AI_UpdateEmpireStrategy (0x4ddd60)(empire): the strategy timers, the main fleet's
+// tank exchange with the nearest own planet, wars with empires gone end, perhaps a
+// war declaration, the attack target (an enemy fleet near enough, mode 2, or the
+// best enemy planet, mode 1), every own fleet's evade or regroup
+// (AI_EvadeOrRegroupFleet), and the main fleet's order: attack, go home, explore
+// the sector grid or fetch tanks; when threatened it leaves its tanks behind.
+void ai_update_empire_strategy(Game& game, int empire);
+
 // AI_PickResearch (0x4da870): a computer empire without an active research item
 // takes the researchable item (status 3, its labs met) with the lowest non-zero
 // priority for its race (item +0xb7 + race; 0 only when nothing else).
