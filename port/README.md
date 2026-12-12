@@ -173,11 +173,14 @@ pick with another weight draws the same and only parts later). With `IG2_TICKS_D
 the checker also writes the port's fleet records (`port.fleetsT`, slot + 0x80 bytes);
 `tick-vectors` writes the original's from the snapshots' heap copies (`tv.txt.fleetsT`).
 
-State on 2026-12-12: all 20,908 simulation steps of the first 21,700 ticks match,
-every draw with its arguments; `.data` matches at every snapshot except screen-side
-globals, `g_StoryTrig_FleetArrived` (`UpdateStoryState` not ported) and the
-heap pointers; every fleet record matches at all 75 snapshots. The recording goes on
-to tick 49,400; the next unported step it reaches stops the run.
+State on 2026-12-12: the whole s50 recording matches: all 48,608 simulation steps of
+its 49,400 ticks (about four game years), every draw with its arguments. `.data`
+matches at every snapshot except screen-side globals, `g_StoryTrig_FleetArrived`
+(`UpdateStoryState` not ported) and heap pointers; the fleet records match at every
+snapshot, and the building lists match all five autosaves (`IG2_BUILDINGS_AT=6242,...`
+with `IG2_TICKS_DUMP` writes the port's; the autosaves copied beside the recording
+hold the original's). This game had no space or ground battle and no diplomatic
+move; those paths are still unported or unchecked.
 
 Checking against a recording that starts a new game:
 
