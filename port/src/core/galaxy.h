@@ -1,24 +1,13 @@
-// The galaxy map of a new random game: planet positions (and later star systems).
+// The galaxy map of a new random game: planet positions and star systems. Results go
+// to the planet records in the game's memory (core/globals.h).
 #pragma once
 
-#include "core/random.h"
-#include "core/story.h"
-#include "core/text.h"
-
-#include <string>
-
-#include <vector>
+#include "core/game_fwd.h"
 
 namespace ig2 {
 
-struct Planet {
-    std::string name; // record +0x00 (20 chars and a NUL in practice)
-    float x = 0;      // record +0x18
-    float y = 0;      // record +0x1c
-};
-
-// GeneratePlanetPositions (0x5b8b60), for planets 1..count (index 0 is unused, as
-// in the original's planet records). Writes x, y (planet record +0x18, +0x1c).
+// GeneratePlanetPositions (0x5b8b60), for planets 1..count. Writes x, y (planet
+// record +0x18, +0x1c).
 //
 // 1. The disc radius R is 100 (up to 30 planets), 160 (up to 50), 230 (up to 70)
 //    or 300; points are drawn on stream 1 in the square of half-width R*260/300.
@@ -28,10 +17,10 @@ struct Planet {
 // 3. The planets are renumbered along a nearest-neighbour path from planet 1: each
 //    next number goes to the planet closest to the last one (squared distance,
 //    the first of equals wins).
-void generate_planet_positions(RandomTable& rng, int count, std::vector<Planet>& planets);
+void generate_planet_positions(Game& game, int count);
 
 // Galaxy_NameStarSystems (0x5b8e80): groups planets 1..count into star systems and
-// names them (planets.size() must be count + 1).
+// names them.
 // 1. Systems = count/7 (up to 50 planets), /9 (up to 100), /11 (up to 150), /13 (up
 //    to 200), at most 15. Above 200 the original never sets the count and the cap
 //    turns the leftover (a stack pointer) into 15.
@@ -51,7 +40,6 @@ void generate_planet_positions(RandomTable& rng, int count, std::vector<Planet>&
 // 5. Per system one random member (GetRandom(1, 1, members), line 5268) becomes story
 //    planet id 500 + system index (Story_AddPlanetID); then story variable 500 =
 //    the system count (Story_SetVar).
-void name_star_systems(RandomTable& rng, const KeyedStrings& keyed, int count, std::vector<Planet>& planets,
-                       StoryState& story);
+void name_star_systems(Game& game, int count);
 
 } // namespace ig2

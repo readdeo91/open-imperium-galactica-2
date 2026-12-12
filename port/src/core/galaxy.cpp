@@ -1,12 +1,18 @@
 #include "core/galaxy.h"
 
+#include "core/game.h"
+#include "core/story.h"
+
+#include <string>
+#include <vector>
+
 #include <cstdint>
 
 namespace ig2 {
 
-void generate_planet_positions(RandomTable& rng, int count, std::vector<Planet>& planets)
+void generate_planet_positions(Game& game, int count)
 {
-    planets.assign(static_cast<std::size_t>(count > 0 ? count + 1 : 1), Planet{});
+    RandomTable& rng = game.rng;
     if (count < 1)
         return;
 
@@ -62,14 +68,15 @@ void generate_planet_positions(RandomTable& rng, int count, std::vector<Planet>&
     }
     for (int i = 0; i < count; i++) {
         const int from = order[static_cast<std::size_t>(i)];
-        planets[static_cast<std::size_t>(i + 1)].x = static_cast<float>(xs[static_cast<std::size_t>(from)]);
-        planets[static_cast<std::size_t>(i + 1)].y = static_cast<float>(ys[static_cast<std::size_t>(from)]);
+        g::Planet_X(game.mem, i + 1) = static_cast<float>(xs[static_cast<std::size_t>(from)]);
+        g::Planet_Y(game.mem, i + 1) = static_cast<float>(ys[static_cast<std::size_t>(from)]);
     }
 }
 
-void name_star_systems(RandomTable& rng, const KeyedStrings& keyed, int count, std::vector<Planet>& planets,
-                       StoryState& story)
+void name_star_systems(Game& game, int count)
 {
+    RandomTable& rng = game.rng;
+    const KeyedStrings& keyed = game.keyed;
     constexpr int kMaxSystems = 15, kMaxMembers = 21, kFull = 20;
     std::string names[kMaxSystems];
     for (int i = 0; i < kMaxSystems; i++)
@@ -79,8 +86,8 @@ void name_star_systems(RandomTable& rng, const KeyedStrings& keyed, int count, s
     if (systems > kMaxSystems)
         systems = kMaxSystems;
 
-    auto X = [&](int p) { return planets[static_cast<std::size_t>(p)].x; };
-    auto Y = [&](int p) { return planets[static_cast<std::size_t>(p)].y; };
+    auto X = [&](int p) { return g::Planet_X(game.mem, p); };
+    auto Y = [&](int p) { return g::Planet_Y(game.mem, p); };
     // ftol(dy*dy + dx*dx) of float differences; coordinates are whole numbers, so exact.
     auto d2 = [&](int a, int b) {
         const float dx = X(a) - X(b), dy = Y(a) - Y(b);
@@ -163,19 +170,18 @@ void name_star_systems(RandomTable& rng, const KeyedStrings& keyed, int count, s
     }
 
     for (int p = 1; p <= count; p++)
-        planets[static_cast<std::size_t>(p)].name = "ERROR!!!";
+        mem_strncpy(game.mem, g::Planet_Name.addr(p), "ERROR!!!", 9); // strcpy
     for (int j = 0; j < systems; j++) {
         for (int m = 0; m < sizes[j]; m++) {
-            // strncpy(name, system, 20); strncat(name, " ", 20); strncat(name, number, 20)
-            std::string name = names[j].substr(0, 20);
-            name += ' ';
-            name += std::to_string(m + 1);
-            planets[static_cast<std::size_t>(members[j][m])].name = name;
+            const uint32_t name = g::Planet_Name.addr(members[j][m]);
+            mem_strncpy(game.mem, name, names[j].c_str(), 20);
+            mem_strncat(game.mem, name, " ", 20);
+            mem_strncat(game.mem, name, std::to_string(m + 1).c_str(), 20);
         }
         const int r = rng.draw(1, 1, sizes[j]); // line 5268
-        story.add_planet_id(members[j][r - 1], 500 + j);
+        story_add_planet_id(game.mem, members[j][r - 1], 500 + j);
     }
-    story.set_var(500, systems);
+    story_set_var(game.mem, 500, systems);
 }
 
 } // namespace ig2

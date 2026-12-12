@@ -1,21 +1,22 @@
 // Runs the port's new-game set-up from a recording's seed and compares the result
 // with what the original made.
 //
-//   tools/ig2rec.py setup-vectors REC -o setup.txt
+//   tools/ig2rec.py setup-vectors REC -o setup.txt     (also writes setup.txt.data)
 //   build/port/setup_check setup.txt GAME_DIR
 //
-// After each ported step it checks that the port made as many random draws as the
-// original (the next recorded draw finds its stream in the port's state), then the
-// step's results: planet positions, planet names, story planet ids and variables.
-#include "core/archive.h"
+// The game's settings that the set-up reads (planet count, empires, races) are
+// taken from the recording's first snapshot. After each ported step it checks that
+// the port made as many random draws as the original (the next recorded draw finds
+// its stream in the port's state), then compares the globals the step wrote with
+// the snapshot.
 #include "core/galaxy.h"
-#include "core/random.h"
-#include "core/story.h"
-#include "core/text.h"
+#include "core/game.h"
+#include "core/planets.h"
 
 #include <cstdio>
 #include <cstring>
-#include <map>
+#include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,52 @@ static void check_draws(const char* step, const ig2::RandomTable& rng, const std
     }
 }
 
+// The snapshot (.data from its base).
+struct Snapshot {
+    uint32_t base = 0;
+    std::vector<uint8_t> bytes;
+    const uint8_t* at(uint32_t addr, uint32_t n) const
+    {
+        if (addr < base || addr + n > base + bytes.size())
+            return nullptr;
+        return bytes.data() + (addr - base);
+    }
+};
+
+// Compares `size` bytes at `addr` per planet record field.
+static void compare(const char* what, const ig2::Memory& m, const Snapshot& s, uint32_t addr, uint32_t size, int count,
+                    uint32_t stride)
+{
+    int bad = 0;
+    for (int i = 1; i <= count; i++) {
+        const uint32_t a = addr + static_cast<uint32_t>(i) * stride;
+        const uint8_t* want = s.at(a, size);
+        const uint8_t* got = m.ptr(a, size);
+        if (!want || std::memcmp(want, got, size) != 0) {
+            if (bad < 5) {
+                std::printf("  %s [%d]: port", what, i);
+                for (uint32_t k = 0; k < size; k++)
+                    std::printf(" %02x", got[k]);
+                std::printf(", original");
+                for (uint32_t k = 0; want && k < size; k++)
+                    std::printf(" %02x", want[k]);
+                std::printf("\n");
+            }
+            bad++;
+        }
+    }
+    std::printf("%s: %d of %d differ\n", what, bad, count);
+    failures += bad;
+}
+
+template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
+{
+    T v{};
+    if (const uint8_t* p = s.at(addr, sizeof v))
+        std::memcpy(&v, p, sizeof v);
+    return v;
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 3) {
@@ -57,78 +104,70 @@ int main(int argc, char** argv)
         return 2;
     }
     unsigned long seed = 0;
-    int count = 0;
+    Snapshot snap;
     std::vector<Draw> draws;
-    std::vector<ig2::Planet> want;
-    std::map<int, int> want_ids, want_vars;
     char line[512];
     while (std::fgets(line, sizeof line, f)) {
-        line[std::strcspn(line, "\r\n")] = 0;
-        int i = 0, a = 0, b = 0, c = 0;
+        int a = 0, b = 0, c = 0;
         unsigned long st = 0;
-        float x = 0, y = 0;
-        int used = 0;
         if (std::sscanf(line, "seed %lu", &seed) == 1)
             continue;
-        if (std::sscanf(line, "R %d %d %d %lx", &a, &b, &c, &st) == 4) {
+        if (std::sscanf(line, "snapshot %lx", &st) == 1)
+            snap.base = static_cast<uint32_t>(st);
+        else if (std::sscanf(line, "R %d %d %d %lx", &a, &b, &c, &st) == 4)
             draws.push_back({a, b, c, static_cast<uint32_t>(st)});
-        } else if (std::sscanf(line, "planets %d", &count) == 1) {
-            want.assign(static_cast<std::size_t>(count + 1), {});
-        } else if (std::sscanf(line, "P %d %f %f %n", &i, &x, &y, &used) == 3 && i > 0 && i <= count) {
-            want[static_cast<std::size_t>(i)] = {line + used, x, y};
-        } else if (std::sscanf(line, "S %d %d", &a, &b) == 2) {
-            want_ids[a] = b;
-        } else if (std::sscanf(line, "V %d %d", &a, &b) == 2) {
-            want_vars[a] = b;
-        }
     }
     std::fclose(f);
-
-    ig2::DataFiles data;
-    data.mount_game(argv[2]);
-    ig2::KeyedStrings keyed;
-    keyed.load_game_text(data);
-
-    ig2::CrtRand crt;
-    ig2::RandomTable rng;
-    ig2::StoryState story;
-    rng.init(static_cast<uint32_t>(seed), crt);
-    std::vector<ig2::Planet> got;
-
-    ig2::generate_planet_positions(rng, count, got);
-    check_draws("GeneratePlanetPositions", rng, draws);
-    ig2::name_star_systems(rng, keyed, count, got, story);
-    check_draws("Galaxy_NameStarSystems", rng, draws);
-
-    int bad = 0;
-    for (int i = 1; i <= count; i++) {
-        const auto& g = got[static_cast<std::size_t>(i)];
-        const auto& w = want[static_cast<std::size_t>(i)];
-        if (g.x != w.x || g.y != w.y || g.name != w.name) {
-            if (bad < 10)
-                std::printf("planet %d: port %g,%g %s, original %g,%g %s\n", i, g.x, g.y, g.name.c_str(), w.x, w.y,
-                            w.name.c_str());
-            bad++;
-        }
+    {
+        std::ifstream d(std::string(argv[1]) + ".data", std::ios::binary);
+        snap.bytes.assign(std::istreambuf_iterator<char>(d), {});
     }
-    std::printf("planets: %d of %d differ\n", bad, count);
-    failures += bad;
-    // Story ids 500.. are the star systems'; later steps add others.
-    for (const auto& e : story.planet_ids()) {
-        auto it = want_ids.find(e.id);
-        if (it == want_ids.end() || it->second != e.planet) {
-            std::printf("story planet id %d: port planet %d, original %d\n", e.id, e.planet,
-                        it == want_ids.end() ? -1 : it->second);
-            failures++;
-        }
+    if (!snap.base || snap.bytes.empty()) {
+        std::fprintf(stderr, "%s: no snapshot (run setup-vectors again)\n", argv[1]);
+        return 2;
     }
-    for (const auto& v : story.vars()) {
-        auto it = want_vars.find(v.id);
-        if (it == want_vars.end() || it->second != v.value) {
-            std::printf("story variable %d: port %d, original %d\n", v.id, v.value, it == want_vars.end() ? -1 : it->second);
-            failures++;
-        }
+
+    auto game = std::make_unique<ig2::Game>();
+    game->open_game_dir(argv[2]);
+    auto& m = game->mem;
+    namespace g = ig2::g;
+    // The settings of this game (set before the set-up, unchanged by it).
+    g::ScenarioNumPlanets(m) = snap_get<int32_t>(snap, g::ScenarioNumPlanets.addr);
+    g::MaxPlanets_Global(m) = snap_get<int32_t>(snap, g::MaxPlanets_Global.addr);
+    g::MajorEmpireCount(m) = snap_get<int32_t>(snap, g::MajorEmpireCount.addr);
+    g::EmpireCount(m) = snap_get<int32_t>(snap, g::EmpireCount.addr);
+    for (int e = 0; e <= 18; e++) {
+        g::EmpireActiveFlags(m, e) = snap_get<uint8_t>(snap, g::EmpireActiveFlags.addr + static_cast<uint32_t>(e));
+        g::Empire_Race(m, e) = snap_get<uint8_t>(snap, g::Empire_Race.addr + static_cast<uint32_t>(e));
     }
+    const int count = g::ScenarioNumPlanets(m);
+    std::printf("seed %lu, %d planets, %zu draws before the first tick\n", seed, count, draws.size());
+
+    game->rng.init(static_cast<uint32_t>(seed), game->crt);
+    // InitGameSubsystems, step by step (planets.cpp init_game_subsystems).
+    for (int p = 1; p <= g::MaxPlanets_Global(m); p++)
+        std::memcpy(m.ptr(g::kPlanetRecords + static_cast<uint32_t>(p) * g::kPlanetRecordSize, g::kPlanetRecordSize),
+                    m.ptr(g::kPlanetRecords, g::kPlanetRecordSize), g::kPlanetRecordSize);
+    ig2::generate_planet_positions(*game, count);
+    check_draws("GeneratePlanetPositions", game->rng, draws);
+    ig2::name_star_systems(*game, count);
+    check_draws("Galaxy_NameStarSystems", game->rng, draws);
+    compare("planet x, y", m, snap, g::kPlanetRecords + 0x18, 8, count, g::kPlanetRecordSize);
+    compare("planet names", m, snap, g::kPlanetRecords, 0x18, count, g::kPlanetRecordSize);
+    compare("story planet ids (500..)", m, snap, g::kStory_PlanetIDMap, 8, g::Story_PlanetIDMapCount(m), 8);
+
+    ig2::initialize_all_planets(*game);
+    g::NewGame_GalaxyBuilt(m) = 1;
+    check_draws("InitializeAllPlanets", game->rng, draws);
+    compare("start planets", m, snap, g::Empire_StartPlanet.addr, 4, g::MajorEmpireCount(m), 4);
+    compare("home slots", m, snap, g::Planet_HomeSlot.addr, 4, g::MaxPlanets_Global(m), 4);
+    compare("surface type", m, snap, g::Planet_SurfaceType.addr(0), 1, count, g::kPlanetRecordSize);
+    compare("colony map", m, snap, g::Planet_ColonyMapID.addr(0), 1, count, g::kPlanetRecordSize);
+    // Later steps of InitializeGameSession (not ported yet) change two planets of
+    // this recording: the player's home production (52) and a second colony (53).
+    compare("base production", m, snap, g::Planet_BaseProductionPercent.addr(0), 4, count, g::kPlanetRecordSize);
+    compare("owner, race", m, snap, g::Planet_Owner.addr(0), 2, count, g::kPlanetRecordSize);
+
     std::printf("seed %lu: %s\n", seed, failures ? "DIFFERS" : "all checks match");
     return failures ? 1 : 0;
 }

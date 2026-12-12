@@ -12,7 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(MSVC)
     add_compile_options(/W4 /WX)
 else()
-    add_compile_options(-Wall -Wextra -Wpedantic -Werror)
+    add_compile_options(-Wall -Wextra -Wpedantic -Werror -fno-strict-aliasing)
 endif()
 
 add_library(ig2core
@@ -21,6 +21,11 @@ add_library(ig2core
     src/core/archive.cpp
     src/core/text.cpp
     src/core/story.cpp
+    src/core/memory.cpp
+    src/core/game.cpp
+    src/core/textparser.cpp
+    src/core/colony.cpp
+    src/core/planets.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 find_package(ZLIB REQUIRED)

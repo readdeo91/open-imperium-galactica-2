@@ -39,7 +39,14 @@ build/port/ig2    # the window (Esc closes it)
 | Data archives and their lookup | `ResolveFilePath`, `Data_MountAllPatches` | `core/archive.h`: `Archive`, `DataFiles` | through the text checks |
 | Main string table | `LoadGameTextFiles`, `ParseStringForValues` | `core/text.h`: `StringTable` | |
 | Keyed string table | `StrTab_LoadFile` 0x5260e0, `StrTab_GetString` 0x526390 | `core/text.h`: `KeyedStrings` | through the star system names |
-| Story planet ids and variables | `Story_AddPlanetID`, `Story_SetVar` | `core/story.h`: `StoryState` | `setup_check` |
+| Story planet ids and variables | `Story_AddPlanetID`, `Story_SetVar` | `core/story.h` | `setup_check` |
+| The game's globals | `.rdata` + `.data`, 0x67e000-0xc27380 | `core/memory.h`: `Memory`, an image at the original's addresses loaded from `ig2nt.exe`; `core/globals.h`: named accessors | `setup_check` compares regions with the snapshot |
+| Weighted random pick | `Random_WeightedPick` 0x5252b0, `Random_WeightedPick_Reset` 0x5252a0 | `core/random.h`: `WeightedPick` | through the home planet surfaces |
+| Section parser of data files | `TextParser_*`, `Ini_IsSectionHeader` | `core/textparser.h` | through the colony maps |
+| Colony terrain list | `LoadColonyTerrainData` 0x4426b0 (`colony\TerepLeiro.txt`, `colony\gen_maps\N.map`) | `core/colony.h`: `load_colony_terrain` | through the colony maps |
+| Colony maps of planets | `ColonySurface_NextOfType` 0x441da0, `Planet_AssignColonyMaps` 0x441e60 | `core/colony.h` | `setup_check`: all 99 |
+| Planet reset, home planets, first colonies | `ResetPlanetState` 0x5b9930, `InitializeAllPlanets` 0x5b9a60, `InitPlanetData`, `Planet_Colonize` (buildings not placed yet), `ClearAllPlanetCombatStates` (new-game case) | `core/planets.h` | `setup_check`: 3,331 draws, start planets, home slots, surfaces, colony maps match |
+| Galaxy of a new game | `InitGameSubsystems` 0x5b9620 | `core/planets.h`: `init_game_subsystems` | `setup_check` |
 
 Checking the random streams against a recording:
 
@@ -66,9 +73,9 @@ The order of a new game's set-up, from the random draws of the new-game recordin
 | `InitRandomTable(seed)` in `InitializeGameSession` | | yes |
 | `GeneratePlanetPositions` | 266 on stream 1 | yes |
 | `Galaxy_NameStarSystems` | 12 | yes |
-| `ResetPlanetState` | 297 | |
-| `InitializeAllPlanets` | 2,668 | |
-| per empire: `InitPlanetData`, `Planet_Colonize` | 1 + 10 each | |
+| `ResetPlanetState` | 297 | yes |
+| `InitializeAllPlanets` | 2,668 | yes |
+| per empire: `InitPlanetData`, `Planet_Colonize` | 1 + 10 each | yes (draws; the buildings are queued, not placed) |
 | `CreateNewSpy` | 64 on stream 4 | |
 | per empire: `Story_ResolvePlanet`, `InitializeEmpires`, `Colony_AddCivilianBuildings` (`Colony_AddPowerPlants`) | | |
 | the rest of `InitializeGameSession` | 891 + 16 + 1 | |
@@ -76,7 +83,7 @@ The order of a new game's set-up, from the random draws of the new-game recordin
 Checking against a recording that starts a new game:
 
 ```bash
-tools/ig2rec.py setup-vectors REC -o setup.txt
+tools/ig2rec.py setup-vectors REC -o setup.txt   # also setup.txt.data: the first snapshot
 build/port/setup_check setup.txt run/game
 ```
 

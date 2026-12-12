@@ -57,3 +57,10 @@ they found is in these docs.
 C++20 with CMake and Ninja (SDL3 for the game program): `make port`, `make port-test`
 (ctest: `test_random`, `test_galaxy`). `build/port/rng_check FILE` steps the port's random table
 alongside a recording's draws; `build/port/setup_check FILE` runs the new-game set-up from a recording's seed ([../../port/README.md](../../port/README.md)).
+
+The port keeps the game's globals in one image of the original's data sections at
+their addresses (`port/src/core/memory.h`, loaded from `ig2nt.exe`, which must be the
+recorded build, timestamp 0x3f563b54), so `setup_check` compares any global with the
+recording's first snapshot. `tools/ig2rec.py setup-vectors` writes that snapshot to
+`OUTPUT.data`. As of 2026-12-12 the set-up matches the original through
+`InitGameSubsystems` (3,331 draws); `PlaceBuildingOnPlanet` calls are queued, not placed.

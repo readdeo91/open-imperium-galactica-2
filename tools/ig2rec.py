@@ -1577,7 +1577,8 @@ def cmd_setup_vectors(args):
     state` for each draw before the first tick (state before the draw); `planets N`;
     `P i x y name` per planet from the first snapshot (planet record +0x18, +0x1c,
     +0x00); `S id planet` per story planet id (g_Story_PlanetIDMap); `V id value` per
-    story variable (g_StoryVar_ID)."""
+    story variable (g_StoryVar_ID). The snapshot's raw bytes go to OUTPUT.data
+    (`snapshot BASE` names it), for checks of any global."""
     seed = None
     draws = []
     snap = None
@@ -1602,8 +1603,11 @@ def cmd_setup_vectors(args):
     base = snap[1]
     u32 = lambda a: struct.unpack_from("<i", data, a - base)[0]
     n = u32(0x993f04)  # g_ScenarioNumPlanets
+    with open(args.output + ".data", "wb") as out:
+        out.write(data)
     with open(args.output, "w") as out:
         out.write("seed %d\n" % seed)
+        out.write("snapshot %x\n" % base)
         for st, kind, line, state in draws:
             out.write("R %d %d %d %08x\n" % (st, kind, line, state))
         out.write("planets %d\n" % n)

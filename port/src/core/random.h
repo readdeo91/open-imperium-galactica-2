@@ -40,6 +40,13 @@ class RandomTable {
 public:
     static constexpr int kStreams = 21;
 
+    RandomTable() = default;
+    RandomTable(const RandomTable&) = delete;
+    RandomTable& operator=(const RandomTable&) = delete;
+    // Keep the streams at `table` (21 u32: the game's g_RandomTable in its memory
+    // image) instead of in this object.
+    void bind(uint32_t* table) { table_ = table; }
+
     // InitRandomTable(seed) (0x5250d0): srand(seed), then one rand() per stream.
     void init(uint32_t seed, CrtRand& crt);
 
@@ -61,14 +68,27 @@ public:
     // returns the new state (each caller uses it its own way).
     uint32_t step_stream(int stream);
 
-    uint32_t state(int stream) const { return table_[static_cast<std::size_t>(stream)]; }
+    uint32_t state(int stream) const { return table_[stream]; }
     // Steps made since init (draws and inline steps): for checking against recordings.
     uint64_t steps() const { return steps_; }
-    void set_state(int stream, uint32_t s) { table_[static_cast<std::size_t>(stream)] = s; }
+    void set_state(int stream, uint32_t s) { table_[stream] = s; }
 
 private:
-    std::array<uint32_t, kStreams> table_{};
+    std::array<uint32_t, kStreams> own_{};
+    uint32_t* table_ = own_.data();
     uint64_t steps_ = 0;
+};
+
+// Random_WeightedPick (0x5252b0) and Random_WeightedPick_Reset (0x5252a0, was
+// ResetRandomGenerator): one pick among candidates, each kept with chance
+// weight / (total weight so far) (reservoir sampling). The two counters are
+// globals of the game (g_WeightedPick_Count, g_WeightedPick_TotalWeight).
+struct WeightedPick {
+    int32_t* count;
+    int32_t* total;
+    void reset() { *count = *total = 0; }
+    // Steps `stream`; true when this candidate is the pick so far.
+    bool pick(RandomTable& rng, int stream, int32_t weight);
 };
 
 } // namespace ig2
