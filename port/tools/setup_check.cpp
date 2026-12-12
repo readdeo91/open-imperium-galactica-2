@@ -178,11 +178,31 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
             log.clear();
             game.rng.log = &log;
             if (sim_ticks != m.at<int32_t>(0x993f0c)) {
+                // IG2_BUILDINGS_AT=t1,t2,..: the building lists as the half-year autosave
+                // at the start of tick t writes them (planet, used, used * 0x20 bytes)
+                if (const char* at = std::getenv("IG2_BUILDINGS_AT"); at && dump_dir)
+                    for (const char* q = at; *q;) {
+                        char* e = nullptr;
+                        if (std::strtol(q, &e, 10) == tick) {
+                            std::ofstream bl(std::string(dump_dir) + "/port.bld" + std::to_string(tick), std::ios::binary);
+                            for (uint32_t p = 1; p <= 200; p++) {
+                                const uint32_t used = m.at<uint32_t>(0x99e2d0 + p * 4); // g_Planet_BuildingSlotsUsed
+                                bl.write(reinterpret_cast<const char*>(&p), 4);
+                                bl.write(reinterpret_cast<const char*>(&used), 4);
+                                for (uint32_t k = 1; k <= used; k++)
+                                    bl.write(reinterpret_cast<const char*>(game.buildings.at(p).at(k).raw.data()), 0x20);
+                            }
+                        }
+                        q = *e ? e + 1 : e;
+                    }
                 game.missing.clear();
                 ig2::sim_tick(game);
                 sim++;
+                // IG2_MISSING_FROM=t: every unported step from tick t on, not only each first one
+                const char* all_from = std::getenv("IG2_MISSING_FROM");
                 for (const auto& w : game.missing)
-                    if (std::find(missing_seen.begin(), missing_seen.end(), w) == missing_seen.end()) {
+                    if ((all_from && tick >= std::atoi(all_from)) ||
+                        std::find(missing_seen.begin(), missing_seen.end(), w) == missing_seen.end()) {
                         missing_seen.push_back(w);
                         std::printf("tick %d: not ported: %s\n", tick, w.c_str());
                     }

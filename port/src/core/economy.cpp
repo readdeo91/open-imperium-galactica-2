@@ -688,7 +688,8 @@ void recalculate_empire_economy(Game& game, bool full, int only)
                             if (prob != 0) {
                                 if (level_now < thr * 10000 || val.at(static_cast<std::size_t>(prob)) < thr * 10000)
                                     continue;
-                            } else if (bt(t, 0x10) + m.at<int32_t>(R + 0x50) > pop || idx != chosen) {
+                            } else if (bt(t, 0x10) + m.at<int32_t>(R + 0x50) > people || idx != chosen) {
+                                // (the population now, after the month's growth above, not `pop`)
                                 continue;
                             }
                             if (idle[t] != 0)
