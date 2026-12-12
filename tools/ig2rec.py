@@ -1545,6 +1545,32 @@ def held_same(kind, want, got, ulps):
     return 1
 
 
+def cmd_rng_vectors(args):
+    """Every random draw of a recording, in order, as text for the port's rng_check:
+    `S seed` (InitRandomTable), `L` (a save was loaded: the streams come from it),
+    `D kind stream lo hi state_before tick phase` (one draw, before it stepped the
+    stream). Streamed: any recording length."""
+    ticks = draws = 0
+    with open(args.output, "w") as out:
+        for rtype, _offset, p in iter_records(args.rec):
+            if rtype == REC_SEED:
+                seed, _caller = SEED.unpack(p)
+                out.write("S %d\n" % seed)
+            elif rtype == REC_GAME_START:
+                kind = GAME_START.unpack_from(p)[0]
+                if kind == 3:  # START_LOAD
+                    out.write("L\n")
+            elif rtype == REC_RNG:
+                r = Rng(*RNG.unpack(p))
+                out.write("D %d %d %d %d %08x %d %d\n" % (r.kind, r.stream, r.lo, r.hi, r.state_before, ticks, r.phase))
+                draws += 1
+            elif rtype == REC_TICK:
+                ticks += 1
+                if args.ticks and ticks >= args.ticks:
+                    break
+    print("%s: %d draws in %d ticks" % (args.output, draws, ticks))
+
+
 def cmd_held(args):
     """Tick by tick, the ground state a replay's ticks left against the recording's
     (format 7). The replay puts the recording's state back at every step, so each
@@ -1811,6 +1837,12 @@ def main(argv=None):
     p.add_argument("--exe", help="ig2nt.exe, to show GetRandom's source file names")
     p.add_argument("--names", help="ig2source names/names.csv, to name call sites")
     p.set_defaults(fn=cmd_dump)
+
+    p = sub.add_parser("rng-vectors", help="every random draw of a recording, as text for the port's rng_check")
+    p.add_argument("rec")
+    p.add_argument("-o", "--output", required=True)
+    p.add_argument("--ticks", type=int, default=0, help="stop after this many ticks (0: all)")
+    p.set_defaults(fn=cmd_rng_vectors)
 
     p = sub.add_parser("held", help="tick by tick, a replay's ground state against its recording's (format 7)")
     p.add_argument("a")

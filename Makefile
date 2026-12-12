@@ -10,7 +10,7 @@ HOST_CFLAGS := -O2 -Wall -Wextra -Werror
 REC_SRC := recorder/ig2rec.c recorder/hook.c recorder/record.c recorder/replay.c recorder/profile.c
 REC_HDR := $(wildcard recorder/*.h)
 
-.PHONY: all recorder test clean
+.PHONY: all recorder test clean port port-test
 
 all: recorder
 
@@ -42,6 +42,14 @@ test: $(BUILD)/test_record $(BUILD)/test_hook $(BUILD)/test_replay recorder
 
 $(BUILD):
 	mkdir -p $@
+
+# The port (C++20, SDL3): see port/README.md.
+port:
+	cmake -S port -B $(BUILD)/port -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+	cmake --build $(BUILD)/port
+
+port-test: port
+	ctest --test-dir $(BUILD)/port --output-on-failure
 
 clean:
 	rm -rf $(BUILD)

@@ -1,0 +1,40 @@
+# The port of Imperium Galactica 2: a 64-bit C++20 program with SDL3.
+# ig2core is the game itself without screen or sound (the simulation), checked
+# tick by tick against recordings of the original (see ../README.md).
+cmake_minimum_required(VERSION 3.25)
+project(ig2port LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(MSVC)
+    add_compile_options(/W4 /WX)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_library(ig2core
+    src/core/random.cpp
+)
+target_include_directories(ig2core PUBLIC src)
+
+# The game program (a window for now). Needs SDL3; without it only the core and
+# the tests are built.
+find_package(SDL3 CONFIG)
+if(SDL3_FOUND)
+    add_executable(ig2 src/app/main.cpp)
+    target_link_libraries(ig2 PRIVATE ig2core SDL3::SDL3)
+else()
+    message(STATUS "SDL3 not found: building the core and tests only")
+endif()
+
+enable_testing()
+add_executable(test_random tests/test_random.cpp)
+target_link_libraries(test_random PRIVATE ig2core)
+add_test(NAME random COMMAND test_random)
+
+# Checks the generator against the draws of a recording (tools/ig2rec.py rng-vectors).
+add_executable(rng_check tools/rng_check.cpp)
+target_link_libraries(rng_check PRIVATE ig2core)

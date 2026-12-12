@@ -10,6 +10,7 @@
 | `ig2rec.py diff A B [--sim] [--start K --start-b K] [--wait-snapshot]` | first difference between two recordings (commands, draw with source line, tick values, streams, `.data` pages, heap objects, saves) |
 | `ig2rec.py script REC -o FILE.rpl [--start K] [--from-save TICK --slot N]` | builds a replay script (version 13); streams the recording (`load_for_script`) |
 | `ig2rec.py held A B [--show N] [--buildings] [--commands] [--ulps N] [--fields]` | ground state of a replay against its recording, tick by tick (format 7). Unit matrix floats (+0x1c..+0x87) may differ by `--ulps` (default 4) units in the last place of 1.0, counted apart; everything else is exact. `--fields` lists the fields that differ |
+| `ig2rec.py rng-vectors REC -o FILE [--ticks N]` | every random draw and seed, as text for the port's `rng_check` |
 | `make_gamedir.sh` | the working game folder ([files-and-environment.md](files-and-environment.md)) |
 | `run.sh` | runs the game or setup under Wine |
 | `save_watch.sh` | copies every save version out of the game folder |
@@ -48,3 +49,9 @@ The 2026-12-11/12 investigation used scripts in the session scratchpad
 (`f7chain2.sh` … `n7chain.sh`), `helddiff.py`, `heldclass.py`, `rplparse.py`,
 `savemap.py`, `saveblocks.py`, `savenp.py`. They may be gone after a reboot; what
 they found is in these docs.
+
+## The port (`port/`)
+
+C++20 with CMake and Ninja (SDL3 for the game program): `make port`, `make port-test`
+(ctest: `test_random`). `build/port/rng_check FILE` steps the port's random table
+alongside a recording's draws ([../../port/README.md](../../port/README.md)).

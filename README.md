@@ -20,10 +20,11 @@ back into the original, so two runs of the original can be compared too.
 | Path | What |
 |---|---|
 | `recorder/` | the recorder and replayer, a stand-in `binkw32.dll` (32-bit Windows, no C runtime) |
-| `tools/ig2rec.py` | reads recordings: `summary`, `check`, `dump`, `diff`, `script` |
+| `tools/ig2rec.py` | reads recordings: `summary`, `check`, `dump`, `diff`, `script`, `rng-vectors` |
 | `tools/make_gamedir.sh` | makes a working copy of the installed game with the recorder in it |
 | `tools/run.sh` | runs the game or its setup under Wine from that copy |
 | `tests/` | native tests of the hook code, the file format and the replayer |
+| `port/` | the port: C++20 and SDL3 ([port/README.md](port/README.md)) |
 | `run/` | (not committed) working game folder and Wine prefix |
 
 ## Build and test
@@ -35,6 +36,7 @@ the hook test (`clang -m32`). No MinGW or Windows SDK.
 make          # build/binkw32.dll
 make test     # hook test (32-bit), C writer + Python reader tests
 IG2_EXE=run/game/ig2nt.exe python3 -m unittest tests.test_hook_bytes -v   # hooks vs the real exe
+make port-test   # the port (CMake, Ninja, a C++20 compiler; SDL3 for the game program)
 ```
 
 ## Recording a game
