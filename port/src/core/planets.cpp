@@ -1,6 +1,7 @@
 #include "core/planets.h"
 
 #include "core/colony.h"
+#include "core/buildings.h"
 #include "core/galaxy.h"
 #include "core/game.h"
 
@@ -78,7 +79,7 @@ void planet_colonize(Game& game, int planet, int owner, int race, int building_a
     init_planet_data(game, planet, owner, race, home);
     auto place = [&](int type) {
         const int r = game.rng.draw(1, lo, hi);
-        game.pending_buildings.push_back({planet, type, building_arg, r});
+        place_building_on_planet(game, planet, type, building_arg != 0, r);
     };
     place(1);
     if (home)
@@ -92,7 +93,7 @@ void clear_all_planet_combat_states(Game& game)
     const int count = g::ScenarioNumPlanets(m);
     for (int i = 0; i < count; i++) {
         g::GameObject_IsActiveFlag(m, i) = 1;
-        if (g::GameObject_SubElementCount(m, i) > 0)
+        if (g::GrBattle_GroupCount(m, i) > 0)
             throw std::logic_error("ClearAllPlanetCombatStates: ground units are not ported yet");
     }
     // UpdateGlobalCombatStatus (0x426f10): a planet without an owner has no ground war.

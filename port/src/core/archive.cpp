@@ -164,7 +164,7 @@ void DataFiles::mount_game(const std::filesystem::path& game_dir, std::string la
 
 std::optional<std::vector<uint8_t>> DataFiles::read(const std::string& path) const
 {
-    const auto slash = path.find_first_of("\\/");
+    const auto slash = path.find_last_of("\\/"); // the original splits at the last separator
     const std::string folder = lower_ascii(slash == std::string::npos ? std::string() : path.substr(0, slash));
     const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
     for (auto it = mounted_.rbegin(); it != mounted_.rend(); ++it)

@@ -10,6 +10,9 @@
 /* .data: VirtualAddress 0x294000, VirtualSize 0x593380 */
 #define IG2_DATA_START 0x694000u
 
+/* InitRandomTable's return address in InitializeGameSession (the new game's seed) */
+#define IG2_CALLER_SESSION_SEED 0x4bfdefu
+
 /* Draw buffers in .data that every screen frame refills: vertex arrays and the
    starmap's sprite point sets (0x4c bytes a point; colour and size animate). The
    recorder leaves them out of its screen writes, which would otherwise be ~97% of

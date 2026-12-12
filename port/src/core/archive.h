@@ -5,7 +5,8 @@
 // archive's folder tag (NUL terminated, e.g. "TEXT"), the entry count and the
 // directory's size. An entry whose packed size differs from its size is zlib data.
 //
-// Lookup (ResolveFilePath, file.c 498): "folder\name" means the entry `name` in an
+// Lookup (ResolveFilePath, file.c 498): "folder\name" (split at the last separator,
+// so "colony\gen_maps\0.map" is folder "colony\gen_maps") means the entry `name` in an
 // archive tagged `folder`; case does not matter. Archives are mounted in the order
 // of Data_MountAllPatches (misc.c ~50305): data\, data\<language>\, data\patch,
 // data\patch1..9. Each goes to the front of the list and a lookup takes the first

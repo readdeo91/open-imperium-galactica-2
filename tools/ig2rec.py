@@ -1582,6 +1582,8 @@ def cmd_setup_vectors(args):
     seed = None
     draws = []
     snap = None
+    before = None  # recorder version 8+: a snapshot at InitializeGameSession's seed
+    ticked = False
     for rtype, offset, p in iter_records(args.rec):
         if rtype == REC_SEED:
             if not draws:
@@ -1590,9 +1592,12 @@ def cmd_setup_vectors(args):
             r = Rng(*RNG.unpack(p))
             draws.append((r.stream, r.kind, r.line, r.state_before))
         elif rtype == REC_TICK:
-            snap = snap or ()
+            ticked = True
         elif rtype == REC_SNAPSHOT:
             tick, start, length = SNAPSHOT.unpack(p[:SNAPSHOT.size])
+            if not ticked:
+                before = (offset + SNAPSHOT.size, start, length)
+                continue
             snap = (offset + SNAPSHOT.size, start, length)
             break
     if not snap or seed is None:
@@ -1605,9 +1610,15 @@ def cmd_setup_vectors(args):
     n = u32(0x993f04)  # g_ScenarioNumPlanets
     with open(args.output + ".data", "wb") as out:
         out.write(data)
+    if before:
+        with open(args.rec, "rb") as f, open(args.output + ".before", "wb") as out:
+            f.seek(before[0])
+            out.write(f.read(before[2]))
     with open(args.output, "w") as out:
         out.write("seed %d\n" % seed)
         out.write("snapshot %x\n" % base)
+        if before:
+            out.write("before\n")
         for st, kind, line, state in draws:
             out.write("R %d %d %d %08x\n" % (st, kind, line, state))
         out.write("planets %d\n" % n)

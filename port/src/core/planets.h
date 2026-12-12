@@ -26,7 +26,8 @@ void init_planet_data(Game& game, int planet, int owner, int race, bool home);
 // GetRandom(1, lo, hi) each (lines 0x14e1.. 0x14f2; the new game passes 0, 0, so
 // every draw only steps the stream): a colony hub (type 1), and for a home planet
 // two of type 2, one each of 4, 6, 0x13, two of 0x34, one of 0xe and one of 10.
-// PlaceBuildingOnPlanet is not ported yet: the calls are kept in Game::pending_buildings.
+// Each goes through PlaceBuildingOnPlanet(planet, type, building_arg, draw): built
+// when building_arg != 0, with the draw as its damage percent.
 void planet_colonize(Game& game, int planet, int owner, int race, int building_arg, bool home, int lo, int hi);
 
 // ClearAllPlanetCombatStates (0x427000): marks the ground-war object lists of
@@ -50,7 +51,7 @@ void clear_all_planet_combat_states(Game& game);
 //    e, e, 1, home, 0, 0) for each active major empire (race = empire number here).
 void initialize_all_planets(Game& game);
 
-// InitGameSubsystems (0x5b9620): the galaxy of a new random game. Copies planet
+// InitGameSubsystems (0x5b9d50): the galaxy of a new random game. Copies planet
 // record 0 (a template; zero in a new process) over records 1..g_MaxPlanets_Global,
 // then GeneratePlanetPositions, Galaxy_NameStarSystems and InitializeAllPlanets for
 // g_ScenarioNumPlanets planets, and sets g_NewGame_GalaxyBuilt. (The GameYield calls

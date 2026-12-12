@@ -14,6 +14,7 @@
 #include "core/planets.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -140,6 +141,12 @@ int main(int argc, char** argv)
         g::EmpireActiveFlags(m, e) = snap_get<uint8_t>(snap, g::EmpireActiveFlags.addr + static_cast<uint32_t>(e));
         g::Empire_Race(m, e) = snap_get<uint8_t>(snap, g::Empire_Race.addr + static_cast<uint32_t>(e));
     }
+    g::Player_EmpireID(m) = snap_get<int32_t>(snap, g::Player_EmpireID.addr);
+    // InitializeGameSession: an empty building list for planets 1..200
+    for (int p = 1; p <= 200; p++) {
+        ig2::planet_buildings_resize(*game, p, 0);
+        g::Planet_BuildingSlotsUsed(m, p) = 0;
+    }
     const int count = g::ScenarioNumPlanets(m);
     std::printf("seed %lu, %d planets, %zu draws before the first tick\n", seed, count, draws.size());
 
@@ -166,8 +173,23 @@ int main(int argc, char** argv)
     // Later steps of InitializeGameSession (not ported yet) change two planets of
     // this recording: the player's home production (52) and a second colony (53).
     compare("base production", m, snap, g::Planet_BaseProductionPercent.addr(0), 4, count, g::kPlanetRecordSize);
+    for (int e = 1; e <= g::MajorEmpireCount(m); e++) {
+        const int home = g::Empire_StartPlanet(m, e);
+        std::printf("empire %d home %d: %d buildings:", e, home, g::Planet_BuildingCount(m, home));
+        for (int i = 1; i <= g::Planet_BuildingSlotsUsed(m, home); i++) {
+            const auto& b = game->buildings[static_cast<std::size_t>(home)][static_cast<std::size_t>(i)];
+            std::printf(" %d@%g,%g", b.type(), b.get<float>(0xc), b.get<float>(0x10));
+        }
+        std::printf("\n");
+    }
     compare("owner, race", m, snap, g::Planet_Owner.addr(0), 2, count, g::kPlanetRecordSize);
 
+    if (const char* dump = std::getenv("IG2_DUMP")) {
+        // the port's .data, for tools/imagediff.py
+        std::ofstream out(dump, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),
+                  static_cast<std::streamsize>(snap.bytes.size()));
+    }
     std::printf("seed %lu: %s\n", seed, failures ? "DIFFERS" : "all checks match");
     return failures ? 1 : 0;
 }

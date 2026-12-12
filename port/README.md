@@ -46,7 +46,8 @@ build/port/ig2    # the window (Esc closes it)
 | Colony terrain list | `LoadColonyTerrainData` 0x4426b0 (`colony\TerepLeiro.txt`, `colony\gen_maps\N.map`) | `core/colony.h`: `load_colony_terrain` | through the colony maps |
 | Colony maps of planets | `ColonySurface_NextOfType` 0x441da0, `Planet_AssignColonyMaps` 0x441e60 | `core/colony.h` | `setup_check`: all 99 |
 | Planet reset, home planets, first colonies | `ResetPlanetState` 0x5b9930, `InitializeAllPlanets` 0x5b9a60, `InitPlanetData`, `Planet_Colonize` (buildings not placed yet), `ClearAllPlanetCombatStates` (new-game case) | `core/planets.h` | `setup_check`: 3,331 draws, start planets, home slots, surfaces, colony maps match |
-| Galaxy of a new game | `InitGameSubsystems` 0x5b9620 | `core/planets.h`: `init_game_subsystems` | `setup_check` |
+| Galaxy of a new game | `InitGameSubsystems` 0x5b9d50 | `core/planets.h`: `init_game_subsystems` | `setup_check` |
+| Buildings: lists, colony grid, placing | `PlaceBuildingOnPlanet` 0x520ef0, `Colony_FindBuildingSpot` 0x441950, `ColonyGrid_*`, `Planet_AddBuilding` 0x5209d0 (turrets not yet) | `core/buildings.h` | not yet: needs a recording's building lists |
 
 Checking the random streams against a recording:
 
@@ -75,10 +76,41 @@ The order of a new game's set-up, from the random draws of the new-game recordin
 | `Galaxy_NameStarSystems` | 12 | yes |
 | `ResetPlanetState` | 297 | yes |
 | `InitializeAllPlanets` | 2,668 | yes |
-| per empire: `InitPlanetData`, `Planet_Colonize` | 1 + 10 each | yes (draws; the buildings are queued, not placed) |
+| per empire: `InitPlanetData`, `Planet_Colonize` | 1 + 10 each | yes |
 | `CreateNewSpy` | 64 on stream 4 | |
 | per empire: `Story_ResolvePlanet`, `InitializeEmpires`, `Colony_AddCivilianBuildings` (`Colony_AddPowerPlants`) | | |
 | the rest of `InitializeGameSession` | 891 + 16 + 1 | |
+
+### `InitializeGameSession` (0x4bfc00): what it calls, in order
+
+The new game's set-up is the start of every subsystem. Checked from the recorder's
+snapshot at the session's seed (`OUTPUT.before`, recorder 2026-12-12) to the first
+tick's (`tools/imagediff.py` lists what still differs, by global). In order:
+
+| Step | Ported |
+|---|---|
+| scenario name, UI locks, config defaults, difficulty, `InfoUI_ClearDescriptionLog`, `InfoUI_ResetChartHistory`, player empire | before the snapshot |
+| `InitRandomTable` | yes |
+| notice lines, `CleanupPlanetData` ×200 (ground battle objects), battle object ids, per-planet and per-empire counters | |
+| fleets and fleet units arrays, building lists (`realloc_or_array_resize`) | building lists |
+| `InitCampaignSettings` (story tables, `LoadCampaignFleetData`, `LoadCampaignValuesData`, `LoadCampaignBuildingData`, `Designs_LoadTxt`) | |
+| money, active empires, discovery matrices, peace days | |
+| quick start: computer players dropped (GetRandom line 0xac8) | |
+| `InitGameSubsystems` (galaxy), empire 3's trade buildings | galaxy yes; buildings yes |
+| UI flags, `InitializeEmpireResources(1, 0)`, date 12.3.2327 (`Time_DateToTicks`), counters | |
+| spies: centres, candidates, `CreateNewSpy` per empire (race 5 none) | |
+| production queues, unit design counts, `UnitDesigns_ResizeArrays` | |
+| item table from `g_DefaultItemTable`, empire item status, item strength (reads firepower with the wrong stride) | |
+| unit designs from `g_DefaultMarketData`, `UnitDesign_FitBestEquipment`, `UnitDesign_RecalcStats` | |
+| `InitializeGameData`, `InitializeEmpires` (quick start) | |
+| fleet/tank counters, lab counts, per planet: random metadata (6 draws, lines 0xb9e-0xba5) | |
+| research, current planet, wormholes, `EffectList_Clear`, radar ranges | |
+| UI state, `Design_LoadSlotTypeNames`, `InitColonyView`, `InitMessageAnimations`, `InitMessageSystem`, `ResearchUI_InitState`, `Research_UpdateUnlocks`, `InitTrade` | |
+| status texts, `LoadInfoStrings`, `ResetStoryState`, `InitializeCampaign`, `LoadGameInfoStrings`, `SyncGameState` | |
+| quick start fleets: per empire `Story_ResolvePlanet`, `CreateNewFleet`, `Fleet_AddOneUnit`, `AddUnitToFleet`; traders (GetRandom line 0xc79) | |
+| `InitTaskQueue`, `Story_Start`, `InitSpaceBattleData` ×10 | |
+| difficulty 1 extras: `FindEmpireHomePlanet`, `PlaceBuildingOnPlanet` ×16 | |
+| `UpdateStarmapBounds`, speed, pause, `Empire_DailyUpdate` | |
 
 Checking against a recording that starts a new game:
 

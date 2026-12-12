@@ -24,7 +24,29 @@ inline constexpr Arr<int32_t> Empire_StartPlanet{0xb769ec}; // [1] = g_Empire_St
 
 // ---- ground war: one object list per planet, 0x8ec bytes apart (index = planet - 1) ----
 inline constexpr Arr<uint8_t, 0x8ec> GameObject_IsActiveFlag{0x789258};
-inline constexpr Arr<int32_t, 0x8ec> GameObject_SubElementCount{0x7893c0};
+inline constexpr Arr<int32_t, 0x8ec> GrBattle_GroupCount{0x7893c0}; // was g_GameObject_SubElementCount
+
+// ---- player and screens ----
+inline constexpr Var<int32_t> Player_EmpireID{0x6d2c68};
+inline constexpr Var<int32_t> CurrentViewMode{0x99c008}; // 3 = colony view
+inline constexpr Var<int32_t> CurrentPlanetID{0x982960};
+inline constexpr Var<int32_t> Tutorial_WaitEvent{0xbca2b8};
+inline constexpr Var<uint8_t> TutorialWaitClickFlag{0xbc8198};
+inline constexpr Var<uint8_t> TutorialEventActive{0xbc806c};
+inline constexpr Var<uint8_t> Key_ShiftDown{0x98fff4};
+
+// ---- buildings (index = building type) ----
+inline constexpr Arr<int32_t, 0x24> BuildingType_BuildTime{0x6a228c};
+inline constexpr Arr<int32_t, 0x24> BuildingType_HitPoints{0x6a2290};
+inline constexpr Arr<int16_t, 0x24> BuildingType_EnergyUse{0x6a2294};
+inline constexpr Arr<int16_t, 0x24> BuildingType_Workers{0x6a2298};
+inline constexpr Arr<int32_t, 0x6c> BuildingModel_CellsX{0x6ad124}; // footprint in grid cells
+inline constexpr Arr<int32_t, 0x6c> BuildingModel_CellsY{0x6ad128};
+// per planet (index = planet)
+inline constexpr Arr<int32_t> Planet_BuildingCount{0x99dfac};
+inline constexpr Arr<int32_t> Planet_BuildingSlotsUsed{0x99e2d0};
+inline constexpr Arr<int32_t> Planet_BuildingSlotsAlloc{0x99e5f4};
+inline constexpr uint32_t kPlanet_Buildings = 0x99e918; // pointers in the original; Game::buildings here
 
 // ---- tables ----
 inline constexpr Arr<int32_t> RacePlanetTypeGrowthRate{0x6d3c50}; // [race * 9 + surface 1..8]

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/archive.h"
+#include "core/buildings.h"
 #include "core/colony.h"
 #include "core/globals.h"
 #include "core/memory.h"
@@ -24,11 +25,8 @@ struct Game {
     std::vector<ColonySurface> colony_surfaces;      // g_ColonySurfaces (heap)
     std::vector<ColonyBackground> colony_backgrounds; // g_ColonyBackgrounds (heap)
 
-    // PlaceBuildingOnPlanet calls made by ported code, until buildings are ported.
-    struct BuildingCall {
-        int planet, type, arg, spot;
-    };
-    std::vector<BuildingCall> pending_buildings;
+    // g_Planet_Buildings: each planet's building records (heap), index = planet 0..200.
+    std::vector<std::vector<BuildingRecord>> buildings = std::vector<std::vector<BuildingRecord>>(201);
 
     Game() { rng.bind(&g::RandomTable(mem, 0)); }
     Game(const Game&) = delete;

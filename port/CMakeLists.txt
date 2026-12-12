@@ -26,6 +26,7 @@ add_library(ig2core
     src/core/textparser.cpp
     src/core/colony.cpp
     src/core/planets.cpp
+    src/core/buildings.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 find_package(ZLIB REQUIRED)

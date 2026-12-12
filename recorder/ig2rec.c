@@ -732,6 +732,8 @@ static void __cdecl on_weighted_pick(HookRegs *r)
                 I32(G_PseudoRandom_State2));
 }
 
+static void write_snapshot(void);
+
 static void __cdecl on_init_random_table(HookRegs *r)
 {
     uint32_t *s = hook_stack(r);
@@ -739,6 +741,10 @@ static void __cdecl on_init_random_table(HookRegs *r)
     RecSeed e = {s[1], s[0]};
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_SEED, &e, sizeof e, 0, 0);
+    /* InitializeGameSession's seed: a snapshot of the state the new game's set-up
+       starts from (the port's set-up is checked from it to the first tick's) */
+    if (s[0] == IG2_CALLER_SESSION_SEED)
+        write_snapshot();
     LeaveCriticalSection(&g_lock);
 }
 
