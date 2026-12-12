@@ -26,8 +26,16 @@ template <class V> static void resize_like_original(V& v, Memory& m, uint32_t co
     m.at<int32_t>(count_addr) = n;
 }
 
-void Game::resize_fleets(int n) { resize_like_original(fleets, mem, 0x993144, n); }           // g_NumActiveEmpires_Session
-void Game::resize_fleet_units(int n) { resize_like_original(fleet_units, mem, 0x999f6c, n); } // g_MovingFleetData_Capacity
+void Game::resize_fleets(int n) // capacity g_NumActiveEmpires_Session (0x993144)
+{
+    resize_like_original(fleets, mem, 0x993144, n);
+    heap_pointer(0x999b70, true); // g_Fleets
+}
+void Game::resize_fleet_units(int n) // capacity g_MovingFleetData_Capacity (0x999f6c)
+{
+    resize_like_original(fleet_units, mem, 0x999f6c, n);
+    heap_pointer(0x993e24, true); // g_FleetUnits
+}
 
 void Game::heap_pointer(uint32_t addr, bool non_null)
 {

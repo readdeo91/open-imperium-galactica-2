@@ -9,6 +9,7 @@
 #include "core/diplomacy.h"
 #include "core/messages.h"
 #include "core/infotext.h"
+#include "core/fleets.h"
 #include "core/story.h"
 #include "core/empires.h"
 #include "core/game.h"
@@ -343,7 +344,9 @@ void session_after_designs(Game& game, int mode)
         game.not_ported("InitializeCampaign: story pick, scenario, mirrored map (campaign)");
     load_game_info_strings(game);
     sync_game_state(game);
-    game.not_ported("the rest of InitializeGameSession from 0x4c0a0e");
+    if (mode == 0 || mode == 2 || mode == 3) // (the flag set at the session's start)
+        create_quick_start_fleets(game);
+    game.not_ported("the rest of InitializeGameSession from 0x4c0c93");
 }
 
 } // namespace ig2
