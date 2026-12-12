@@ -19,6 +19,7 @@ State as of 2026-12-12 (ig2port commit c75ff56 and later).
 | [tools-and-tests.md](tools-and-tests.md) | `tools/` scripts, `ig2rec.py` commands, the build and the tests |
 | [ig2source.md](ig2source.md) | Changes made in the ig2source repository because of this work |
 | [status.md](status.md) | Whether replays work now, and what is still open |
+| [to-trace.md](to-trace.md) | Everything still to trace: what is seen, what is known, how to go at it |
 
 Rules that held throughout:
 
