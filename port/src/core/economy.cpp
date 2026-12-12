@@ -143,9 +143,7 @@ void roll_weather(Game& game)
 // view's models.
 void building_finish_construction(Game& game, int slot, int planet)
 {
-    (void)slot;
-    if (g::GrBattle_GroupCount(game.mem, planet - 1) > 0)
-        throw std::logic_error("Building_FinishConstruction: ground units are not ported yet");
+    reset_planet_unit_states(game, planet, slot);
     if (planet == game.mem.at<int32_t>(0x982960) && game.mem.at<int32_t>(0x99c008) == 3 && // g_CurrentViewMode
         game.mem.at<uint8_t>(0x96e40c) == 0)                                                 // g_UI_AnimInProgress
         game.not_ported("Building_FinishConstruction: the colony view");

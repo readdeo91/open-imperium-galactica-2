@@ -177,8 +177,11 @@ bool colony_find_building_spot(Game& game, int planet, int type, int& x, int& y)
         sum_y = ftol(static_cast<double>(static_cast<float>(sum_y)) + by);
         n++;
     }
-    if (g::GrBattle_GroupCount(m, planet - 1) > 0)
-        throw std::logic_error("Colony_FindBuildingSpot: ground units are not ported yet");
+    for (int i = 0; i < g::GrBattle_GroupCount(m, planet - 1); i++) {
+        const GroundUnit* u = grwar_unit(game, planet, i);
+        if (u && !(u->get<uint32_t>(0x188) & 0x40000002u) && !(u->get<uint32_t>(0x18c) & 4))
+            colony_grid_mark_footprint(game, u->get<int32_t>(0x1a0), u->get<int32_t>(0x1a4), 1, 1, false);
+    }
     const auto& surf = game.colony_surfaces.at(static_cast<std::size_t>(map));
     int cx = surf.get<int32_t>(0x5bc), cy = surf.get<int32_t>(0x5c0);
     if (n != 0) {
@@ -285,11 +288,10 @@ int planet_add_building(Game& game, int planet, int type, bool built, float x, f
         b.raw[0x1e] = 0;
         b.raw[0x1f] = 1;
         // (colony view open on this planet: ColonyView_AddBuilding; screen, not ported)
-        if (type > 0x1b && type < 0x24)
-            throw std::logic_error("Building_AddTurrets: turrets are not ported yet");
+        building_add_turrets(game, type, g::Planet_Owner(m, planet), slot, planet);
     }
-    if (built && g::GrBattle_GroupCount(m, planet - 1) > 0)
-        throw std::logic_error("ResetPlanetUnitStates: ground units are not ported yet");
+    if (built)
+        reset_planet_unit_states(game, planet, slot);
     return slot;
 }
 

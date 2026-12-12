@@ -44,7 +44,7 @@ void cleanup_planet_data(Game& game, int index)
     const uint32_t o = 0x789240 + static_cast<uint32_t>(index) * 0x8ec; // g_PlanetData
     for (uint32_t off : {0xc4u, 0xd4u, 0xe0u, 0xdcu, 0xe4u, 0xd8u, 0xe8u, 0x4u, 0x0u, 0x180u, 0x330u, 0x188u})
         m.at<uint32_t>(o + off) = 0;
-    game.ground_groups[static_cast<std::size_t>(index)].clear();
+    game.ground_units[static_cast<std::size_t>(index)] = {};
 }
 
 void session_after_designs(Game& game, int mode);

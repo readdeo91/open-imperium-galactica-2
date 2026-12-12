@@ -47,4 +47,10 @@ int colony_surface_next_of_type(Game& game, int type);
 // type 8's stays) and gives planets 1..count the next map of their surface type.
 void planet_assign_colony_maps(Game& game);
 
+// Colony_GetTerrainHeight (0x443300)(x, y, planet - 1): the height of the
+// planet's colony map at (x, y) in 50x50 cells: the cell's triangle (heights
+// short / 16 - 700) hit by a vertical ray (RayTriangleIntersection, 0x402580),
+// 100000 when missed, plus the map's base height (+0x84).
+float colony_get_terrain_height(Game& game, float x, float y, int planet_index);
+
 } // namespace ig2

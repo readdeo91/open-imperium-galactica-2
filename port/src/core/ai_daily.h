@@ -21,6 +21,14 @@ void ai_daily_update(Game& game);
 // the sector grid or fetch tanks; when threatened it leaves its tanks behind.
 void ai_update_empire_strategy(Game& game, int empire);
 
+// AI_EvadeOrRegroupFleet (0x4dce10)(fleet, kind, target): nonzero when the fleet
+// was sent away from a threat or to regroup.
+int ai_evade_or_regroup_fleet(Game& game, int fleet, int kind, int target);
+
+// CheckForNearbyEnemyFleets (0x4dc530)(fleet, x, y, radius, -, &dist, &found):
+// 3 (close) or 2 when a stronger enemy is near, else 0.
+int ai_check_for_nearby_enemy_fleets(Game& game, int fleet, float x, float y, float radius, float& dist, int& found);
+
 // AI_PickResearch (0x4da870): a computer empire without an active research item
 // takes the researchable item (status 3, its labs met) with the lowest non-zero
 // priority for its race (item +0xb7 + race; 0 only when nothing else).

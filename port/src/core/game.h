@@ -6,6 +6,7 @@
 #include "core/colony.h"
 #include "core/diplomacy.h"
 #include "core/globals.h"
+#include "core/grwar.h"
 #include "core/memory.h"
 #include "core/random.h"
 #include "core/text.h"
@@ -44,8 +45,8 @@ struct Game {
     {
         return unit_designs.at(static_cast<std::size_t>(empire)).at(static_cast<std::size_t>(i)).data();
     }
-    // Each planet's ground battle unit groups (g_PlanetData[i] +0x330, heap), not ported yet.
-    std::vector<std::vector<int>> ground_groups = std::vector<std::vector<int>>(200);
+    // Each planet's ground battle units (g_PlanetData[i] +0x330/+0x188, heap), index = planet - 1.
+    std::vector<PlanetGroundUnits> ground_units = std::vector<PlanetGroundUnits>(200);
 
     // Image slots that hold a heap pointer in the original (CStrings, lists): the
     // port marks them (0 or a non-zero marker) and keeps the object itself in Game.

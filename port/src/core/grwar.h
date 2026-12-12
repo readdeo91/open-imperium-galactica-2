@@ -1,6 +1,6 @@
 // Ground wars (GrWar*, grwar.cpp of the original): each planet's ground battle
 // state, g_GrBattle_Groups - 0x330 = 0x789240 + (planet - 1) * 0x8ec in the image
-// (its unit lists are heap, Game::ground_groups, not ported yet).
+// (its unit lists are heap: Game::ground_units).
 //   +0x148 int (-1: no battle running)  +0x180 int unit count  +0x188 alive flags (heap)
 //   +0x18c int planet                   +0x330 unit pointers (heap)
 //   +0x88c byte   +0x8b1 + e: empire e has units   +0x8c8 int cached winner
@@ -9,9 +9,43 @@
 
 #include "core/game_fwd.h"
 
+#include <array>
 #include <cstdint>
+#include <cstring>
+#include <memory>
+#include <vector>
 
 namespace ig2 {
+
+// One ground battle unit (a tank group or a building's turret; 0x290 bytes, heap),
+// kept in the original's layout. Fields used so far:
+//   +0x148 float range        +0x154 list: per member hit points (+0x190 members)
+//   +0x158 int hit points     +0x15c int type (turrets: building type + 0x85)
+//   +0x188 flags (0x2 dead, 0x10 shown, 0x100 has target, 0x20000, 0x800000,
+//          0x4000000 turret, 0x40000000)   +0x18c flags (0x4 not placed yet)
+//   +0x194/+0x198 int owner   +0x19c list (+0x190 members)
+//   +0x1a0/+0x1a4 colony grid cell   +0x1d0 weapon bits (1, 2, 0x100, 0x400)
+//   +0x1d4/+0x1d8/+0x1dc float position   +0x238 int building slot
+//   +0x244 int its slot in the planet's list
+struct GroundUnit {
+    std::array<uint8_t, 0x290> raw{};
+    std::vector<int32_t> list154;
+    std::vector<int32_t> list19c;
+    template <class T> T get(std::size_t off) const
+    {
+        T v;
+        std::memcpy(&v, raw.data() + off, sizeof v);
+        return v;
+    }
+    template <class T> void set(std::size_t off, T v) { std::memcpy(raw.data() + off, &v, sizeof v); }
+};
+
+// A planet's units: g_PlanetData +0x330 (pointers) and +0x188 (used flags); the
+// slot count (+0x180) is in the image.
+struct PlanetGroundUnits {
+    std::vector<std::unique_ptr<GroundUnit>> units;
+    std::vector<uint8_t> used;
+};
 
 inline uint32_t grwar_battle(int planet) { return 0x789240 + static_cast<uint32_t>(planet - 1) * 0x8ec; }
 
@@ -25,5 +59,19 @@ int grwar_get_winner(Game& game, int planet);
 // for owned planets is "the winner is -1"; units of a running ground war mark their
 // fleets as in battle (not ported). Unowned planets: 0.
 void update_global_combat_status(Game& game);
+
+// The planet's unit in slot i (used), else nullptr.
+GroundUnit* grwar_unit(Game& game, int planet, int i);
+
+// Building_AddTurrets (0x40c980)(type, -, owner, slot, planet): defence buildings
+// 0x1c..0x23 get their turrets (AddTurretToPlanet, 0x40d070): one for 0x1c..0x20,
+// 4 for 0x21 and 0x22, 6 for 0x23, sharing the type's hit points, placed around the
+// building on the terrain (Colony_GetTerrainHeight).
+void building_add_turrets(Game& game, int type, int owner, int slot, int planet);
+
+// ResetPlanetUnitStates (0x40c920)(slot) of a planet: its units on the building
+// slot are placed (+0x18c bit 2 cleared) and the cached winner dropped. Also what
+// Building_FinishConstruction (0x433680) does to them.
+void reset_planet_unit_states(Game& game, int planet, int slot);
 
 } // namespace ig2

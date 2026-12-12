@@ -872,4 +872,14 @@ void ai_update_empire_strategy(Game& game, int empire)
     Strategy(game).update(empire);
 }
 
+int ai_evade_or_regroup_fleet(Game& game, int fleet, int kind, int target)
+{
+    return Strategy(game).evade_or_regroup(fleet, kind, target);
+}
+
+int ai_check_for_nearby_enemy_fleets(Game& game, int fleet, float x, float y, float radius, float& dist, int& found)
+{
+    return Strategy(game).check_nearby_enemies(fleet, x, y, radius, dist, found);
+}
+
 } // namespace ig2

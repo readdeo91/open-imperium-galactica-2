@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -99,6 +100,9 @@ struct Ai {
     int spy_mission_value(int e, int slot, int mission, int target);
     bool spy_mission_target_valid(int e, int slot, int mission, int target, int a, int b);
     bool can_colonize_planet(int e, int p);
+    int find_best_fleet_for_mission(int x, int y, int e);
+    void transfer_unit_design_to_fleet(int entry, int to);
+    int dispatch_colonization_fleet(int fleet, int planet);
 };
 
 int production_class(int percent)
@@ -790,6 +794,86 @@ bool Ai::can_colonize_planet(int e, int p)
     return false;
 }
 
+// FindEmpireBestFleetForMission (0x51f4a0)(x, y, e): the empire's fleet with
+// colonizers (+0x4c) not already colonizing (+0x52 bit 3) nearest by 2|dx| + |dy|
+// (each truncated); 0 when none.
+int Ai::find_best_fleet_for_mission(int x, int y, int e)
+{
+    int best = 0, best_d = 99999999;
+    for (int f = 1; f <= fleet_count(); f++) {
+        uint8_t* F = game.fleet(f);
+        if (field<uint8_t>(F, 0x15) == 0xff || field<uint8_t>(F, 0x15) != e || field<int16_t>(F, 0x4c) <= 0 ||
+            (field<uint8_t>(F, 0x52) & 8))
+            continue;
+        const int dx = static_cast<int>(static_cast<double>(field<float>(F, 0x30)) - static_cast<float>(x));
+        const int dy = static_cast<int>(static_cast<double>(field<float>(F, 0x34)) - static_cast<float>(y));
+        const int d = std::abs(dy) + std::abs(dx) * 2;
+        if (d < best_d) {
+            best = f;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
+// TransferUnitDesignToFleet (0x51e5b0)(ship entry, fleet): the entry moves to the
+// fleet with its totals; the transfer screen and fleet panel are told.
+void Ai::transfer_unit_design_to_fleet(int entry, int to)
+{
+    uint8_t* u = game.fleet_unit(entry);
+    const int design = field<int16_t>(u, 2), from = field<int16_t>(u, 0);
+    if (design == 0x7fff)
+        return;
+    field<int16_t>(u, 0) = static_cast<int16_t>(to);
+    fleet_totals_add_ships(game, from, design, -1);
+    fleet_totals_add_ships(game, to, design, 1);
+    const int a = m.at<int32_t>(0x99beec), b = m.at<int32_t>(0x99bee8); // g_Transfer_SideA / SideB
+    if (from == a || from == b || to == a || to == b)
+        m.at<uint8_t>(0x96e32c) = 1; // g_Transfer_Recount
+    // g_FleetContentsChanged unless the move is between the transfer screen's sides
+    const bool between = (from == a && to == b) || (from == b && to == a);
+    if (!between && (from == a || from == b || to == a || to == b))
+        m.at<uint8_t>(0x999f70) = 1;
+    if (from == m.at<int32_t>(0x990c24) || to == m.at<int32_t>(0x990c24)) // g_Starmap_CurrentFleet
+        m.at<uint8_t>(0x982d2c) = 1;                                       // g_UI_PlayerFleetsChanged
+}
+
+// DispatchColonizationFleet (0x51ef10)(fleet, planet): the fleet's first colonizer
+// (design +0x34) goes to colonize the planet: in a new fleet "Colonization" when
+// the fleet has other ships, else the fleet itself, renamed. The fleet gets +0x52
+// bit 3 and the empire one colonizer less (g_EmpireTotalColonizers). Returns the
+// colonizing fleet, 0 without a colonizer.
+int Ai::dispatch_colonization_fleet(int fleet, int planet)
+{
+    const uint32_t target = std::bit_cast<uint32_t>(static_cast<float>(planet));
+    for (int i = 1; i <= m.at<int32_t>(0x990004); i++) { // g_FleetUnitCount
+        uint8_t* u = game.fleet_unit(i);
+        const int design = field<int16_t>(u, 2);
+        if (design == 0x7fff || field<int16_t>(u, 0) != fleet)
+            continue;
+        uint8_t* F = game.fleet(fleet);
+        const int owner = field<uint8_t>(F, 0x15);
+        if (game.design(owner, design)[0x34] == 0)
+            continue;
+        int sent = fleet;
+        if (field<int32_t>(F, 0x54) > 1) {
+            sent = create_new_fleet(game, mem_cstr(m, 0x6eb514, 64), owner, 0, field<float>(F, 0x30), field<float>(F, 0x34), 0.0f);
+            transfer_unit_design_to_fleet(i, sent);
+        } else {
+            const std::string name = mem_cstr(m, 0x6eb524, 64);
+            std::memcpy(F, name.c_str(), name.size() + 1);
+        }
+        fleet_set_order(game, sent, 1, 1, target, 0);
+        uint8_t* S = game.fleet(sent);
+        field<uint8_t>(S, 0x52) |= 8;
+        m.at<int32_t>(0x99c434 + static_cast<uint32_t>(field<uint8_t>(S, 0x15)) * 4)--; // g_EmpireTotalColonizers
+        if (sent != fleet && field<int32_t>(game.fleet(fleet), 0x54) < 1)
+            fleet_delete(game, fleet);
+        return sent;
+    }
+    return 0;
+}
+
 // AI_ProcessColonization (0x4dc140).
 void Ai::process_colonization(int e)
 {
@@ -830,8 +914,21 @@ void Ai::process_colonization(int e)
             if (m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(e) * 4) <= 5) // g_EmpirePlanetCount
                 wants = 1;
         }
-        if (best > 0 && plan_units(e, 3, 1) > 0)
-            game.not_ported("AI_ProcessColonization: FindEmpireBestFleetForMission, DispatchColonizationFleet");
+        if (best > 0 && plan_units(e, 3, 1) > 0) {
+            const int fleet = find_best_fleet_for_mission(static_cast<int>(px(best)), static_cast<int>(py(best)), e);
+            if (fleet > 0 && ai_evade_or_regroup_fleet(game, fleet, 0, 0) == 0) {
+                std::array<uint8_t, 19> known{}; // who knows the fleet (+0x19 + empire)
+                std::memcpy(known.data(), game.fleet(fleet) + 0x19, known.size());
+                const int sent = dispatch_colonization_fleet(fleet, best);
+                std::memcpy(game.fleet(sent) + 0x19, known.data(), known.size());
+                if (fleet != sent && field<uint8_t>(game.fleet(fleet), 0x15) != 0xff) {
+                    float dist = 0;
+                    int found = 0;
+                    if (ai_check_for_nearby_enemy_fleets(game, sent, px(best), py(best), 10.0f, dist, found))
+                        throw std::logic_error("AI_ProcessColonization: Fleet_Merge is not ported yet");
+                }
+            }
+        }
     }
     if (!wants && (plan_units(e, 2, 1) > 0 || plan_queued(e, 2, 1) > 0 || plan_units(e, 3, 1) > 0 || plan_queued(e, 3, 1) > 0)) {
         game.not_ported("AI_ProcessColonization: Design_DeleteUnits");
