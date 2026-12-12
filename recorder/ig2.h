@@ -129,6 +129,11 @@
 #define PLANET_GROUND_STRIDE 0x8ecu
 #define PLANET_GROUND_SLOTS 200u
 #define SITE_GuardPostRead 0x43a9d5u /* GrWarAI_ReturnGroupToPost: mov eax,[ecx+eax*4]; the post's cell */
+#define SITE_HeapAllocBlock 0x661873u /* the CRT's block allocator, called only by __nh_malloc (0x661847) */
+#define SITE_HeapAllocReturn 0x661857u /* in __nh_malloc: test eax,eax after that call */
+#define SITE_SpaceBattle_OrderMove 0x579870u /* thiscall (battle; 4 args), ret 0x10 */
+#define SITE_SpaceBattle_OrderMoveBody 0x579875u /* after mov al,[g_SpaceBattle_EditorMode] */
+#define SpaceBattle_ObjectsOffset 0xc20u /* battle +0xc20: the object list, null once cleared */
 #define SITE_EnemyMembersRead 0x43a0d6u /* GrWar_FindEnemyInRange: cdq; idiv esi after the member loop */
 #define G_Planet_Buildings 0x99e918u          /* u32 per planet: its building table (0x20 bytes each) */
 #define G_Planet_BuildingSlotsAlloc 0x99e5f4u /* u32 per planet: table entries - 1 */

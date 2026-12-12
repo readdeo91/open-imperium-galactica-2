@@ -856,6 +856,7 @@ static __attribute__((noinline)) void fill_stack(void)
 }
 
 static void note_fpu_control(const char *where);
+static void note_dropped_orders(void);
 static void __cdecl on_frame_start(HookRegs *r)
 {
     note_fpu_control("frame");
@@ -1403,6 +1404,7 @@ static void __cdecl on_net_advance_step(HookRegs *r)
     write_tick();           /* the values the tick ran with, as in the original */
     write_heap();
     note_fpu_control("step");
+    note_dropped_orders();
     write_held();           /* the ground state this run's tick left */
     replay_on_step(g_tick); /* then the screen gets its own values back (and held state) */
     if (replay_held_applied()) { /* compare the next tick with what was put back */
@@ -1448,6 +1450,93 @@ static int readable(uint32_t addr, uint32_t n)
     if (VirtualQuery((const void *)(uintptr_t)addr, &mi, sizeof mi) != sizeof mi)
         return 0;
     return mi.state == 0x1000 && (mi.protect & 0xee) && !(mi.protect & 0x101) && addr + n <= mi.base + mi.region_size;
+}
+
+/* Two of the game's bugs make runs that play alike differ (ig2source docs/bugs.md);
+   both recordings and replays remove them, so a replay can match its recording:
+   - Leftover memory: the game uses fields of fresh heap blocks it never set (unset
+     guard posts, particle records written into saves). Every block malloc and
+     operator new hand out is zeroed first. calloc, realloc's grown tail, HeapAlloc
+     called directly and the stack are not covered.
+   - A move order for a space battle without objects: SpaceBattle_OrderMove reads the
+     ship through the battle's object list, null once InitSpaceBattleData cleared it,
+     and crashes. Such an order is dropped (counted, and noted at the next step). */
+static volatile uint32_t g_dropped_orders;
+
+void zero_block_thunk(void);
+/* Returned to by the block allocator in place of __nh_malloc: eax = the block (or 0),
+   [esp] = the size asked for (the caller pops it). Goes on at SITE_HeapAllocReturn. */
+__asm__(".text\n"
+        "_zero_block_thunk:\n"
+        "  testl %eax, %eax\n"
+        "  jz 1f\n"
+        "  pushl %edi\n"
+        "  pushl %ecx\n"
+        "  pushl %eax\n"
+        "  movl 12(%esp), %ecx\n"
+        "  movl %eax, %edi\n"
+        "  xorl %eax, %eax\n"
+        "  cld\n"
+        "  rep stosb\n"
+        "  popl %eax\n"
+        "  popl %ecx\n"
+        "  popl %edi\n"
+        "1:\n"
+        "  pushl $0x661857\n"
+        "  retl\n");
+
+static void __cdecl on_heap_alloc(HookRegs *r)
+{
+    uint32_t *st = hook_stack(r);
+    if (st[0] == SITE_HeapAllocReturn)
+        st[0] = (uint32_t)(uintptr_t)zero_block_thunk;
+}
+
+void order_move_thunk(void);
+/* Replaces SpaceBattle_OrderMove's first instruction (mov al,[0xad2564]); ecx = battle. */
+__asm__(".text\n"
+        "_order_move_thunk:\n"
+        "  cmpl $0, 0xc20(%ecx)\n"
+        "  jne 1f\n"
+        "  lock incl _g_dropped_orders\n"
+        "  retl $0x10\n"
+        "1:\n"
+        "  movb 0xad2564, %al\n"
+        "  pushl $0x579875\n"
+        "  retl\n");
+
+static int guard_order_move(void)
+{
+    static const uint8_t expect[5] = {0xa0, 0x64, 0x25, 0xad, 0x00};
+    uint8_t *site = (uint8_t *)(uintptr_t)SITE_SpaceBattle_OrderMove;
+    uint32_t old;
+    for (uint32_t i = 0; i < sizeof expect; i++)
+        if (site[i] != expect[i])
+            return 0;
+    if (!VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old))
+        return 0;
+    uint32_t rel = (uint32_t)(uintptr_t)order_move_thunk - (SITE_SpaceBattle_OrderMove + 5);
+    site[0] = 0xe9;
+    memcpy(site + 1, &rel, 4);
+    VirtualProtect(site, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), site, 5);
+    return 1;
+}
+
+static void note_dropped_orders(void)
+{
+    static uint32_t noted;
+    uint32_t n = g_dropped_orders;
+    if (n == noted)
+        return;
+    static char m[96];
+    char *p = put_str(m, "space battle: dropped ");
+    p = put_dec(p, n - noted, 1);
+    p = put_str(p, " move order(s) for a battle without objects, tick ");
+    p = put_dec(p, g_tick, 1);
+    *p = 0;
+    noted = n;
+    note(m);
 }
 
 static void write_stray(const RecStrayRead *e)
@@ -1531,6 +1620,7 @@ static const HookSpec g_hooks[] = {
     {"new turret", SITE_NewTurret, 7, NEW_OBJ_SITE, on_new_turret},
     {"new mine", SITE_NewMine, 7, NEW_OBJ_SITE, on_new_mine},
     {"new loaded ground object", SITE_NewLoaded, 7, NEW_OBJ_SITE, on_new_loaded},
+    {"heap block", SITE_HeapAllocBlock, 5, {0xa1, 0x68, 0x73, 0xc2, 0x00}, on_heap_alloc},
     {"enemy members read", SITE_EnemyMembersRead, 9, {0x99, 0xf7, 0xfe, 0x8b, 0x97, 0xa0, 0x01, 0x00, 0x00},
      on_members_read},
     {"guard post read", SITE_GuardPostRead, 15,
@@ -1915,6 +2005,8 @@ static void start(void)
     }
     if (ok) {
         h.flags |= REC_FLAG_HOOKED;
+        if (!guard_order_move())
+            note("space battle: SpaceBattle_OrderMove was not as expected; move orders are not guarded");
         AddVectoredExceptionHandler(1, on_exception);
         if (g_log_screen)
             g_shadow = (uint32_t *)VirtualAlloc(0, DATA_LEN, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);

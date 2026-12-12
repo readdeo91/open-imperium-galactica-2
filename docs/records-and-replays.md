@@ -268,6 +268,40 @@ without truncating it); crash notes walk the whole stack and list each return
 address once; `script --from-save TICK --slot N` starts a script at an autosave
 (abandoned for now: autosaves are written in the middle of a tick).
 
+## Stage 7: game bugs that make runs differ (formats 7 and 8, 2026-12-12)
+
+A replay of a ground battle could not match its recording, nor a second replay of
+it, because the game reads memory it never set. ig2source's `docs/bugs.md` (Ground
+battles, Space battles, Code-level bugs) describes each bug; the recorder handles
+them like this, in recordings and replays alike:
+
+- **Held ground state (format 7):** every tick the recorder writes the ground units,
+  their member and path arrays, building tables and the battle part of each planet's
+  ground record that changed; a replay puts them back after each step.
+- **Reads past the end of a list (format 8, `REC_STRAY_READ`):** the target pick
+  (`GrWar_FindEnemyInRange`) reads an enemy's member hit points with the attacker's
+  count, and an unset guard post (`GrWarAI_ReturnGroupToPost`) is used as a unit
+  index. The recorder writes what each such read gave; a replay hands the game the
+  recorded value.
+- **Leftover memory:** every block that `malloc` and `operator new` hand out is
+  zeroed first (the CRT's block allocator, 0x661873, returns through a stub). Two
+  saves of identical play then differ only in stored heap pointers; before, unset
+  particle fields and spare building entries differed too. Not covered: `calloc`,
+  the grown tail of `realloc`, direct `HeapAlloc` and the stack (zeroing the stack
+  at every tick made things worse).
+- **A move order for a cleared space battle:** `SpaceBattle_OrderMove` crashes on a
+  battle whose object list is null. The recorder drops such an order and notes
+  `space battle: dropped N move order(s)`. A recorded click can reach a cleared
+  battle when the replay has split from its recording; that is how it was found.
+
+With all four, two replays of a slot 6 reference agree with each other in every
+tick, and with the reference in every random draw (7,284 ticks). Each still differs
+from the reference in a few units' floats from tick 2,718 (the last bits of their
+orientation), which the x87 control word does not explain; all three runs end in the
+same crash at the last tick (0x463259, reading +0x188 of a null pointer), which is
+not traced yet. Before the zeroing, the last-tick crash came at 0x463482 and read a
+different leftover address in each run.
+
 ## Where things stand
 
 - A 32x replay of the 86-minute slot 2 session can match the original in all
