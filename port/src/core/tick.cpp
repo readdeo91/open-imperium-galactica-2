@@ -2,6 +2,8 @@
 
 #include "core/empires.h"
 #include "core/game.h"
+#include "core/starmap_sim.h"
+#include "core/trade.h"
 
 namespace ig2 {
 
@@ -43,10 +45,12 @@ void sim_tick(Game& game)
         game.not_ported("Espionage_Service");
         game.not_ported("ProcessDiplomacyAI");
     }
-    for (const char* step : {"UpdateTradeTimers", "InfoUI_SampleChartsMonthly", "UpdateResearch", "Story_TickTimers",
-                             "StoryMsg_RemoveExpired", "Diplomacy_DailyUpdate", "Planets_RepairBuildings",
-                             "Starmap_UpdateSimulation", "Game_CheckVictory"})
+    update_trade_timers(game);
+    for (const char* step : {"InfoUI_SampleChartsMonthly", "UpdateResearch", "Story_TickTimers",
+                             "StoryMsg_RemoveExpired", "Diplomacy_DailyUpdate", "Planets_RepairBuildings"})
         game.not_ported(step);
+    starmap_update_simulation(game);
+    game.not_ported("Game_CheckVictory");
     m.at<int32_t>(0x993f0c)++; // g_GameTotalMonths (the simulated tick count)
     game.not_ported("GrWar_Tick, Colony_TickBattleEffects");
     game.not_ported("SpaceBattles_UpdateAll");

@@ -1,0 +1,30 @@
+// The starmap's simulation step (Starmap_UpdateSimulation 0x5c3e70): radar and who
+// sees what (every 10th tick), then fleets: movement, arrivals, battles.
+//
+// Fleet record fields used (0x80 bytes, Game::fleets):
+//   +0x15 owner (0xff free)   +0x16 short story id   +0x18 flags (bit 0: no radar)
+//   +0x19 + e: seen by empire e (e = 0..18)
+//   +0x30/+0x34 float x, y    +0x38 float speed      +0x3c float speed override
+//   +0x40 short order         +0x42 short target kind (1 planet, 2 fleet)
+//   +0x44 float target        +0x4c short colonizers +0x4e short terraformers
+//   +0x52 flags (bit 0 in a space battle, 3/4 no colonizer/terraformer count,
+//         5 hidden, 6 story radar alert)   +0x53 flags (bit 4 cloaked)
+//   +0x7c float radar radius
+// Planet radar: g_Planet_RadarLevel (planet record +0x4e); an empire's knowledge of a
+// planet: short at planet record +0xb8 + e*2 (g_Empire_PlanetKnowledge_Map).
+#pragma once
+
+#include "core/game_fwd.h"
+
+namespace ig2 {
+
+// Radar_UpdateEmpireRanges (0x5207f0): per empire the radar level (the best of
+// items 33..36 researched, +1 for empire 2; the player +g_Story_RadarBoost's 1 in
+// single player), its range (g_RadarLevel_Range) and square, and the factor 1.5 for
+// computer empires (1 when allied with a human). Entry 0 gets the player's. Returns
+// the player's radar level.
+int radar_update_empire_ranges(Game& game);
+
+void starmap_update_simulation(Game& game);
+
+} // namespace ig2

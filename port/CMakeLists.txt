@@ -41,6 +41,9 @@ add_library(ig2core
     src/core/fleets.cpp
     src/core/ai.cpp
     src/core/tick.cpp
+    src/core/trade.cpp
+    src/core/grwar.cpp
+    src/core/starmap_sim.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 find_package(ZLIB REQUIRED)

@@ -71,6 +71,10 @@ private:
 };
 
 // A global of type T at address A.
+// A field of a record kept outside the image (fleets, designs, ...): the
+// original's layout, read and written in place.
+template <class T> T& field(uint8_t* record, std::size_t offset) { return *reinterpret_cast<T*>(record + offset); }
+
 template <class T> struct Var {
     uint32_t addr;
     T& operator()(Memory& m) const { return m.at<T>(addr); }

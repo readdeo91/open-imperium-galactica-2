@@ -144,6 +144,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
                 }
                 game.rng.step_stream(d.stream);
             }
+        } else if (line[0] == 'C') {
+            unsigned long st = 0;
+            std::sscanf(line, "C %lx", &st);
+            game.crt.set_state(static_cast<uint32_t>(st)); // the screen frames' rand() calls: not the port's
         } else if (line[0] == 'T') {
             int tick = 0, clock = 0, day = 0, view = 0, speed = 0, paused = 0, sim_ticks = 0;
             int pos = 0;

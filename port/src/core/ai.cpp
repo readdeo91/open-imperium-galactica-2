@@ -47,9 +47,9 @@ void adjust_production(Game& game, int empire, int design, int old_work, int new
 
 } // namespace
 
-void unit_design_make_race_name(Game& game, int empire, int chassis, uint8_t* design, int secondary)
+void unit_design_make_race_name(Game& game, int race, int chassis, uint8_t* design, int secondary)
 {
-    const int id = secondary + (chassis + empire * 100) * 10;
+    const int id = secondary + (chassis + race * 100) * 10;
     std::string name = game.keyed.get(0x3b, id);
     if (name.empty() && secondary)
         name = game.keyed.get(0x3b, id - 1);

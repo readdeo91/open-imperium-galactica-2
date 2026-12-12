@@ -252,4 +252,127 @@ void create_quick_start_fleets(Game& game)
     }
 }
 
+void fleet_set_order(Game& game, int fleet, int order, int kind, uint32_t target, uint32_t target2)
+{
+    auto& m = game.mem;
+    uint8_t* f = game.fleet(fleet);
+    if (order == 13 || order == 14) {
+        if (field<int16_t>(f, 0x40) == 1 && field<int16_t>(f, 0x42) == 0) {
+            game.not_ported("Fleet_AddWaypoint");
+            if (order == 14)
+                field<uint8_t>(f, 0x52) |= 2;
+            return;
+        }
+        order = 1;
+    }
+    uint8_t flags = field<uint8_t>(f, 0x52);
+    const uint32_t owner = field<uint8_t>(f, 0x15);
+    if (flags & 8)
+        m.at<int32_t>(0x99c434 + owner * 4)++; // g_EmpireTotalColonizers
+    flags &= 0xf7;
+    if (flags & 0x10)
+        m.at<int32_t>(0x990ab4 + owner * 4)++; // g_EmpireTotalTerraformers
+    flags &= 0xef;
+    field<uint8_t>(f, 0x52) = flags;
+    if (m.at<uint8_t>(0x992d34 + owner) == 1) // g_EmpireControllerType_Array: human
+        field<uint8_t>(f, 0x52) = flags & 0xdf;
+    if (field<int16_t>(f, 0x4e) + field<int16_t>(f, 0x4c) == field<int32_t>(f, 0x54))
+        field<uint8_t>(f, 0x52) &= 0xdf;
+    field<int16_t>(f, 0x40) = static_cast<int16_t>(order);
+    field<int16_t>(f, 0x42) = static_cast<int16_t>(kind);
+    field<uint32_t>(f, 0x44) = target;
+    field<uint32_t>(f, 0x48) = target2;
+    if (fleet > 0 && fleet <= m.at<int32_t>(kFleetCount) && field<int16_t>(f, 0x50) != 0) {
+        field<int16_t>(f, 0x50) = 0;
+        field<uint8_t>(f, 0x52) &= 0xfd;
+        game.not_ported("Waypoint_FreeChain (a fleet's waypoints, g_FleetWaypoints)");
+    }
+}
+
+void fleet_next_waypoint(Game& game, int fleet)
+{
+    uint8_t* f = game.fleet(fleet);
+    if (field<int16_t>(f, 0x50) != 0 && field<int16_t>(f, 0x40) == 1 && field<int16_t>(f, 0x42) == 0) {
+        game.not_ported("Fleet_PopWaypoint");
+        return;
+    }
+    fleet_stop(game, fleet);
+}
+
+void fleet_delete(Game& game, int)
+{
+    game.not_ported("Fleet_Delete");
+}
+
+int find_nearest_planet_to_fleet(Game& game, int fleet, float max_dist, bool same_owner, bool no_ground_war)
+{
+    auto& m = game.mem;
+    uint8_t* f = game.fleet(fleet);
+    const float x = field<float>(f, 0x30), y = field<float>(f, 0x34);
+    const uint8_t owner = field<uint8_t>(f, 0x15);
+    int best = 0;
+    if (owner > 0)
+        for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) {
+            const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(p) * g::kPlanetRecordSize; // +0x20 owner, +0x18/+0x1c x, y
+            if (same_owner && m.at<uint8_t>(rec + 0x20) != owner)
+                continue;
+            const double dx = std::fabs(static_cast<double>(x) - m.at<float>(rec + 0x18));
+            const float d = static_cast<float>(std::fabs(static_cast<double>(y) - m.at<float>(rec + 0x1c)) + dx);
+            if (d < max_dist) {
+                max_dist = d;
+                best = p;
+            }
+        }
+    if (m.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(best) * g::kPlanetRecordSize + 0x64) && no_ground_war)
+        best = 0; // g_Planet_GroundWarOn
+    return best;
+}
+
+int find_nearest_fleet_to_planet(Game& game, int planet, float max_dist, bool same_owner, bool idle, bool has_room,
+                                 bool not_in_battle, int preferred)
+{
+    auto& m = game.mem;
+    const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(planet) * g::kPlanetRecordSize;
+    const float px = m.at<float>(rec + 0x18), py = m.at<float>(rec + 0x1c);
+    const float as_float = static_cast<float>(planet);
+    auto qualifies = [&](uint8_t* f) {
+        const uint8_t owner = field<uint8_t>(f, 0x15);
+        if (owner == 0xff || owner == 0)
+            return false;
+        if (same_owner && m.at<uint8_t>(rec + 0x20) != owner)
+            return false;
+        if (idle && field<int16_t>(f, 0x40) != 0 &&
+            !(field<int16_t>(f, 0x40) == 1 && field<int16_t>(f, 0x42) == 1 && field<float>(f, 0x44) == as_float))
+            return false;
+        if (has_room && field<int32_t>(f, 0x5c) >= field<int32_t>(f, 0x78))
+            return false;
+        return (field<uint8_t>(f, 0x52) & 0x18) == 0;
+    };
+    auto dist = [&](uint8_t* f) {
+        const double dy = std::fabs(static_cast<double>(py) - field<float>(f, 0x34));
+        return static_cast<float>(std::fabs(static_cast<double>(px) - field<float>(f, 0x30)) + dy);
+    };
+    if (preferred > 0) {
+        uint8_t* f = game.fleet(preferred);
+        if (qualifies(f) && !(not_in_battle && (field<uint8_t>(f, 0x52) & 1)) && dist(f) < max_dist)
+            return preferred;
+    }
+    int best = 0;
+    for (int i = 1; i <= m.at<int32_t>(kFleetCount); i++) {
+        uint8_t* f = game.fleet(i);
+        if (!qualifies(f))
+            continue;
+        if (best != 0 && field<int16_t>(f, 0x40) != 0)
+            continue;
+        if (not_in_battle && (field<uint8_t>(f, 0x52) & 1))
+            continue;
+        const float d = dist(f);
+        if (d < max_dist) {
+            max_dist = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
 } // namespace ig2

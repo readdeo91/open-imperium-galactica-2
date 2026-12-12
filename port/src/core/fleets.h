@@ -43,4 +43,36 @@ void unit_totals_add(Game& game, int owner, int design, int n);
 // ship of design 8 each.
 void create_quick_start_fleets(Game& game);
 
+// Fleet_SetOrder (0x51ddd0)(fleet, order, target kind, target, target 2): orders 13
+// and 14 add a waypoint to a fleet moving to a point (not ported); otherwise they
+// become order 1. A colonizer or terraformer fleet (+0x52 bits 3, 4) gives its unit
+// back to the empire's count (g_EmpireTotalColonizers 0x99c434, ..Terraformers
+// 0x990ab4); +0x52 bit 5 is cleared for human empires and when the fleet holds only
+// such units. Sets +0x40 order, +0x42 kind, +0x44/+0x48 the target (raw 32-bit
+// values: a float, or a planet/fleet number as a float) and drops the waypoints.
+void fleet_set_order(Game& game, int fleet, int order, int kind, uint32_t target, uint32_t target2);
+inline void fleet_stop(Game& game, int fleet) { fleet_set_order(game, fleet, 0, 0, 0, 0); }
+
+// Fleet_NextWaypoint (0x51df70): the next waypoint of a fleet moving to a point,
+// else the order 0.
+void fleet_next_waypoint(Game& game, int fleet);
+
+// Fleet_Delete (0x51d7f0): not ported yet.
+void fleet_delete(Game& game, int fleet);
+
+// FindNearestPlanetToFleet (0x51d450)(fleet, max distance, same owner, no ground
+// war): the planet nearest (|dx| + |dy| stored as a float, strictly below the best
+// so far) to a fleet with an owner (0xff counts); 0 when none, or (no ground war)
+// when the nearest one has a ground war.
+int find_nearest_planet_to_fleet(Game& game, int fleet, float max_dist, bool same_owner, bool no_ground_war);
+
+// FindNearestFleetToPlanet (0x51d540)(planet, max distance, same owner, idle,
+// has room, not in battle, preferred): `preferred` if it qualifies and is near
+// enough; else the nearest qualifying fleet (once one is found only idle fleets can
+// replace it). Qualifying: an owner (not 0, not 0xff), the planet's owner (same
+// owner), no order or moving to this planet (idle), +0x5c < +0x78 (has room), not
+// a colonizer/terraformer, not in a space battle (+0x52 bit 0).
+int find_nearest_fleet_to_planet(Game& game, int planet, float max_dist, bool same_owner, bool idle, bool has_room,
+                                 bool not_in_battle, int preferred);
+
 } // namespace ig2

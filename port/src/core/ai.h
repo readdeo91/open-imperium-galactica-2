@@ -18,10 +18,10 @@ namespace ig2 {
 // designs 41.. are refitted. Ends with CleanupGameResources.
 void process_ai_agents(Game& game, int empire, bool all);
 
-// UnitDesign_MakeRaceName (0x51fcd0): s_design.txt (keyed table 0x3b) number
-// (chassis + empire*100)*10 + secondary, then (secondary) one less, then
+// UnitDesign_MakeRaceName (0x477260): s_design.txt (keyed table 0x3b) number
+// (chassis + race*100)*10 + secondary, then (secondary) one less, then
 // chassis*10, then the chassis' hull item name.
-void unit_design_make_race_name(Game& game, int empire, int chassis, uint8_t* design, int secondary);
+void unit_design_make_race_name(Game& game, int race, int chassis, uint8_t* design, int secondary);
 
 // CleanupGameResources (0x51e9b0): every fleet's and planet's totals recounted
 // from the ship entries and tank stacks; entries of fleets past the count freed.

@@ -36,8 +36,14 @@ struct Game {
     std::vector<std::array<uint8_t, 6>> fleet_units;
     void resize_fleets(int n);
     void resize_fleet_units(int n);
+    uint8_t* fleet(int i) { return fleets.at(static_cast<std::size_t>(i)).data(); }
+    uint8_t* fleet_unit(int i) { return fleet_units.at(static_cast<std::size_t>(i)).data(); }
     // g_EmpireUnitDesigns[empire]: each empire's unit designs (core/designs.h), heap.
     std::vector<std::vector<std::array<uint8_t, 0x84>>> unit_designs = std::vector<std::vector<std::array<uint8_t, 0x84>>>(19);
+    uint8_t* design(int empire, int i)
+    {
+        return unit_designs.at(static_cast<std::size_t>(empire)).at(static_cast<std::size_t>(i)).data();
+    }
     // Each planet's ground battle unit groups (g_PlanetData[i] +0x330, heap), not ported yet.
     std::vector<std::vector<int>> ground_groups = std::vector<std::vector<int>>(200);
 

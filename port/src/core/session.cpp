@@ -1,4 +1,5 @@
 #include "core/session.h"
+#include "core/trade.h"
 
 #include "core/buildings.h"
 #include "core/campaign.h"
@@ -35,8 +36,6 @@ void fill32(Memory& m, uint32_t addr, int count, int32_t v)
 }
 int ftol(double v) { return static_cast<int>(v); }
 
-// Time_DateToTicks (0x523c00)
-int date_to_ticks(int year, int month, int day, int ticks) { return ticks + (day - 31 + (month + year * 12) * 30) * 50; }
 } // namespace
 
 void cleanup_planet_data(Game& game, int index)

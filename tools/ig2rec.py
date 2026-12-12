@@ -1577,7 +1577,8 @@ def cmd_tick_vectors(args):
     draw (state before the draw; phase 1 = screen frame, 2 = the simulation step,
     3 = the commands step after it, 0 = other), then `T tick clock day view speed
     paused sim_ticks streams...` (the tick record: values and the 21 streams after
-    the simulation step). Snapshots after the first tick go to OUTPUT.snap<tick>
+    the simulation step). `C state`: the C runtime's rand() state at the tick's
+    start (the screen frames call rand()). Snapshots after the first tick go to OUTPUT.snap<tick>
     (`N tick` lines name them), up to --snapshots. Streamed: any recording length."""
     ticks = draws = snaps = pre_snaps = 0
     with open(args.output, "w") as out:
@@ -1588,6 +1589,8 @@ def cmd_tick_vectors(args):
                     out.write("D %d %d %d %d %d %08x %x %d\n" % (r.phase, r.kind, r.stream, r.lo, r.hi, r.state_before,
                                                                  r.caller, r.line))
                     draws += 1
+            elif rtype == REC_FRAME_RAND and ticks:
+                out.write("C %08x\n" % FRAME_RAND.unpack_from(p)[0])
             elif rtype == REC_TICK:
                 v = TICK.unpack_from(p)
                 vals = dict(zip(TICK_FIELDS, v[1:15]))
