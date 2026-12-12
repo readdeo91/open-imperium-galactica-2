@@ -1,5 +1,7 @@
 #include "core/tick.h"
 
+#include "core/ai_daily.h"
+#include "core/economy.h"
 #include "core/empires.h"
 #include "core/game.h"
 #include "core/starmap_sim.h"
@@ -38,10 +40,10 @@ void sim_tick(Game& game)
     time_advance_clock(game);
     if (game_day_began(game)) {
         if (m.at<int32_t>(0x993f08) % 6 == 1)
-            game.not_ported("RecalculateEmpireEconomy");
+            recalculate_empire_economy(game, true, 0);
         empire_daily_update(game);
         if (m.at<int32_t>(0x9a301c) == 0) // g_Debug_AIDisabled
-            game.not_ported("AI_DailyUpdate");
+            ai_daily_update(game);
         game.not_ported("Espionage_Service");
         game.not_ported("ProcessDiplomacyAI");
     }

@@ -147,9 +147,9 @@ void initialize_game_session_from_seed(Game& game, uint32_t seed, int mode)
 
     m.at<uint8_t>(0x99c629) = 1; // g_EmpireUIStatusFlags + 1, + 2
     m.at<uint8_t>(0x99c62a) = 1;
-    m.at<uint8_t>(0x9965b3) = 1; // g_TutorialUIEnabled
-    m.at<uint8_t>(0x98fd60) = 1; // g_UI_TaskQueue_Visible
-    m.at<uint8_t>(0x9965b2) = 1; // g_UI_Minimap_Visible
+    m.at<uint8_t>(0x9965b3) = 1; // g_Feature_DiplomacyEnabled
+    m.at<uint8_t>(0x98fd60) = 1; // g_Feature_TradeEnabled
+    m.at<uint8_t>(0x9965b2) = 1; // g_Feature_EspionageEnabled
     initialize_empire_resources(game, true, 0);
     m.at<int32_t>(0x990458) = 2327; // g_Game_CurrentYear
     m.at<int32_t>(0x993284) = 3;    // g_Game_CurrentMonth
@@ -246,8 +246,8 @@ void session_after_designs(Game& game, int mode)
     (void)mode;
     m.at<int32_t>(0xba4978) = 0; // g_Market_SlotCount
     zero32(m, 0x96e3c4, 18);     // g_Empire_FleetCount_E1
-    zero32(m, 0x990ab8, 18);     // g_EmpireTotalShips
-    zero32(m, 0x99c438, 18);     // g_EmpireTotalTanks
+    zero32(m, 0x990ab8, 18);     // g_EmpireTotalTerraformers_E1
+    zero32(m, 0x99c438, 18);     // g_EmpireTotalColonizers_E1
     fill32(m, 0x77f560, 18, -1); // g_Net_EmpireColonyPlanet_E2
     for (uint32_t i = 0; i <= 0x110; i += 0x10)
         for (uint32_t k = 0; k < 3; k++) {

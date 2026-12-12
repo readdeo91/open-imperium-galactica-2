@@ -1,0 +1,41 @@
+// The computer empires' day: AI_DailyUpdate (0x4df460) and what it calls.
+//
+// Per computer main empire (active, controller not 1, g_Empire_IsMainEmpire): the
+// main planet, each owned planet's build priorities, then AI_ProcessProduction,
+// AI_ProcessResearchAndSpying (major empires, espionage on), AI_ProcessColonization,
+// AI_UpdateEmpireStrategy and AI_PickResearch, then the budget percentages by the
+// war state. Empire_UpdateBudgetShares ends it. See port/README.md (the AI's day).
+#pragma once
+
+#include "core/game_fwd.h"
+
+namespace ig2 {
+
+void ai_daily_update(Game& game);
+
+// Planet_GetProductionPercent (0x4710c0): the planet's base production percent
+// (+4 of the owner record) times the owner's race factor (0x6bd0d8, the player's
+// race when unowned) plus an info tag bonus (single player: tag 0xc3a or 0x1f41
+// 20, 0x1f42 10, 0x91b 15, the last one found counting), truncated.
+int planet_get_production_percent(Game& game, int planet);
+
+// Planet_HasInfoTag (0x524b40): one of the planet's info tag slots 1..5 is `tag`.
+bool planet_has_info_tag(Game& game, int planet, int tag);
+
+// Unit_GetSellValue (0x476450)(empire, design): the price (+0x24) / 2 (10 for
+// +0x36 designs, 0.5 for the player's destroyer with g_Story_DestroyerDoublePrice);
+// 0 for story designs 1701..2999 other than 0x8fc, 0x8fd, 0x906 and 0x924..0x937.
+int unit_get_sell_value(Game& game, int empire, int design);
+
+// Fleet_RemoveUnit (0x51e3a0): the ship entry is freed and the fleet's totals
+// lowered; tanks above the fleet's tank room are put off; an emptied computer
+// fleet is deleted.
+void fleet_remove_unit(Game& game, int unit);
+
+// FindBuildingByOwnerTypeAndPlanet (0x5d64aa)(stream, owner, planet, kind): a
+// random built building of the owner (on `planet` when not 0; of type data kind
+// `kind` when not 0), each kept with chance 1/n (GetRandom(stream, 0, n) == 0).
+// Returns the planet (0 when none) and the building slot.
+int find_building_by_owner_type_and_planet(Game& game, int stream, int owner, int planet, int kind, int& slot);
+
+} // namespace ig2

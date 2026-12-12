@@ -177,8 +177,8 @@ void cleanup_game_resources(Game& game)
         m.at<int32_t>(rec + 0x5c) = 0;
         m.at<int32_t>(rec + 0x60) = 0;
     }
-    std::memset(m.ptr(0x990ab8, 0x48), 0, 0x48); // g_EmpireTotalShips
-    std::memset(m.ptr(0x99c438, 0x48), 0, 0x48); // g_EmpireTotalTanks (the colonizer counts of empires 1-18)
+    std::memset(m.ptr(0x990ab8, 0x48), 0, 0x48); // g_EmpireTotalTerraformers_E1 (empires 1-18)
+    std::memset(m.ptr(0x99c438, 0x48), 0, 0x48); // g_EmpireTotalColonizers_E1 (empires 1-18)
     const int units = m.at<int32_t>(0x990004);
     for (int i = 1; i <= units; i++) {
         uint8_t* u = game.fleet_units.at(static_cast<std::size_t>(i)).data();
