@@ -22,6 +22,7 @@ replay is recorded like any run, so it can be compared with its recording.
 | 11 | after the ticks: new ground objects' bytes (`RplNewObject`) |
 | 12 | held ground state per tick (`RplHeld`) with stream states |
 | 13 | after the new objects: reads past lists (`RplStrayRead`) |
+| 14 | per tick, after the frame `rand()` states: the recording's main-loop passes (`RplPass`: frames, ticks, inputs) from the one after the last tick's to the one that ran this tick, when that group is whole; messages handed over in one pass only when one recorded pass took them |
 
 The recorder refuses a script of another version, or one whose save differs from
 the recorded one (size and hash), and ends the game (exit code 7).
@@ -46,7 +47,10 @@ the recorded one (size and hash), and ends the game (exit code 7).
   (`INJECT_MOUSE_VIEWS`), with the recorded map cell and landing point.
 - **Timing:** a game clock of 10 ms per screen frame, the clock N times faster
   (`IG2REPLAY_SPEED`, default 32), the main loop's timers set so each pass runs the
-  recorded frames and one tick, flips throttled (`IG2REPLAY_FLIP_MS`).
+  next recorded pass (version 14: its frames, then the tick in the pass that ran it;
+  a pass that only took messages is left to the input code; frames already past the
+  recording's are not owed again; without recorded passes, the tick's frames and the
+  tick in as few passes as possible), flips throttled (`IG2REPLAY_FLIP_MS`).
 - **Focus:** the window is held active; `WM_ACTIVATE` is hidden.
 - **New ground objects (format 6):** each gets the recorded bytes before its
   constructor runs, and the recorded `rand()` state.
@@ -66,6 +70,7 @@ the recorded one (size and hash), and ends the game (exit code 7).
 
 - `ig2rec.py diff --sim REC REPLAY`: commands, tick values, streams, simulation draws.
 - `ig2rec.py held REC REPLAY`: ground state tick by tick (format 7); `--buildings`
-  includes building tables.
+  includes building tables; unit matrices within `--ulps` (default 4); `--fields`
+  lists the fields that differ.
 - `tools/compare_runs.py A B ...`: two replays of one script, frames, clock and
   `rand()` at every tick.

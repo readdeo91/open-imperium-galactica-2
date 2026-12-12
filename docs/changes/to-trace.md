@@ -9,44 +9,37 @@ entry here. Started 2026-12-12.
 
 ### 1. Ground state differences between a reference and its replays (highest priority)
 
-- **Seen:** slot 6 reference `n7ref` against `n7a`, `ig2rec.py held --fields`: 8 of
-  7,284 ticks differ beyond the unit matrices' tolerance.
-  - tick 1,379: planet 92's ground record
-  - tick 2,718: landing units 15, 21–25 (drop heights)
-  - tick 3,357: planet 87's ground record
-  - tick 3,634: planet 90's units 0–42, flags +0x188 (0x20020000 / 0x60020000 bits),
-    +0x284, +0x150
-  - tick 3,792: planet 90's units 21–28
-  - ticks 4,785, 4,789, 4,792: planet 91's units 14–22, +0x264..+0x26c
-- **Traced (2026-12-12, `IG2REC_TRACE_TICKS`, `field:` notes, run `s7ref`/`s7a`):**
-  every one of these fields is written by screen code (drawing, the colony scene
-  update, input handling), not by the tick. The reference and the replay run the same
-  frames per tick, but not the same main-loop passes (576 of 4,797 ticks differ in how
-  frames and ticks fall into passes, mostly around screen switches), so the screen code
-  runs on the other side of a step. The replay is kept on track anyway: the held state
-  it puts back at every step has the reference's values.
-  - +0x188 bit 0x40, +0x150, matrices: `GrWar_UpdateSelectionVisuals` (0x41a4b0, per
-    drawn frame from `Colony_UpdateScene`) clears 0x40 and recomputes +0x150.
-  - +0x264..+0x26c (landing drop offsets): advanced by the scene update before drawing,
-    not by the tick (no tick code writes them; the tick 2,718 frame came before step
-    2,718 in the reference and after it in the replay).
-  - +0x188 bits 0x200, 0x20 and +0x284: set in frame code, cleared at the start of a pass
-    (tick 3,634: a screen switch, 110 frames in the reference against 214).
-  - +0x188 bit 0x8: unit selection, set and cleared by `Colony_HandleInput` /
-    `HandleGroundWarInput` (tick 3,792: cleared one pass earlier in the replay). Ground
-    code reads it (selected units of the player).
-  - Ground record +0x8d4 (`g_PlanetData_Background`): the colony background,
-    re-picked with the weather in `RecalculateEmpireEconomy` (0x45fc90) as
-    `rand() % 20 + 1` steps from `g_ColonyBackground_Cursor` (0x8304f4). The pick skips
-    the planet on screen (`g_Starmap_CurrentViewMode` 1). Planet 87 at tick 2,717 got
-    0xb in the reference and 4 in the replay; why the cursor or draw differed there is
-    not traced. Only drawing reads it.
-- **Open:** whether to make replays repeat the recorded passes exactly (the recording
-  has them: `RecPass`), or to compare these screen-written fields apart from the rest.
-- **How:** `ig2rec.py held --fields`; `scratchpad/heldbad.py REF REPLAY` lists each
-  differing field with its value before, in the reference and in the replay;
-  `scratchpad/passes.py REF REPLAY TICKS` compares the passes.
-- **Matters because:** a port check would see these as ground battle differences.
+Most were screen code landing on the other side of a step; script version 14 makes
+replays follow the recorded main-loop passes, which removed them (slot 6: 8 ticks of
+7,284 to 4, two replays identical). What is left:
+
+- **Drag selection differs between replays (seen at tick 4,757, planet 91):** the same
+  mouse messages in the same passes (a left-button drag on the colony screen) select
+  units 1, 9, 13 in one run and unit 11 in another, and the order goes to them
+  (+0xec target 300 or 240, +0xf0, +0xf4). The old pacing did it too. Selection hits
+  units by their drawn position (scene objects and camera, not held). How: find the
+  selection code in `Colony_HandleInput` / `HandleGroundWarInput`, record what it
+  selected (as the landing cell is recorded) and hand that over.
+- **Another draw at tick 4,265 (planet 90), reference `v7ref`:** both replays agree
+  with each other but not the reference: `GrWar_InitializeUnitGroup` drew in the
+  reference, `ProcessUnitAttack` in the replays. Objects 2, 4–7, 35 differ in
+  +0xa8..+0xdc (small floats, 30 before the tick). Find the writer of +0xa8 and what
+  it reads.
+- **Unit flags at tick 2,717 (planet 92):** after the landing click the reference's
+  units have +0x188 bits 0x260 set, the replays' not; +0x150 differs. Probably the
+  same click handling as the drag selection.
+- **Colony background (ground record +0x8d4) at ticks 1,379 and 3,357:** re-picked
+  with the weather in `RecalculateEmpireEconomy` (0x45fc90), `rand() % 20 + 1` steps
+  from `g_ColonyBackground_Cursor`; the pick skips the planet on screen when
+  `g_Starmap_CurrentViewMode` is 1. Planet 87 got another value at tick 2,717 and was
+  skipped at 3,356 in a replay. Only drawing reads it.
+- **Tools:** `ig2rec.py held --fields`; `scratchpad/heldbad.py REF REPLAY` (each
+  differing field, before / reference / replay); `scratchpad/passes.py` and
+  `scratchpad/inputs.py REC TICKS` (passes and messages); `IG2REC_TRACE_TICKS` for
+  `field:` notes.
+- **Note:** the slot 6 reference is a replay of the 2026-12-11 recording, which has no
+  held state and leaves it at tick 2,902; each reference run plays on differently from
+  there (7,284 or 4,797 ticks). A fresh recording would give a fixed reference.
 
 ### 2. Every run ends in a crash at its last tick
 

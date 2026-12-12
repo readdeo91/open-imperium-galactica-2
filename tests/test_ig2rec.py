@@ -244,6 +244,32 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(f(before, tick(after, key(3, 0x45))), ig2rec.RPL_NO_UI_FRAME)  # not a speed key
         self.assertEqual(f(before, tick(after)), ig2rec.RPL_NO_UI_FRAME)  # the game paused itself
 
+    def test_replayer_follows_recorded_passes(self):
+        rec = ig2rec.load(self.files["replay"])
+        data, g, window = ig2rec.build_script(rec, ranges=[])
+        t2 = window[1]
+        self.assertEqual(t2.start["frames"], 3)
+        # the recording ran tick 2's three frames as one frame, then two and the tick
+        t2.passes = [p for p in t2.passes if p.tick + 1 != t2.tick] + [
+            ig2rec.Pass(0, t2.tick - 1, 0, 1, 0), ig2rec.Pass(0, t2.tick - 1, 0, 2, 1)]
+        for t in rec.ticks:
+            if t is not t2:
+                t.passes = [p for p in t.passes if p.tick + 1 != t2.tick]
+        data, g, window = ig2rec.build_script(rec, ranges=[])
+        self.assertIn(ig2rec.RPL_PASS.pack(1, 0, 0) + ig2rec.RPL_PASS.pack(2, 1, 0), data)
+        script = os.path.join(self.tmp.name, "passes.rpl")
+        with open(script, "wb") as f:
+            f.write(data)
+        out = subprocess.run([REPLAYER, script, "3", "3", "108561", str(0xabcdef01)], check=True,
+                             capture_output=True, text=True).stdout
+        ticks = [l for l in out.splitlines() if l.startswith("tick ")]
+        # the pass during the screen switch after tick 1 is the first recorded pass: one
+        # frame (without the passes it ran all three); the next runs the other two and
+        # the tick
+        self.assertIn(" | switching: | pass runs 1 frames 0 ticks", ticks[0])
+        self.assertTrue(ticks[1].startswith("tick 2: | pass runs 2 frames 1 ticks | forced"), ticks[1])
+        self.assertTrue(ticks[0].startswith("tick 1: | pass runs 2 frames 1 ticks"), ticks[0])
+
     def test_script_drives_the_replayer(self):
         rec = ig2rec.load(self.files["replay"])
         # the test's screen writes lie outside the game's data, so the replayer must
@@ -382,3 +408,26 @@ class HeldToleranceTests(unittest.TestCase):
         a, b = self.obj(o150=5.0), self.obj(o150=5.0000005)  # outside the matrices
         self.assertEqual(ig2rec.held_same(ig2rec.HELD_OBJECT, a, b, 1000), 2)
         self.assertEqual(ig2rec.held_same(ig2rec.HELD_MEMBERS, b"\0" * 4, b"\1" * 4, 1000), 2)
+
+
+class RecordedPassTests(unittest.TestCase):
+    """Version 14: a tick's recorded main-loop passes go into the script when whole."""
+
+    @staticmethod
+    def tick(n, frames, *passes):
+        t = ig2rec.Tick(tick=n, values={}, rng_streams=(), data_hash=0, changed=[])
+        t.start = {"frames": frames}
+        t.passes = [ig2rec.Pass(0, n - 1 if p[2] is None else p[2], 0, p[0], p[1]) for p in passes]
+        return t
+
+    def test_groups(self):
+        # passes that start after tick 9: two frames, then three frames and tick 10
+        t10 = self.tick(10, 5, (2, 0, None), (3, 1, None))
+        groups = ig2rec.recorded_passes(type("R", (), {"ticks": [t10]})())
+        self.assertEqual([(p.frames, p.ticks) for p in ig2rec.tick_passes(groups, t10)], [(2, 0), (3, 1)])
+        # frames that do not add up, or a group that does not end in the tick: none
+        t11 = self.tick(11, 4, (2, 0, None), (3, 1, None))
+        t12 = self.tick(12, 2, (2, 0, None))
+        groups = ig2rec.recorded_passes(type("R", (), {"ticks": [t11, t12]})())
+        self.assertEqual(ig2rec.tick_passes(groups, t11), [])
+        self.assertEqual(ig2rec.tick_passes(groups, t12), [])

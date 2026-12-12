@@ -19,6 +19,7 @@ import dataclasses
 import hashlib
 import os
 import re
+import collections
 import struct
 import sys
 import zlib
@@ -84,9 +85,10 @@ WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIV
 GATE_FIELDS = ("view_mode", "current_planet", "speed", "paused", "init_complete", "anim")
 
 RPL_MAGIC = b"IG2RPL01"
-RPL_VERSION = 13
+RPL_VERSION = 14
 RPL_HEADER = struct.Struct("<8s8I")
-RPL_TICK = struct.Struct("<4BiiiHHBHHBBH")
+RPL_TICK = struct.Struct("<4BiiiHHBHHBBHH")
+RPL_PASS = struct.Struct("<BBB")  # RplPass: frames, ticks, inputs (version 14)
 RPL_INPUT = struct.Struct("<HIIIBhhBBIBii")
 RPL_NO_UI_FRAME = 0xffff
 RPL_STREAM = struct.Struct("<BI")
@@ -98,7 +100,7 @@ STRUCT_SIZES = {
     "RecCommandsHead": COMMANDS.size, "RecRng": RNG.size, "RecTickHead": TICK.size,
     "RecPage": PAGE.size, "RecSnapshotHead": SNAPSHOT.size, "RecTickStart": TICK_START_V3.size,
     "RecScreenWritesHead": SCREEN_WRITES.size, "RecInput": INPUT_V5.size, "RecCommandOrigin": ORIGIN.size,
-    "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size, "RplStream": RPL_STREAM.size, "RplWrite": RPL_WRITE.size,
+    "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size, "RplPass": RPL_PASS.size, "RplStream": RPL_STREAM.size, "RplWrite": RPL_WRITE.size,
     "RplInput": RPL_INPUT.size, "RecFrameRandHead": FRAME_RAND.size, "RecSave": SAVE.size, "RecPass": PASS.size,
     "RecScreenState": SCREEN_STATE.size, "RecHeapHead": HEAP_HEAD.size, "RecHeapItem": HEAP_ITEM.size,
 }
@@ -1171,6 +1173,8 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
         cell.update(t)
         if from_save is not None:
             frame_counter.update(t)
+    passes = recorded_passes(rec)
+    pass_of = input_passes(rec)
     held_presses = {}
     recent_streams = {}
     held_file = open(rec.path, "rb")
@@ -1210,19 +1214,23 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
         inputs = carry_presses(held_presses, t, injected_inputs(t))
         frame_rands = list(t.frame_rand[0][:255]) if t.frame_rand else []
         held_state = [h for h in t.held if h[4] <= 0xffff]
+        group = tick_passes(passes, t)
         prev_start = t.start or prev_start
         out.append(RPL_TICK.pack(1 if st else 0, st["paused"] if st else 0, st["init_complete"] if st else 0,
                                  st["anim"] if st else 0, st["view_mode"] if st else 0,
                                  st["current_planet"] if st else 0, st["speed"] if st else 0, len(data),
                                  min(st["frames"], 0xffff) if st else 0, len(streams), len(writes), ui_frame,
-                                 len(inputs), len(frame_rands), len(held_state) + bool(held_state)))
+                                 len(inputs), len(frame_rands), len(held_state) + bool(held_state), len(group)))
         out.append(data)
         out.extend(RPL_STREAM.pack(s, v) for s, v in streams)
         for a, b in writes:
             out.append(RPL_WRITE.pack(a, len(b)) + b)
         for k, i in enumerate(inputs):
             prev = inputs[k - 1] if k else None
-            same_pass = int(prev is not None and prev.frames == i.frames and i.ms - prev.ms <= SAME_LOOP_MS)
+            if prev is not None and id(prev) in pass_of and id(i) in pass_of:
+                same_pass = int(pass_of[id(prev)] == pass_of[id(i)])  # the recorded pass took both
+            else:
+                same_pass = int(prev is not None and prev.frames == i.frames and i.ms - prev.ms <= SAME_LOOP_MS)
             # the rand() a landing used goes with the button messages of its record
             button = i.message in (0x201, 0x202, 0x204, 0x205)
             lands = land_rand is not None and button
@@ -1231,6 +1239,7 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
                                       cx, cy, same_pass, int(lands), land_rand if lands else 0,
                                       int(pt is not None), pt[0] if pt else 0, pt[1] if pt else 0))
         out.extend(struct.pack("<I", v) for v in frame_rands)
+        out.extend(RPL_PASS.pack(min(p.frames, 255), min(p.ticks, 255), min(p.inputs, 255)) for p in group)
         # ground state the tick left (format 7), and every stream at that point
         for kind, planet, index, off, n in held_state:
             held_file.seek(off)
@@ -1252,6 +1261,45 @@ def build_script(rec, start_index=0, ranges=None, from_save=None):
     out.append(struct.pack("<I", len(reads)))
     out.extend(STRAY_READ.pack(max(tick - base, 0), site, ok, index, x, y) for tick, site, ok, index, x, y in reads)
     return b"".join(out), g, window
+
+
+def recorded_passes(rec):
+    """Main-loop passes by the tick they lead up to (format 5): a pass that starts
+    after tick T-1 ran its frames, then tick T if it ran one."""
+    groups = {}
+    for t in rec.ticks:
+        for p in t.passes:
+            groups.setdefault(p.tick + 1, []).append(p)
+    return groups
+
+
+def input_passes(rec):
+    """id(input) -> the number of the main-loop pass that took it: each pass record
+    counts the messages taken just before it (RecPass.inputs), in the order they were
+    read. Empty for recordings whose passes count none (older formats); then the
+    script guesses from frame and clock time which messages came in one pass."""
+    queue, out, n = collections.deque(), {}, 0
+    for t in rec.ticks:
+        queue.extend(t.inputs)
+        for p in t.passes:
+            n += 1
+            for _ in range(p.inputs):
+                if queue:
+                    out[id(queue.popleft())] = n
+    return out
+
+
+def tick_passes(groups, t):
+    """RplPass entries for tick t (version 14): the recording's passes from the one
+    after tick t-1's to the one that ran t. Only a whole group is given (it ends in the
+    pass that ran the tick, and its frames are the tick's recorded frames); otherwise
+    none, and the replayer paces the tick as before."""
+    group = groups.get(t.tick, [])
+    if not group or not t.start or group[-1].ticks < 1 or any(p.ticks for p in group[:-1]):
+        return []
+    if sum(p.frames for p in group) != t.start["frames"] or len(group) > 0xffff:
+        return []
+    return group
 
 
 def cmd_script(args):

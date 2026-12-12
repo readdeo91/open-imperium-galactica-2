@@ -338,6 +338,25 @@ now lets those floats differ by `--ulps` (default 4) units in the last place of 
 compares everything else exactly. With it, 8 of the 7,284 ticks still differ
 (docs/changes/to-trace.md, entry 1).
 
+### Recorded passes (script version 14)
+
+The fields still differing after the tolerance (unit flags 0x40/0x200/0x20/0x8, +0x150,
+landing drop offsets, +0x284) are all written by screen code: drawing, the colony
+scene update, the start of a main-loop pass, input handling. The replay ran the same
+frames per tick as the reference but grouped them into other passes (the game's
+`MainGameLoop_Update` reads the clock, runs frames, then ticks), so that code ran on
+the other side of a step. Scripts now carry each tick's recorded passes and the
+replayer runs them one per pass; and the script knows which recorded pass took each
+message (`RecPass.inputs`), so a press and its release taken in two passes are handed
+over in two (the landing right-click at tick 2,718).
+
+Slot 6, 7,284-tick reference: passes match in 7,272 ticks; 4 ticks of ground state
+differ from the reference (566 before, 8 after the matrix tolerance), and two replays
+are identical. On a reference that went another way after tick 2,902 (4,797 ticks)
+the old replayer left 91 differing ticks and 817 matrix-only ones, the new one 25;
+both make the same other draw at tick 4,265, and with both the two replays differ at
+tick 4,757 (a drag selection on planet 91: to-trace.md).
+
 ## Next
 
 1. Make two runs of the slot 2 script identical at every tick, then commit the open

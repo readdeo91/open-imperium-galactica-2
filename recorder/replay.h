@@ -13,8 +13,8 @@
  *     opening a screen can change simulation state;
  *   - replaces the commands of every step with the recorded ones (commands from the
  *     player's own clicks are dropped while the script lasts);
- *   - runs the recorded number of screen frames before every tick, and holds ticks
- *     during screen switches (replay_on_main_loop_clock);
+ *   - runs the recorded main-loop passes (frames, then the tick) before every tick,
+ *     and holds ticks during screen switches (replay_on_main_loop_clock);
  *   - gives a tick the recorded state of every random stream that screen code drew
  *     from before it, and the simulation state screen code wrote before it (screens
  *     are not driven by the player's clicks in a replay);
@@ -30,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 13
+#define RPL_VERSION 14
 
 #pragma pack(push, 1)
 typedef struct {
@@ -68,10 +68,25 @@ typedef struct {
                               the recorded state instead. Slot 1 f5 play, 2026-12-11: a
                               projectile hit at tick 125,086 in the replay where the
                               original's unit picked a target. */
-    uint16_t n_held; /* RplHeld entries, each followed by its bytes, after the frame rand()
-                        states (version 12): ground state the recording's tick left, put
-                        back at the step (record.h, RecHeld) */
+    uint16_t n_held; /* RplHeld entries, each followed by its bytes, after the passes
+                        (version 12): ground state the recording's tick left, put back at
+                        the step (record.h, RecHeld) */
+    uint16_t n_passes; /* RplPass entries after the frame rand() states (version 14): the
+                          recording's main-loop passes from the one after the last tick's
+                          to the one that ran this tick; 0 when the recording's group was
+                          not whole (the replayer then paces the tick itself) */
 } RplTick;
+/* One main-loop pass of the recording (record.h, RecPass): the frames it ran, then the
+   ticks. Screen code runs per frame (the colony scene update clears unit flags,
+   advances landing drops, recomputes +0x150) and per pass, so a replay that grouped
+   the same frames into other passes ran that code on the other side of a step (slot 6,
+   2026-12-12: 8 ticks of 7,284 left other ground state, and one run drew differently
+   at tick 4,345). The replayer runs these passes as recorded. */
+typedef struct {
+    uint8_t frames;
+    uint8_t ticks;
+    uint8_t inputs; /* input messages the recording took just before it */
+} RplPass;
 #define RPL_NO_UI_FRAME 0xffffu
 
 /* A random stream that screen code drew from since the previous tick (the spy

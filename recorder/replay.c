@@ -144,6 +144,7 @@ int replay_load(const char *path, ReplayNoteFn note)
             off += sizeof(RplWrite) + ((const RplWrite *)(g_script + off))->len;
         off += t->n_inputs * (uint32_t)sizeof(RplInput);
         off += t->n_frame_rands * 4u;
+        off += t->n_passes * (uint32_t)sizeof(RplPass);
         for (uint32_t k = 0; k < t->n_held && off + sizeof(RplHeld) <= size; k++)
             off += sizeof(RplHeld) + ((const RplHeld *)(g_script + off))->size;
         if (off > size)
@@ -403,6 +404,10 @@ void replay_on_tick_start(uint32_t tick)
    objects stay this run's; a member array or path whose length differs keeps this
    run's, with its count. */
 static const RplInput *entry_inputs(const RplTick *e);
+static const RplPass *entry_passes(const RplTick *e)
+{
+    return (const RplPass *)((const uint8_t *)(entry_inputs(e) + e->n_inputs) + 4u * e->n_frame_rands);
+}
 static uint32_t g_held_missing;
 static int g_held_applied;
 int replay_held_applied(void) { return g_held_applied; }
@@ -470,7 +475,7 @@ static void put_array(const RplHeld *h, uint32_t obj, uint32_t ptr_off, uint32_t
 
 static void apply_held(const RplTick *e)
 {
-    const uint8_t *p = (const uint8_t *)(entry_inputs(e) + e->n_inputs) + 4u * e->n_frame_rands;
+    const uint8_t *p = (const uint8_t *)(entry_passes(e) + e->n_passes);
     for (uint32_t k = 0; k < e->n_held; k++) {
         const RplHeld *h = (const RplHeld *)p;
         p = (const uint8_t *)(h + 1) + h->size;
@@ -583,6 +588,8 @@ int replay_switching(void)
    screen. Frames still run then (at least one a pass), since screen transitions
    advance in them; these count towards the next tick's frames. */
 #define MAX_FRAMES_PER_PASS 49
+static uint32_t g_pass_call, g_pass_at, g_pass_left; /* recorded pass being followed */
+static int g_pass_loaded;
 
 static const RplInput *entry_inputs(const RplTick *e)
 {
@@ -788,6 +795,43 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
     uint32_t owed = want > frames_done ? want - frames_done : 0;
     uint32_t run = owed > MAX_FRAMES_PER_PASS ? MAX_FRAMES_PER_PASS : owed;
     int tick_now = run == owed;
+    /* The recording's passes for this tick (version 14), one per main-loop pass: its
+       frames, then the tick in the pass that ran it. A pass that only took messages
+       is skipped (the input code below makes its own). Frames this run is behind or
+       ahead of the recording are made up in the tick's pass. When the passes run out
+       before the tick could run (a screen switch held it), the pacing below goes on
+       as without them. */
+    uint32_t call = tick + 1 - g_start_tick;
+    const RplPass *rp = 0;
+    if (e->n_passes) {
+        if (call != g_pass_call) {
+            g_pass_call = call;
+            g_pass_at = 0;
+            g_pass_loaded = 0;
+        }
+        const RplPass *ps = entry_passes(e);
+        while (g_pass_at < e->n_passes) {
+            if (!g_pass_loaded) {
+                g_pass_left = ps[g_pass_at].frames;
+                g_pass_loaded = 1;
+            }
+            if (g_pass_left || ps[g_pass_at].ticks)
+                break;
+            g_pass_at++;
+            g_pass_loaded = 0;
+        }
+        if (g_pass_at < e->n_passes) {
+            rp = &ps[g_pass_at];
+            /* frames this run already ran past the recording's (the first tick after a
+               load counts the loading screen's) are not owed again */
+            if (g_pass_left > owed)
+                g_pass_left = owed;
+            run = rp->ticks ? owed : g_pass_left;
+            if (run > MAX_FRAMES_PER_PASS)
+                run = MAX_FRAMES_PER_PASS;
+            tick_now = rp->ticks && run == owed;
+        }
+    }
     /* A tick the recording ran during a screen animation (anim) runs during the
        replay's switch too: entering a colony for a ground battle on the player's own
        planet waits for ticks (slot 2's ticks 71,596-71,621), and holding them hung. */
@@ -801,6 +845,8 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
        message only after the pass's frames (the colony screen lands troops then).
        pass_frames 255 caps nothing: the pass runs the rest of the frames and the tick,
        as the original's did when its clock read came just before the tick's. */
+    if (rp)
+        g_in_taken = 0; /* the recorded passes say how many frames the next pass runs */
     if (g_in_taken) {
         if (run > g_in_taken) {
             run = g_in_taken;
@@ -825,6 +871,13 @@ void replay_on_main_loop_clock(uint32_t now, uint32_t frames_done, uint32_t tick
        until one of Wine's own messages came, a different number of passes each run. */
     if (run == 0 && replay_switching() && !(e->has_gates && e->anim))
         run = 1;
+    if (rp) { /* what of the recorded pass this one ran */
+        g_pass_left = run >= g_pass_left ? 0 : g_pass_left - run;
+        if (tick_now || (!rp->ticks && g_pass_left == 0)) {
+            g_pass_at++;
+            g_pass_loaded = 0;
+        }
+    }
     I32(G_UI_CurrentRenderTick) = (int32_t)(now - 10 * run - 1);
     I32(G_UI_LastRenderTick) = (int32_t)(now - (tick_now ? 51 : 50));
 }

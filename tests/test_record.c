@@ -97,11 +97,11 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--sizes") == 0) {
         printf("RecHeader %zu\nRecSeed %zu\nRecGameStart %zu\nRecCommandsHead %zu\nRecRng %zu\n"
                "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\nRecTickStart %zu\nRplHeader %zu\n"
-               "RplTick %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\nRplStream %zu\nRplWrite %zu\nRplInput %zu\n"
+               "RplTick %zu\nRplPass %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\nRplStream %zu\nRplWrite %zu\nRplInput %zu\n"
                "RecFrameRandHead %zu\nRecSave %zu\nRecPass %zu\nRecScreenState %zu\nRecHeapHead %zu\nRecHeapItem %zu\n",
                sizeof(RecHeader), sizeof(RecSeed), sizeof(RecGameStart), sizeof(RecCommandsHead),
                sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead),
-               sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick), sizeof(RecScreenWritesHead),
+               sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick), sizeof(RplPass), sizeof(RecScreenWritesHead),
                sizeof(RecInput), sizeof(RecCommandOrigin), sizeof(RplStream), sizeof(RplWrite), sizeof(RplInput),
                sizeof(RecFrameRandHead), sizeof(RecSave), sizeof(RecPass), sizeof(RecScreenState),
                sizeof(RecHeapHead), sizeof(RecHeapItem));
