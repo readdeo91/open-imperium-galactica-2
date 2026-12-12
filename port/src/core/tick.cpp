@@ -2,6 +2,7 @@
 #include "core/tick.h"
 
 #include "core/ai_daily.h"
+#include "core/charts.h"
 #include "core/economy.h"
 #include "core/empires.h"
 #include "core/espionage.h"
@@ -56,7 +57,7 @@ void sim_tick(Game& game)
         process_diplomacy_ai(game);
     }
     update_trade_timers(game);
-    game.not_ported("InfoUI_SampleChartsMonthly");
+    info_sample_charts_monthly(game);
     update_research(game);
     for (const char* step : {"Story_TickTimers",
                              "StoryMsg_RemoveExpired"})
