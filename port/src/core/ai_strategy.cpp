@@ -487,11 +487,7 @@ regroup:
 // fleets and planets (planet p as -p).
 void Strategy::transfer_units(int from, int to, int design, int count)
 {
-    (void)design;
-    (void)count;
-    if (from < 0 || to < 0)
-        throw std::logic_error("TransferUnitsBetweenFleets: tanks to or from a planet are not ported yet");
-    throw std::logic_error("TransferUnitsBetweenFleets: not ported yet");
+    transfer_units_between_fleets(game, from, to, design, count);
 }
 
 // AI_UpdateEmpireStrategy (0x4ddd60)(e).

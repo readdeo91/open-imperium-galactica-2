@@ -28,4 +28,17 @@ void diplomacy_load_specials(Game& game);
 // runtime's rand() after srand(time(0)): they differ in every game.
 void init_message_system(Game& game);
 
+// ProcessDiplomacyAI (0x491f20), each day: with diplomacy on, every pair's days
+// since the last computer message (g_Diplomacy_DaysSinceAIMessage) grow by one;
+// a computer empire that knows another and has not written to it for over 300
+// days (30 with cheats) may make a move: not ported.
+void process_diplomacy_ai(Game& game);
+
+// Diplomacy_DailyUpdate (0x48f540), every tick: once a day (g_Diplomacy_LastUpdateDay),
+// on 1 January the emperors grow a year older and their birthday flags clear;
+// with the message system up, pending diplomatic offers whose terms no longer hold
+// (a hostage gone, a planet changed hands, an alliance or war in the way) are
+// cancelled.
+void diplomacy_daily_update(Game& game);
+
 } // namespace ig2

@@ -1,3 +1,4 @@
+#include "core/diplomacy.h"
 #include "core/tick.h"
 
 #include "core/ai_daily.h"
@@ -31,8 +32,13 @@ bool game_day_began(Game& game)
         return false;
     last = day;
     if (day == 1 && m.at<int32_t>(0x993284) % 6 == 1 && !m.at<uint8_t>(0xbc806c) && !m.at<uint8_t>(0xbc8198) &&
-        !m.at<uint8_t>(0x99c582) && m.at<uint8_t>(0xa08d01))
-        game.not_ported("the half-year autosave");
+        !m.at<uint8_t>(0x99c582) && m.at<uint8_t>(0xa08d01)) {
+        // ProcessGameSaveLoad(0x18, "Autosave year month 1", 2): ProcessSaveData
+        // resizes the fleet and ship lists to their counts + 100 on the way.
+        game.resize_fleets(m.at<int32_t>(0x993a58) + 100);       // g_FleetCount
+        game.resize_fleet_units(m.at<int32_t>(0x990004) + 100);  // g_FleetUnitCount
+        game.not_ported("the half-year autosave (writing the save; ProcessSaveData's other side effects)");
+    }
     return true;
 }
 
@@ -47,14 +53,16 @@ void sim_tick(Game& game)
         if (m.at<int32_t>(0x9a301c) == 0) // g_Debug_AIDisabled
             ai_daily_update(game);
         espionage_service(game);
-        game.not_ported("ProcessDiplomacyAI");
+        process_diplomacy_ai(game);
     }
     update_trade_timers(game);
     game.not_ported("InfoUI_SampleChartsMonthly");
     update_research(game);
     for (const char* step : {"Story_TickTimers",
-                             "StoryMsg_RemoveExpired", "Diplomacy_DailyUpdate", "Planets_RepairBuildings"})
+                             "StoryMsg_RemoveExpired"})
         game.not_ported(step);
+    diplomacy_daily_update(game);
+    game.not_ported("Planets_RepairBuildings");
     starmap_update_simulation(game);
     game.not_ported("Game_CheckVictory");
     m.at<int32_t>(0x993f0c)++; // g_GameTotalMonths (the simulated tick count)

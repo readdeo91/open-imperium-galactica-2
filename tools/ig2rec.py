@@ -1579,7 +1579,9 @@ def cmd_tick_vectors(args):
     paused sim_ticks streams...` (the tick record: values and the 21 streams after
     the simulation step). `C state`: the C runtime's rand() state at the tick's
     start (the screen frames call rand()). Snapshots after the first tick go to OUTPUT.snap<tick>
-    (`N tick` lines name them), up to --snapshots. Streamed: any recording length."""
+    (`N tick` lines name them), up to --snapshots, from tick --snapshots-from on, at
+    ticks that are multiples of --snapshots-every.
+    Streamed: any recording length."""
     ticks = draws = snaps = pre_snaps = 0
     with open(args.output, "w") as out:
         for rtype, offset, p in iter_records(args.rec):
@@ -1605,6 +1607,8 @@ def cmd_tick_vectors(args):
                 pre_snaps += 1
             elif rtype == REC_SNAPSHOT and snaps < args.snapshots:
                 tick, start, length = SNAPSHOT.unpack(p[:SNAPSHOT.size])
+                if tick < args.snapshots_from or tick % args.snapshots_every:
+                    continue
                 with open(args.rec, "rb") as rf, open("%s.snap%d" % (args.output, tick), "wb") as sf:
                     rf.seek(offset + SNAPSHOT.size)  # the records' iterator leaves snapshot bytes in the file
                     sf.write(rf.read(length))
@@ -1955,6 +1959,8 @@ def main(argv=None):
     p.add_argument("-o", "--output", required=True)
     p.add_argument("--ticks", type=int, default=0)
     p.add_argument("--snapshots", type=int, default=8)
+    p.add_argument("--snapshots-from", type=int, default=0)
+    p.add_argument("--snapshots-every", type=int, default=1)
     p.set_defaults(fn=cmd_tick_vectors)
 
     p = sub.add_parser("rng-vectors", help="every random draw of a recording, as text for the port's rng_check")

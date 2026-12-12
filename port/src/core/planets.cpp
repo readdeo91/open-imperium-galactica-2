@@ -201,7 +201,7 @@ void planet_change_owner(Game& game, int planet, int owner)
     for (int s = 1; s <= m.at<int32_t>(0x96df60); s++) { // g_TankStackCount
         const uint32_t st = 0x999fa0 + static_cast<uint32_t>(s) * 8;
         if (m.at<int16_t>(st) == -planet && m.at<int16_t>(st + 2) != 0x7fff)
-            throw std::logic_error("Planet_ChangeOwner: the planet's tanks (Tanks_Remove) are not ported yet");
+            tanks_delete(game, -planet, m.at<int16_t>(st + 2), m.at<int32_t>(st + 4));
     }
     const uint32_t b = grwar_battle(planet);
     for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {

@@ -195,6 +195,40 @@ bool colony_find_building_spot(Game& game, int planet, int type, int& x, int& y)
     return colony_grid_find_free(game, cx, cy, x, y, g::BuildingModel_CellsX(m, type), g::BuildingModel_CellsY(m, type));
 }
 
+bool colony_find_tank_spot(Game& game, int planet, int& x, int& y, int px, int /*py*/)
+{
+    auto& m = game.mem;
+    if (px != -1)
+        throw std::logic_error("Colony_FindTankSpot near a given point: ProcessPlanetEnvironmentData's proximity part is not ported");
+    const int map = g::Planet_ColonyMapID(m, planet);
+    colony_grid_from_surface(game, map);
+    int sum_x = 0, sum_y = 0, n = 0;
+    const auto& list = game.buildings[static_cast<std::size_t>(planet)];
+    for (int i = 1; i <= g::Planet_BuildingSlotsUsed(m, planet); i++) {
+        const auto& b = list.at(static_cast<std::size_t>(i));
+        if (!b.type())
+            continue;
+        const float bx = b.get<float>(0xc), by = b.get<float>(0x10);
+        colony_grid_mark_footprint(game, ftol(bx), ftol(by), g::BuildingModel_CellsX(m, b.type()),
+                                   g::BuildingModel_CellsY(m, b.type()), true);
+        sum_x = ftol(static_cast<double>(static_cast<float>(sum_x)) + bx);
+        sum_y = ftol(static_cast<double>(static_cast<float>(sum_y)) + by);
+        n++;
+    }
+    for (int i = 0; i < g::GrBattle_GroupCount(m, planet - 1); i++) {
+        const GroundUnit* u = grwar_unit(game, planet, i);
+        if (u && !(u->get<uint32_t>(0x188) & 0x40000002u) && !(u->get<uint32_t>(0x18c) & 4))
+            colony_grid_mark_footprint(game, u->get<int32_t>(0x1a0), u->get<int32_t>(0x1a4), 3, 3, false);
+    }
+    const auto& surf = game.colony_surfaces.at(static_cast<std::size_t>(map));
+    int cx = surf.get<int32_t>(0x5bc), cy = surf.get<int32_t>(0x5c0);
+    if (n != 0) {
+        cx = sum_x / n;
+        cy = sum_y / n;
+    }
+    return colony_grid_find_free(game, cx, cy, x, y, 1, 1);
+}
+
 static void tutorial_signal_event(Game& game, int event)
 {
     auto& m = game.mem;

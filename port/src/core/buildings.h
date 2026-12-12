@@ -65,6 +65,12 @@ bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int
 // buildings (or the surface's AI start point, or the given x, y when x >= 0).
 bool colony_find_building_spot(Game& game, int planet, int type, int& x, int& y);
 
+// Colony_FindTankSpot (0x441730)(planet, &x, &y, px, py): like
+// Colony_FindBuildingSpot for a 1 x 1 spot, ground units marked 3 x 3, from the
+// buildings' average position; x, y are only written when a spot is found. Near a
+// given point (px != -1, the proximity grid): not ported.
+bool colony_find_tank_spot(Game& game, int planet, int& x, int& y, int px, int py);
+
 // Planet_AddBuilding (0x5209d0): puts a building in the first free slot (or a new
 // one), with damage damage_percent % of the type's hit points, the type's build time * 50
 // (/ 1.5 for race 4) unless `built`, working % 100 with the story and surface

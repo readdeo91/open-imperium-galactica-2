@@ -185,7 +185,7 @@ void fleet_remove_unit(Game& game, int u)
         if (sd == 0x7fff || a.m.at<int16_t>(S) != f || field<uint8_t>(a.design(field<uint8_t>(F, 0x15), sd), 0x36))
             continue;
         // Kept: `over` is not lowered, so every stack of the fleet loses up to `over`.
-        game.not_ported("Fleet_RemoveUnit: Tanks_Remove");
+        tanks_delete(game, f, sd, std::min(over, a.m.at<int32_t>(S + 4)));
     }
     if (f == a.m.at<int32_t>(0x99beec) || f == a.m.at<int32_t>(0x99bee8)) // g_Transfer_SideA/B
         a.m.at<uint8_t>(0x999f70) = 1;                                      // g_FleetContentsChanged
@@ -193,7 +193,8 @@ void fleet_remove_unit(Game& game, int u)
         a.m.at<uint8_t>(0x982d2c) = 1;                                      // g_UI_PlayerFleetsChanged
     if (field<int32_t>(F, 0x54) <= 0 && !(field<uint8_t>(F, 0x53) & 0x44)) {
         if (field<uint8_t>(F, 0x15) == a.player())
-            game.not_ported("Fleet_RemoveUnit: SyncMultiplayerState for the player's emptied fleet");
+            if (a.m.at<uint8_t>(0x99c581)) // g_Multiplayer_GameActiveFlag
+                game.not_ported("Fleet_RemoveUnit: SyncMultiplayerState for the player's emptied fleet");
         if (a.controller(field<uint8_t>(F, 0x15)) != 1)
             fleet_delete(game, f);
     }
@@ -820,22 +821,7 @@ int Ai::find_best_fleet_for_mission(int x, int y, int e)
 // fleet with its totals; the transfer screen and fleet panel are told.
 void Ai::transfer_unit_design_to_fleet(int entry, int to)
 {
-    uint8_t* u = game.fleet_unit(entry);
-    const int design = field<int16_t>(u, 2), from = field<int16_t>(u, 0);
-    if (design == 0x7fff)
-        return;
-    field<int16_t>(u, 0) = static_cast<int16_t>(to);
-    fleet_totals_add_ships(game, from, design, -1);
-    fleet_totals_add_ships(game, to, design, 1);
-    const int a = m.at<int32_t>(0x99beec), b = m.at<int32_t>(0x99bee8); // g_Transfer_SideA / SideB
-    if (from == a || from == b || to == a || to == b)
-        m.at<uint8_t>(0x96e32c) = 1; // g_Transfer_Recount
-    // g_FleetContentsChanged unless the move is between the transfer screen's sides
-    const bool between = (from == a && to == b) || (from == b && to == a);
-    if (!between && (from == a || from == b || to == a || to == b))
-        m.at<uint8_t>(0x999f70) = 1;
-    if (from == m.at<int32_t>(0x990c24) || to == m.at<int32_t>(0x990c24)) // g_Starmap_CurrentFleet
-        m.at<uint8_t>(0x982d2c) = 1;                                       // g_UI_PlayerFleetsChanged
+    ig2::transfer_unit_design_to_fleet(game, entry, to);
 }
 
 // DispatchColonizationFleet (0x51ef10)(fleet, planet): the fleet's first colonizer
@@ -925,7 +911,7 @@ void Ai::process_colonization(int e)
                     float dist = 0;
                     int found = 0;
                     if (ai_check_for_nearby_enemy_fleets(game, sent, px(best), py(best), 10.0f, dist, found))
-                        throw std::logic_error("AI_ProcessColonization: Fleet_Merge is not ported yet");
+                        fleet_merge(game, fleet, sent);
                 }
             }
         }

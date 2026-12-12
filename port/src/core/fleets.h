@@ -79,4 +79,27 @@ int find_nearest_planet_to_fleet(Game& game, int fleet, float max_dist, bool sam
 int find_nearest_fleet_to_planet(Game& game, int planet, float max_dist, bool same_owner, bool idle, bool has_room,
                                  bool not_in_battle, int preferred);
 
+// Tanks_Remove (0x51e7e0)(owner, design, n): the first stack of the owner's design
+// (fleet, or planet as -planet) loses n tanks (at most what it has); an emptied
+// stack is freed.
+void tanks_remove(Game& game, int owner, int design, int n);
+
+// Tanks_Delete (0x51e9b0, also inlined): Tanks_Remove and, for a planet,
+// GrWar_DeleteUnitEntry (0x427510) for each tank (its ground units lose them too).
+void tanks_delete(Game& game, int owner, int design, int n);
+
+// TransferUnitsBetweenFleets (0x51ea20)(from, to, design, n): tanks between fleets
+// and planets (planet p as -p); a planet left loses the ground units and its tank
+// groups are rearranged; the transfer screen recounts.
+void transfer_units_between_fleets(Game& game, int from, int to, int design, int n);
+
+// TransferUnitDesignToFleet (0x51e5b0)(ship entry, fleet): the entry moves to the
+// fleet with its totals; the transfer screen and fleet panel are told.
+void transfer_unit_design_to_fleet(Game& game, int entry, int to);
+
+// Fleet_Merge (0x51da40)(a, b): b joins a: a keeps the larger +0x7c, takes b's name
+// when its own is the default one and b's story id when it has none; fleets
+// attacking b attack a; b's ships and tanks move to a and b is freed.
+void fleet_merge(Game& game, int a, int b);
+
 } // namespace ig2

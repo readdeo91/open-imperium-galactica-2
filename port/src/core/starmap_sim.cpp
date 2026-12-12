@@ -75,6 +75,8 @@ struct Sim {
     void fleets_pass();
     bool move_fleet(int f);    // one fleet's movement and arrival; true: a battle began
     void trader_wander(int f);
+    void on_unit_built(int planet, int fleet, int design, int count, int redirect, bool to_fleet, int kind, bool pack,
+                       bool orbital, bool whole);
     void production_pass();
     void current_fleet_check();
 };
@@ -414,6 +416,55 @@ void Sim::trader_wander(int f)
         fleet_set_order(game, f, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(best)), 0);
 }
 
+// OnUnitBuilt (0x5c1c50)(empire, planet, fleet, design, count, redirect, to_fleet,
+// kind (design +0x16), pack (design +0x36), orbital (+0x37), -, whole): an orbital
+// design joins the planet's orbit list; a unit not for a fleet goes to the planet
+// (AddUnitToFleet with -planet); else to the nearest fleet, or (redirect, or no
+// fleet) a new fleet for a ship (kind 1), sent to the redirect planet with fleet
+// +0x52 bit 0x20. A pack design (+0x36) adds count * 5 units unless `whole`; ships
+// (not kind 2) are added one by one. A fleet left without units is deleted.
+void Sim::on_unit_built(int planet, int fleet, int design, int count, int redirect, bool to_fleet, int kind,
+                        bool pack, bool orbital, bool whole)
+{
+    if (kind == -1)
+        return;
+    if (kind == 2 && to_fleet && field<int32_t>(game.fleet(fleet), 0x78) <= field<int32_t>(game.fleet(fleet), 0x5c))
+        to_fleet = false;
+    const uint32_t R = g::kPlanetRecords + static_cast<uint32_t>(planet) * g::kPlanetRecordSize;
+    if (orbital) {
+        int32_t& n = m.at<int32_t>(R + 0x114); // g_Planet_OrbitCount
+        n++;
+        m.at<int16_t>(R + 0xfe + static_cast<uint32_t>(n) * 2) = static_cast<int16_t>(design); // g_Planet_OrbitUnits
+        return;
+    }
+    if (!to_fleet) {
+        add_unit_to_fleet(game, -planet, design, count);
+        return;
+    }
+    if (redirect > 0 || fleet == 0) {
+        if (kind == 1)
+            fleet = create_new_fleet(game, mem_cstr(m, 0x6db988, 64), m.at<uint8_t>(R + 0x20), 0, m.at<float>(R + 0x18),
+                                     m.at<float>(R + 0x1c), 0.0f); // g_DefaultFleetName
+        if (fleet == 0)
+            return;
+    }
+    if (fleet < 0)
+        return;
+    if (pack)
+        add_unit_to_fleet(game, fleet, design, whole ? count : count * 5);
+    else if (kind == 2)
+        add_unit_to_fleet(game, fleet, design, count);
+    else
+        for (int i = 0; i < count; i++)
+            fleet_add_one_unit(game, fleet, design);
+    if (redirect > 0 && kind == 1) {
+        fleet_set_order(game, fleet, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(redirect)), 0);
+        field<uint8_t>(game.fleet(fleet), 0x52) |= 0x20;
+    }
+    if (field<int32_t>(game.fleet(fleet), 0x54) == 0)
+        fleet_delete(game, fleet);
+}
+
 // The planets' ship (k 0) and tank (k 1) production. Planet record (from the name):
 // +0x64 ground war; per k: +0x70 rate, +0x78 four queued designs (short), +0x88 counts,
 // +0x90 repeat flags, +0x98 bytes swapped along, +0xa0 work left, +0xa8 built of the
@@ -456,7 +507,16 @@ void Sim::production_pass()
                 continue;
             int32_t& last = m.at<int32_t>(0x992948 + static_cast<uint32_t>(p - 1) * 4); // g_Planet_LastNearestFleet
             last = find_nearest_fleet_to_planet(game, p, 6.0f, true, true, k == 1, false, last);
-            game.not_ported("OnUnitBuilt");
+            {
+                const int fleet = last;
+                const uint8_t* d = game.design(e, slot(0));
+                int16_t kind;
+                std::memcpy(&kind, d + 0x16, 2);
+                const bool room = fleet >= 1 && field<int32_t>(game.fleet(fleet), 0x78) > field<int32_t>(game.fleet(fleet), 0x5c);
+                const bool to_fleet = kind == 1 || (room && m.at<uint8_t>(R + 0xb1));
+                const int redirect = d[0x37] ? 0 : m.at<uint8_t>(R + 0xac);
+                on_unit_built(p, fleet, slot(0), 1, redirect, to_fleet, kind, d[0x36] != 0, d[0x37] != 0, false);
+            }
             const int cur = m.at<int32_t>(0x982960); // g_CurrentPlanetID
             if (k == 0 && m.at<uint8_t>(0xb49fe0) && p == cur)
                 m.at<uint8_t>(0xb7bb70) = 1; // g_Starmap_ShipModelRemove
@@ -658,7 +718,7 @@ void Sim::fleets_pass()
         if (field<int32_t>(F, 0x54) < 1) {
             const bool keep = (field<uint8_t>(F, 0x53) & 0x44) != 0;
             const uint8_t o = field<uint8_t>(F, 0x15);
-            if (!keep && o == player())
+            if (!keep && o == player() && m.at<uint8_t>(0x99c581)) // g_Multiplayer_GameActiveFlag
                 game.not_ported("SyncMultiplayerState 0x1b (the player's empty fleet)");
             if (!keep && m.at<uint8_t>(0x992d34 + o) != 1)
                 fleet_delete(game, f);
@@ -787,7 +847,7 @@ bool Sim::move_fleet(int f)
                     }
                 }
                 if (pick > 0)
-                    game.not_ported("Fleet_Merge (a fleet arrives at a planet with an idle fleet of its owner)");
+                    fleet_merge(game, pick, f);
             }
             const int16_t o2 = field<int16_t>(F, 0x40);
             if (field<uint8_t>(F, 0x15) != 0xff && (o2 == 1 || o2 == 2) && field<int16_t>(F, 0x42) == 2 &&
@@ -813,7 +873,7 @@ bool Sim::move_fleet(int f)
             if (field<uint8_t>(F, 0x15) != 0xff && field<int16_t>(F, 0x40) == 1 && field<int16_t>(F, 0x42) == 2 &&
                 !(field<uint8_t>(game.fleet(t3), 0x52) & 0x18)) {
                 if (field<uint8_t>(F, 0x15) == field<uint8_t>(game.fleet(t3), 0x15))
-                    game.not_ported("Fleet_Merge (a fleet reaches a fleet of its owner)");
+                    fleet_merge(game, t3, f);
                 story_on_fleet_arrived(game, f);
             }
             if (field<uint8_t>(F, 0x15) != 0xff) {

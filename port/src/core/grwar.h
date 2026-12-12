@@ -74,4 +74,26 @@ void building_add_turrets(Game& game, int type, int owner, int slot, int planet)
 // Building_FinishConstruction (0x433680) does to them.
 void reset_planet_unit_states(Game& game, int planet, int slot);
 
+// UpdatePlanetUnitCounts (0x427450)(design, planet): one tank of the planet owner's
+// design (the chassis' hit points) joins the planet's ground units
+// (AddTankToPlanet 0x40c290, merged into a group of the same design and hit
+// points) on a free spot (Colony_FindTankSpot).
+void update_planet_unit_counts(Game& game, int design, int planet);
+
+// GrWar_RearrangeTankGroups (0x436380), thiscall on the planet's battle: the
+// owner's tank groups (no flags 0x4028000) are brought to 20: three merges at a
+// time while there are 20 or more, then evened out per design and split (the
+// largest group's last member) while fewer than 20 and a group has 2 or more.
+void rearrange_tank_groups(Game& game, int planet, int owner);
+
+// GrWar_ForgetGroupAsTarget (0x425a60)(group), thiscall on the planet's battle:
+// units aiming at the group (+0x23c with flag 0x100, +0x27c) stop. The battle's
+// shots (+0xd4 / +0xdc lists): not ported.
+void grwar_forget_group_as_target(Game& game, int planet, int i);
+
+// GrWar_RemoveOneTank (0x40eb20)(design, owner), thiscall on the planet's battle:
+// the owner's last group of the design (not flag 0x8000) loses a member; a group
+// of one is removed. False when there is none.
+bool grwar_remove_one_tank(Game& game, int planet, int design, int owner);
+
 } // namespace ig2

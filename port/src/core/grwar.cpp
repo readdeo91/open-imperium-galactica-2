@@ -3,8 +3,13 @@
 #include "core/game.h"
 #include "core/globals.h"
 #include "core/trade.h"
+#include "core/buildings.h"
+#include "core/colony.h"
+#include "core/designs.h"
 
+#include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace ig2 {
 
@@ -91,28 +96,10 @@ namespace {
 
 int ftol(double v) { return static_cast<int>(v); }
 
-// AddTurretToPlanet (0x40d070), thiscall on the planet's battle struct: a turret
-// unit in the first free slot (or a new one); returns the slot.
-int add_turret_to_planet(Game& game, int planet, int type, int hp, int owner, int building_slot, float x, float y, float z)
+// The ground unit's constructor (inlined in AddTurretToPlanet and AddTankToPlanet):
+// one C runtime rand() for the +0x26c (and a third at +0x264, +0x268) number.
+std::unique_ptr<GroundUnit> new_ground_unit(Game& game)
 {
-    auto& m = game.mem;
-    const uint32_t b = grwar_battle(planet);
-    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
-    m.at<uint8_t>(b + 0x8cc) = 0;
-    int count = m.at<int32_t>(b + 0x180);
-    int slot = 0;
-    while (slot < count && g.used[static_cast<std::size_t>(slot)])
-        slot++;
-    if (slot == count) {
-        count++;
-        m.at<int32_t>(b + 0x180) = count;
-        g.units.resize(static_cast<std::size_t>(count));
-        g.used.resize(static_cast<std::size_t>(count));
-        game.heap_pointer(b + 0x330, true);
-        game.heap_pointer(b + 0x188, true);
-    }
-
-    // the unit's constructor
     auto u = std::make_unique<GroundUnit>();
     u->set<int32_t>(0x278, 1);
     const float f = static_cast<float>(game.crt.rand() % 500 - 0x672);
@@ -141,6 +128,31 @@ int add_turret_to_planet(Game& game, int planet, int type, int hp, int owner, in
     u->raw[0x28c] = 1;
     // (everything else is zero)
 
+    return u;
+}
+
+// AddTurretToPlanet (0x40d070), thiscall on the planet's battle struct: a turret
+// unit in the first free slot (or a new one); returns the slot.
+int add_turret_to_planet(Game& game, int planet, int type, int hp, int owner, int building_slot, float x, float y, float z)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+    m.at<uint8_t>(b + 0x8cc) = 0;
+    int count = m.at<int32_t>(b + 0x180);
+    int slot = 0;
+    while (slot < count && g.used[static_cast<std::size_t>(slot)])
+        slot++;
+    if (slot == count) {
+        count++;
+        m.at<int32_t>(b + 0x180) = count;
+        g.units.resize(static_cast<std::size_t>(count));
+        g.used.resize(static_cast<std::size_t>(count));
+        game.heap_pointer(b + 0x330, true);
+        game.heap_pointer(b + 0x188, true);
+    }
+
+    auto u = new_ground_unit(game);
     g.units[static_cast<std::size_t>(slot)] = std::move(u);
     g.used[static_cast<std::size_t>(slot)] = 1;
     GroundUnit& t = *g.units[static_cast<std::size_t>(slot)];
@@ -234,6 +246,501 @@ int add_turret_to_planet(Game& game, int planet, int type, int hp, int owner, in
     return slot;
 }
 
+
+GroundUnit& unit_at(Game& game, int planet, int i)
+{
+    return *game.ground_units.at(static_cast<std::size_t>(planet - 1)).units.at(static_cast<std::size_t>(i));
+}
+
+bool used_at(Game& game, int planet, int i)
+{
+    return game.ground_units.at(static_cast<std::size_t>(planet - 1)).used.at(static_cast<std::size_t>(i)) != 0;
+}
+
+int design_field(Game& game, int empire, int design, std::size_t off)
+{
+    int32_t v;
+    std::memcpy(&v, game.design(empire, design) + off, sizeof v);
+    return v;
+}
+
+// A group's member count (+0x190) follows its two lists (CRT_realloc to count * 4).
+void set_members(GroundUnit& u, int n)
+{
+    u.list154.resize(static_cast<std::size_t>(n));
+    u.list19c.resize(static_cast<std::size_t>(n));
+    u.set<int32_t>(0x190, n);
+}
+
+// UnitGroup_AddSlot (0x439620, also inlined): the first member with hit points < 1,
+// else a new member at the end.
+int unit_group_add_slot(GroundUnit& u)
+{
+    const int n = u.get<int32_t>(0x190);
+    for (int i = 0; i < n; i++)
+        if (u.list154[static_cast<std::size_t>(i)] < 1)
+            return i;
+    set_members(u, n + 1);
+    u.raw[0x125] = 0;
+    return n;
+}
+
+// UnitGroup_DropLastUnit (0x4396a0).
+void unit_group_drop_last(GroundUnit& u)
+{
+    set_members(u, u.get<int32_t>(0x190) - 1);
+    u.raw[0x125] = 0;
+}
+
+// GrWar_CheckGroupCollision (0x413aa0), thiscall on the unit: puts it on colony grid
+// cell (gx, gy): its position from the cell's centre; then GrWar_UpdateUnitPosition
+// for units without flags 0x4020000.
+void check_group_collision(Game& game, GroundUnit& u, int gx, int gy)
+{
+    auto& m = game.mem;
+    const double w = m.at<float>(0x6aea8c), h = m.at<float>(0x6aea90); // g_PlanetWidth / g_PlanetHeight
+    auto cell = [](int g) {
+        float v = static_cast<float>(static_cast<double>(g) + 0.5);
+        v = static_cast<float>(static_cast<double>(v) / 2.0f);
+        return static_cast<float>(static_cast<double>(v) / 99.0 * 100.0);
+    };
+    const float a = cell(gx), b = cell(gy);
+    const float x = static_cast<float>(-(w * a / 99.0 - w / 2.0));
+    const float y = static_cast<float>(h * b / 99.0 - h / 2.0);
+    // (the cell is computed back from the position, then overwritten with gx, gy)
+    const uint32_t flags = u.get<uint32_t>(0x188);
+    u.set<uint32_t>(0x18c, u.get<uint32_t>(0x18c) & ~2u);
+    u.raw[0x285] = 1;
+    u.set<float>(0x1d4, x);
+    u.set<float>(0x1d8, y);
+    u.set<float>(0xc, x);
+    u.set<float>(0x10, y);
+    u.set<uint32_t>(0x188, (flags & 0xfffff37fu) | 0x40);
+    u.set<int32_t>(0x1a0, gx);
+    u.set<int32_t>(0x1a4, gy);
+    u.set<int32_t>(0x1a8, gx);
+    u.set<int32_t>(0x1ac, gy);
+    if (flags & 0x4020000u)
+        return;
+    // GrWar_UpdateUnitPosition (0x41a360): the height from the terrain of the
+    // planet shown (g_CurrentPlanetID - 1), not the unit's.
+    if (!(u.get<uint32_t>(0x188) & 0x4000000u)) {
+        const float fx = static_cast<float>(49.0 - (w / 2.0 + x) / w * 50.0 * 49.0 / 50.0);
+        const float fy = static_cast<float>((h / 2.0 + y) / h * 50.0 * 49.0 / 50.0);
+        u.set<float>(0x1dc, colony_get_terrain_height(game, fx, fy, m.at<int32_t>(0x982960) - 1));
+        game.not_ported("GrWar_UpdateUnitPosition: the unit's orientation matrices");
+    }
+    u.raw[0x284] = 0;
+}
+
+// UpdatePlanetObjectProperties (0x42c820), thiscall on the battle: the group's
+// weapons and special parts from its design's slots (+0x51..), its range (the
+// longest weapon's, +2 with flag 0x100000) and reload times (the weapon's / the
+// count of such weapons).
+void update_unit_properties(Game& game, int planet, int i)
+{
+    auto& m = game.mem;
+    GroundUnit& u = unit_at(game, planet, i);
+    u.raw[0x130] = 0;
+    const int owner = u.get<int32_t>(0x194);
+    const uint8_t* d = game.design(owner, u.get<int32_t>(0x15c));
+    int32_t chassis;
+    std::memcpy(&chassis, d + 0x44, 4);
+    u.set<uint32_t>(0x1d0, 0);
+    u.set<int32_t>(0x1cc, 0);
+    int n[14] = {};
+    u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) & 0xff03ffffu);
+    u.set<float>(0x148, 1.0f);
+    bool special = false;
+    auto or8 = [&](std::size_t off, uint8_t bit) { u.raw[off] |= bit; };
+    auto or32 = [&](uint32_t bit) { u.set<uint32_t>(0x1d0, u.get<uint32_t>(0x1d0) | bit); };
+    for (int k = 1; k <= design_count_slots(game, owner, chassis); k++) {
+        const uint8_t c = d[0x50 + k];
+        switch (c) {
+        case 0x96: or8(0x18a, 4); break;
+        case 0x97: or8(0x18a, 8); break;
+        case 0x98: or8(0x18a, 0x10); break;
+        case 0x99: or8(0x18a, 0x20); break;
+        case 0xa9: or8(0x1d1, 0x10); n[9]++; break;
+        case 0x9e: u.set<int32_t>(0x1cc, 0x14); break;
+        case 0x9f: or8(0x18a, 0x40); break;
+        case 0xa0: or8(0x18a, 0x80); break;
+        case 0xa1: or8(0x1d1, 1); n[4]++; break;
+        case 0xa2: or8(0x1d1, 2); n[5]++; break;
+        case 0xa3: or32(2); n[8]++; break;
+        case 0xa4: or8(0x1d1, 4); n[6]++; break;
+        case 0xa5: or8(0x1d1, 8); n[7]++; break;
+        case 0xa6: or32(1); n[0]++; break;
+        case 0xa7: or8(0x1d1, 0x20); n[1]++; break;
+        case 0xa8: or32(4); n[3]++; break;
+        case 0x9a: or32(0x40); n[10]++; break;
+        case 0x9b: or8(0x1d0, 0x80); n[11]++; break;
+        case 0x9d: or32(8); n[12]++; break;
+        case 0x9c: or32(0x20); n[13]++; break;
+        case 0xaa: or32(0x4000); special = true; break;
+        case 0xab: or32(0x8000); special = true; break;
+        case 0xac: or32(0x10000); special = true; break;
+        case 0xad: or32(0x20000); special = true; break;
+        default: break;
+        }
+    }
+    u.set<int32_t>(0x11c, 0);
+    for (int v : n)
+        if (u.get<int32_t>(0x11c) < v)
+            u.set<int32_t>(0x11c, v);
+    if (u.get<int32_t>(0x134) == 4 && special)
+        or32(0x10);
+    const uint32_t w = u.get<uint32_t>(0x1d0);
+    if (w & (0x100 | 0x200 | 2 | 0x400 | 0x800 | 1 | 0x2000 | 4 | 0x1000))
+        u.raw[0x130] = 1;
+    if (u.get<int32_t>(0x134) == 2)
+        u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) | 0x200000);
+    auto widen = [&](uint32_t range_addr) {
+        const float range = static_cast<float>(m.at<int32_t>(range_addr));
+        const int bonus = static_cast<int>((u.get<uint32_t>(0x188) >> 20) & 1) * 2;
+        const float r = static_cast<float>(ftol(static_cast<double>(static_cast<float>(bonus)) + range));
+        if (r > u.get<float>(0x148))
+            u.set<float>(0x148, r);
+    };
+    // g_GrWar_TankWeapon*_Range, in the original's order
+    if (w & 1) widen(0x6accd4);
+    if (w & 2) widen(0x6acd54);
+    if (w & 0x100) widen(0x6acd14);
+    if (w & 0x200) widen(0x6acd24);
+    if (w & 0x400) widen(0x6acd34);
+    if (w & 0x800) widen(0x6acd44);
+    if (w & 0x2000) widen(0x6acce4);
+    if (w & 4) widen(0x6acd04);
+    if (w & 0x1000) widen(0x6acd64);
+    // g_GrWar_TankWeapon*_Reload / the number of such weapons
+    auto reload = [&](std::size_t off, uint32_t addr, int count) {
+        u.set<float>(off, static_cast<float>(m.at<int32_t>(addr) / count));
+    };
+    if (w & 0x100) reload(0x200, 0x6acd10, n[4]);
+    if (u.get<uint32_t>(0x1d0) & 0x200) reload(0x204, 0x6acd20, n[5]);
+    if (u.get<uint32_t>(0x1d0) & 2) reload(0x210, 0x6acd50, n[8]);
+    if (u.get<uint32_t>(0x1d0) & 1) reload(0x1f0, 0x6accd0, n[0]);
+    if (u.get<uint32_t>(0x1d0) & 0x400) reload(0x208, 0x6acd30, n[6]);
+    if (u.get<uint32_t>(0x1d0) & 0x2000) reload(0x1f4, 0x6acce0, n[1]);
+    if (u.get<uint32_t>(0x1d0) & 4) reload(0x1fc, 0x6acd00, n[3]);
+    if (u.get<uint32_t>(0x1d0) & 0x1000) reload(0x214, 0x6acd60, n[9]);
+    if (u.get<uint32_t>(0x1d0) & 0x800) reload(0x20c, 0x6acd40, n[7]);
+    u.set<int32_t>(0x120, (u.get<uint32_t>(0x1d0) & 0x10) ? u.get<int32_t>(0x190) * 3 : 0);
+    u.set<int32_t>(0x288, (u.get<uint32_t>(0x1d0) & 0x28) ? u.get<int32_t>(0x190) : 0);
+}
+
+// AddTankToPlanet (0x40c290), thiscall on the planet's battle struct: one tank of
+// `design` with hp hit points (0x8000: 1 and flag 0x8000) and source (member list
+// +0x19c). With merge, it joins a group of the same design, owner and group hit
+// points; else the first free slot (or a new one). A new group is placed on grid
+// cell (gx, gy) and gets its properties; returns the slot.
+int add_tank_to_planet(Game& game, int planet, int design, int hp, int owner, int source, bool merge, int gx, int gy,
+                       uint32_t flags)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+    int count = m.at<int32_t>(b + 0x180);
+    m.at<uint8_t>(b + 0x8cc) = 0;
+    int i = 0;
+    for (; i < count; i++) {
+        if (!g.used[static_cast<std::size_t>(i)])
+            break;
+        const GroundUnit& o = *g.units[static_cast<std::size_t>(i)];
+        if (o.get<int32_t>(0x15c) == design && o.get<int32_t>(0x194) == owner && hp == o.get<int32_t>(0x158) && merge)
+            break;
+    }
+    if (i == count) {
+        count++;
+        m.at<int32_t>(b + 0x180) = count;
+        g.units.resize(static_cast<std::size_t>(count));
+        g.used.resize(static_cast<std::size_t>(count));
+        g.used[static_cast<std::size_t>(i)] = 0;
+        game.heap_pointer(b + 0x330, true);
+        game.heap_pointer(b + 0x188, true);
+    }
+    if (!g.used[static_cast<std::size_t>(i)])
+        g.units[static_cast<std::size_t>(i)] = new_ground_unit(game);
+    GroundUnit& u = *g.units[static_cast<std::size_t>(i)];
+    if (u.get<int32_t>(0x138) == -1)
+        u.set<int32_t>(0x138, u.get<int32_t>(0x190));
+    g.used[static_cast<std::size_t>(i)] = 1;
+    u.set<int32_t>(0x15c, design);
+    const int n = u.get<int32_t>(0x190) + 1;
+    set_members(u, n);
+    u.set<uint32_t>(0x154, 0x48454150u); // heap
+    u.set<uint32_t>(0x19c, 0x48454150u);
+    u.list154.back() = 1;
+    u.list19c.back() = -1;
+    u.raw[0x125] = 0;
+    if (hp == 0x8000) {
+        u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) | 0x8000);
+        hp = 1;
+    }
+    u.list19c.back() = source;
+    u.set<int32_t>(0x158, hp);
+    u.list154.back() = hp;
+    if (n != 1)
+        return i;
+    u.set<int32_t>(0x194, owner);
+    u.set<int32_t>(0x198, owner);
+    if (u.get<float>(0x1c0) != 0.0f) { // (0 from the constructor)
+        u.set<int32_t>(0x1c0, 0);
+        u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) | 0x200);
+    }
+    u.set<int32_t>(0x1c4, 0);
+    u.set<float>(0x150, 3.0f);
+    u.set<float>(0x108, 2.5f);
+    u.set<float>(0x110, 0.15f);
+    u.set<float>(0x114, 0.3f);
+    {
+        const int bonus = static_cast<int>((u.get<uint32_t>(0x188) >> 20) & 1) * 2;
+        const float r = static_cast<float>(ftol(static_cast<double>(static_cast<float>(bonus)) + 1.0f));
+        if (r > u.get<float>(0x148))
+            u.set<float>(0x148, r);
+    }
+    u.set<int32_t>(0x1b8, 0);
+    u.set<int32_t>(0x1bc, -1);
+    u.set<int32_t>(0x280, m.at<int32_t>(b + 0x18c));
+    u.set<int32_t>(0x1c8, 0);
+    u.set<int32_t>(0x228, 0);
+    u.set<int32_t>(0x244, i);
+    u.set<float>(0xe0, 0.65f);
+    u.set<float>(0xe4, 1.0f);
+    u.set<int32_t>(0x248, 0);
+    check_group_collision(game, u, gx, gy);
+    u.set<int32_t>(0x134, design_field(game, u.get<int32_t>(0x198), u.get<int32_t>(0x15c), 0x44) - 0x13);
+    u.set<uint32_t>(0x18c, u.get<uint32_t>(0x18c) | 2);
+    for (uint32_t bit : {2u, 4u, 0x8000000u})
+        if (flags & bit)
+            u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) | bit);
+    update_unit_properties(game, planet, i);
+    const int chassis = u.get<int32_t>(0x134);
+    if (chassis >= 0 && chassis < 5) {
+        u.set<float>(0x150, static_cast<float>(ftol(m.at<float>(0x6ace9c + static_cast<uint32_t>(chassis) * 4))));
+        u.set<float>(0x108, 2.5f);
+        u.set<float>(0x110, 0.15f);
+        u.set<float>(0x114, 0.3f);
+        const float c = m.at<float>(0x6aceb0 + static_cast<uint32_t>(chassis) * 4);
+        u.set<float>(0xe0, c);
+        u.set<float>(0xe4, static_cast<float>(static_cast<double>(c) * 1.5));
+    }
+    u.set<int32_t>(0x168, 1);
+    const bool anim = m.at<uint8_t>(0x96e40c) != 0; // g_UI_AnimInProgress
+    if (m.at<int32_t>(0x99c008) == 3 && !anim) {     // g_CurrentViewMode: the colony
+        if (!m.at<uint8_t>(0x990a61) && m.at<int32_t>(0x982960) == planet && !(u.get<uint32_t>(0x188) & 0x10)) {
+            u.set<int32_t>(0x168, 0);
+            game.not_ported("AddTankToPlanet: UpdateGroundWarObjects (the colony view)");
+        }
+        return i;
+    }
+    if (anim && owner == 8)
+        u.set<int32_t>(0x168, 2);
+    return i;
+}
+
+int count_groups(Game& game, int planet, int owner)
+{
+    auto& m = game.mem;
+    int n = 0;
+    for (int i = 0; i < m.at<int32_t>(grwar_battle(planet) + 0x180); i++)
+        if (used_at(game, planet, i)) {
+            const GroundUnit& u = unit_at(game, planet, i);
+            if (!(u.get<uint32_t>(0x188) & 0x4028000u) && u.get<int32_t>(0x194) == owner)
+                n++;
+        }
+    return n;
+}
+
+// The planet's used units of `owner` without flags 0x4020000 (tanks).
+bool is_tank_of(Game& game, int planet, int i, int owner)
+{
+    if (!used_at(game, planet, i))
+        return false;
+    const GroundUnit& u = unit_at(game, planet, i);
+    return u.get<int32_t>(0x194) == owner && !(u.get<uint32_t>(0x188) & 0x4020000u);
+}
+
+// RemoveUnitGroup (0x40d970) for a tank group (not a turret, no flag 0x20000 or
+// 0x10): the slot is freed. (Its speech in the colony view is not played while
+// g_UI_InteractionLocked.)
+void remove_unit_group(Game& game, int planet, int i)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    if (i < 0 || i == 10000)
+        return;
+    m.at<uint8_t>(b + 0x8cc) = 0;
+    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+    if (!g.used[static_cast<std::size_t>(i)])
+        return;
+    GroundUnit& u = *g.units[static_cast<std::size_t>(i)];
+    if (u.get<uint32_t>(0x188) & (0x4000000u | 0x20000u | 0x10u))
+        throw std::logic_error("RemoveUnitGroup for a turret, a mine or a shown unit: not ported");
+    if (u.raw[0x125] == 0) {
+        int alive = 0;
+        for (int32_t hp : u.list154)
+            if (hp > 0)
+                alive++;
+        u.raw[0x125] = 1;
+        u.set<int32_t>(0x128, alive);
+    }
+    if (u.get<int32_t>(0x128) == 0 && m.at<int32_t>(0x99c008) == 3 && m.at<int32_t>(0x982960) == planet &&
+        !m.at<uint8_t>(0x830464))
+        game.not_ported("RemoveUnitGroup: PlayRaceSpeech");
+    g.used[static_cast<std::size_t>(i)] = 0;
+    g.units[static_cast<std::size_t>(i)].reset();
+}
+
+// GrWar_MergeSmallestUnitGroup (0x4360f0): the owner's smallest tank group that has
+// another group of its type (scanning from the end) moves its members into that
+// group (the partner with the highest slot) and is removed.
+bool merge_smallest_unit_group(Game& game, int planet, int owner)
+{
+    auto& m = game.mem;
+    const int last = m.at<int32_t>(grwar_battle(planet) + 0x180) - 1;
+    int src = -1, dst = -1, best = 1000000000;
+    for (int i = last; i >= 0; i--) {
+        if (!is_tank_of(game, planet, i, owner))
+            continue;
+        const GroundUnit& a = unit_at(game, planet, i);
+        for (int j = last; j >= 0; j--)
+            if (is_tank_of(game, planet, j, owner) &&
+                a.get<int32_t>(0x15c) == unit_at(game, planet, j).get<int32_t>(0x15c) && i != j &&
+                a.get<int32_t>(0x190) < best) {
+                src = i;
+                dst = j;
+                best = a.get<int32_t>(0x190);
+            }
+    }
+    if (src == -1)
+        return false;
+    GroundUnit& s = unit_at(game, planet, src);
+    GroundUnit& t = unit_at(game, planet, dst);
+    for (int k = s.get<int32_t>(0x190); k > 0; k--) {
+        const int from = s.get<int32_t>(0x190) - 1;
+        const int to = unit_group_add_slot(t);
+        t.list154[static_cast<std::size_t>(to)] = s.list154[static_cast<std::size_t>(from)];
+        t.list19c[static_cast<std::size_t>(to)] = s.list19c[static_cast<std::size_t>(from)];
+        unit_group_drop_last(s);
+        if (s.get<int32_t>(0x138) != -1 && s.get<int32_t>(0x190) <= s.get<int32_t>(0x138))
+            s.set<int32_t>(0x138, -1);
+    }
+    t.raw[0x125] = 0;
+    s.raw[0x125] = 0;
+    remove_unit_group(game, planet, src);
+    return true;
+}
+
+// GrWar_FindSmallestGroupOfType (0x439560).
+int find_smallest_group_of_type(Game& game, int planet, int owner, int type)
+{
+    int best = -1, size = 100000000;
+    for (int i = 0; i < game.mem.at<int32_t>(grwar_battle(planet) + 0x180); i++)
+        if (is_tank_of(game, planet, i, owner)) {
+            const GroundUnit& u = unit_at(game, planet, i);
+            if (u.get<int32_t>(0x15c) == type && u.get<int32_t>(0x190) < size) {
+                best = i;
+                size = u.get<int32_t>(0x190);
+            }
+        }
+    return best;
+}
+
+// GrWar_EvenOutGroupsOfType (0x4395c0): per design (in order of first appearance),
+// members move from the largest group of the owner (flags not checked) to the
+// smallest tank group until they differ by at most one.
+void even_out_groups_of_type(Game& game, int planet, int owner)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    std::vector<int> types;
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+        if (is_tank_of(game, planet, i, owner)) {
+            const int t = unit_at(game, planet, i).get<int32_t>(0x15c);
+            if (std::find(types.begin(), types.end(), t) == types.end())
+                types.push_back(t);
+        }
+    for (std::size_t k = 0; k < types.size();) {
+        int big = -1, size = 0;
+        for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+            if (used_at(game, planet, i)) {
+                const GroundUnit& u = unit_at(game, planet, i);
+                if (u.get<int32_t>(0x194) == owner && u.get<int32_t>(0x15c) == types[k] && size < u.get<int32_t>(0x190)) {
+                    size = u.get<int32_t>(0x190);
+                    big = i;
+                }
+            }
+        const int small = find_smallest_group_of_type(game, planet, owner, types[k]);
+        if (big != -1 && small != -1 && big != small) {
+            GroundUnit& s = unit_at(game, planet, small);
+            GroundUnit& l = unit_at(game, planet, big);
+            const int ns = s.get<int32_t>(0x190), nl = l.get<int32_t>(0x190);
+            int move = (nl + ns) / 2 - ns;
+            if (nl < move)
+                move = nl;
+            if (move > 0) {
+                for (; move != 0; move--) {
+                    const int from = l.get<int32_t>(0x190) - 1;
+                    const int to = unit_group_add_slot(s);
+                    s.list154[static_cast<std::size_t>(to)] = l.list154[static_cast<std::size_t>(from)];
+                    s.list19c[static_cast<std::size_t>(to)] = l.list19c[static_cast<std::size_t>(from)];
+                    unit_group_drop_last(l);
+                }
+                s.raw[0x125] = 0;
+                l.raw[0x125] = 0;
+                continue; // the same design again
+            }
+        }
+        k++;
+    }
+}
+
+// GrWar_LargestGroupSize (0x439500).
+int largest_group_size(Game& game, int planet, int owner)
+{
+    int size = 0;
+    for (int i = 0; i < game.mem.at<int32_t>(grwar_battle(planet) + 0x180); i++)
+        if (is_tank_of(game, planet, i, owner) && size < unit_at(game, planet, i).get<int32_t>(0x190))
+            size = unit_at(game, planet, i).get<int32_t>(0x190);
+    return size;
+}
+
+// GrWar_SplitOffLastUnit (0x439850): the group's last member becomes a group of
+// its own on a free spot (near 120, 120 for a unit not of the planet's owner). It
+// gets the group's hit points (+0x158), not the member's own.
+void split_off_last_unit(Game& game, int planet, int i)
+{
+    auto& m = game.mem;
+    int x = 0, y = i;
+    bool found = false;
+    if (static_cast<uint32_t>(unit_at(game, planet, i).get<int32_t>(0x194)) != g::Planet_Owner(m, planet))
+        found = colony_find_tank_spot(game, planet, x, y, 0x78, 0x78);
+    if (!found && !colony_find_tank_spot(game, planet, x, y, -1, -1))
+        throw std::logic_error("GrWar_SplitOffLastUnit: no free spot (the original uses its stale x, y)");
+    GroundUnit* old = &unit_at(game, planet, i);
+    const int k = add_tank_to_planet(game, planet, old->get<int32_t>(0x15c), old->get<int32_t>(0x158),
+                                     old->get<int32_t>(0x194), old->list19c.back(), false, x, y,
+                                     old->get<uint32_t>(0x188));
+    old = &unit_at(game, planet, i); // (the list may have grown)
+    GroundUnit& u = unit_at(game, planet, k);
+    const uint32_t prev = u.get<uint32_t>(0x188);
+    uint32_t f = old->get<uint32_t>(0x188);
+    u.set<uint32_t>(0x18c, old->get<uint32_t>(0x18c));
+    u.set<int32_t>(0x278, old->get<int32_t>(0x278));
+    f = (prev & 0x10) ? (f | 0x10) : (f & ~0x10u);
+    f = (prev & 0x20) ? (f | 0x20) : (f & ~0x20u);
+    u.set<uint32_t>(0x188, f);
+    if (!(f & 0x20000000u)) {
+        u.set<uint32_t>(0x188, f & 0xfffff27fu);
+        u.set<int32_t>(0x1b8, 0);
+        u.set<int32_t>(0x1bc, -1);
+        u.set<int32_t>(0x23c, 10000);
+        u.set<int32_t>(0x1b0, u.get<int32_t>(0x1a0));
+        u.set<int32_t>(0x1b4, u.get<int32_t>(0x1a4));
+    }
+    unit_group_drop_last(*old);
+}
 } // namespace
 
 void building_add_turrets(Game& game, int type, int owner, int slot, int planet)
@@ -311,6 +818,117 @@ void reset_planet_unit_states(Game& game, int planet, int slot)
             m.at<uint8_t>(b + 0x8cc) = 0;
         }
     }
+}
+
+void update_planet_unit_counts(Game& game, int design, int planet)
+{
+    auto& m = game.mem;
+    int x = 0, y = planet;
+    if (!colony_find_tank_spot(game, planet, x, y, -1, -1))
+        throw std::logic_error("UpdatePlanetUnitCounts: no free spot (the original uses its stale x, y)");
+    const int owner = static_cast<int>(g::Planet_Owner(m, planet));
+    const int chassis = design_field(game, owner, design, 0x44);
+    const int hp = m.at<int32_t>(0x6ace88 + static_cast<uint32_t>(chassis - 0x13) * 4); // g_GrWar_ChassisHitPoints
+    const int i = add_tank_to_planet(game, planet, design, hp, owner, -planet, true, x, y, 0);
+    GroundUnit& u = unit_at(game, planet, i);
+    u.set<float>(0x150, 3.0f);
+    u.set<float>(0x108, 2.5f);
+    u.set<float>(0x110, 0.15f);
+    u.set<float>(0x114, 0.3f);
+}
+
+void rearrange_tank_groups(Game& game, int planet, int owner)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    m.at<uint8_t>(0x830464) = 1; // g_UI_InteractionLocked
+    while (count_groups(game, planet, owner) >= 20 && merge_smallest_unit_group(game, planet, owner) &&
+           merge_smallest_unit_group(game, planet, owner) && merge_smallest_unit_group(game, planet, owner)) {
+    }
+    for (;;) {
+        even_out_groups_of_type(game, planet, owner);
+        if (count_groups(game, planet, owner) >= 20 || largest_group_size(game, planet, owner) < 2)
+            break;
+        int big = -1, size = 0;
+        for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+            if (used_at(game, planet, i) && unit_at(game, planet, i).get<int32_t>(0x194) == owner &&
+                size < unit_at(game, planet, i).get<int32_t>(0x190)) {
+                size = unit_at(game, planet, i).get<int32_t>(0x190);
+                big = i;
+            }
+        if (unit_at(game, planet, big).get<int32_t>(0x190) == 1)
+            return; // (g_UI_InteractionLocked stays set)
+        split_off_last_unit(game, planet, big);
+    }
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        GroundUnit& u = unit_at(game, planet, i);
+        u.set<int32_t>(0x138, -1);
+        if (u.get<uint32_t>(0x18c) & 2) {
+            u.set<float>(0x150, 3.0f);
+            u.set<float>(0x108, 2.5f);
+            u.set<float>(0x110, 0.15f);
+            u.set<float>(0x114, 0.3f);
+            u.set<uint32_t>(0x18c, u.get<uint32_t>(0x18c) & ~2u);
+        }
+    }
+    m.at<uint8_t>(0x830464) = 0;
+}
+
+void grwar_forget_group_as_target(Game& game, int planet, int i)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    if (i == 10000)
+        return;
+    for (int k = 0; k < m.at<int32_t>(b + 0x180); k++) {
+        if (!used_at(game, planet, k))
+            continue;
+        GroundUnit& u = unit_at(game, planet, k);
+        const int target = (u.get<uint32_t>(0x188) & 0x100) ? u.get<int32_t>(0x23c) : 10000;
+        if (target == i) {
+            u.raw[0x285] = 1;
+            u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) & 0xfffff6ffu);
+        }
+        if (u.get<int32_t>(0x27c) == i) {
+            u.set<int32_t>(0x27c, 10000);
+            u.raw[0x285] = 1;
+        }
+    }
+    if (m.at<int32_t>(b + 0xe0) > 0 || m.at<int32_t>(b + 0xe4) > 0)
+        throw std::logic_error("GrWar_ForgetGroupAsTarget: the battle's shots (+0xd4, +0xdc) are not ported");
+}
+
+bool grwar_remove_one_tank(Game& game, int planet, int design, int owner)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    int found = -1;
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+        if (used_at(game, planet, i)) {
+            const GroundUnit& u = unit_at(game, planet, i);
+            if (u.get<int32_t>(0x15c) == design && u.get<int32_t>(0x194) == owner && !(u.get<uint32_t>(0x188) & 0x8000))
+                found = i;
+        }
+    if (found < 0)
+        return false;
+    GroundUnit& u = unit_at(game, planet, found);
+    if (u.get<int32_t>(0x190) != 1) {
+        u.set<int32_t>(0x190, u.get<int32_t>(0x190) - 1); // (the lists keep their size)
+        u.list154.resize(static_cast<std::size_t>(u.get<int32_t>(0x190)));
+        u.list19c.resize(static_cast<std::size_t>(u.get<int32_t>(0x190)));
+        u.raw[0x125] = 0;
+        return true;
+    }
+    if ((u.get<uint32_t>(0x188) & 0x10) && m.at<int32_t>(0x99c008) == 3 && !m.at<uint8_t>(0x96e40c) &&
+        !m.at<uint8_t>(0x990a61) && m.at<int32_t>(0x982960) == planet)
+        game.not_ported("GrWar_RemoveOneTank: UnregisterObject (the colony view)");
+    grwar_forget_group_as_target(game, planet, found);
+    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+    g.used[static_cast<std::size_t>(found)] = 0;
+    g.units[static_cast<std::size_t>(found)].reset();
+    return true;
 }
 
 } // namespace ig2

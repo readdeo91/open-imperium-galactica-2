@@ -3,8 +3,10 @@
 #include "core/ai_daily.h"
 #include "core/colonies.h"
 #include "core/game.h"
+#include "core/grwar.h"
 #include "core/globals.h"
 
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -200,11 +202,19 @@ void fleet_add_one_unit(Game& game, int fleet, int design)
 
 void add_unit_to_fleet(Game& game, int fleet, int design, int count)
 {
-    if (fleet < 1) {
-        game.not_ported("AddUnitToFleet for a planet");
+    auto& m = game.mem;
+    const int owner = fleet < 1 ? static_cast<int>(m.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(-fleet) * g::kPlanetRecordSize + 0x20))
+                                : game.fleet(fleet)[0x15];
+    int16_t kind;
+    std::memcpy(&kind, game.design(owner, design) + 0x16, 2);
+    if (kind < 2 && fleet < 1) // (a ship design for a planet: nothing)
         return;
-    }
     tanks_add(game, fleet, design, count);
+    if (fleet < 0) {
+        for (int i = 0; i < count; i++)
+            update_planet_unit_counts(game, design, -fleet);
+        rearrange_tank_groups(game, -fleet, owner);
+    }
 }
 
 void create_quick_start_fleets(Game& game)
@@ -325,7 +335,7 @@ void fleet_delete(Game& game, int fleet)
     for (int s = 1; s <= m.at<int32_t>(kTankStackCount); s++) {
         const uint32_t st = kTankStacks + static_cast<uint32_t>(s) * 8;
         if (m.at<int16_t>(st) == fleet && m.at<int16_t>(st + 2) != 0x7fff)
-            throw std::logic_error("Fleet_Delete: a fleet with tanks (Tanks_Remove) is not ported yet");
+            tanks_delete(game, fleet, m.at<int16_t>(st + 2), m.at<int32_t>(st + 4));
     }
     uint8_t* f = game.fleet(fleet);
     const uint8_t owner = field<uint8_t>(f, 0x15);
@@ -340,6 +350,163 @@ void fleet_delete(Game& game, int fleet)
     if (m.at<int32_t>(0x99c008) == 2 && m.at<uint8_t>(0x96f4f0) &&
         (m.at<int32_t>(0x99beec) == fleet || m.at<int32_t>(0x99bee8) == fleet))
         game.not_ported("Fleet_Delete: closing the transfer screen (Starmap_RestorePanelCamera)");
+}
+
+void tanks_remove(Game& game, int owner, int design, int n)
+{
+    auto& m = game.mem;
+    const int count = m.at<int32_t>(kTankStackCount);
+    int slot = 0;
+    for (int i = count; i > 0; i--) {
+        const uint32_t st = kTankStacks + static_cast<uint32_t>(i) * 8;
+        if (m.at<int16_t>(st + 2) == design && m.at<int16_t>(st) == owner)
+            slot = i;
+    }
+    if (slot == 0)
+        return;
+    const uint32_t st = kTankStacks + static_cast<uint32_t>(slot) * 8;
+    int32_t& have = m.at<int32_t>(st + 4);
+    if (have < n) {
+        game.not_ported("Tanks_Remove: GameAssert (not enough tanks)");
+        n = have;
+    }
+    have -= n;
+    if (have < 1)
+        m.at<int16_t>(st + 2) = 0x7fff;
+    unit_totals_add(game, owner, design, -n);
+    fleet_changed(game, owner);
+}
+
+void tanks_delete(Game& game, int owner, int design, int n)
+{
+    tanks_remove(game, owner, design, n);
+    if (owner < 0) {
+        const int planet = -owner;
+        const int empire = game.mem.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(planet) * g::kPlanetRecordSize + 0x20);
+        for (int i = 0; i < n; i++)
+            grwar_remove_one_tank(game, planet, design, empire);
+    }
+}
+
+void transfer_units_between_fleets(Game& game, int from, int to, int design, int n)
+{
+    auto& m = game.mem;
+    const uint8_t changed = m.at<uint8_t>(0x999f70); // g_FleetContentsChanged
+    tanks_delete(game, from, design, n);
+    if (from < 0)
+        rearrange_tank_groups(game, -from,
+                              m.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(-from) * g::kPlanetRecordSize + 0x20));
+    add_unit_to_fleet(game, to, design, n);
+    // the transfer screen: recount, and its contents changed unless the move is
+    // between its two sides (then the flag from before the move is put back)
+    const int a = m.at<int32_t>(0x99beec), b = m.at<int32_t>(0x99bee8); // g_Transfer_SideA / SideB
+    m.at<uint8_t>(0x96e32c) = 1;                                       // g_Transfer_Recount
+    uint8_t& flag = m.at<uint8_t>(0x999f70);
+    if (from == a && to != b) {
+        flag = 1;
+        return;
+    }
+    if (from == b) {
+        if (to != a) {
+            flag = 1;
+            return;
+        }
+    } else if (to != a) {
+        flag = to != b ? changed : (from != a ? 1 : changed);
+        return;
+    }
+    if (from != b) {
+        flag = 1;
+        return;
+    }
+    flag = to != b ? changed : (from != a ? 1 : changed);
+}
+
+void transfer_unit_design_to_fleet(Game& game, int entry, int to)
+{
+    auto& m = game.mem;
+    uint8_t* u = game.fleet_unit(entry);
+    const int design = field<int16_t>(u, 2), from = field<int16_t>(u, 0);
+    if (design == 0x7fff)
+        return;
+    field<int16_t>(u, 0) = static_cast<int16_t>(to);
+    fleet_totals_add_ships(game, from, design, -1);
+    fleet_totals_add_ships(game, to, design, 1);
+    const int a = m.at<int32_t>(0x99beec), b = m.at<int32_t>(0x99bee8); // g_Transfer_SideA / SideB
+    if (from == a || from == b || to == a || to == b)
+        m.at<uint8_t>(0x96e32c) = 1; // g_Transfer_Recount
+    // g_FleetContentsChanged unless the move is between the transfer screen's sides
+    const bool between = (from == a && to == b) || (from == b && to == a);
+    if (!between && (from == a || from == b || to == a || to == b))
+        m.at<uint8_t>(0x999f70) = 1;
+    if (from == m.at<int32_t>(kCurrentFleet) || to == m.at<int32_t>(kCurrentFleet))
+        m.at<uint8_t>(0x982d2c) = 1; // g_UI_PlayerFleetsChanged
+}
+
+void fleet_merge(Game& game, int a, int b)
+{
+    auto& m = game.mem;
+    const int count = m.at<int32_t>(kFleetCount);
+    if (a < 1 || a > count || b < 1 || b > count || a == b)
+        return;
+    if (m.at<uint8_t>(0x96e31c) && m.at<int32_t>(0x99658c) == 0x16 && // g_TextEdit_Active, g_TextEdit_FieldID
+        (m.at<int32_t>(kCurrentFleet) == a || m.at<int32_t>(kCurrentFleet) == b))
+        m.at<uint8_t>(0x96e31c) = 0;
+    uint8_t* A = game.fleet(a);
+    uint8_t* B = game.fleet(b);
+    if (field<float>(A, 0x7c) < field<float>(B, 0x7c))
+        field<float>(A, 0x7c) = field<float>(B, 0x7c);
+    const std::string unnamed = mem_cstr(m, 0x6db988, 64); // g_DefaultFleetName
+    if (std::strcmp(reinterpret_cast<const char*>(A), unnamed.c_str()) == 0)
+        std::strcpy(reinterpret_cast<char*>(A), reinterpret_cast<const char*>(B));
+    if (field<int16_t>(A, 0x16) == 0)
+        field<int16_t>(A, 0x16) = field<int16_t>(B, 0x16);
+    else if (field<int16_t>(B, 0x16) != 0)
+        game.not_ported("Fleet_Merge: LogCheckError (both fleets have a story id)");
+    const bool named = std::strcmp(reinterpret_cast<const char*>(A), unnamed.c_str()) != 0;
+    A[0x53] = static_cast<uint8_t>((A[0x53] & 0xf7) | (named ? 8 : 0));
+    const float target = static_cast<float>(b);
+    for (int i = 1; i <= m.at<int32_t>(kFleetCount); i++) { // fleets attacking b attack a
+        uint8_t* g = game.fleet(i);
+        if (field<uint8_t>(g, 0x15) == 0xff || i == a || i == b)
+            continue;
+        const int16_t order = field<int16_t>(g, 0x40);
+        if (order > 0 && field<int16_t>(g, 0x42) == 2 && field<float>(g, 0x44) == target) {
+            const uint8_t keep = field<uint8_t>(g, 0x52) & 0x20;
+            fleet_set_order(game, i, order, 2, std::bit_cast<uint32_t>(static_cast<float>(a)), 0);
+            g = game.fleet(i);
+            field<uint8_t>(g, 0x52) = static_cast<uint8_t>((field<uint8_t>(g, 0x52) & 0xdf) | keep);
+        }
+    }
+    for (int i = 1; i <= m.at<int32_t>(kFleetUnitCount); i++) {
+        const uint8_t* u = game.fleet_unit(i);
+        if (field<int16_t>(const_cast<uint8_t*>(u), 0) == b && field<int16_t>(const_cast<uint8_t*>(u), 2) != 0x7fff)
+            transfer_unit_design_to_fleet(game, i, a);
+    }
+    for (int s = 1; s <= m.at<int32_t>(kTankStackCount); s++) {
+        const uint32_t st = kTankStacks + static_cast<uint32_t>(s) * 8;
+        if (m.at<int16_t>(st) == b && m.at<int16_t>(st + 2) != 0x7fff)
+            transfer_units_between_fleets(game, b, a, m.at<int16_t>(st + 2), m.at<int32_t>(st + 4));
+    }
+    A = game.fleet(a);
+    B = game.fleet(b);
+    const uint8_t owner = field<uint8_t>(B, 0x15);
+    field<uint8_t>(B, 0x15) = 0xff;
+    m.at<int32_t>(0x96e3c0 + static_cast<uint32_t>(owner) * 4)--; // g_Empire_FleetCount
+    const int sa = m.at<int32_t>(0x99beec), sb = m.at<int32_t>(0x99bee8);
+    if (m.at<int32_t>(0x99c008) == 2 && m.at<uint8_t>(0x96f4f0) && // the transfer screen
+        ((sa == a && sb == b) || (sa == b && sb == a)))
+        game.not_ported("Fleet_Merge: closing the transfer screen");
+    if (m.at<uint8_t>(0x992d34 + field<uint8_t>(A, 0x15)) == 1) // g_EmpireControllerType: human
+        field<uint8_t>(A, 0x52) &= 0xdf;
+    if (field<int16_t>(A, 0x4e) + field<int16_t>(A, 0x4c) == field<int32_t>(A, 0x54))
+        field<uint8_t>(A, 0x52) &= 0xdf;
+    if (m.at<int32_t>(kCurrentFleet) == b)
+        m.at<int32_t>(kCurrentFleet) = a;
+    if (sa == b)
+        m.at<int32_t>(0x99beec) = a;
+    if (sb == b)
+        m.at<int32_t>(0x99bee8) = a;
 }
 
 int find_nearest_planet_to_fleet(Game& game, int fleet, float max_dist, bool same_owner, bool no_ground_war)
