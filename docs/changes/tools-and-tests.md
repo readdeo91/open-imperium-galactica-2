@@ -12,6 +12,7 @@
 | `ig2rec.py held A B [--show N] [--buildings] [--commands] [--ulps N] [--fields]` | ground state of a replay against its recording, tick by tick (format 7). Unit matrix floats (+0x1c..+0x87) may differ by `--ulps` (default 4) units in the last place of 1.0, counted apart; everything else is exact. `--fields` lists the fields that differ |
 | `ig2rec.py rng-vectors REC -o FILE [--ticks N]` | every random draw and seed, as text for the port's `rng_check` |
 | `save_reveal.py SAVE [-o OUT] [--dry-run]` | edits a save so the player knows every planet and has met empires 1–8; the others learn nothing about the player (keeps `SAVE.bak`) |
+| `ig2rec.py setup-vectors REC -o FILE` | a new game's seed, planet positions (first snapshot) and stream 1 state, for the port's `setup_check` |
 | `make_gamedir.sh` | the working game folder ([files-and-environment.md](files-and-environment.md)) |
 | `run.sh` | runs the game or setup under Wine |
 | `save_watch.sh` | copies every save version out of the game folder |
@@ -54,5 +55,5 @@ they found is in these docs.
 ## The port (`port/`)
 
 C++20 with CMake and Ninja (SDL3 for the game program): `make port`, `make port-test`
-(ctest: `test_random`). `build/port/rng_check FILE` steps the port's random table
-alongside a recording's draws ([../../port/README.md](../../port/README.md)).
+(ctest: `test_random`, `test_galaxy`). `build/port/rng_check FILE` steps the port's random table
+alongside a recording's draws; `build/port/setup_check FILE` runs the new-game set-up from a recording's seed ([../../port/README.md](../../port/README.md)).

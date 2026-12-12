@@ -34,6 +34,7 @@ build/port/ig2    # the window (Esc closes it)
 |---|---|---|---|
 | Random streams | `g_RandomTable` (0x993eac, 21 streams), `InitRandomTable` 0x5250d0, `GetRandom` 0x525170, `Random_Range` 0x525110, inline copies of the step | `core/random.h`: `RandomTable` | `test_random`; `rng_check` on recordings: the 314-tick new-game recording (4,438 draws, all match from the seed on) and the first 50,000 ticks of the slot 1 session (1,368,539 draws) |
 | The C runtime's `rand()` | MSVC `holdrand` | `core/random.h`: `CrtRand` | `test_random` |
+| Planet positions of a new random map | `GeneratePlanetPositions` 0x5b8b60 | `core/galaxy.h`: `generate_planet_positions` | `test_galaxy`; `setup_check` on the new-game recording: all 99 positions and the stream 1 state after them match |
 
 Checking the random streams against a recording:
 
@@ -49,3 +50,28 @@ then reads the streams from the save (`Scenario_LoadFile`); `UpdateColonyVisuals
 `GetDiplomaticRelationship` (0x47d9c0) draws from stream 9 and puts the stream back.
 In the slot 1 sample those are all of them (4,795 and 6 draws; two more are draws
 the load makes before it reads the streams).
+
+## New-game set-up
+
+The order of a new game's set-up, from the random draws of the new-game recording
+(campaign, 99 planets; each step's draws in a row):
+
+| Step | Draws | Ported |
+|---|---|---|
+| `InitRandomTable(seed)` in `InitializeGameSession` | | yes |
+| `GeneratePlanetPositions` | 266 on stream 1 | yes |
+| `Galaxy_NameStarSystems` | 12 | |
+| `ResetPlanetState` | 297 | |
+| `InitializeAllPlanets` | 2,668 | |
+| per empire: `InitPlanetData`, `Planet_Colonize` | 1 + 10 each | |
+| `CreateNewSpy` | 64 on stream 4 | |
+| per empire: `Story_ResolvePlanet`, `InitializeEmpires`, `Colony_AddCivilianBuildings` (`Colony_AddPowerPlants`) | | |
+| the rest of `InitializeGameSession` | 891 + 16 + 1 | |
+
+Checking against a recording that starts a new game:
+
+```bash
+tools/ig2rec.py setup-vectors REC -o setup.txt
+build/port/setup_check setup.txt
+```
+

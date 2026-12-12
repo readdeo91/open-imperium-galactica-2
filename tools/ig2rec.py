@@ -1571,6 +1571,42 @@ def cmd_rng_vectors(args):
     print("%s: %d draws in %d ticks" % (args.output, draws, ticks))
 
 
+def cmd_setup_vectors(args):
+    """What a new game's set-up produced, as text for the port's setup_check:
+    `seed S` (the last InitRandomTable before the first draw), `next1 STATE` (stream 1
+    when the step after GeneratePlanetPositions makes its first draw: the first
+    stream 1 draw not at starmap.cpp lines 5042/5043), `planets N`, then
+    `P i x y` from the first snapshot (planet record +0x18, +0x1c)."""
+    seed = next1 = None
+    snap = None
+    for rtype, offset, p in iter_records(args.rec):
+        if rtype == REC_SEED:
+            if next1 is None:
+                seed = SEED.unpack(p)[0]
+        elif rtype == REC_RNG and next1 is None:
+            r = Rng(*RNG.unpack(p))
+            if r.stream == 1 and r.kind == 1 and r.line not in (5042, 5043):
+                next1 = r.state_before
+        elif rtype == REC_SNAPSHOT:
+            tick, start, length = SNAPSHOT.unpack(p[:SNAPSHOT.size])
+            snap = (offset + SNAPSHOT.size, start, length)
+            break
+    if snap is None or seed is None:
+        sys.exit("%s: no seed or no snapshot" % args.rec)
+    with open(args.rec, "rb") as f:
+        f.seek(snap[0])
+        data = f.read(snap[2])
+    base = snap[1]
+    n = struct.unpack_from("<i", data, 0x993f04 - base)[0]  # g_ScenarioNumPlanets
+    with open(args.output, "w") as out:
+        out.write("seed %d\nnext1 %08x\nplanets %d\n" % (seed, next1 or 0, n))
+        for i in range(1, n + 1):
+            rec = 0x96f520 + i * 0x188 - base  # g_PlanetNames_Array, 0x188 per planet
+            x, y = struct.unpack_from("<ff", data, rec + 0x18)
+            out.write("P %d %r %r\n" % (i, x, y))
+    print("%s: seed %d, %d planets" % (args.output, seed, n))
+
+
 def cmd_held(args):
     """Tick by tick, the ground state a replay's ticks left against the recording's
     (format 7). The replay puts the recording's state back at every step, so each
@@ -1843,6 +1879,11 @@ def main(argv=None):
     p.add_argument("-o", "--output", required=True)
     p.add_argument("--ticks", type=int, default=0, help="stop after this many ticks (0: all)")
     p.set_defaults(fn=cmd_rng_vectors)
+
+    p = sub.add_parser("setup-vectors", help="a new game's set-up results, as text for the port's setup_check")
+    p.add_argument("rec")
+    p.add_argument("-o", "--output", required=True)
+    p.set_defaults(fn=cmd_setup_vectors)
 
     p = sub.add_parser("held", help="tick by tick, a replay's ground state against its recording's (format 7)")
     p.add_argument("a")

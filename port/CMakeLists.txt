@@ -17,6 +17,7 @@ endif()
 
 add_library(ig2core
     src/core/random.cpp
+    src/core/galaxy.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 
@@ -34,7 +35,14 @@ enable_testing()
 add_executable(test_random tests/test_random.cpp)
 target_link_libraries(test_random PRIVATE ig2core)
 add_test(NAME random COMMAND test_random)
+add_executable(test_galaxy tests/test_galaxy.cpp)
+target_link_libraries(test_galaxy PRIVATE ig2core)
+add_test(NAME galaxy COMMAND test_galaxy)
 
 # Checks the generator against the draws of a recording (tools/ig2rec.py rng-vectors).
 add_executable(rng_check tools/rng_check.cpp)
 target_link_libraries(rng_check PRIVATE ig2core)
+
+# Checks a new game's set-up against a recording (tools/ig2rec.py setup-vectors).
+add_executable(setup_check tools/setup_check.cpp)
+target_link_libraries(setup_check PRIVATE ig2core)
