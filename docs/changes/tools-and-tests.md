@@ -11,6 +11,7 @@
 | `ig2rec.py script REC -o FILE.rpl [--start K] [--from-save TICK --slot N]` | builds a replay script (version 13); streams the recording (`load_for_script`) |
 | `ig2rec.py held A B [--show N] [--buildings] [--commands] [--ulps N] [--fields]` | ground state of a replay against its recording, tick by tick (format 7). Unit matrix floats (+0x1c..+0x87) may differ by `--ulps` (default 4) units in the last place of 1.0, counted apart; everything else is exact. `--fields` lists the fields that differ |
 | `ig2rec.py rng-vectors REC -o FILE [--ticks N]` | every random draw and seed, as text for the port's `rng_check` |
+| `save_reveal.py SAVE [-o OUT] [--dry-run]` | edits a save so the player knows every planet and has met empires 1–8; the others learn nothing about the player (keeps `SAVE.bak`) |
 | `make_gamedir.sh` | the working game folder ([files-and-environment.md](files-and-environment.md)) |
 | `run.sh` | runs the game or setup under Wine |
 | `save_watch.sh` | copies every save version out of the game folder |

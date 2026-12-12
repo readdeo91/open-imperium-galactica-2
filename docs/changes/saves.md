@@ -41,3 +41,12 @@ Two saves of identical play were compared block by block (2026-12-12):
 
 With zeroed heap blocks, two replays' saves differ only in stored heap pointers.
 The bugs are in ig2source `docs/bugs.md` (Code-level bugs).
+
+## save8 with everything revealed (2026-12-12)
+
+`save8.sav` ("rich, all research", empire 8, 2327-3-12) was edited with
+`tools/save_reveal.py` at the player's request: empire 8 has met empires 1–7 and
+knows 97 more planets (the other empires' tables are unchanged). The original is
+kept as `kept-save8-20261212-before-reveal.sav` (also `save8.sav.bak`). Recordings
+that load slot 8 after this start from the edited save.
+
