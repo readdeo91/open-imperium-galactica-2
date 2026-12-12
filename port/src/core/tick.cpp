@@ -3,6 +3,7 @@
 #include "core/ai_daily.h"
 #include "core/economy.h"
 #include "core/empires.h"
+#include "core/espionage.h"
 #include "core/game.h"
 #include "core/starmap_sim.h"
 #include "core/trade.h"
@@ -44,7 +45,7 @@ void sim_tick(Game& game)
         empire_daily_update(game);
         if (m.at<int32_t>(0x9a301c) == 0) // g_Debug_AIDisabled
             ai_daily_update(game);
-        game.not_ported("Espionage_Service");
+        espionage_service(game);
         game.not_ported("ProcessDiplomacyAI");
     }
     update_trade_timers(game);
@@ -61,19 +62,7 @@ void sim_tick(Game& game)
 
 void net_step_commands(Game& game)
 {
-    auto& m = game.mem;
-    for (uint32_t e = 1; e <= 8; e++) {
-        int32_t& hired = m.at<int32_t>(0x96f4f4 + e * 4);
-        hired = 0;
-        if (m.at<uint8_t>(0x96e438 + e) == 5 || !m.at<uint8_t>(0x99c620 + e)) // g_Empire_Race, g_EmpireActiveFlags
-            continue;
-        const int slots = m.at<int32_t>(0x99036c + e * 4); // g_Empire_SpySlotCount
-        for (int s = 1; s <= slots; s++) {
-            const uint32_t rec = 0x993f30 + (static_cast<uint32_t>(s) + e * 13) * 0x4c; // g_Spy_Records
-            if (m.at<int16_t>(rec + 0x10) > 0 && m.at<int16_t>(rec + 0x16) == 0)
-                hired++;
-        }
-    }
+    spies_count_hired(game);
 }
 
 } // namespace ig2
