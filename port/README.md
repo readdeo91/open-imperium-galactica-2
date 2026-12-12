@@ -35,6 +35,11 @@ build/port/ig2    # the window (Esc closes it)
 | Random streams | `g_RandomTable` (0x993eac, 21 streams), `InitRandomTable` 0x5250d0, `GetRandom` 0x525170, `Random_Range` 0x525110, inline copies of the step | `core/random.h`: `RandomTable` | `test_random`; `rng_check` on recordings: the 314-tick new-game recording (4,438 draws, all match from the seed on) and the first 50,000 ticks of the slot 1 session (1,368,539 draws) |
 | The C runtime's `rand()` | MSVC `holdrand` | `core/random.h`: `CrtRand` | `test_random` |
 | Planet positions of a new random map | `GeneratePlanetPositions` 0x5b8b60 | `core/galaxy.h`: `generate_planet_positions` | `test_galaxy`; `setup_check` on the new-game recording: all 99 positions and the stream 1 state after them match |
+| Star systems and planet names | `Galaxy_NameStarSystems` 0x5b8e80 | `core/galaxy.h`: `name_star_systems` | `setup_check`: all names, story planet ids 500.. and story variable 500 match, and the draws |
+| Data archives and their lookup | `ResolveFilePath`, `Data_MountAllPatches` | `core/archive.h`: `Archive`, `DataFiles` | through the text checks |
+| Main string table | `LoadGameTextFiles`, `ParseStringForValues` | `core/text.h`: `StringTable` | |
+| Keyed string table | `StrTab_LoadFile` 0x5260e0, `StrTab_GetString` 0x526390 | `core/text.h`: `KeyedStrings` | through the star system names |
+| Story planet ids and variables | `Story_AddPlanetID`, `Story_SetVar` | `core/story.h`: `StoryState` | `setup_check` |
 
 Checking the random streams against a recording:
 
@@ -60,7 +65,7 @@ The order of a new game's set-up, from the random draws of the new-game recordin
 |---|---|---|
 | `InitRandomTable(seed)` in `InitializeGameSession` | | yes |
 | `GeneratePlanetPositions` | 266 on stream 1 | yes |
-| `Galaxy_NameStarSystems` | 12 | |
+| `Galaxy_NameStarSystems` | 12 | yes |
 | `ResetPlanetState` | 297 | |
 | `InitializeAllPlanets` | 2,668 | |
 | per empire: `InitPlanetData`, `Planet_Colonize` | 1 + 10 each | |
@@ -72,6 +77,13 @@ Checking against a recording that starts a new game:
 
 ```bash
 tools/ig2rec.py setup-vectors REC -o setup.txt
-build/port/setup_check setup.txt
+build/port/setup_check setup.txt run/game
 ```
+
+`setup_check` reads the original's data files from the game folder (the port reads
+them the way the original does: `Data/*.dat`, then the language folder, then
+patches). After each ported step it checks the number of random draws against the
+recording, then the step's results against the first snapshot.
+
+Building needs zlib (for the archives) besides SDL3.
 

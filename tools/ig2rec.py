@@ -1573,38 +1573,50 @@ def cmd_rng_vectors(args):
 
 def cmd_setup_vectors(args):
     """What a new game's set-up produced, as text for the port's setup_check:
-    `seed S` (the last InitRandomTable before the first draw), `next1 STATE` (stream 1
-    when the step after GeneratePlanetPositions makes its first draw: the first
-    stream 1 draw not at starmap.cpp lines 5042/5043), `planets N`, then
-    `P i x y` from the first snapshot (planet record +0x18, +0x1c)."""
-    seed = next1 = None
+    `seed S` (the last InitRandomTable before the first draw); `R stream kind line
+    state` for each draw before the first tick (state before the draw); `planets N`;
+    `P i x y name` per planet from the first snapshot (planet record +0x18, +0x1c,
+    +0x00); `S id planet` per story planet id (g_Story_PlanetIDMap); `V id value` per
+    story variable (g_StoryVar_ID)."""
+    seed = None
+    draws = []
     snap = None
     for rtype, offset, p in iter_records(args.rec):
         if rtype == REC_SEED:
-            if next1 is None:
+            if not draws:
                 seed = SEED.unpack(p)[0]
-        elif rtype == REC_RNG and next1 is None:
+        elif rtype == REC_RNG and snap is None:
             r = Rng(*RNG.unpack(p))
-            if r.stream == 1 and r.kind == 1 and r.line not in (5042, 5043):
-                next1 = r.state_before
+            draws.append((r.stream, r.kind, r.line, r.state_before))
+        elif rtype == REC_TICK:
+            snap = snap or ()
         elif rtype == REC_SNAPSHOT:
             tick, start, length = SNAPSHOT.unpack(p[:SNAPSHOT.size])
             snap = (offset + SNAPSHOT.size, start, length)
             break
-    if snap is None or seed is None:
+    if not snap or seed is None:
         sys.exit("%s: no seed or no snapshot" % args.rec)
     with open(args.rec, "rb") as f:
         f.seek(snap[0])
         data = f.read(snap[2])
     base = snap[1]
-    n = struct.unpack_from("<i", data, 0x993f04 - base)[0]  # g_ScenarioNumPlanets
+    u32 = lambda a: struct.unpack_from("<i", data, a - base)[0]
+    n = u32(0x993f04)  # g_ScenarioNumPlanets
     with open(args.output, "w") as out:
-        out.write("seed %d\nnext1 %08x\nplanets %d\n" % (seed, next1 or 0, n))
+        out.write("seed %d\n" % seed)
+        for st, kind, line, state in draws:
+            out.write("R %d %d %d %08x\n" % (st, kind, line, state))
+        out.write("planets %d\n" % n)
         for i in range(1, n + 1):
             rec = 0x96f520 + i * 0x188 - base  # g_PlanetNames_Array, 0x188 per planet
             x, y = struct.unpack_from("<ff", data, rec + 0x18)
-            out.write("P %d %r %r\n" % (i, x, y))
-    print("%s: seed %d, %d planets" % (args.output, seed, n))
+            name = data[rec:rec + 0x18].split(b"\0")[0].decode("latin1")
+            out.write("P %d %r %r %s\n" % (i, x, y, name))
+        for i in range(1, u32(0xba27e8) + 1):  # g_Story_PlanetIDMapCount, 8-byte entries from 0xb84fb8
+            out.write("S %d %d\n" % (u32(0xb84fb8 + i * 8), data[0xb84fbc + i * 8 - base]))
+        for i in range(1, u32(0xba249c) + 1):  # g_StoryVar_Count, (id, value) from 0xba14d0
+            out.write("V %d %d\n" % (u32(0xba14d0 + i * 8), u32(0xba14d4 + i * 8)))
+    print("%s: seed %d, %d draws, %d planets" % (args.output, seed, len(draws), n))
 
 
 def cmd_held(args):

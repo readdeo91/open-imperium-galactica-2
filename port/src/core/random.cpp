@@ -7,6 +7,7 @@ namespace ig2 {
 void RandomTable::init(uint32_t seed, CrtRand& crt)
 {
     crt.srand(seed);
+    steps_ = 0;
     for (auto& s : table_) {
         // The original masks with 0x80007fff and sign-extends a negative value;
         // rand() is never negative, so the value is stored as it is.
@@ -34,6 +35,7 @@ uint32_t RandomTable::step_stream(int stream)
 {
     auto& s = table_[static_cast<std::size_t>(stream)];
     s = step(s);
+    steps_++;
     return s;
 }
 

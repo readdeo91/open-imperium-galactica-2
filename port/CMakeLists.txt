@@ -18,8 +18,13 @@ endif()
 add_library(ig2core
     src/core/random.cpp
     src/core/galaxy.cpp
+    src/core/archive.cpp
+    src/core/text.cpp
+    src/core/story.cpp
 )
 target_include_directories(ig2core PUBLIC src)
+find_package(ZLIB REQUIRED)
+target_link_libraries(ig2core PUBLIC ZLIB::ZLIB)
 
 # The game program (a window for now). Needs SDL3; without it only the core and
 # the tests are built.

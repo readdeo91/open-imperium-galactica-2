@@ -62,10 +62,13 @@ public:
     uint32_t step_stream(int stream);
 
     uint32_t state(int stream) const { return table_[static_cast<std::size_t>(stream)]; }
+    // Steps made since init (draws and inline steps): for checking against recordings.
+    uint64_t steps() const { return steps_; }
     void set_state(int stream, uint32_t s) { table_[static_cast<std::size_t>(stream)] = s; }
 
 private:
     std::array<uint32_t, kStreams> table_{};
+    uint64_t steps_ = 0;
 };
 
 } // namespace ig2

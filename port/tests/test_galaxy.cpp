@@ -9,7 +9,7 @@ int main()
     ig2::CrtRand crt;
     ig2::RandomTable rng;
     rng.init(1796974958u, crt);
-    std::vector<ig2::PlanetPos> p;
+    std::vector<ig2::Planet> p;
     ig2::generate_planet_positions(rng, 99, p);
     struct {
         int i;
