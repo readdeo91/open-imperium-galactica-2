@@ -33,7 +33,7 @@ $(BUILD)/test_hook: tests/test_hook.c recorder/hook.c recorder/hook.h recorder/w
 	$(CC) -m32 -no-pie -fms-extensions $(HOST_CFLAGS) -Irecorder tests/test_hook.c recorder/hook.c -o $@
 
 $(BUILD)/test_replay: tests/test_replay.c recorder/replay.c recorder/replay.h recorder/ig2.h recorder/win32.h | $(BUILD)
-	$(CC) -m32 -no-pie -fms-extensions $(HOST_CFLAGS) -Irecorder -DREPLAY_ADD_DATA='((uintptr_t)fake_add)' \
+	$(CC) -m32 -no-pie -fms-extensions $(HOST_CFLAGS) -Irecorder -DREPLAY_ADD_DATA='((uintptr_t)fake_add)' -DREPLAY_GAME_NEW='((uintptr_t)fake_new)' -DREPLAY_GAME_FREE='((uintptr_t)fake_free)' \
 	  -include tests/replay_fake.h tests/test_replay.c recorder/replay.c -o $@
 
 test: $(BUILD)/test_record $(BUILD)/test_hook $(BUILD)/test_replay recorder

@@ -101,6 +101,10 @@ static char *show(char *p)
                        U8(G_Game_InitializationComplete), U8(G_UI_AnimInProgress));
 }
 
+/* The game's heap, for held arrays whose length changed */
+void *__cdecl fake_new(uint32_t size) { return malloc(size); }
+void __cdecl fake_free(void *p) { free(p); }
+
 int main(int argc, char **argv)
 {
     if (argc != 6)
@@ -190,6 +194,11 @@ int main(int argc, char **argv)
         if (U32(0x7f9400)) { /* held member hit points put back */
             p += sprintf(p, " | held members %x %x", U32(0x7f9400), U32(0x7f9404));
             U32(0x7f9400) = 0;
+        }
+        { /* the game reads a guard post past its units: the recording's values, once */
+            uint32_t x, y, ok;
+            if (replay_stray_read(tick, STRAY_GUARD_POST, 0x01010101, &x, &y, &ok))
+                p += sprintf(p, " | guard post read %x %x ok %u", x, y, ok);
         }
         I16(G_Multiplayer_DataLength) = 5; /* commands the screens queued */
         added_len = 0;

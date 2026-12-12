@@ -184,6 +184,7 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual((kind, owner, index, length), (1, 0, 3, 0x80))
         # version 7: held ground state goes with the tick record before it (its step)
         ((kind, planet, index, _off, length),) = t[1].held
+        self.assertEqual(t[2].stray_reads, [(42, ig2rec.STRAY_GUARD_POST, 1, 0x01010101, 0x7a, 0x7c)])
         self.assertEqual((kind, planet, index, length), (ig2rec.HELD_MEMBERS, 3, 0, 0x20))
         # version 6: a ground object as allocated goes with the next tick record
         ((tick, site, phase, off, length, rand_state),) = t[2].new_objects
@@ -313,6 +314,8 @@ class RecordingTests(unittest.TestCase):
         # and the step puts the member hit points back into the unit, and again at every
         # later step (the fake game clears them after each)
         self.assertEqual(out.count(" | held members 2b 64"), 5)
+        # the guard post read goes with the tick after the step that made it, once
+        self.assertEqual(out.count(" | guard post read 7a 7c ok 1"), 1)
         self.assertIn(ig2rec.RPL_HELD.pack(ig2rec.HELD_STREAMS, 0, 0, 84) + struct.pack("<21I", *rec.ticks[1].rng_streams),
                       data)
         # the script carries the ground object's bytes as the recording allocated it,

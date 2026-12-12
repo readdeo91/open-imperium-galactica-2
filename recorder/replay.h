@@ -30,7 +30,7 @@
 #include <stdint.h>
 
 #define RPL_MAGIC "IG2RPL01"
-#define RPL_VERSION 12
+#define RPL_VERSION 13
 
 #pragma pack(push, 1)
 typedef struct {
@@ -190,6 +190,18 @@ typedef struct {
 /* At a new ground object: copies the next recorded object's bytes into it when its
    site matches (the fields its constructor leaves unset then hold what the original's
    had); notes and stops at the first mismatch. */
+/* After the new ground objects (version 13): u32 count, then RplStrayRead entries,
+   record.h's RecStrayRead reads in order. */
+typedef struct {
+    uint32_t tick; /* as RplNewObject.tick */
+    uint16_t site;
+    uint16_t ok;
+    uint32_t index;
+    uint32_t x, y;
+} RplStrayRead;
+/* 1 with the recording's values when the replay has the next read past a list for
+   this tick, site and index (the replay's own memory is not read then) */
+int replay_stray_read(uint32_t tick, uint32_t site, uint32_t index, uint32_t *x, uint32_t *y, uint32_t *ok);
 /* 1 when the last step put held ground state back */
 int replay_held_applied(void);
 void replay_new_object(uint8_t site, uint32_t tick, uint8_t *obj, uint32_t size);

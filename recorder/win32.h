@@ -61,6 +61,10 @@ IMPORT void WINAPI LeaveCriticalSection(CRITICAL_SECTION *cs);
 IMPORT void *WINAPI VirtualAlloc(void *addr, uint32_t size, uint32_t type, uint32_t protect);
 IMPORT int WINAPI ReadFile(HANDLE h, void *buf, uint32_t n, uint32_t *read, void *overlapped);
 IMPORT int WINAPI VirtualProtect(void *addr, uint32_t size, uint32_t protect, uint32_t *old);
+typedef struct {
+    uint32_t base, allocation_base, allocation_protect, region_size, state, protect, type;
+} MEMORY_BASIC_INFORMATION;
+IMPORT uint32_t WINAPI VirtualQuery(const void *addr, MEMORY_BASIC_INFORMATION *info, uint32_t size);
 typedef uint32_t(WINAPI *ThreadProc)(void *arg);
 IMPORT HANDLE WINAPI CreateThread(void *security, uint32_t stack, ThreadProc fn, void *arg, uint32_t flags,
                                   uint32_t *id);

@@ -206,6 +206,9 @@ int main(int argc, char **argv)
                 uint8_t bld[0x20] = {0x2b, 0, 0, 0, 100};
                 RecHeld hd = {42, HELD_MEMBERS, 0, 3, 0, sizeof bld};
                 rec_write(&w, REC_HELD, &hd, sizeof hd, bld, sizeof bld);
+                /* version 8: a guard post read past the units in that step */
+                RecStrayRead gr = {42, STRAY_GUARD_POST, 1, 0x01010101, 0x7a, 0x7c};
+                rec_write(&w, REC_STRAY_READ, &gr, sizeof gr, 0, 0);
             }
             if (t == 3) { /* version 4: rand() at each of the 3 frames, then at the tick start */
                 RecFrameRandHead fh = {0x7777u, 3, 3};

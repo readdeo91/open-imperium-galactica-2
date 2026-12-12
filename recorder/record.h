@@ -13,13 +13,14 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 7 /* 2: TICK_START records, draw phases, load starts with the save file's hash
+#define REC_VERSION 8 /* 2: TICK_START records, draw phases, load starts with the save file's hash
                        3: screen writes, input messages, command origins, clock in TICK_START
                        4: FRAME_RAND (the C library's rand() state at each frame and tick start);
                           landing notes give it too
                        5: SAVE, PASS, SCREEN_STATE, HEAP; screen state in INPUT
                        6: NEW_OBJECT (a ground object's bytes as allocated)
-                       7: HELD (ground state that changed in a tick) */
+                       7: HELD (ground state that changed in a tick)
+                       8: STRAY_READ (what reads past the end of a list gave) */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
@@ -41,7 +42,8 @@ enum {
     REC_HEAP = 17,           /* RecHeapHead + n RecHeapItem: heap objects that changed (version 5) */
     REC_HEAP_COPY = 18,      /* RecHeapItem + the object's bytes: a raw copy, with each snapshot (version 5) */
     REC_NEW_OBJECT = 19,     /* RecNewObject + the bytes: a ground object just allocated (version 6) */
-    REC_HELD = 20            /* RecHeld + the bytes: ground state that changed this tick (version 7) */
+    REC_HELD = 20,           /* RecHeld + the bytes: ground state that changed this tick (version 7) */
+    REC_STRAY_READ = 21      /* RecStrayRead: what a read past a list gave (version 8) */
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
@@ -289,7 +291,16 @@ typedef struct {
    its tick computed, so comparing them with the original's checks every tick. */
 /* HELD_GONE (no bytes): the object at planet/index went away; a replay forgets the
    state it holds for it. HELD_BUILDINGS: g_Planet_BuildingSlotsAlloc * 0x20 bytes. */
-enum { HELD_OBJECT = 1, HELD_MEMBERS = 2, HELD_PATH = 3, HELD_BUILDINGS = 4, HELD_STREAMS = 5, HELD_GONE = 6 };
+enum { HELD_OBJECT = 1, HELD_MEMBERS = 2, HELD_PATH = 3, HELD_BUILDINGS = 4, HELD_STREAMS = 5, HELD_GONE = 6,
+       HELD_PLANET = 7 };
+/* HELD_PLANET: the planet's ground record (G_PlanetGround + planet * 0x8ec) from
+   HELD_PLANET_FROM to its end. A replay puts back +0x190 (battle decided) and from
+   +0x334 on (unit groups' orders, AI tactics, strike charges, retreats; groups re-apply
+   their order to their units every tick), but not the camera and effect lists between,
+   and not words that hold a heap address in both runs. */
+#define HELD_PLANET_FROM 0x18cu
+#define HELD_PLANET_SIZE (PLANET_GROUND_STRIDE_BYTES - HELD_PLANET_FROM)
+#define PLANET_GROUND_STRIDE_BYTES 0x8ecu
 #define HELD_MAX_INDEX 1024u /* objects per planet the hold covers */
 typedef struct {
     uint32_t tick;
@@ -303,6 +314,28 @@ typedef struct {
    compared and held without them. */
 #define HELD_POINTER_OFFSETS {0x0u, 0x94u, 0x154u, 0x160u, 0x168u, 0x170u, 0x178u, 0x19cu, 0x234u, 0x270u}
 #define HELD_POINTER_COUNT 10
+
+/* Ground battles read memory past the end of their lists, and what is there differs
+   from run to run. The recorder writes what each such read gave, and a replay hands
+   the recording's value to the game instead of reading its own memory:
+   STRAY_GUARD_POST: GrWar_MoveGroupToGuardPosts (0x43a940) sends a group's units to
+     their guard post, the unit at that index: its +0x1a0/+0x1a4 (cell) are x and y.
+     Some units' post was never set (0x01010101, 0x09090909: other memory's bytes), so
+     the game reads a "unit" far past the array. Also an empty slot (a freed unit).
+     ok 0: the memory was not readable, and the game crashed.
+   STRAY_MEMBERS: GrWar_FindNearestEnemy (0x439fe0) reads the enemy's member hit points
+     with its own unit's member count; with more members than the enemy it reads past
+     the enemy's array, and the last value read (x) weighs the enemy as a target. index
+     is the enemy, y the count. */
+enum { STRAY_GUARD_POST = 1, STRAY_MEMBERS = 2 };
+typedef struct {
+    uint32_t tick;
+    uint16_t site; /* STRAY_* */
+    uint16_t ok;
+    uint32_t index;
+    uint32_t x;
+    uint32_t y;
+} RecStrayRead;
 
 typedef struct {
     uint32_t page; /* page index from data_start */

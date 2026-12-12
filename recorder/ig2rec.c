@@ -855,8 +855,10 @@ static __attribute__((noinline)) void fill_stack(void)
     (void)here;
 }
 
+static void note_fpu_control(const char *where);
 static void __cdecl on_frame_start(HookRegs *r)
 {
+    note_fpu_control("frame");
     fill_stack();
     (void)r;
     uint32_t fr;
@@ -1225,10 +1227,32 @@ static void hash_one(uint16_t kind, uint16_t owner, uint32_t index, uint32_t add
     *slot = h;
 }
 
+/* A note whenever the x87 control word (precision, rounding) differs from the last
+   one seen: Direct3D sets single precision unless told not to, and the simulation's
+   floats round differently with it. */
+static void note_fpu_control(const char *where)
+{
+    static uint16_t last = 0xffff;
+    uint16_t cw;
+    __asm__ volatile("fnstcw %0" : "=m"(cw));
+    if (cw == last)
+        return;
+    last = cw;
+    static char m[96];
+    char *p = put_str(m, "fpu: control word ");
+    p = put_hex(p, cw);
+    p = put_str(p, " at the ");
+    p = put_str(p, where);
+    p = put_str(p, " of tick ");
+    p = put_dec(p, g_tick, 1);
+    *p = 0;
+    note(m);
+}
+
 /* ---- held ground state (format 7; RecHeld) ---- */
 static const uint32_t g_held_ptr_offsets[HELD_POINTER_COUNT] = HELD_POINTER_OFFSETS;
 static uint32_t *g_held_hash; /* PLANET_GROUND_SLOTS * HEAP_MAX_OBJECTS * 3: object, members, path */
-static uint32_t g_held_bld_hash[PLANET_GROUND_SLOTS];
+static uint32_t g_held_bld_hash[PLANET_GROUND_SLOTS], g_held_planet_hash[PLANET_GROUND_SLOTS];
 
 static uint32_t held_object_hash(uint32_t obj)
 {
@@ -1298,6 +1322,8 @@ static void write_held(void)
                     held_part(&slot[2], HELD_PATH, (uint16_t)pl, i, path, 8u * (uint32_t)np);
             }
         }
+        if (n > 0)
+            held_part(&g_held_planet_hash[pl], HELD_PLANET, (uint16_t)pl, 0, base + HELD_PLANET_FROM, HELD_PLANET_SIZE);
         /* The building table: g_Planet_BuildingSlotsAlloc entries of 0x20 bytes (the
            resize sets it to the new count; the save code's (alloc + 1) * 0x20 reads one
            entry past the end). Ground units read it: GrWar_FindTarget skips turrets
@@ -1376,6 +1402,7 @@ static void __cdecl on_net_advance_step(HookRegs *r)
     g_phase = PHASE_STEP;
     write_tick();           /* the values the tick ran with, as in the original */
     write_heap();
+    note_fpu_control("step");
     write_held();           /* the ground state this run's tick left */
     replay_on_step(g_tick); /* then the screen gets its own values back (and held state) */
     if (replay_held_applied()) { /* compare the next tick with what was put back */
@@ -1413,6 +1440,68 @@ static void __cdecl on_new_turret(HookRegs *r) { new_object(NEW_OBJ_TURRET, r->e
 static void __cdecl on_new_mine(HookRegs *r) { new_object(NEW_OBJ_MINE, r->eax); }
 static void __cdecl on_new_loaded(HookRegs *r) { new_object(NEW_OBJ_LOADED, r->eax); }
 
+static int readable(uint32_t addr, uint32_t n)
+{
+    MEMORY_BASIC_INFORMATION mi;
+    if (addr < 0x10000u || addr + n < addr)
+        return 0;
+    if (VirtualQuery((const void *)(uintptr_t)addr, &mi, sizeof mi) != sizeof mi)
+        return 0;
+    return mi.state == 0x1000 && (mi.protect & 0xee) && !(mi.protect & 0x101) && addr + n <= mi.base + mi.region_size;
+}
+
+static void write_stray(const RecStrayRead *e)
+{
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_STRAY_READ, e, sizeof *e, 0, 0);
+    LeaveCriticalSection(&g_lock);
+}
+
+/* STRAY_GUARD_POST: at 0x43a9d5 eax is the guard post, ecx the unit pointer array,
+   ebp the planet's ground record. */
+static void __cdecl on_guard_read(HookRegs *r)
+{
+    static uint32_t fake[PLANET_OBJECT_SIZE / 4], cell;
+    uint32_t idx = r->eax, arr = r->ecx, planet = r->ebp;
+    uint32_t n = U32(planet + 0x180), flags = U32(planet + 0x188);
+    if (idx < n && flags && U8(flags + idx))
+        return; /* a live unit: nothing left to chance */
+    RecStrayRead e = {g_tick, STRAY_GUARD_POST, 0, idx, 0, 0};
+    uint32_t ok;
+    if (replay_stray_read(g_tick, STRAY_GUARD_POST, idx, &e.x, &e.y, &ok) && ok) {
+        e.ok = 1;
+        fake[0x1a0 / 4] = e.x;
+        fake[0x1a4 / 4] = e.y;
+        cell = (uint32_t)(uintptr_t)fake;
+        r->ecx = (uint32_t)(uintptr_t)&cell - idx * 4u; /* [ecx + eax*4] is cell */
+    } else {
+        uint32_t at = arr + idx * 4u;
+        if (readable(at, 4)) {
+            uint32_t p = U32(at);
+            if (readable(p + 0x1a0, 8)) {
+                e.x = U32(p + 0x1a0);
+                e.y = U32(p + 0x1a4);
+                e.ok = 1;
+            }
+        }
+    }
+    write_stray(&e);
+}
+
+/* STRAY_MEMBERS: at 0x43a0d6 eax is the last member value read, esi the count read,
+   ebp the enemy, ebx its index. */
+static void __cdecl on_members_read(HookRegs *r)
+{
+    uint32_t enemy = r->ebp, count = r->esi;
+    if (count <= U32(enemy + 0x190))
+        return; /* inside the enemy's array */
+    RecStrayRead e = {g_tick, STRAY_MEMBERS, 1, r->ebx, r->eax, count};
+    uint32_t x, y, ok;
+    if (replay_stray_read(g_tick, STRAY_MEMBERS, r->ebx, &x, &y, &ok) && ok && y == count)
+        r->eax = e.x = x;
+    write_stray(&e);
+}
+
 static const HookSpec g_hooks[] = {
     {"GetRandom", FN_GetRandom, 9, {0x55, 0x8b, 0xec, 0x81, 0xec, 0xc8, 0x00, 0x00, 0x00}, on_get_random},
     {"Random_Range", FN_Random_Range, 6, {0x55, 0x8b, 0xec, 0x8b, 0x4d, 0x08}, on_random_range},
@@ -1442,6 +1531,10 @@ static const HookSpec g_hooks[] = {
     {"new turret", SITE_NewTurret, 7, NEW_OBJ_SITE, on_new_turret},
     {"new mine", SITE_NewMine, 7, NEW_OBJ_SITE, on_new_mine},
     {"new loaded ground object", SITE_NewLoaded, 7, NEW_OBJ_SITE, on_new_loaded},
+    {"enemy members read", SITE_EnemyMembersRead, 9, {0x99, 0xf7, 0xfe, 0x8b, 0x97, 0xa0, 0x01, 0x00, 0x00},
+     on_members_read},
+    {"guard post read", SITE_GuardPostRead, 15,
+     {0x8b, 0x04, 0x81, 0x8b, 0x88, 0xa4, 0x01, 0x00, 0x00, 0x8b, 0x90, 0xa0, 0x01, 0x00, 0x00}, on_guard_read},
 #undef NEW_OBJ_SITE
 #define LCG_STEP {0xb8, 0xfd, 0x43, 0x03, 0x00} /* mov eax, 0x343fd */
     {"Planet_ResolveRevolt step 1", SITE_ResolveRevolt_S1, 5, LCG_STEP, on_revolt_s1},
@@ -1840,7 +1933,14 @@ static void start(void)
     } else {
         char script[260];
         uint32_t n = GetEnvironmentVariableA("IG2REPLAY", script, sizeof script);
-        if (n && n < sizeof script && replay_load(script, note_now)) {
+        if (n && n < sizeof script && !replay_load(script, note_now)) {
+            /* A replay was asked for: the game must not run on as an ordinary game
+               (2026-12-12: an old script was refused and the game played on its own). */
+            note_now("replay: the script could not be used: ending the game");
+            flush_to_disk();
+            ExitProcess(7);
+        }
+        if (n && n < sizeof script) {
             CreateThread(0, 0, watchdog, 0, 0, 0);
             int speed = env_int("IG2REPLAY_SPEED", 1);
             if (!patch_import(IAT_FindWindowA, (const void *)my_find_window))

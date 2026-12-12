@@ -21,6 +21,7 @@ EXPORTS
   ReadFile@20
   VirtualAlloc@16
   VirtualProtect@16
+  VirtualQuery@12
   WriteFile@20
   CreateThread@24
   GetCurrentThreadId@0
