@@ -11,7 +11,7 @@ constexpr uint32_t kRecords = 0x993f30;   // g_Spy_Records
 constexpr uint32_t kSlotCount = 0x99036c; // g_Empire_SpySlotCount[empire]
 constexpr uint32_t kRaceTemplates = 0x6d34f8;
 constexpr uint32_t kRankMin = 0x6d396c, kRankMax = 0x6d3970; // [rank] experience range
-constexpr uint32_t kSkillPerRank = 0x6d39c0;                 // byte per spy race
+constexpr uint32_t kSkillPerRank = 0x6d39c0;                 // int per spy race
 
 uint32_t record(int empire, int slot) { return kRecords + static_cast<uint32_t>(slot + empire * 13) * 0x4c; }
 
@@ -77,7 +77,7 @@ int create_new_spy(Game& game, int empire)
         rng.draw(4, m.at<int32_t>(kRankMin + static_cast<uint32_t>(rank) * 4), m.at<int32_t>(kRankMax + static_cast<uint32_t>(rank) * 4));
     if (g::Empire_Race(m, empire) == race)
         m.at<uint8_t>(rec + 0x34) = static_cast<uint8_t>(m.at<uint8_t>(rec + 0x34) + 2);
-    const int points = (rank - 1) * m.at<uint8_t>(kSkillPerRank + static_cast<uint32_t>(race));
+    const int points = (rank - 1) * m.at<int32_t>(kSkillPerRank + static_cast<uint32_t>(race) * 4);
     for (int i = 1; i <= points; i++) {
         const int k = rng.draw(4, 1, 4);
         m.at<uint8_t>(rec + 0x30 + static_cast<uint32_t>(k)) = static_cast<uint8_t>(m.at<uint8_t>(rec + 0x30 + static_cast<uint32_t>(k)) + 1);

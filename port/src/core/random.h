@@ -14,6 +14,7 @@
 #pragma once
 
 #include <array>
+#include <vector>
 #include <cstddef>
 #include <cstdint>
 
@@ -78,6 +79,9 @@ public:
     // Steps made since init (draws and inline steps): for checking against recordings.
     uint64_t steps() const { return steps_; }
     void set_state(int stream, uint32_t s) { table_[stream] = s; }
+    // When set, the stream of every step is appended (for finding where a run
+    // leaves a recording).
+    std::vector<uint8_t>* trace = nullptr;
 
 private:
     std::array<uint32_t, kStreams> own_{};

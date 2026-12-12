@@ -33,6 +33,7 @@ add_library(ig2core
     src/core/campaign.cpp
     src/core/designs.cpp
     src/core/research.cpp
+    src/core/colonies.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 find_package(ZLIB REQUIRED)

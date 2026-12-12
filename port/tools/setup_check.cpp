@@ -110,8 +110,16 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
     auto& m = game->mem;
     std::memcpy(m.ptr(snap.base, static_cast<uint32_t>(before.size())), before.data(), before.size());
     std::printf("seed %lu, mode %d, %zu draws before the first tick\n", seed, mode, draws.size());
+    std::vector<uint8_t> trace;
+    game->rng.trace = &trace;
     ig2::initialize_game_session_from_seed(*game, static_cast<uint32_t>(seed), mode);
     check_draws("InitializeGameSession", game->rng, draws);
+    for (std::size_t i = 0; i < trace.size() && i < draws.size(); i++)
+        if (trace[i] != draws[i].stream) {
+            std::printf("  first different stream at draw %zu: port %d, original %d (line %d)\n", i, trace[i],
+                        draws[i].stream, draws[i].line);
+            break;
+        }
     for (const auto& w : game->missing)
         std::printf("  not ported: %s\n", w.c_str());
     int bad = 0;

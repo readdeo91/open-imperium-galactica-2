@@ -4,6 +4,7 @@
 #include "core/campaign.h"
 #include "core/designs.h"
 #include "core/research.h"
+#include "core/colonies.h"
 #include "core/empires.h"
 #include "core/game.h"
 #include "core/planets.h"
@@ -11,6 +12,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <string>
 
 namespace ig2 {
 
@@ -38,6 +40,8 @@ void cleanup_planet_data(Game& game, int index)
         m.at<uint32_t>(o + off) = 0;
     game.ground_groups[static_cast<std::size_t>(index)].clear();
 }
+
+void session_after_designs(Game& game, int mode);
 
 void initialize_game_session_from_seed(Game& game, uint32_t seed, int mode)
 {
@@ -218,12 +222,117 @@ void initialize_game_session_from_seed(Game& game, uint32_t seed, int mode)
             copy_default(e, k);
     initialize_game_data(game, mode);
     if (mode == 3)
-        game.not_ported("InitializeEmpires");
+        initialize_empires(game);
     for (int e = 1; e <= 18; e++)
         for (int k = 41; k <= m.at<int32_t>(0x9828f4 + static_cast<uint32_t>(e - 1) * 4); k++) {
             unit_design_fit_best_equipment(game, e, k, false);
             unit_design_recalc_stats(game, e, k, false, true);
         }
+    session_after_designs(game, mode);
+}
+
+// From 0x4c05cd: counters, the planets' random looks, current planet, radar ranges,
+// screen state.
+void session_after_designs(Game& game, int mode)
+{
+    auto& m = game.mem;
+    (void)mode;
+    m.at<int32_t>(0xba4978) = 0; // g_Market_SlotCount
+    zero32(m, 0x96e3c4, 18);     // g_Empire_FleetCount_E1
+    zero32(m, 0x990ab8, 18);     // g_EmpireTotalShips
+    zero32(m, 0x99c438, 18);     // g_EmpireTotalTanks
+    fill32(m, 0x77f560, 18, -1); // g_Net_EmpireColonyPlanet_E2
+    for (uint32_t i = 0; i <= 0x110; i += 0x10)
+        for (uint32_t k = 0; k < 3; k++) {
+            m.at<int32_t>(0x6da9b0 + i + k * 4) = 0; // g_Empire_LabCounts_E1Ship/Tank/Bld
+            m.at<int32_t>(0x990210 + i + k * 4) = 0; // g_Empire_LabBuildings_E1Ship/Tank/Building
+        }
+    for (int p = 1; p <= g::ScenarioNumPlanets(m); p++) {
+        const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(p) * g::kPlanetRecordSize;
+        for (int e = 1; e <= 18; e++) {
+            m.at<int16_t>(rec + 0xd8 + static_cast<uint32_t>(e) * 2) = 0; // knowledge
+            m.at<uint8_t>(rec + 0xc4 + static_cast<uint32_t>(e)) = 0;     // satellite level
+        }
+        m.at<int32_t>(rec + 0x114) = 0; // orbit count
+        zero32(m, rec + 0x11c, 0x13);
+        m.at<int32_t>(rec + 0x174) = 0;
+        m.at<int32_t>(rec + 0x178) = 0;
+        // colour (three components 0x80..0xff) and looks (main.cpp lines 0xb9e-0xba5)
+        uint32_t colour = static_cast<uint32_t>(game.rng.draw(1, 0x80, 0xff));
+        colour = colour << 8 | static_cast<uint32_t>(game.rng.draw(1, 0x80, 0xff));
+        colour = colour << 8 | static_cast<uint32_t>(game.rng.draw(1, 0x80, 0xff));
+        m.at<uint32_t>(rec + 0x17c) = colour;
+        m.at<uint8_t>(rec + 0x180) = static_cast<uint8_t>(game.rng.draw(1, 0, 0x63));
+        m.at<uint8_t>(rec + 0x181) = static_cast<uint8_t>(game.rng.draw(1, 5, 9));
+        m.at<uint8_t>(rec + 0x182) = static_cast<uint8_t>(game.rng.draw(1, 8, 0xf));
+        m.at<uint8_t>(rec + 0x183) = static_cast<uint8_t>(game.rng.draw(1, 0, 0x63));
+        m.at<uint8_t>(rec + 0x184) = static_cast<uint8_t>(game.rng.draw(1, 0x14, 0x63));
+        m.at<uint8_t>(rec + 0x185) = static_cast<uint8_t>(game.rng.draw(1, 0x32, 0x63));
+        m.at<int32_t>(0x992948 + static_cast<uint32_t>(p - 1) * 4) = 0; // g_Planet_LastNearestFleet_P1
+        m.at<int32_t>(0x996624 + static_cast<uint32_t>(p - 1) * 4) = 0; // g_Planet_RevoltCounter_P1
+    }
+    zero32(m, 0x9930d4, 18);    // g_EmpireActiveResearchID_E1
+    m.at<int32_t>(0x9939c4) = 0; // g_EmpireGlobalStatusFlags
+    m.at<int32_t>(0x996590) = 0;
+    m.at<int32_t>(0x999f5c) = 1; // g_Starmap_CurrentViewMode
+    m.at<uint8_t>(0x993a20) = 0; // g_EmpireUI_StarmapFlag
+    g::CurrentPlanetID(m) = 1;
+    m.at<int32_t>(0x990c24) = 1; // g_Starmap_CurrentFleet
+    for (int p = 1; p <= g::MaxPlanets_Global(m); p++)
+        if (g::Planet_Owner(m, p) == g::Player_EmpireID(m))
+            g::CurrentPlanetID(m) = p;
+    // (the wormhole emitter list is freed: none in the port yet)
+    m.at<int32_t>(0x993148) = 0; // g_StarmapSimulationTime
+    g::NewGame_GalaxyBuilt(m) = 0;
+    m.at<int32_t>(0x990b14) = 0; // g_WormholeCount
+    m.at<int32_t>(0xb80da8) = 0; // g_Wormhole_EmitterList
+    game.not_ported("EffectList_Clear(g_Starmap_WormholeGlowList)");
+    // radar ranges by level (8) for 18 empires: range, and the squared ftol'd range
+    // as a float; the factor 1.0
+    uint32_t off = 0x20;
+    for (uint32_t e = 0; e < 18; e++) {
+        for (uint32_t lv = 0; lv < 8; lv++) {
+            const float r = m.at<float>(0x6d3af0 + lv * 4); // g_DefaultSensorRanges
+            m.at<float>(0x96f290 + off) = r;
+            const int v = static_cast<int>(r);
+            off += 4;
+            m.at<float>(0x98fd60 + off) = static_cast<float>(v * v);
+        }
+        m.at<float>(0x990a68 + e * 4) = 1.0f; // g_Empire_RadarFactor_E1
+    }
+    m.at<int32_t>(0x99c0a9) = 0; // g_EmpireFastResearchFlags
+    m.at<int32_t>(0x99c0ad) = 0;
+    m.at<int32_t>(0x99c0b1) = 0;
+    m.at<int32_t>(0x992ccc) = 0; // g_SelectedUnit_Index
+    m.at<int32_t>(0x99c0b5) = 0;
+    m.at<int32_t>(0x96e330) = 1; // g_Colony_PlaceBuildingType
+    m.at<int32_t>(0x99bf3c) = 1; // g_ResearchUI_Page
+    m.at<int32_t>(0x993a1c) = 5; // g_ResearchUI_PageItem
+    m.at<int32_t>(0x992c68) = 5; // g_Research_SelectedTechIndex
+    m.at<int16_t>(0x99c0b9) = 0;
+    m.at<int32_t>(0x982d34) = 1; // g_DesignUI_ListPos
+    m.at<int32_t>(0x9903b8) = 3; // g_DesignUI_SelectedDesign
+    m.at<int32_t>(0x98fd5c) = 1; // g_Research_TreeUnlockedFlag
+    game.not_ported("Design_LoadSlotTypeNames");
+    game.not_ported("InitColonyView");
+    m.at<int32_t>(0x99bf98) = 1; // g_SpyUI_SelectedSpy
+    zero32(m, 0x9965c4, 8);      // g_UI_NotificationFlags
+    m.at<int32_t>(0x992cc4) = 0; // g_SpyReport_Count
+    game.not_ported("InitMessageAnimations");
+    game.not_ported("InitMessageSystem");
+    game.not_ported("ResearchUI_InitState");
+    research_update_unlocks(game);
+    game.not_ported("InitTrade");
+    m.at<int32_t>(0xa9dc54) = 0; // g_StatusBar_QueueCount
+    m.at<int32_t>(0xa9dc58) = 0; // g_MessageList_Count
+    const std::string a = mem_cstr(m, 0x9a30e0, 64);
+    std::memcpy(m.ptr(0xa9dc5c, static_cast<uint32_t>(a.size() + 1)), a.c_str(), a.size() + 1); // g_StatusBar_Text
+    m.at<int32_t>(0x9e09a8) = 0;    // g_StoryMsg_Count
+    m.at<int32_t>(0xb85928) = 0x32; // g_Story_Dword_b85928_NeverRead
+    const std::string b = mem_cstr(m, 0x9a30e4, 64);
+    std::memcpy(m.ptr(0xa9db8c, static_cast<uint32_t>(b.size() + 1)), b.c_str(), b.size() + 1); // g_StatusMessageBuffer
+    game.not_ported("LoadInfoStrings, ResetStoryState, InitializeCampaign, LoadGameInfoStrings, SyncGameState");
+    game.not_ported("the rest of InitializeGameSession from 0x4c0a0e");
 }
 
 } // namespace ig2

@@ -36,6 +36,8 @@ uint32_t RandomTable::step_stream(int stream)
     auto& s = table_[stream];
     s = step(s);
     steps_++;
+    if (trace)
+        trace->push_back(static_cast<uint8_t>(stream));
     return s;
 }
 
