@@ -5,9 +5,10 @@
 ## What works
 
 - **Long sessions without ground-battle trouble:** a 32x replay of the 3-hour slot 1
-  session matched the original in all 216,506 ticks in two runs in a row
-  (2026-12-11). The 86-minute slot 2 session has matched in all 103,513 ticks, but
-  not in every run.
+  session matched the original in all 216,506 ticks (2026-12-11 twice, and again on
+  2026-12-12 with recorded passes, script version 14). The 86-minute slot 2 session
+  matches in all 103,513 ticks in some runs: on 2026-12-12 one of two did, the other
+  split at tick 93,974 as before.
 - **Replays agree with each other,** with one exception. Two replays of one reference
   (slot 6, through the planet 92 ground battle, 7,284 ticks) are identical in every
   tick: every draw, every held ground value, and their saves except heap pointers.

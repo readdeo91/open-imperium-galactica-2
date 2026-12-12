@@ -54,8 +54,13 @@ replays follow the recorded main-loop passes, which removed them (slot 6: 8 tick
 ### 3. Slot 2 runs split at tick 93,974
 
 - About every other replay of the 86-minute slot 2 session diverged at the planet 87
-  ground battle (tick 93,974). Not re-checked since format 8, held state and zeroed
-  heap blocks. Probably the same leftover-memory causes; replay it twice to see.
+  ground battle (tick 93,974). Still so on 2026-12-12 with format 8, zeroed heap blocks
+  and recorded passes: one of two replays matched all 103,513 ticks, the other drew
+  in `GrWar_SwitchGroupsToDesign` where the original formed a unit group
+  (`GrWar_InitializeUnitGroup`). Two replays of one script choosing differently in a
+  ground battle, like the drag selection in entry 1: trace them together. The slot 2
+  recording is format 4 (no held state), so the replay has nothing to put back there.
+  Kept: `run/game/recordings/x7s2a.bin` (matched) and `x7s2b.bin` (split).
 
 ### 4. Old user recordings past their first ground battle
 
