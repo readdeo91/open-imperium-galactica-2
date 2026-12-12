@@ -161,7 +161,9 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 
 - The `IG2REC_WAR=2` recording of 2026-12-13 ends in the middle of tick 17,241 with
   no error in the recorder's log. Whether the game crashed there (and on what) is
-  not known yet; the port gets there once `Diplomacy_SendMessage` is ported.
+  not known yet. The port now matches every step before it (2026-12-13), so the stop
+  is not a divergence the port can show; the recording's last tick would have to be
+  replayed in the original under a debugger.
 
 ### 16. The computer barely expands in an autoplay game
 

@@ -2,10 +2,14 @@
 
 #include "core/ai_daily.h"
 #include "core/campaign.h"
+#include "core/designs.h"
+#include "core/fleets.h"
 #include "core/game.h"
 #include "core/globals.h"
+#include "core/memory.h"
 
 #include <stdexcept>
+#include <string>
 #include <cstring>
 
 namespace ig2 {
@@ -198,8 +202,602 @@ struct Diplo {
                v(a, b, kTreatyHistory) > 0x1658 && v(a, b, kAttitude) + bias > 7000 && ai_pick_war_target(game, a) != b;
     }
 
+    // The message chain (misc.c / diplomac.c), in the order a message travels.
+    struct Status {
+        bool allied, war, spy, attitude_low, grudge;
+        int level;
+    };
+    Status load_status(int a, int b);
+    int relationship(int e1, int e2, int mode, int request, bool forced);
+    void make_peace(int a, int b);
+    int event_index(int id);
+    void on_empire_met(int e, bool notify);
+    void send_message(int from, int to, uint8_t flag, int category, int kind1, int value1, int kind2, int value2,
+                      int param5, int variant);
+    void deliver(const uint32_t (&msg)[13]);
+    void apply_one_sided(int from, int to, int category, int kind);
+    int update_matrix(int from, int to, int category, int kind, int value1);
+    bool judge_offer(int from, int to, int category, int kind, int value1);
+    void show_reply(int replier, int to, bool counter, bool accepted, bool answers_counter, int category, int kind1,
+                    int value1, int kind2, int value2, int param5, int variant);
+    void process_reply(uint32_t (&w)[12]);
+
     void move(int a, int b);
 };
+
+// LoadDiplomacyStatus (0x47d910)(a, b): how a stands with b, kept in six globals.
+// The strength level is 0, 1 above a relative strength of 4,199, 2 above 5,800.
+Diplo::Status Diplo::load_status(int a, int b)
+{
+    const uint8_t r = rel(a, b);
+    const int16_t strength = v(a, b, kRelativeStrength);
+    Status s{};
+    s.allied = r == 5;
+    s.war = r == 1 || r == 2;
+    s.level = strength < 0x1068 ? 0 : strength > 0x16a8 ? 2 : 1;
+    s.spy = v(a, b, kSpyGrievance) > 600;
+    s.attitude_low = v(a, b, kAttitude) < 3000;
+    s.grudge = v(a, b, kGrudge) > 1000;
+    m.at<uint8_t>(0x833ad0) = s.allied;      // g_Diplomacy_IsAllied
+    m.at<uint8_t>(0x8a9790) = s.war;         // g_Diplomacy_IsAtWarOrHoldFire
+    m.at<int32_t>(0x8ab588) = s.level;       // g_Diplomacy_OtherStrengthLevel
+    m.at<uint8_t>(0x834464) = s.spy;         // g_Diplomacy_HasSpyGrievance
+    m.at<uint8_t>(0x8a9d5c) = s.attitude_low; // g_Diplomacy_AttitudeLow
+    m.at<uint8_t>(0x8a7704) = s.grudge;      // g_Diplomacy_HasGrudge
+    return s;
+}
+
+// GetDiplomaticRelationship (0x47d9c0)(e1, e2, mode, request, forced): the tone of a
+// message (the text variant). Mode 2, for e1's own message to e2, follows e1's
+// strength level, war and alliance with e2. Otherwise e2's view of e1 decides: for
+// talk (request 6) the strength level; for an accepted answer 2 (0 at level 2, 1
+// allied); else up to four coin flips (stream 9, its state restored after) over
+// attitude, strength, grudge, war and spy grievance.
+int Diplo::relationship(int e1, int e2, int mode, int request, bool forced)
+{
+    if (mode == 2) {
+        const Status s = load_status(e1, e2);
+        if (request != 6 && request != 0) {
+            if (s.level == 0)
+                return s.war ? 4 : s.allied ? 0 : 1;
+            if (s.level == 1)
+                return s.war ? 5 : s.allied ? 0 : 2;
+            return s.war ? 6 : s.allied ? 0 : 3;
+        }
+        if (s.level == 0)
+            return s.allied ? 1 : 0;
+        if (s.level == 2 && !s.allied)
+            return 2;
+        return 1;
+    }
+    const Status s = load_status(e2, e1);
+    if (request == 6)
+        return s.level == 0 ? 0 : s.level == 2 ? 2 : 1;
+    if (forced)
+        return s.allied ? 1 : s.level == 2 ? 0 : 2;
+    // Stream 9's state (g_RandomTable_Stream9) is put back afterwards: the coin flips
+    // leave the game's random numbers as they were. The original's jumps, labelled by
+    // their addresses.
+    const uint32_t saved = game.rng.state(9);
+    const auto done = [&](int v) {
+        game.rng.set_state(9, saved);
+        return v;
+    };
+    int r = 2;
+    if (s.attitude_low) {
+        r = 4;
+        if (draw(1, 2) == 2)
+            goto at_5e;
+        goto at_73;
+    }
+at_5e:
+    if (s.level == 0) {
+        r = 1;
+        goto at_73;
+    }
+    if (r != 2)
+        goto at_73;
+at_90:
+    if (!s.grudge)
+        goto at_9d;
+    r = 0;
+at_a2:
+    if (draw(1, 2) == 2)
+        goto at_bf;
+at_cf:
+    if (r == 2)
+        goto at_f1;
+    goto last;
+at_73:
+    if (draw(1, 2) == 2)
+        goto at_90;
+at_9d:
+    if (r != 2)
+        goto at_a2;
+at_bf:
+    if (!s.war)
+        goto at_cf;
+    r = 5;
+last:
+    if (draw(1, 2) != 2)
+        return done(r);
+at_f1:
+    return done(s.spy ? 3 : r);
+}
+
+// Diplomacy_MakePeace (0x521c80)(a, b): the pair is at peace (status 3); fleets of
+// either attacking a planet or fleet of the other stop; every pair of either empire
+// has at least 600 peace days left.
+void Diplo::make_peace(int a, int b)
+{
+    m.at<uint8_t>(rec(a, b) + kRelation) = 3;
+    m.at<uint8_t>(rec(b, a) + kRelation) = 3;
+    const auto attacks = [&](int f, int owner, int kind, int victim) {
+        uint8_t* F = game.fleet(f);
+        if (F[0x15] != owner || field<int16_t>(F, 0x40) != 2 || field<int16_t>(F, 0x42) != kind)
+            return false;
+        const int t = static_cast<int32_t>(field<float>(F, 0x44));
+        if (kind == 1)
+            return m.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(t) * g::kPlanetRecordSize + 0x20) == victim;
+        return game.fleet(t)[0x15] == victim;
+    };
+    for (int f = 1; f <= m.at<int32_t>(0x993a58); f++) { // g_FleetCount
+        if (attacks(f, a, 1, b))
+            fleet_stop(game, f);
+        if (attacks(f, b, 1, a))
+            fleet_stop(game, f);
+        if (attacks(f, a, 2, b))
+            fleet_stop(game, f);
+        if (attacks(f, b, 2, a))
+            fleet_stop(game, f);
+    }
+    for (int e : {a, b})
+        for (uint32_t c = 0; c < 18; c++) {
+            int32_t& days = m.at<int32_t>(0x990460 + static_cast<uint32_t>(e) * 0x4c + c * 4); // g_Diplomacy_PeaceDaysLeft
+            if (days < 600)
+                days = 600;
+        }
+}
+
+// The player's diplomatic event slot for empire id (the last match), -1 for none.
+int Diplo::event_index(int id)
+{
+    int k = -1;
+    for (int i = 0; i < m.at<int32_t>(0x834504); i++) // g_NumDiplomaticEvents
+        if (m.at<int32_t>(0x8aa638 + static_cast<uint32_t>(i) * 0xc4) == id)
+            k = i;
+    return k;
+}
+
+// OnEmpireMet (0x480860)(e, notify): the player meets empire e (1..8, not race 5):
+// it gets a diplomatic event slot, and with notify a message (not ported).
+void Diplo::on_empire_met(int e, bool notify)
+{
+    if (e <= 0 || m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(e)) == 5 || event_index(e) >= 0 ||
+        m.at<int32_t>(0x6d2c68) == e) // g_Player_EmpireID
+        return;
+    if (e < 9) {
+        int32_t& n = m.at<int32_t>(0x834504);
+        const uint32_t E = 0x8aa638 + static_cast<uint32_t>(n) * 0xc4;
+        m.at<int32_t>(E) = 0;
+        m.at<int32_t>(E + 0x08) = 0;
+        m.at<uint8_t>(E + 0x0c) = 0;
+        m.at<int32_t>(E + 0x10) = 0;
+        m.at<uint8_t>(E + 0x14) = 1; // StoreMessages
+        m.at<uint8_t>(E + 0x16) = 0;
+        m.at<uint8_t>(E + 0x17) = 0;
+        m.at<uint8_t>(E + 0x18) = 0;
+        m.at<uint8_t>(E + 0x15) = 0;
+        m.at<uint8_t>(E + 0x19) = 0;
+        m.at<int32_t>(E + 0x1c) = -1;
+        m.at<int32_t>(E + 0x20) = -1;
+        m.at<int32_t>(E + 0x24) = -1;
+        m.at<uint32_t>(E + 4) = m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(e)); // the controller
+        m.at<int32_t>(E) = e;
+        n++;
+    }
+    if (notify && e < 9)
+        game.not_ported("AddGameMessage 0x1a (an empire met)");
+}
+
+// Diplomacy_SendMessage (0x4811a0)(from, to, flag, category, kind1, value1, kind2,
+// value2, param5, variant): nothing between race-5 empires. The message is kept in
+// g_Diplomacy_LastMessage (13 dwords, the last never set) and delivered; the player
+// gets a notice (not ported).
+void Diplo::send_message(int from, int to, uint8_t flag, int category, int kind1, int value1, int kind2, int value2,
+                         int param5, int variant)
+{
+    const auto race = [&](int e) { return m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(e)); };
+    if (race(from) == 5 || race(to) == 5)
+        return;
+    constexpr uint32_t M = 0x8a6c98; // g_Diplomacy_LastMessage
+    m.at<uint8_t>(M) = flag;
+    m.at<int32_t>(M + 0x04) = m.at<int32_t>(0x993a14); // g_Game_Clock
+    m.at<int32_t>(M + 0x08) = from;
+    m.at<int32_t>(M + 0x0c) = to;
+    m.at<int32_t>(M + 0x10) = category;
+    m.at<int32_t>(M + 0x14) = kind1;
+    m.at<int32_t>(M + 0x18) = value1;
+    m.at<int32_t>(M + 0x1c) = kind2;
+    m.at<int32_t>(M + 0x20) = value2;
+    m.at<int32_t>(M + 0x24) = param5;
+    m.at<uint8_t>(M + 0x28) = 0;
+    m.at<int32_t>(M + 0x2c) = variant;
+    uint32_t msg[13];
+    std::memcpy(msg, m.ptr(M, sizeof msg), sizeof msg);
+    deliver(msg);
+    if (to == m.at<int32_t>(0x6d2c68))
+        game.not_ported("AddGameMessage 0xa (a diplomatic message)");
+}
+
+// Diplomacy_DeliverMessage (0x481bf0)(message): the player meets the sender; both
+// know each other and the receiver's count of messages from the sender grows by
+// 1,000; one-sided acts (war, breaking a treaty) happen at once and the receiver's
+// view of the sender changes (UpdateDiplomacyMatrix). The player keeps the message
+// when its event slot stores messages or the flag is set (a CRT rand() % 10,000 is
+// written first and then overwritten by the copy). A computer receiver judges the
+// offer and answers (ShowDiplomacyMessage).
+void Diplo::deliver(const uint32_t (&msg)[13])
+{
+    const auto word = [&](int i) { return static_cast<int32_t>(msg[i]); };
+    const int from = word(2), to = word(3), category = word(4), kind1 = word(5), value1 = word(6);
+    const int player = m.at<int32_t>(0x6d2c68);
+    if (to == player && event_index(from) < 0)
+        on_empire_met(from, true);
+    m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(from * 19 + to)) = 1; // g_EmpireDiscoveryMatrix
+    m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(to * 19 + from)) = 1;
+    m.at<int16_t>(rec(to, from) + 0x08) = static_cast<int16_t>(m.at<int16_t>(rec(to, from) + 0x08) + 1000);
+    load_status(from, to);
+    apply_one_sided(from, to, category, kind1);
+    int variant = update_matrix(from, to, category, kind1, value1);
+    if (from != player && to == player) {
+        const uint32_t E = static_cast<uint32_t>(0x8aa638 + event_index(from) * 0xc4);
+        if (m.at<uint8_t>(E + 0x14) || (msg[0] & 0xff)) {
+            m.at<int32_t>(E + 0x60) = game.crt.rand() % 10000; // g_DiplomaticEvents_Msg_Last
+            m.at<uint8_t>(E + 0x17) = 1;                      // g_DiplomaticEventFlag
+            std::memcpy(m.ptr(E + 0x30, sizeof msg), msg, sizeof msg);
+        }
+    }
+    if (m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(to)) == 1) // a human receiver answers on screen
+        return;
+    const int forced = m.at<int32_t>(0x9a3024); // g_Debug_ForcedDipAnswer
+    const bool answer = forced == 0 ? judge_offer(from, to, category, kind1, value1) : forced - 1 != 0;
+    m.at<uint8_t>(0x8ab59d) = answer; // g_DiplomaticAction_Flag
+    if (variant < 0)
+        variant = relationship(from, to, 3, category, answer);
+    if ((m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198)) && category == 6) // the tutorial
+        variant = 2;
+    show_reply(to, from, false, answer, false, category, kind1, value1, word(7), word(8), word(9), variant);
+}
+
+// Diplomacy_ApplyOneSidedTreaty (0x490560): outside the tutorial, treaty messages
+// that need no answer: war (kind 2); breaking the pact (4: the receiver's grudge
+// +1,000, peace, no trade agreement) or the alliance (6: peace, the sender's grudge
+// +2,000).
+void Diplo::apply_one_sided(int from, int to, int category, int kind)
+{
+    if (m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198) || category != 0) // g_TutorialEventActive, _WaitClickFlag
+        return;
+    const auto add = [&](uint32_t a, int d) { m.at<int16_t>(a) = static_cast<int16_t>(m.at<int16_t>(a) + d); };
+    if (kind == 2)
+        diplomacy_declare_war(game, from, to, true, 0);
+    else if (kind == 4) {
+        add(rec(to, from) + kGrudge, 1000);
+        make_peace(to, from);
+        m.at<uint8_t>(rec(to, from) + kRelation) = 3;
+        m.at<uint8_t>(rec(from, to) + kRelation) = 3;
+        m.at<uint8_t>(rec(to, from) + kTradeAgreement) = 0;
+        m.at<uint8_t>(rec(from, to) + kTradeAgreement) = 0;
+    } else if (kind == 6) {
+        make_peace(to, from);
+        add(rec(from, to) + kGrudge, 2000);
+        m.at<uint8_t>(rec(from, to) + kRelation) = 3;
+        m.at<uint8_t>(rec(to, from) + kRelation) = 3;
+    }
+}
+
+// UpdateDiplomacyMatrix (0x490a50): how the receiver's view of the sender (R) changes.
+// War and broken treaties cost trust and add grudge. Talk (category 6) is believed
+// or not on a draw (stream 9) against a threshold of 20..80; it returns the answer's
+// text variant, every other message -1.
+int Diplo::update_matrix(int from, int to, int category, int kind, int value1)
+{
+    const uint32_t R = rec(to, from);
+    const auto get = [&](uint32_t off) { return m.at<int16_t>(R + off); };
+    const auto set = [&](uint32_t off, int x) { m.at<int16_t>(R + off) = static_cast<int16_t>(x); };
+    const auto add = [&](uint32_t off, int d) { set(off, get(off) + d); };
+    enum : uint32_t { kFear = 0x0e, kTalk = 0x12, kThreats = 0x14, kCompliments = 0x18, kPlots = 0x1a };
+    if (category == 0) {
+        if (kind == 2) {
+            if (get(kGiftBalance) < 5000)
+                add(kGrudge, 5000 - get(kGiftBalance));
+            if (get(kTrust) > 5000)
+                add(kGrudge, 1000);
+            add(kGrudge, 2000);
+            add(kTrust, -3000);
+        } else if (kind == 4 || kind == 6) {
+            add(kTrust, -3000);
+            add(kGrudge, 3000);
+        }
+    }
+    const auto strength = [&](int e) { return static_cast<double>(m.at<float>(0x99c588 + static_cast<uint32_t>(e) * 4)); };
+    const bool weaker = strength(to) < strength(from) * 0.7;
+    const bool much_stronger = strength(to) > strength(from) * 1.4;
+    if (category != 6)
+        return -1;
+    const auto threshold = [](double x) {
+        const int t = static_cast<int32_t>(x);
+        return t < 20 ? 20 : t > 80 ? 80 : t;
+    };
+    const int rs = get(kRelativeStrength) - 5000;
+    int result = -1;
+    switch (kind) {
+    case 0:
+    case 2:
+    case 9: { // friendly talk
+        const int t = threshold((static_cast<double>(get(kTalk)) - static_cast<double>(rs) / 2.0 - 1000.0) * 60.0 / 2000.0 + 20.0);
+        if (draw(1, 100) > t) {
+            add(kTalk, 1000);
+            if (get(kTalk) <= 2000)
+                add(kTrust, 1000);
+            add(kFear, -1000);
+            result = weaker ? 2 : 1;
+        } else {
+            result = 0;
+            add(kTrust, -(get(kTalk) / 2));
+            add(kTalk, -500);
+        }
+        if (get(kThreats) > 0)
+            add(kGrudge, 500);
+        return result;
+    }
+    case 1:
+    case 3:
+    case 4: { // threats, spy complaints, insults
+        add(kThreats, 1000);
+        if (get(kFear) < 5000)
+            set(kFear, 5000);
+        result = much_stronger ? (weaker ? 2 : 0) : (weaker ? 2 : 1);
+        if (kind == 3) {
+            int16_t& spy = m.at<int16_t>(rec(from, to) + kSpyGrievance);
+            const int16_t old = spy;
+            if (old < 100)
+                result--;
+            if (old > 1500)
+                result++;
+            result = result < 0 ? 0 : result > 2 ? 2 : result;
+            spy = static_cast<int16_t>(old - 500);
+            if (spy < 0)
+                spy = 0;
+        }
+        const float mult = kind == 4 ? 1.5f : 1.0f;
+        bool cowed = false;
+        if (result == 1 || result == 2) {
+            const int t = threshold((static_cast<double>(get(kThreats)) - static_cast<double>(rs) / 1.5 - 1000.0) * 60.0 / 2000.0 + 20.0);
+            if (draw(1, 100) <= t)
+                cowed = true;
+        }
+        if (cowed) {
+            add(kThreats, -1000);
+            set(kFear, 5000);
+            result = 3;
+            add(kTrust, -1000);
+        } else if (result == 0)
+            set(kTrust, static_cast<int32_t>(static_cast<double>(static_cast<float>(get(kTrust))) - static_cast<double>(mult) * 1500.0));
+        else if (result == 1) {
+            add(kTrust, -500);
+            add(kFear, 300);
+        } else if (result == 2)
+            set(kFear, static_cast<int32_t>(static_cast<double>(mult) * 1000.0 + static_cast<double>(static_cast<float>(get(kFear)))));
+        if (get(kGiftBalance) < 0x1324)
+            add(kGrudge, 2000);
+        if (get(kTalk) > 0)
+            add(kGrudge, 500);
+        if ((kind == 1 || kind == 4) && get(kGiftBalance) > 5000)
+            set(kGiftBalance, 5000);
+        return result;
+    }
+    case 6: { // a plot of value1 against the receiver
+        const uint32_t T = rec(to, value1);
+        int d = (m.at<int16_t>(T + kAttitude) - get(kAttitude)) / 3;
+        d = d < -2000 ? -2000 : d > 2000 ? 2000 : d;
+        const int t = threshold(static_cast<double>(get(kPlots) + d) * 40.0 / 2000.0 + 50.0);
+        if (draw(1, 100) > t) {
+            add(kPlots, 1000);
+            m.at<int16_t>(T + kTrust) = static_cast<int16_t>(m.at<int16_t>(T + kTrust) - 2000);
+            return 2;
+        }
+        add(kTrust, -2000 - get(kPlots) / 2);
+        m.at<int16_t>(T + kTrust) = static_cast<int16_t>(m.at<int16_t>(T + kTrust) + static_cast<int16_t>(get(kPlots) + 500));
+        const uint32_t B = rec(value1, to);
+        m.at<int16_t>(B + kTrust) = static_cast<int16_t>(m.at<int16_t>(B + kTrust) + 500);
+        return 0;
+    }
+    case 8: // compliments
+        add(kCompliments, 1000);
+        if (get(kCompliments) < 500)
+            add(kTrust, 500);
+        add(kFear, -500);
+        return -1;
+    default:
+        return -1;
+    }
+}
+
+// DiplomacyAI_JudgeOffer (0x4914e0): whether a computer receiver accepts. The tutorial
+// accepts everything, so do one-sided acts and talk (but not talk kinds 5 and 7).
+// Treaties: cease fire and peace by CanProposeCeaseFire / CanMakePeace from the
+// receiver's side; pact and alliance alike need peace (status 3: an alliance offer,
+// made only with a pact, is always refused), trust above 4,899, spy grievance below
+// 1,000, attitude + bias above 6,000 and the sender not the receiver's war target;
+// war together needs no war and the same target; trade a pact or more, no trade yet,
+// treaty affinity above 5,360 or gift balance above 5,100, and attitude + bias +
+// (gifts - 5000) / 2 above 7,000. Race 7 senders get a bias of 1,000, network games
+// 1,000 more. Exchanges, requests and gifts (categories 1-4) are not ported.
+bool Diplo::judge_offer(int from, int to, int category, int kind, int value1)
+{
+    if (m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198))
+        return true;
+    if (category == 0 && (kind == 2 || kind == 4 || kind == 6))
+        return true;
+    if (category == 6)
+        return kind != 5 && kind != 7;
+    if (category != 0)
+        throw std::logic_error("DiplomacyAI_JudgeOffer: category " + std::to_string(category) + " (not ported)");
+    int bias = m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(from)) == 7 ? 1000 : 0;
+    const int wars = count_wars(to);
+    const uint32_t R = rec(to, from);
+    const auto get = [&](uint32_t off) { return static_cast<int>(m.at<int16_t>(R + off)); };
+    switch (kind) {
+    case 0:
+        return can_settle(to, from, bias, false);
+    case 1:
+        return can_settle(to, from, bias, true);
+    case 3:
+    case 5:
+        if (net())
+            bias += 1000;
+        return rel(to, from) == 3 && get(kTrust) >= 0x1324 && get(kSpyGrievance) < 1000 && get(kAttitude) + bias > 6000 &&
+               ai_pick_war_target(game, to) != from;
+    case 7:
+        return wars == 0 && ai_pick_war_target(game, to) == value1;
+    case 8:
+        if (net())
+            bias += 1000;
+        if (rel(to, from) < 4 || m.at<uint8_t>(R + kTradeAgreement) != 0 || get(kTrust) < 0x1324 || get(kSpyGrievance) > 999)
+            return false;
+        if (get(kTreatyHistory) < 0x14f1 && get(kGiftBalance) < 0x13ed)
+            return false;
+        return get(kAttitude) + bias + (get(kGiftBalance) - 5000) / 2 > 7000 && ai_pick_war_target(game, to) != from;
+    default:
+        return false;
+    }
+}
+
+// ShowDiplomacyMessage (0x481450)(replier, to, counter, accepted, answers counter,
+// category, kind1, value1, kind2, value2, param5, variant): the answer is kept in
+// g_Diplomacy_LastReply (12 dwords; +0x13 and +0x28 are never set) and processed.
+void Diplo::show_reply(int replier, int to, bool counter, bool accepted, bool answers_counter, int category, int kind1,
+                       int value1, int kind2, int value2, int param5, int variant)
+{
+    constexpr uint32_t L = 0x8a94e8; // g_Diplomacy_LastReply
+    m.at<int32_t>(L) = replier;
+    m.at<int32_t>(L + 0x04) = to;
+    m.at<int32_t>(L + 0x08) = category;
+    m.at<int32_t>(L + 0x0c) = m.at<int32_t>(0x993a14);
+    m.at<uint8_t>(L + 0x10) = counter;
+    m.at<uint8_t>(L + 0x11) = answers_counter;
+    m.at<uint8_t>(L + 0x12) = accepted;
+    m.at<int32_t>(L + 0x14) = kind1;
+    m.at<int32_t>(L + 0x18) = value1;
+    m.at<int32_t>(L + 0x1c) = kind2;
+    m.at<int32_t>(L + 0x20) = value2;
+    m.at<int32_t>(L + 0x24) = param5;
+    m.at<int32_t>(L + 0x2c) = variant;
+    uint32_t w[12];
+    std::memcpy(w, m.ptr(L, sizeof w), sizeof w);
+    process_reply(w);
+}
+
+// Diplomacy_ProcessReceivedMessage (0x481e60)(the 12-dword answer): a CRT rand() %
+// 10,000 replaces dword 10 of the copy. A counter-offer for a human is stored (for
+// the player only); for a computer a CRT coin flip answers it, and a counter-offered
+// exchange is answered back. An answer to the player is stored. Accepted treaties
+// then take effect (cease fire: peace, then hold fire; war together; peace; pact;
+// alliance; trade) and the story hears of it. In the tutorial, empire 6's answers
+// signal its events.
+void Diplo::process_reply(uint32_t (&w)[12])
+{
+    const auto word = [&](int i) { return static_cast<int32_t>(w[i]); };
+    w[10] = static_cast<uint32_t>(game.crt.rand() % 10000);
+    const int replier = word(0), to = word(1), category = word(2), kind1 = word(5), value1 = word(6), kind2 = word(7),
+              value2 = word(8);
+    const int player = m.at<int32_t>(0x6d2c68);
+    const auto event = [&](int k) { return static_cast<uint32_t>(0x8aa638 + k * 0xc4); };
+    if (w[4] & 0xff) { // a counter-offer
+        if (m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(to)) == 1) {
+            if (to != player)
+                return;
+            m.at<uint8_t>(0x8a76f5) = 0; // g_Diplomacy_TextLookupFlag_Unused
+            m.at<uint8_t>(event(event_index(replier)) + 0x2c) = 1; // CounterOfferArrived
+            m.at<uint8_t>(event(event_index(replier)) + 0x0c) = 0; // Sent_NeverRead
+            std::memcpy(m.ptr(event(event_index(replier)) + 0x94, sizeof w), w, sizeof w); // CounterOffer
+            return;
+        }
+        const int forced = m.at<int32_t>(0x9a3024);
+        bool answer = forced == 0 ? (game.crt.rand() & 1) != 0 : forced - 1 != 0;
+        m.at<uint8_t>(0x8ab59d) = answer;
+        if (category != 1)
+            return;
+        if (kind1 == 3 && m.at<uint8_t>(0x982d7d + static_cast<uint32_t>(value1) * 0x114 + static_cast<uint32_t>(to)) != 5) {
+            answer = false;
+            m.at<uint8_t>(0x8ab59d) = 0;
+        }
+        const int variant = relationship(player, to, 3, 1, answer); // the player, not the replier
+        show_reply(to, replier, false, m.at<uint8_t>(0x8ab59d) != 0, true, 1, kind1, value1, kind2, value2, word(9), variant);
+        return;
+    }
+    if (to == player) {
+        m.at<uint8_t>(0x8a76f5) = 0;
+        const uint32_t E = event(event_index(replier));
+        m.at<uint8_t>(E + 0x18) = 1; // ReplyArrived
+        m.at<uint8_t>(E + 0x16) = 0; // AwaitingReply
+        m.at<uint8_t>(E + 0x0c) = 0; // Sent_NeverRead
+        std::memcpy(m.ptr(E + 0x64, sizeof w), w, sizeof w); // Details
+    }
+    if (replier == 6) {
+        if (category == 1 && kind1 == 3 && value1 == 0x12 && kind2 == 3 && value2 == 0xf)
+            tutorial_signal_event(game, 0x2a);
+        else if (category == 6 && kind1 == 2)
+            tutorial_signal_event(game, 0xd);
+    }
+    if (m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198) || !((w[4] >> 16) & 0xff))
+        return;
+    if (category != 0)
+        throw std::logic_error("Diplomacy_ProcessReceivedMessage: an accepted category " + std::to_string(category) +
+                               " (not ported)");
+    const auto both = [&](uint32_t off, uint8_t x) {
+        m.at<uint8_t>(rec(to, replier) + off) = x;
+        m.at<uint8_t>(rec(replier, to) + off) = x;
+    };
+    switch (kind1) {
+    case 0: // cease fire: peace, then hold fire
+        make_peace(to, replier);
+        both(kRelation, 2);
+        break;
+    case 7: // war together on value1
+        diplomacy_declare_war(game, to, value1, true, replier);
+        diplomacy_declare_war(game, replier, value1, true, to);
+        break;
+    case 1:
+        make_peace(to, replier);
+        break;
+    case 3:
+        make_peace(to, replier);
+        both(kRelation, 4);
+        break;
+    case 5:
+        make_peace(to, replier);
+        both(kRelation, 5);
+        break;
+    case 8:
+        both(kTradeAgreement, 1);
+        break;
+    default:
+        break;
+    }
+    // Story_TriggerSpecialEvent (0x5dd7b7)(0xc, category, to, replier, kind1, value1, kind2, value2)
+    m.at<uint8_t>(0xba24b6) = 1;          // g_StoryTrig_Special
+    m.at<int32_t>(0xba33f8) = 0xc;        // g_StorySpecial_Type
+    m.at<int32_t>(0xba4234) = category;   // _Data1
+    m.at<int32_t>(0xba4238) = to;         // _Data2
+    m.at<int32_t>(0xba422c) = replier;    // _Data3
+    m.at<int32_t>(0xba4230) = kind1;      // _Data4_Unused
+    m.at<int32_t>(0xba4240) = value1;     // _Data5_Unused
+    m.at<int32_t>(0xba4244) = kind2;      // _Data6_Unused
+    m.at<int32_t>(0xba423c) = value2;     // _Data7_Unused
+    game.not_ported("UpdateStoryState (a diplomatic answer)");
+}
 
 // One computer empire a's diplomatic move towards b (the body of ProcessDiplomacyAI's
 // loop, from the decision to speak). A later match replaces an earlier one; at most
@@ -304,8 +902,10 @@ void Diplo::move(int a, int b)
                 ai_pick_war_target(game, a) == b && peace_days < 0) {
                 const auto race = [&](int e) { return m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(e)); };
                 if (race(a) == 5 || race(b) == 5 || (!m.at<uint8_t>(0x9965b3) && !net()))
-                    throw std::logic_error("ProcessDiplomacyAI: Diplomacy_DeclareWar (not ported)");
-                throw std::logic_error("ProcessDiplomacyAI: a war declaration message (not ported)");
+                    diplomacy_declare_war(game, a, b, true, 0);
+                else
+                    send_message(a, b, 1, 0, 2, -1, -1, -1, -1, relationship(a, b, 2, 0, false));
+                category = -1;
             }
             if (busy())
                 return;
@@ -325,9 +925,7 @@ void Diplo::move(int a, int b)
     draw(1, 100); // drawn and not used
     if (category >= 0) {
         m.at<int32_t>(0x9fc00c + static_cast<uint32_t>(b + a * 9) * 4) = 0; // g_Diplomacy_DaysSinceAIMessage
-        (void)kind;
-        (void)third;
-        throw std::logic_error("ProcessDiplomacyAI: Diplomacy_SendMessage (not ported)");
+        send_message(a, b, 0, category, kind, third, -1, -1, -1, relationship(a, b, 2, category, false));
     }
 }
 

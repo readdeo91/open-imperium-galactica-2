@@ -8,6 +8,8 @@ something about the game. Only documentation and names; no code.
 | c463a8c | 2026-12-10 | renamed `g_Network_IsEnabled` (0x9961f4) to `g_Window_IsActive`: it is the window-active flag (found while making replays ignore focus) |
 | a31a926 | 2026-12-12 | `docs/bugs.md` (Ground battles): the target pick (`GrWar_FindEnemyInRange`, 0x439fe0) reads one member value, often past the enemy's list; unset guard posts used as a unit index (`GrWarAI_ReturnGroupToPost`, 0x43a940). `docs/ground-battles.md`: how the target score is made, and the post |
 | 3a8e399 | 2026-12-12 | `docs/bugs.md`: move order for a space battle without objects crashes (Space battles); saves contain leftover memory (Code-level bugs) |
+| bb56f99 | 2026-12-13 | `docs/battles.md`: what `EndColonyGroundBattle` does after an automatic battle; `docs/bugs.md` (Ground battles): returning tanks measured from fleet 0, the regroup for the wrong empire |
+| 5a19939 | 2026-12-13 | `docs/diplomacy.md`: how a computer empire answers a treaty; `docs/bugs.md` (Diplomacy): a computer empire never accepts an alliance; renamed `g_Diplomacy_TemporaryValue` (0x993ed0) to `g_RandomTable_Stream9`: `GetDiplomaticRelationship` saves and restores random stream 9 around its coin flips (found by the war2 recording) |
 
 Found but not changed there yet:
 

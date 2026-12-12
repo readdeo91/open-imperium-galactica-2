@@ -236,6 +236,18 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
                 }
             }
             game.rng.log = nullptr;
+            // IG2_DRAWS_AT=t: every draw of tick t, the original's and the port's side by side
+            if (const char* at = std::getenv("IG2_DRAWS_AT"); at && std::atoi(at) == tick)
+                for (std::size_t i = 0; i < std::max(log.size(), pending.size()); i++) {
+                    std::printf("  draw %zu:", i);
+                    if (i < pending.size())
+                        std::printf(" original stream %d state %08x caller %x line %d range %d..%d;", pending[i].stream,
+                                    pending[i].state, pending[i].caller, pending[i].line, pending[i].lo, pending[i].hi);
+                    if (i < log.size())
+                        std::printf(" port stream %d state %08x range %d..%d", log[i].stream, log[i].state_before,
+                                    log[i].lo, log[i].hi);
+                    std::printf("\n");
+                }
             bool ok = true;
             for (std::size_t i = 0; i < std::max(log.size(), pending.size()); i++) {
                 const bool have_p = i < log.size(), have_r = i < pending.size();

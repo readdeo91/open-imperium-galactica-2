@@ -178,9 +178,10 @@ and prints only the snapshots where some differ. With `IG2_TICKS_DUMP` it writes
 port's `.data` and fleets at each snapshot (`IG2_DUMP_AT=t1,t2` limits that to
 those ticks: a long run's dumps fill the disk) and, with `IG2_BUILDINGS_AT=t1,...`,
 the building lists before those ticks (the autosaves copied beside the recording
-hold the original's).
+hold the original's). `IG2_DRAWS_AT=t` lists every draw of tick t, the original's
+beside the port's (caller, line, stream, state, range), to see where a step parts.
 
-State on 2026-12-12:
+State on 2026-12-13:
 
 - **s50** (a computer-played new game, a snapshot every 50 ticks): all 48,608
   simulation steps of its 49,400 ticks (about four game years) match, every draw
@@ -196,11 +197,11 @@ State on 2026-12-12:
 - **war** (`newgame-20261213-war.bin`, `IG2REC_WAR=1`, checked with
   `IG2_AUTOPLAY_WAR=1`): all 141,208 simulation steps match, with its automatic
   space battle at tick 109,092.
-- **war2** (`newgame-20261213-war2.bin`, `IG2REC_WAR=2`): matches through space
-  battles, invasions of undefended planets, captured buildings' research and an
-  empire's defeat, to tick 16,742, where a computer empire sends a diplomatic
-  message (`Diplomacy_SendMessage`, not ported). The original's recording stops in
-  tick 17,241.
+- **war2** (`newgame-20261213-war2.bin`, `IG2REC_WAR=2`, checked with
+  `IG2_AUTOPLAY_WAR=2`): all 16,449 simulation steps match, through space battles,
+  invasions of undefended planets, captured buildings' research, an empire's
+  defeat and a computer empire's cease-fire offer (the diplomatic message chain).
+  The original's recording stops in tick 17,241.
 
 Checking against a recording that starts a new game:
 

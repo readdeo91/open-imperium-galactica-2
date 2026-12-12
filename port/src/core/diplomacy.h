@@ -33,8 +33,9 @@ void init_message_system(Game& game);
 // a computer empire that knows another and has not written to it for over 300
 // days (30 with cheats) speaks with chance 1/100: offers (peace, cease fire, pact,
 // alliance, trade), talk, threats, breaking treaties and war, in the order of
-// ig2source docs/diplomacy.md. Sending the message and declaring war throw (not
-// ported yet).
+// ig2source docs/diplomacy.md. The message goes through Diplomacy_SendMessage:
+// delivery, the receiver's judgement and answer, and an accepted treaty's effect
+// (exchanges, requests and gifts, categories 1-4, are not ported and throw).
 void process_diplomacy_ai(Game& game);
 
 // Diplomacy_DeclareWar (0x47dc70)(a, b, declared, skip): nothing for empires 9 and
