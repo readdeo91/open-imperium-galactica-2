@@ -2,6 +2,7 @@
 
 #include "core/ai_daily.h"
 #include "core/designs.h"
+#include "core/diplomacy.h"
 #include "core/game.h"
 #include "core/globals.h"
 #include "core/research.h"
@@ -263,7 +264,7 @@ void Spies::encounter(int e, int s)
             if (!met) {
                 if (tgt == player()) {
                     game.not_ported("Story_TriggerSpecialEvent 0xb (a caught spy's empire is met)");
-                    game.not_ported("OnEmpireMet");
+                    diplomacy_on_empire_met(game, e, true);
                 }
                 met = 1;
             }

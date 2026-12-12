@@ -5,6 +5,7 @@
 
 #include "core/designs.h"
 #include "core/fleets.h"
+#include "core/diplomacy.h"
 #include "core/game.h"
 #include "core/globals.h"
 #include "core/grwar.h"
@@ -69,7 +70,7 @@ struct Sim {
         if (e == player()) {
             game.not_ported("Story_TriggerSpecialEvent 0xb (first sight of an empire)");
             if (e == player())
-                game.not_ported("OnEmpireMet");
+                diplomacy_on_empire_met(game, other, true);
         }
         discovered(e, other) = 1;
     }
@@ -377,7 +378,7 @@ void Sim::radar_pass()
                 knowledge(p1, player()) = 1;
                 if (owner(p1) > 0 && !discovered(player(), owner(p1))) {
                     game.not_ported("Story_TriggerSpecialEvent 0xb (first sight of an empire)");
-                    game.not_ported("OnEmpireMet");
+                    diplomacy_on_empire_met(game, owner(p1), true);
                     discovered(player(), owner(p1)) = 1;
                 }
             }

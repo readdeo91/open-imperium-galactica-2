@@ -4,6 +4,7 @@
 #include "core/buildings.h"
 #include "core/galaxy.h"
 #include "core/fleets.h"
+#include "core/diplomacy.h"
 #include "core/game.h"
 #include "core/research.h"
 
@@ -260,7 +261,7 @@ void planet_change_owner(Game& game, int planet, int owner)
             if (g::EmpireActiveFlags(m, e) && e != owner && !met && m.at<int16_t>(rec + 0xd8 + static_cast<uint32_t>(e) * 2) > 0) {
                 if (e == player) {
                     game.not_ported("Story_TriggerSpecialEvent 0xb (first sight of an empire)");
-                    game.not_ported("OnEmpireMet");
+                    diplomacy_on_empire_met(game, owner, true);
                 }
                 met = 1;
             }

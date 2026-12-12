@@ -38,13 +38,19 @@ void init_message_system(Game& game);
 // (exchanges, requests and gifts, categories 1-4, are not ported and throw).
 void process_diplomacy_ai(Game& game);
 
+// OnEmpireMet (0x480860)(e, notify): the player meets empire e (1..8, not race 5,
+// not the player): it gets a diplomatic event slot (g_DiplomaticEvents, the
+// controller type copied in), and with notify a message (not ported).
+void diplomacy_on_empire_met(Game& game, int e, bool notify);
+
 // Diplomacy_DeclareWar (0x47dc70)(a, b, declared, skip): nothing for empires 9 and
 // 10 or a pair already at war. Otherwise both know each other, b's trust in a is
 // capped at 2,000, every other empire c that knows a and is not at war or in hold
 // fire with b (and is not `skip`) gains a grudge against a (g_Diplomacy_WarGrudge_*,
 // by the old status and whether it was declared) and, as b's ally or pact partner,
 // loses 5,000 or 2,000 trust in a; then the pair is at war and their trade agreement
-// ends. The war message and OnEmpireMet for the player are not ported.
+// ends. The player meets an empire it declares war on, or that declares war on it;
+// the war message is not ported.
 void diplomacy_declare_war(Game& game, int a, int b, bool declared, int skip);
 
 // Diplomacy_DailyUpdate (0x48f540), every tick: once a day (g_Diplomacy_LastUpdateDay),

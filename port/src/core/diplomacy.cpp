@@ -369,35 +369,9 @@ int Diplo::event_index(int id)
     return k;
 }
 
-// OnEmpireMet (0x480860)(e, notify): the player meets empire e (1..8, not race 5):
-// it gets a diplomatic event slot, and with notify a message (not ported).
 void Diplo::on_empire_met(int e, bool notify)
 {
-    if (e <= 0 || m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(e)) == 5 || event_index(e) >= 0 ||
-        m.at<int32_t>(0x6d2c68) == e) // g_Player_EmpireID
-        return;
-    if (e < 9) {
-        int32_t& n = m.at<int32_t>(0x834504);
-        const uint32_t E = 0x8aa638 + static_cast<uint32_t>(n) * 0xc4;
-        m.at<int32_t>(E) = 0;
-        m.at<int32_t>(E + 0x08) = 0;
-        m.at<uint8_t>(E + 0x0c) = 0;
-        m.at<int32_t>(E + 0x10) = 0;
-        m.at<uint8_t>(E + 0x14) = 1; // StoreMessages
-        m.at<uint8_t>(E + 0x16) = 0;
-        m.at<uint8_t>(E + 0x17) = 0;
-        m.at<uint8_t>(E + 0x18) = 0;
-        m.at<uint8_t>(E + 0x15) = 0;
-        m.at<uint8_t>(E + 0x19) = 0;
-        m.at<int32_t>(E + 0x1c) = -1;
-        m.at<int32_t>(E + 0x20) = -1;
-        m.at<int32_t>(E + 0x24) = -1;
-        m.at<uint32_t>(E + 4) = m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(e)); // the controller
-        m.at<int32_t>(E) = e;
-        n++;
-    }
-    if (notify && e < 9)
-        game.not_ported("AddGameMessage 0x1a (an empire met)");
+    diplomacy_on_empire_met(game, e, notify);
 }
 
 // Diplomacy_SendMessage (0x4811a0)(from, to, flag, category, kind1, value1, kind2,
@@ -931,6 +905,40 @@ void Diplo::move(int a, int b)
 
 } // namespace
 
+void diplomacy_on_empire_met(Game& game, int e, bool notify)
+{
+    auto& m = game.mem;
+    if (e <= 0 || m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(e)) == 5) // g_Empire_Race
+        return;
+    int32_t& n = m.at<int32_t>(0x834504); // g_NumDiplomaticEvents
+    for (int k = 0; k < n; k++)
+        if (m.at<int32_t>(0x8aa638 + static_cast<uint32_t>(k) * 0xc4) == e)
+            return;
+    if (m.at<int32_t>(0x6d2c68) == e) // g_Player_EmpireID
+        return;
+    if (e < 9) {
+        const uint32_t E = 0x8aa638 + static_cast<uint32_t>(n) * 0xc4;
+        m.at<int32_t>(E) = 0;
+        m.at<int32_t>(E + 0x08) = 0;
+        m.at<uint8_t>(E + 0x0c) = 0;
+        m.at<int32_t>(E + 0x10) = 0;
+        m.at<uint8_t>(E + 0x14) = 1; // StoreMessages
+        m.at<uint8_t>(E + 0x16) = 0;
+        m.at<uint8_t>(E + 0x17) = 0;
+        m.at<uint8_t>(E + 0x18) = 0;
+        m.at<uint8_t>(E + 0x15) = 0;
+        m.at<uint8_t>(E + 0x19) = 0;
+        m.at<int32_t>(E + 0x1c) = -1;
+        m.at<int32_t>(E + 0x20) = -1;
+        m.at<int32_t>(E + 0x24) = -1;
+        m.at<uint32_t>(E + 4) = m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(e)); // the controller type
+        m.at<int32_t>(E) = e;
+        n++;
+        if (notify)
+            game.not_ported("AddGameMessage 0x1a (an empire met)");
+    }
+}
+
 void process_diplomacy_ai(Game& game)
 {
     auto& m = game.mem;
@@ -1029,9 +1037,9 @@ void diplomacy_declare_war(Game& game, int a, int b, bool declared, int skip)
         return false;
     };
     if (a == player && !has_event(b))
-        game.not_ported("OnEmpireMet (war declared)");
+        diplomacy_on_empire_met(game, b, true);
     if (b == player && !has_event(a))
-        game.not_ported("OnEmpireMet (war declared)");
+        diplomacy_on_empire_met(game, a, true);
 }
 
 void diplomacy_daily_update(Game& game)
