@@ -96,9 +96,20 @@ template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
 
 // With the recording's snapshot from before the set-up (SETUP.txt.before): the
 // port's InitializeGameSession from the seed on, then the whole image compared.
-static int run_session(const char* setup, const char* game_dir, unsigned long seed, const Snapshot& snap,
+static int run_session(const char* setup, const char* game_dir, unsigned long seed, Snapshot snap,
                        const std::vector<Draw>& draws, int mode)
 {
+    {
+        // the snapshot when InitializeGameSession returns (recordings from 2026-12-12 on)
+        std::ifstream dn(std::string(setup) + ".done", std::ios::binary);
+        std::vector<uint8_t> done((std::istreambuf_iterator<char>(dn)), {});
+        if (done.size() == snap.bytes.size()) {
+            snap.bytes = std::move(done);
+            std::printf("comparing with the snapshot at the end of the set-up (.done)\n");
+        } else {
+            std::printf("comparing with the first tick's snapshot (.data; no .done)\n");
+        }
+    }
     std::ifstream d(std::string(setup) + ".before", std::ios::binary);
     std::vector<uint8_t> before((std::istreambuf_iterator<char>(d)), {});
     if (before.size() != snap.bytes.size()) {
@@ -156,7 +167,7 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
     int bad = 0;
     for (std::size_t i = 0; i < snap.bytes.size(); i++)
         bad += m.ptr(snap.base + static_cast<uint32_t>(i))[0] != snap.bytes[i];
-    std::printf("%d bytes differ from the first tick's snapshot (tools/imagediff.py with IG2_DUMP lists them)\n", bad);
+    std::printf("%d bytes differ (tools/imagediff.py with IG2_DUMP lists them)\n", bad);
     if (const char* dump = std::getenv("IG2_DUMP")) {
         std::ofstream out(dump, std::ios::binary);
         out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),

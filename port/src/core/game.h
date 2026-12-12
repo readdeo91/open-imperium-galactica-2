@@ -48,6 +48,8 @@ struct Game {
     std::vector<std::string> mafia_names; // g_MafiaBuildingNames (64 CStrings)
     std::vector<struct DiploSpecial> diplo_specials;
     std::vector<uint8_t> message_animations; // g_MessageAnimations_Buffer
+    std::vector<std::string> info_strings;   // g_InfoStr_Text
+    std::vector<std::pair<int32_t, std::string>> game_info_texts; // g_GameInfo_Texts
     // time(0) for the original's srand(time(0)) calls (a check sets it to the
     // recording's).
     std::function<uint32_t()> wall_clock = [] { return static_cast<uint32_t>(std::time(nullptr)); };

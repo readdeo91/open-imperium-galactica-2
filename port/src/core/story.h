@@ -21,3 +21,18 @@ int story_planet_of(const Memory& m, int id);
 void story_set_var(Memory& m, int id, int32_t value);
 
 } // namespace ig2
+
+namespace ig2 {
+
+// ResetStoryState (0x5ddec7): the 16 story trigger flags 0xba24a8.. cleared;
+// g_Story_Dword_b85928_NeverRead = 30.
+void reset_story_state(Memory& m);
+
+// InitializeCampaign's clearing part (0x5d33a4): the mission lookup table (256
+// 12-byte entries, two heap pointers and a count), the story triangle block
+// (0x128 bytes), story history, end queue and pending lists, current story id.
+// The rest (mode 0 only: story pick, scenario file, mirrored map, campaign
+// buildings) is not ported.
+void initialize_campaign_clear(Memory& m);
+
+} // namespace ig2

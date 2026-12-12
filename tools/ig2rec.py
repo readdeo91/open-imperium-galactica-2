@@ -1578,11 +1578,14 @@ def cmd_setup_vectors(args):
     `P i x y name` per planet from the first snapshot (planet record +0x18, +0x1c,
     +0x00); `S id planet` per story planet id (g_Story_PlanetIDMap); `V id value` per
     story variable (g_StoryVar_ID). The snapshot's raw bytes go to OUTPUT.data
-    (`snapshot BASE` names it), for checks of any global."""
+    (`snapshot BASE` names it), for checks of any global. Recordings of recorder
+    version 8 also give OUTPUT.before (at InitializeGameSession's seed) and, from
+    2026-12-12, OUTPUT.done (when it returns, before the first tick)."""
     seed = None
     draws = []
     snap = None
     before = None  # recorder version 8+: a snapshot at InitializeGameSession's seed
+    done = None    # and one when it returns (before the first tick)
     ticked = False
     for rtype, offset, p in iter_records(args.rec):
         if rtype == REC_SEED:
@@ -1596,7 +1599,10 @@ def cmd_setup_vectors(args):
         elif rtype == REC_SNAPSHOT:
             tick, start, length = SNAPSHOT.unpack(p[:SNAPSHOT.size])
             if not ticked:
-                before = (offset + SNAPSHOT.size, start, length)
+                if before is None:
+                    before = (offset + SNAPSHOT.size, start, length)
+                else:
+                    done = (offset + SNAPSHOT.size, start, length)
                 continue
             snap = (offset + SNAPSHOT.size, start, length)
             break
@@ -1610,10 +1616,11 @@ def cmd_setup_vectors(args):
     n = u32(0x993f04)  # g_ScenarioNumPlanets
     with open(args.output + ".data", "wb") as out:
         out.write(data)
-    if before:
-        with open(args.rec, "rb") as f, open(args.output + ".before", "wb") as out:
-            f.seek(before[0])
-            out.write(f.read(before[2]))
+    for snap_at, suffix in ((before, ".before"), (done, ".done")):
+        if snap_at:
+            with open(args.rec, "rb") as f, open(args.output + suffix, "wb") as out:
+                f.seek(snap_at[0])
+                out.write(f.read(snap_at[2]))
     with open(args.output, "w") as out:
         out.write("seed %d\n" % seed)
         out.write("snapshot %x\n" % base)

@@ -8,6 +8,8 @@
 #include "core/ui_init.h"
 #include "core/diplomacy.h"
 #include "core/messages.h"
+#include "core/infotext.h"
+#include "core/story.h"
 #include "core/empires.h"
 #include "core/game.h"
 #include "core/planets.h"
@@ -334,7 +336,13 @@ void session_after_designs(Game& game, int mode)
     m.at<int32_t>(0xb85928) = 0x32; // g_Story_Dword_b85928_NeverRead
     const std::string b = mem_cstr(m, 0x9a30e4, 64);
     std::memcpy(m.ptr(0xa9db8c, static_cast<uint32_t>(b.size() + 1)), b.c_str(), b.size() + 1); // g_StatusMessageBuffer
-    game.not_ported("LoadInfoStrings, ResetStoryState, InitializeCampaign, LoadGameInfoStrings, SyncGameState");
+    load_info_strings(game);
+    reset_story_state(game.mem);
+    initialize_campaign_clear(game.mem);
+    if (mode == 0)
+        game.not_ported("InitializeCampaign: story pick, scenario, mirrored map (campaign)");
+    load_game_info_strings(game);
+    sync_game_state(game);
     game.not_ported("the rest of InitializeGameSession from 0x4c0a0e");
 }
 

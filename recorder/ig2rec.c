@@ -748,6 +748,15 @@ static void __cdecl on_init_random_table(HookRegs *r)
     LeaveCriticalSection(&g_lock);
 }
 
+/* InitializeGameSession is done: a snapshot of the new game before its first tick */
+static void __cdecl on_session_done(HookRegs *r)
+{
+    (void)r;
+    EnterCriticalSection(&g_lock);
+    write_snapshot();
+    LeaveCriticalSection(&g_lock);
+}
+
 static void game_start(uint32_t kind, uint32_t caller, uint32_t arg, uint32_t save_size, uint32_t save_hash)
 {
     RecGameStart e = {kind, caller, arg, save_size, save_hash};
@@ -2011,6 +2020,7 @@ static const HookSpec g_hooks[] = {
     {"GetRandom", FN_GetRandom, 9, {0x55, 0x8b, 0xec, 0x81, 0xec, 0xc8, 0x00, 0x00, 0x00}, on_get_random},
     {"Random_Range", FN_Random_Range, 6, {0x55, 0x8b, 0xec, 0x8b, 0x4d, 0x08}, on_random_range},
     {"InitRandomTable", FN_InitRandomTable, 5, {0x8b, 0x44, 0x24, 0x04, 0x56}, on_init_random_table},
+    {"session done", SITE_SessionDone, 5, {0x8b, 0x4c, 0x24, 0x2c, 0x5f}, on_session_done}, /* mov ecx,[esp+2c]; pop edi */
     {"Net_AdvanceStep", FN_Net_AdvanceStep, 6, {0x64, 0xa1, 0x00, 0x00, 0x00, 0x00}, on_net_advance_step},
     {"Multiplayer_ProcessGameData", FN_Multiplayer_ProcessGameData, 8,
      {0x53, 0x55, 0x56, 0x57, 0x8b, 0x7c, 0x24, 0x14}, on_process_game_data},
