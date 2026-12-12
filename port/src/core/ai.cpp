@@ -1,6 +1,7 @@
 #include "core/ai.h"
 
 #include "core/designs.h"
+#include "core/empires.h"
 #include "core/fleets.h"
 #include "core/game.h"
 #include "core/globals.h"
@@ -233,7 +234,7 @@ void init_task_queue(Game& game)
             m.at<uint8_t>(r + 0x1a) = 0;
         }
     }
-    game.not_ported("Empire_DailyUpdate (in InitTaskQueue)");
+    empire_daily_update(game);
     for (int e = 1; e <= n; e++)
         if (m.at<int32_t>(0x99c5d8 + static_cast<uint32_t>(e - 1) * 4) == 0) // g_EmpirePlanetCount
             m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e)) = 0;

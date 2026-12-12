@@ -187,4 +187,25 @@ void initialize_empires(Game& game)
     }
 }
 
+int find_empire_home_planet(Game& game, int empire)
+{
+    auto& m = game.mem;
+    auto unowned = [&](int p) { return p != 0 && g::Planet_Owner(m, p) == 0; };
+    int planet = 0;
+    if (empire == g::Player_EmpireID(m)) {
+        planet = story_resolve_planet(game, 0x2711, 0);
+        if (!unowned(planet))
+            planet = story_resolve_planet(game, 0x2712, 0);
+        if (!unowned(planet))
+            planet = story_resolve_planet(game, 0x2713, 0);
+    }
+    if (empire != g::Player_EmpireID(m) || !unowned(planet)) {
+        const int base = story_resolve_planet(game, -empire, 0);
+        const int x = static_cast<int>(g::Planet_X(m, base)), y = static_cast<int>(g::Planet_Y(m, base));
+        planet = get_nearest_object(game, x, y, 0);
+    }
+    planet_colonize(game, planet, empire, g::Empire_Race(m, empire), 1, false, 0, 0);
+    return planet;
+}
+
 } // namespace ig2

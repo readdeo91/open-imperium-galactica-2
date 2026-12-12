@@ -164,6 +164,14 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
         if ((w != 0) == (m.at<uint32_t>(a) != 0))
             m.at<uint32_t>(a) = w;
     }
+    // not game state: the C runtime's stdio (stderr's buffer, the flush count) and
+    // Log_Write's flush mark (game clock of the last log flush)
+    struct Skip {
+        uint32_t addr, size;
+    };
+    static constexpr Skip kNotGameState[] = {{0x71e9d0, 4}, {0xc25e6c, 1}, {0xa9d4a8, 4}};
+    for (const auto& k : kNotGameState)
+        std::memcpy(m.ptr(k.addr, k.size), snap.at(k.addr, k.size), k.size);
     int bad = 0;
     for (std::size_t i = 0; i < snap.bytes.size(); i++)
         bad += m.ptr(snap.base + static_cast<uint32_t>(i))[0] != snap.bytes[i];
@@ -262,8 +270,8 @@ int main(int argc, char** argv)
     compare("home slots", m, snap, g::Planet_HomeSlot.addr, 4, g::MaxPlanets_Global(m), 4);
     compare("surface type", m, snap, g::Planet_SurfaceType.addr(0), 1, count, g::kPlanetRecordSize);
     compare("colony map", m, snap, g::Planet_ColonyMapID.addr(0), 1, count, g::kPlanetRecordSize);
-    // Later steps of InitializeGameSession (not ported yet) change two planets of
-    // this recording: the player's home production (52) and a second colony (53).
+    // Later steps of InitializeGameSession change two planets of this recording (the
+    // player's home production, 52, and a second colony, 53): --session checks those.
     compare("base production", m, snap, g::Planet_BaseProductionPercent.addr(0), 4, count, g::kPlanetRecordSize);
     for (int e = 1; e <= g::MajorEmpireCount(m); e++) {
         const int home = g::Empire_StartPlanet(m, e);
@@ -274,7 +282,7 @@ int main(int argc, char** argv)
         }
         std::printf("\n");
     }
-    compare("owner, race", m, snap, g::Planet_Owner.addr(0), 2, count, g::kPlanetRecordSize);
+    // (owners and races come from the session's later steps: --session checks them)
 
     if (const char* dump = std::getenv("IG2_DUMP")) {
         // the port's .data, for tools/imagediff.py

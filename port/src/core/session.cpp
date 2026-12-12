@@ -294,7 +294,11 @@ void session_after_designs(Game& game, int mode)
     g::NewGame_GalaxyBuilt(m) = 0;
     m.at<int32_t>(0x990b14) = 0; // g_WormholeCount
     m.at<int32_t>(0xb80da8) = 0; // g_Wormhole_EmitterList
-    game.not_ported("EffectList_Clear(g_Starmap_WormholeGlowList)");
+    // EffectList_Clear(g_Starmap_WormholeGlowList): {items, count, capacity}; the
+    // port keeps no glow effects yet, so the list is empty here
+    m.at<uint32_t>(0xb15e30) = 0;
+    m.at<int32_t>(0xb15e34) = 0;
+    m.at<int32_t>(0xb15e38) = 0;
     // radar ranges by level (8) for 18 empires: range, and the squared ftol'd range
     // as a float; the factor 1.0
     uint32_t off = 0x20;
@@ -482,10 +486,40 @@ void session_finish(Game& game, int mode)
     m.at<uint8_t>(0x967144) = 0; // g_InfoUI_Opened
     m.at<uint8_t>(0x934e5b) = 0; // g_HelpUI_FullyOpen
     m.at<uint8_t>(0xad2b41) = 0; // g_SpyUI_Opened
-    if (mode != 2 && mode != 1 && m.at<int32_t>(0x712668) == 1)
-        game.not_ported("difficulty 1 start: FindEmpireHomePlanet, PlaceBuildingOnPlanet x16");
-    if (mode == 0)
-        game.not_ported("campaign home planets (FindEmpireHomePlanet)");
+    if (mode != 2 && mode != 1 && m.at<int32_t>(0x712668) == 1) {
+        // the easy start: a second colony with buildings, both with more production
+        const int player = g::Player_EmpireID(m), planets = g::MaxPlanets_Global(m);
+        int home = 1;
+        while (home <= planets && g::Planet_Owner(m, home) != player)
+            home++;
+        const int second = find_empire_home_planet(game, player);
+        if (home <= planets && second != 0) {
+            g::Planet_BaseProductionPercent(m, home) = 150;
+            g::Planet_BaseProductionPercent(m, second) = 125;
+            for (int type : {0xe, 7, 0x34, 4, 6})
+                place_building_on_planet(game, home, type, true, 0);
+            for (int type : {0x15, 0xf, 0x10, 4, 6, 7, 3, 0x34, 0x34, 0x34, 10})
+                place_building_on_planet(game, second, type, true, 0);
+            m.at<int32_t>(0x96f520 + static_cast<uint32_t>(home) * 0x188 + 0x28) = 0x3e2c;   // population
+            m.at<int32_t>(0x96f520 + static_cast<uint32_t>(second) * 0x188 + 0x28) = 0x3b24;
+        }
+    }
+    if (mode == 0) {
+        // campaign: the player's neighbours get a home planet
+        const int player = g::Player_EmpireID(m);
+        if (player == 1) {
+            find_empire_home_planet(game, 3);
+            find_empire_home_planet(game, 5);
+        }
+        if (player == 3) {
+            find_empire_home_planet(game, 1);
+            find_empire_home_planet(game, 5);
+        }
+        if (player == 5) {
+            find_empire_home_planet(game, 1);
+            find_empire_home_planet(game, 3);
+        }
+    }
     update_starmap_bounds(game);
     m.at<float>(0x990a5c) = m.at<float>(0xaffde8);       // g_Starmap_Camera_X
     m.at<float>(0x993a24) = m.at<float>(0xb0d8cc);       // g_Starmap_Camera_Y
@@ -533,7 +567,7 @@ void session_finish(Game& game, int mode)
     m.at<int32_t>(0xba145c) = r * 50; // g_Market_ExtraOfferTimer
     set_game_speed(game, 1, true);
     set_game_paused(game, false, true);
-    game.not_ported("Empire_DailyUpdate (end of the session)");
+    empire_daily_update(game);
 }
 
 } // namespace ig2

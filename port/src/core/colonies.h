@@ -33,4 +33,10 @@ void colony_add_power_plants(Game& game, int planet);
 // the empire as the race too (the planet's race byte becomes the empire number).
 void initialize_empires(Game& game);
 
+// FindEmpireHomePlanet (0x5b9550)(empire): for the player the first unowned of
+// story planets 10001-10003, else (or for others) the free planet nearest to story
+// planet -empire (GetNearestObject, owner 0); colonized (Planet_Colonize(p, empire,
+// race, 1, 0, 0, 0)). Returns the planet.
+int find_empire_home_planet(Game& game, int empire);
+
 } // namespace ig2
