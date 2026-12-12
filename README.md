@@ -7,6 +7,8 @@ and the game's data files are not part of it.
 
 [docs/records-and-replays.md](docs/records-and-replays.md) tells how the recorder and
 replayer got where they are, and what is open.
+[docs/changes/](docs/changes/README.md) lists everything they change: in the running
+game, in saves and files, and the formats, tools and tests, with where replays stand.
 
 The first piece is the **recorder**: it records what the original `ig2nt.exe` does,
 tick by tick, so a port (or any rewrite) can be checked against it and the first

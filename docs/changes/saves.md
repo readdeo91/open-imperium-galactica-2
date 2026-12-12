@@ -1,0 +1,40 @@
+# Save files
+
+## What the recorder does with saves
+
+- **Copies** (format 5): every save the game writes, the player's and the
+  autosaves (slots 23 and 24, every half game year), is copied to
+  `recordings/NAME-saves/t<tick>-slot<slot>.sav`, and its size and hash recorded.
+- **Replays write elsewhere:** a replay's saves go to slot + 100 (`save124.sav` for
+  an autosave into 24), never over the player's.
+- **Compared by their own bytes:** the game writes a save over the old file without
+  truncating it, so only the save's own length is hashed and compared.
+- **Loads are checked:** a replay that starts from a save refuses to run when the
+  save in that slot is not the recorded one (size and hash).
+- `tools/save_watch.sh` copies every save version from outside the game to
+  `~/ig2-recordings/saves/<date>/`.
+
+## Save files changed by hand in `run/game/Saves`
+
+| When | File | Change | Why |
+|---|---|---|---|
+| 2026-12-11 | `save6.sav` | copied from `~/ig2-recordings/2026-12-11-slot1-f5/ig2rec-20261211-154515-saves/t122233-slot6.sav` | slot 6 (a menu save written between ticks) is the start of the replays of the planet 92 ground battle |
+| 2026-12-12 | `save24.sav` | restored from `.../t167997-slot24.sav` in the same folder | an old-version script was refused and the game ran as an ordinary game, which overwrote the autosave |
+
+The originals stay in `~/ig2-recordings/`; nothing in the Windows-partition install
+was touched.
+
+## What a save holds that differs between runs
+
+A save is a chain of blocks, each a 4-byte length and its data (`ReadWriteSaveData`).
+Two saves of identical play were compared block by block (2026-12-12):
+
+| Difference | Cause | Status |
+|---|---|---|
+| ~3,000 bytes of heap addresses | the save code writes pointer fields along with the data | stays: not used as pointers after a load |
+| 20 particle records (0x44 bytes) with random bytes at 0x20–0x34 | `DrawParticle` (0x4287e0) never sets them; `SaveGroundWarState` writes the whole record | gone since fresh heap blocks are zeroed |
+| one planet's spare building entry | the table is saved with one entry more than its slot count; the spare is never cleared | gone since fresh heap blocks are zeroed |
+| two floats and one int near the start (blocks 197, 198, 2001) | not identified | between a reference and its replays only; two replays agree |
+
+With zeroed heap blocks, two replays' saves differ only in stored heap pointers.
+The bugs are in ig2source `docs/bugs.md` (Code-level bugs).

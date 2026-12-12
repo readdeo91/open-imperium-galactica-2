@@ -1,0 +1,79 @@
+# The recorder
+
+`recorder/` builds `build/binkw32.dll` (32-bit Windows, Clang, no C runtime). It
+writes one recording per run to `run/game/recordings/` (`IG2REC_OUT` to choose the
+name). The file format is in `recorder/record.h`; `tools/ig2rec.py` reads every
+version. For what the recorder patches in the game, see [game.md](game.md).
+
+## Format versions
+
+| Version | Date | Added |
+|---|---|---|
+| 1 | 2026-12-08 | header, seed, game starts, commands per step, every random draw, tick record (step, clock, day, view, speed, pause, battle flags, 21 streams, hashes of changed 4 KB `.data` pages), `.data` snapshots, notes |
+| 2 | 2026-12-08 | tick start record: the values a tick is about to use, and the screen frames before it |
+| 3 | 2026-12-08 | screen writes (what `.data` changed between ticks), input messages, command origins (return addresses of whoever queued a command), the clock each tick saw |
+| 4 | 2026-12-11 | the C library's `rand()` state at every screen frame and tick start (`REC_FRAME_RAND`); in landing notes too |
+| 5 | 2026-12-11 | copies of every save written (`REC_SAVE`), main-loop passes (`REC_PASS`), the screen with each message, screen switches (`REC_SCREEN_STATE`), heap object hashes (`REC_HEAP`, fleets and ground objects every 10 ticks) and raw copies (`REC_HEAP_COPY`) |
+| 6 | 2026-12-11 | each new planet ground object's bytes when `operator new` returns it, before its constructor, with the `rand()` state (`REC_NEW_OBJECT`) |
+| 7 | 2026-12-12 | held ground state every tick (`REC_HELD`): ground objects, member arrays, paths, building tables, the battle part of each planet's ground record (from +0x18c), and objects that went away (`GONE`) |
+| 8 | 2026-12-12 | reads past the end of a list (`REC_STRAY_READ`): guard post reads, enemy member reads |
+
+### Record types (`REC_*` in record.h)
+
+1 header, 2 seed, 3 game start, 4 commands, 5 random draw, 6 tick, 7 snapshot,
+8 note, 9 tick start, 10 screen writes, 11 input, 12 command origin, 13 frame
+`rand()`, 14 save, 15 pass, 16 screen state, 17 heap hashes, 18 heap copy, 19 new
+object, 20 held, 21 stray read.
+
+### Held ground state (format 7) in detail
+
+Written at `Net_AdvanceStep` entry, only for what changed since last written:
+
+| Kind | What | Size |
+|---|---|---|
+| OBJECT (1) | a planet ground object | 0x290 |
+| MEMBERS (2) | its member hit-point array (+0x154) | as allocated |
+| PATH (3) | its path | as allocated |
+| BUILDINGS (4) | the planet's building table | `g_Planet_BuildingSlotsAlloc` × 0x20 |
+| STREAMS (5) | the 21 random streams | 84 |
+| GONE (6) | a held object no longer exists | 0 |
+| PLANET (7) | the planet's ground record from +0x18c to its end (stride 0x8ec) | 0x760 |
+
+Heap addresses inside objects (offsets 0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x178,
+0x19c, 0x234, 0x270) are left out when deciding whether something changed.
+
+## Settings (environment variables)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `IG2REC_OUT` | `recordings\ig2rec-<date>-<time>.bin` | output file |
+| `IG2REC_SNAPSHOT_EVERY` | 6000 | ticks between `.data` snapshots |
+| `IG2REC_RNG`, `IG2REC_SCREEN`, `IG2REC_INPUT` | 1 | 0 turns off draws, screen writes, input |
+| `IG2REC_HEAP_EVERY` | 10 | ticks between heap hashes |
+| `IG2REC_COPY_FROM`, `IG2REC_COPY_TO` | off | heap object copies every tick in a range (debugging) |
+| `IG2REC_STACK_TICK`, `IG2REC_STACK_CALLER` | off | a call stack for each draw from that caller in that tick |
+| `IG2REC_STACK_FILL` | 0 | zero unused stack at each tick and frame (debugging) |
+| `IG2REC_MAX_MB` | 8192 | stop writing (and end a replay) at this size |
+| `IG2REC_AUTOPLAY`, `IG2REC_AUTOPLAY_INPUT` | 0 | computer plays every empire (with `demomode`) |
+| `IG2REC_SPEED`, `IG2REC_FLIP_MS` | 1, 50 | faster clock and flip throttle for unattended runs |
+| `IG2REC_PROFILE` | off | sample the main thread to a file |
+| `IG2REC_DISABLE` | 0 | 1 = only forward Bink calls |
+
+## Notes the recorder writes (`REC_NOTE`)
+
+Hook problems; crashes (address, access, the whole stack's return addresses);
+the game's fatal messages; landings (`colony right-click lands troops: planet ...
+cell ... rand ...`); `fpu: control word ...` whenever the x87 control word changes
+(added 2026-12-12; so far always 0x27f); `space battle: dropped N move order(s) for a
+battle without objects, tick T`; `space battle: SpaceBattle_OrderMove was not as
+expected...` if that patch could not be made; every `replay: ...` message.
+
+## Behaviour on errors
+
+- An access violation in a replay or an autoplay game: the crash note, then the game
+  ends (exit code 5).
+- Nothing moved for 180 s in a replay: a watchdog ends the game (exit code 6).
+- A replay script the recorder refuses (wrong version, wrong save): the game ends
+  (exit code 7) instead of running on as an ordinary game (added 2026-12-12 after an
+  old script was refused and the game played on by itself).
+- The script's end: two passes after its last tick, the game ends (exit code 3).

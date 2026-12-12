@@ -1,0 +1,49 @@
+# Tools and tests
+
+## `tools/`
+
+| Tool | What |
+|---|---|
+| `ig2rec.py summary REC` | what a recording contains, its notes |
+| `ig2rec.py check REC` | follows every random stream; counts resets, restores and unexplained changes |
+| `ig2rec.py dump REC [--from N --to N] [--rng --commands --screen --input --all]` | prints ticks and their records |
+| `ig2rec.py diff A B [--sim] [--start K --start-b K] [--wait-snapshot]` | first difference between two recordings (commands, draw with source line, tick values, streams, `.data` pages, heap objects, saves) |
+| `ig2rec.py script REC -o FILE.rpl [--start K] [--from-save TICK --slot N]` | builds a replay script (version 13); streams the recording (`load_for_script`) |
+| `ig2rec.py held A B [--show N] [--buildings] [--commands]` | ground state of a replay against its recording, tick by tick (format 7) |
+| `make_gamedir.sh` | the working game folder ([files-and-environment.md](files-and-environment.md)) |
+| `run.sh` | runs the game or setup under Wine |
+| `save_watch.sh` | copies every save version out of the game folder |
+| `replay_parallel.sh N SCRIPT ORIGINAL ARGS` | N replays at once in separate folders, then diffs |
+| `compare_runs.py A B ...` | replays of one script against each other: frames, clock, `rand()` |
+| `profile.py FILE --names ...` | names the hot spots of an `IG2REC_PROFILE` sample file |
+
+Script-building details in `ig2rec.py`: `SCREEN_SIM_RANGES` (what screens may write
+into the simulation, each with its reason), `START_OPTION_RANGES`,
+`HELD_SCREEN_STATE`, `INJECT_MOUSE_VIEWS`, `STREAM_CARRY_TICKS` (50), `SAME_LOOP_MS`
+(2), `unexplained_streams` (stream states a tick must start from), `held_bytes`
+(held records with pointer words zeroed for comparison).
+
+## Build and tests
+
+```bash
+make          # build/binkw32.dll (clang i686-pc-windows-msvc, lld, llvm-dlltool)
+make test     # all tests below
+```
+
+| Test | Checks |
+|---|---|
+| `tests/test_hook.c` (32-bit Linux) | the hook stub: registers, flags, replaced bytes |
+| `tests/test_hook_bytes.py` | every hook's expected bytes against the real exe (`IG2_EXE=run/game/ig2nt.exe`; skipped without it) |
+| `tests/test_record.c` + `test_ig2rec.py` | the C writer and the Python reader agree on every record type, including held state and stray reads |
+| `tests/test_replay.c` (32-bit Linux) | the replayer on a fake game memory (0x788000–0x800000 mapped): commands, streams, writes, inputs, held members, guard post reads; `tests/replay_fake.h` gives it a fake `operator new`/`free` |
+
+State on 2026-12-12: `make test` passes (2 skipped: the exe-dependent ones when the
+exe is not given).
+
+## Scratch scripts (not committed)
+
+The 2026-12-11/12 investigation used scripts in the session scratchpad
+(`/tmp/claude-1000/s/676432732465/scratchpad/`): reference-plus-replays chains
+(`f7chain2.sh` … `n7chain.sh`), `helddiff.py`, `heldclass.py`, `rplparse.py`,
+`savemap.py`, `saveblocks.py`, `savenp.py`. They may be gone after a reboot; what
+they found is in these docs.
