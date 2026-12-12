@@ -57,8 +57,12 @@ inline void fleet_stop(Game& game, int fleet) { fleet_set_order(game, fleet, 0, 
 // else the order 0.
 void fleet_next_waypoint(Game& game, int fleet);
 
-// Fleet_Delete (0x51d7f0): not ported yet.
+// Fleet_Delete (0x51d7f0): fleets attacking it stop, its ships are removed
+// (Fleet_RemoveUnit), the record is freed (owner 0xff) and the owner's fleet count
+// lowered. Tanks aboard: not ported yet.
 void fleet_delete(Game& game, int fleet);
+
+// (Fleet_RemoveUnit: ai_daily.h)
 
 // FindNearestPlanetToFleet (0x51d450)(fleet, max distance, same owner, no ground
 // war): the planet nearest (|dx| + |dy| stored as a float, strictly below the best

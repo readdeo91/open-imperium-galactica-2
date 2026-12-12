@@ -1,11 +1,13 @@
 #include "core/fleets.h"
 
+#include "core/ai_daily.h"
 #include "core/colonies.h"
 #include "core/game.h"
 #include "core/globals.h"
 
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
 
 namespace ig2 {
 
@@ -299,9 +301,45 @@ void fleet_next_waypoint(Game& game, int fleet)
     fleet_stop(game, fleet);
 }
 
-void fleet_delete(Game& game, int)
+// Fleet_Delete (0x51d7f0). The record pointer is taken on entry and the owner read
+// again at the end: when removing the last ship deletes the fleet already
+// (Fleet_RemoveUnit -> Fleet_Delete, computer empires), the outer call lowers
+// g_Empire_FleetCount[0xff] (0x96e7bc, inside g_EmpireDiscoveryMatrix). Kept.
+void fleet_delete(Game& game, int fleet)
 {
-    game.not_ported("Fleet_Delete");
+    auto& m = game.mem;
+    if (field<uint8_t>(game.fleet(fleet), 0x15) == 0xff || (field<uint8_t>(game.fleet(fleet), 0x53) & 4))
+        return;
+    const float self = static_cast<float>(fleet);
+    for (int i = 1; i <= m.at<int32_t>(kFleetCount); i++) { // fleets attacking it stop
+        uint8_t* g = game.fleet(i);
+        if (field<uint8_t>(g, 0x15) != 0xff && field<int16_t>(g, 0x40) > 0 && field<int16_t>(g, 0x42) == 2 &&
+            field<float>(g, 0x44) == self)
+            fleet_stop(game, i);
+    }
+    for (int i = 1; i <= m.at<int32_t>(kFleetUnitCount); i++) {
+        uint8_t* u = game.fleet_unit(i);
+        if (field<int16_t>(u, 0) == fleet && field<int16_t>(u, 2) != 0x7fff)
+            fleet_remove_unit(game, i);
+    }
+    for (int s = 1; s <= m.at<int32_t>(kTankStackCount); s++) {
+        const uint32_t st = kTankStacks + static_cast<uint32_t>(s) * 8;
+        if (m.at<int16_t>(st) == fleet && m.at<int16_t>(st + 2) != 0x7fff)
+            throw std::logic_error("Fleet_Delete: a fleet with tanks (Tanks_Remove) is not ported yet");
+    }
+    uint8_t* f = game.fleet(fleet);
+    const uint8_t owner = field<uint8_t>(f, 0x15);
+    field<uint8_t>(f, 0x15) = 0xff;
+    m.at<int32_t>(0x96e3c0 + static_cast<uint32_t>(owner) * 4)--; // g_Empire_FleetCount
+    if (m.at<int32_t>(kCurrentFleet) == fleet) {
+        if (m.at<uint8_t>(0x96e31c) && m.at<int32_t>(0x99658c) == 0x16) // g_TextEdit_Active, g_TextEdit_FieldID
+            m.at<uint8_t>(0x96e31c) = 0;
+        if (m.at<uint8_t>(0xb821e8)) // g_FleetPanel_Open
+            game.not_ported("Fleet_Delete: closing the fleet panel (Starmap_RestorePanelCamera)");
+    }
+    if (m.at<int32_t>(0x99c008) == 2 && m.at<uint8_t>(0x96f4f0) &&
+        (m.at<int32_t>(0x99beec) == fleet || m.at<int32_t>(0x99bee8) == fleet))
+        game.not_ported("Fleet_Delete: closing the transfer screen (Starmap_RestorePanelCamera)");
 }
 
 int find_nearest_planet_to_fleet(Game& game, int fleet, float max_dist, bool same_owner, bool no_ground_war)

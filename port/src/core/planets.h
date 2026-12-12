@@ -58,4 +58,13 @@ void initialize_all_planets(Game& game);
 // between the steps pump window messages.)
 void init_game_subsystems(Game& game);
 
+// Planet_ChangeOwner (0x521190)(planet, owner): the production queue is reset
+// (g_InitialPlanetConstructionData), fleets attacking the planet stop (when it had
+// an owner), its tanks are deleted, its turrets change sides, planets redirecting
+// to it stop, the owner gains the research of its finished buildings, the planet
+// gets auto-build on, priority 2, tax level 3, morale 500; empires 1..8 that know
+// the planet meet the new owner; negative knowledge becomes 0; a virus is cured
+// (computer owners). Screens: the build panel and colony lists close.
+void planet_change_owner(Game& game, int planet, int owner);
+
 } // namespace ig2

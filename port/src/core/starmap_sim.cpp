@@ -5,11 +5,13 @@
 #include "core/game.h"
 #include "core/globals.h"
 #include "core/grwar.h"
+#include "core/planets.h"
 #include "core/trade.h"
 
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace ig2 {
@@ -748,8 +750,15 @@ bool Sim::move_fleet(int f)
         const uint8_t fo = field<uint8_t>(F, 0x15);
         const int16_t order = field<int16_t>(F, 0x40);
         if (flags & 8) {
-            if (order == 1 && kind == 1)
-                game.not_ported("a colonizer arrives (Planet_ChangeOwner, Planet_Colonize)");
+            if (order == 1 && kind == 1) {
+                const int p = static_cast<int>(field<float>(F, 0x44));
+                if (owner(p) == 0) {
+                    planet_change_owner(game, p, fo);
+                    planet_colonize(game, p, fo, m.at<uint8_t>(0x96e438 + fo), 0, false, 0, 0); // g_Empire_Race
+                    game.not_ported("Story_TriggerSpecialEvent 0xa (a planet colonized)");
+                    fleet_delete(game, f);
+                }
+            }
         } else if (flags & 0x10) {
             if (order == 1 && kind == 1)
                 game.not_ported("a terraformer arrives");

@@ -3,6 +3,7 @@
 #include "core/colony.h"
 #include "core/buildings.h"
 #include "core/galaxy.h"
+#include "core/fleets.h"
 #include "core/game.h"
 
 #include <stdexcept>
@@ -176,6 +177,95 @@ void init_game_subsystems(Game& game)
     name_star_systems(game, g::ScenarioNumPlanets(m));
     initialize_all_planets(game);
     g::NewGame_GalaxyBuilt(m) = 1;
+}
+
+void planet_change_owner(Game& game, int planet, int owner)
+{
+    auto& m = game.mem;
+    if (planet < 1)
+        return;
+    if (planet == m.at<int32_t>(0x982960)) // g_CurrentPlanetID
+        m.at<int32_t>(0x992ccc) = 0;      // g_SelectedUnit_Index
+    const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(planet) * g::kPlanetRecordSize;
+    for (uint32_t i = 0; i < 16; i++) // the production queue
+        m.at<uint32_t>(rec + 0x78 + i * 4) = m.at<uint32_t>(0x6d3b20 + i * 4);
+    if (g::Planet_Owner(m, planet) != 0) {
+        const float self = static_cast<float>(planet);
+        for (int f = 1; f <= m.at<int32_t>(0x993a58); f++) {
+            uint8_t* F = game.fleet(f);
+            if (F[0x15] != 0xff && *reinterpret_cast<int16_t*>(F + 0x40) == 2 && *reinterpret_cast<int16_t*>(F + 0x42) == 1 &&
+                *reinterpret_cast<float*>(F + 0x44) == self)
+                fleet_stop(game, f);
+        }
+    }
+    for (int s = 1; s <= m.at<int32_t>(0x96df60); s++) { // g_TankStackCount
+        const uint32_t st = 0x999fa0 + static_cast<uint32_t>(s) * 8;
+        if (m.at<int16_t>(st) == -planet && m.at<int16_t>(st + 2) != 0x7fff)
+            throw std::logic_error("Planet_ChangeOwner: the planet's tanks (Tanks_Remove) are not ported yet");
+    }
+    const uint32_t b = grwar_battle(planet);
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+        GroundUnit* u = grwar_unit(game, planet, i);
+        if (u && (u->get<uint32_t>(0x188) & 0x4000000)) { // turrets
+            u->set<int32_t>(0x194, owner);
+            u->set<int32_t>(0x198, owner);
+        }
+    }
+    m.at<uint8_t>(b + 0x8cc) = 0;
+    for (int q = 1; q <= g::MaxPlanets_Global(m); q++) { // redirects (+0xac) to the planet
+        const uint32_t r = g::kPlanetRecords + static_cast<uint32_t>(q) * g::kPlanetRecordSize;
+        if (m.at<uint8_t>(r + 0x20) != 0 && m.at<uint8_t>(r + 0xac) == static_cast<uint32_t>(planet))
+            m.at<uint8_t>(r + 0xac) = 0;
+    }
+    if (m.at<uint8_t>(0x9965bc) && planet == m.at<int32_t>(0x982960)) // g_Starmap_BuildPanelOpen
+        game.not_ported("Planet_ChangeOwner: closing the build panel");
+    for (int slot = 1; slot <= g::Planet_BuildingSlotsUsed(m, planet); slot++) {
+        const BuildingRecord& bd = game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot));
+        if (bd.type() == 0 || bd.get<int16_t>(8) != 0)
+            continue;
+        const int item = m.at<uint8_t>(0x6a2288 + static_cast<uint32_t>(bd.type()) * 0x24); // g_BuildingTypeData
+        if (m.at<uint8_t>(0x982d7d + static_cast<uint32_t>(owner + item * 0x114)) < 5)  // g_EmpireResearchStatus
+            throw std::logic_error("Planet_ChangeOwner: research from captured buildings is not ported yet");
+    }
+    m.at<int32_t>(0x992944 + static_cast<uint32_t>(planet) * 4) = 0; // g_Planet_LastNearestFleet_NeverRead
+    m.at<int32_t>(0x996620 + static_cast<uint32_t>(planet) * 4) = 0; // g_Planet_RevoltCounter
+    m.at<uint8_t>(rec + 0x20) = static_cast<uint8_t>(owner);
+    m.at<uint8_t>(rec + 0x6c) = 1;  // auto-build
+    m.at<uint8_t>(rec + 0x6d) = 2;  // priority
+    m.at<uint8_t>(rec + 0x34) = 3;  // tax level
+    m.at<int32_t>(rec + 0x68) = 0;  // auto-build wait
+    m.at<int32_t>(rec + 0x30) = 500; // morale
+    m.at<int32_t>(rec + 0x114) = 0; // orbit count
+    if (m.at<uint8_t>(0x750800) && m.at<int32_t>(0x99c008) == 3 && !m.at<uint8_t>(0x990a61) && !m.at<uint8_t>(0x96e40c) &&
+        m.at<int32_t>(0x982960) == planet) { // g_Colony_Placing on this planet's colony view
+        m.at<uint8_t>(0x750800) = 0;
+        game.not_ported("Planet_ChangeOwner: g_Colony_PlacementModelRemove");
+    }
+    const int player = m.at<int32_t>(0x6d2c68);
+    if (owner > 0 && owner < 9)
+        for (int e = 1; e < 9; e++) {
+            uint8_t& met = m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(e * 19 + owner)); // g_EmpireDiscoveryMatrix
+            if (g::EmpireActiveFlags(m, e) && e != owner && !met && m.at<int16_t>(rec + 0xd8 + static_cast<uint32_t>(e) * 2) > 0) {
+                if (e == player) {
+                    game.not_ported("Story_TriggerSpecialEvent 0xb (first sight of an empire)");
+                    game.not_ported("OnEmpireMet");
+                }
+                met = 1;
+            }
+        }
+    m.at<int32_t>(b + 0x334) = -1; // g_PlanetSelfDestructTimer
+    if (m.at<int32_t>(0x99c008) == 3 && m.at<int32_t>(0x982960) == planet)
+        game.not_ported("Planet_ChangeOwner: closing the colony screen's lists");
+    if (owner > 0)
+        for (uint32_t e = 1; e <= 18; e++) {
+            int16_t& k = m.at<int16_t>(rec + 0xd8 + e * 2);
+            if (k < 0)
+                k = 0;
+        }
+    if (!m.at<uint8_t>(0x99c582) && owner != player && m.at<int16_t>(rec + 0xb8) >= 1) // g_Planet_VirusTime
+        throw std::logic_error("Planet_ChangeOwner: curing a virus (info tag 100, Planet_CureVirus) is not ported yet");
+    if (planet == m.at<int32_t>(0x982960))
+        game.not_ported("RefreshCurrentPlanetUI");
 }
 
 } // namespace ig2
