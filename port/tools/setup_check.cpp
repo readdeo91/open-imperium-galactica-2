@@ -123,6 +123,17 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
     char line[1024];
     int sim = 0, bad_ticks = 0;
     std::vector<std::string> missing_seen;
+    bool stepped = false;
+    // An autoplay recording (ig2rec.c autoplay_start, demo mode with IG2REC_AUTOPLAY):
+    // the recorder hands empire 1 to the computer after the set-up and clears
+    // g_DemoMode once the starmap is set up (taken as the first simulation tick).
+    bool autoplay = m.at<uint8_t>(0x99c68e) != 0;
+    if (autoplay) {
+        std::printf("autoplay recording: empire 1 played by the computer\n");
+        m.at<uint8_t>(0x992d35) = 2;
+        if (m.at<int32_t>(0x993a58) == 0)
+            std::printf("autoplay with no fleets: fleet slot 1 not marked (not ported)\n");
+    }
     while (std::fgets(line, sizeof line, f)) {
         if (line[0] == 'D') {
             RecDraw d{};
@@ -161,6 +172,9 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
                 x = static_cast<uint32_t>(v);
                 q += n;
             }
+            if (stepped)
+                ig2::net_step_commands(game); // the previous step's, after its snapshot
+            stepped = true;
             log.clear();
             game.rng.log = &log;
             if (sim_ticks != m.at<int32_t>(0x993f0c)) {
@@ -172,6 +186,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
                         missing_seen.push_back(w);
                         std::printf("tick %d: not ported: %s\n", tick, w.c_str());
                     }
+                if (autoplay) {
+                    m.at<uint8_t>(0x99c68e) = 0;
+                    autoplay = false;
+                }
             }
             game.rng.log = nullptr;
             bool ok = true;

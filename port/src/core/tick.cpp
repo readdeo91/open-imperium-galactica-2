@@ -57,4 +57,21 @@ void sim_tick(Game& game)
     m.at<uint8_t>(0x999f58) = 0; // g_IsGameSimulationPaused
 }
 
+void net_step_commands(Game& game)
+{
+    auto& m = game.mem;
+    for (uint32_t e = 1; e <= 8; e++) {
+        int32_t& hired = m.at<int32_t>(0x96f4f4 + e * 4);
+        hired = 0;
+        if (m.at<uint8_t>(0x96e438 + e) == 5 || !m.at<uint8_t>(0x99c620 + e)) // g_Empire_Race, g_EmpireActiveFlags
+            continue;
+        const int slots = m.at<int32_t>(0x99036c + e * 4); // g_Empire_SpySlotCount
+        for (int s = 1; s <= slots; s++) {
+            const uint32_t rec = 0x993f30 + (static_cast<uint32_t>(s) + e * 13) * 0x4c; // g_Spy_Records
+            if (m.at<int16_t>(rec + 0x10) > 0 && m.at<int16_t>(rec + 0x16) == 0)
+                hired++;
+        }
+    }
+}
+
 } // namespace ig2

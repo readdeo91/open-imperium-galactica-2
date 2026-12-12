@@ -19,4 +19,14 @@ bool game_day_began(Game& game);
 // are listed in game.missing.
 void sim_tick(Game& game);
 
+// The command processors at the end of Net_AdvanceStep (0x4e5b10), every step, with
+// no commands queued: Net_ReceiveSpyCommands (0x59e1e0) recounts each empire's hired
+// spies (g_Empire_SpiesHired 0x96f4f4: state > 0, not a candidate; empires 1..8 not
+// of race 5 and active). The other processors (ProcessColonyViewCommands,
+// Net_ReceiveResearchCommands, UpdateStarmapVisuals, ProcessDesignMessages,
+// Diplomacy_ProcessCommands, Net_ReceiveBudgetCommands, Net_ProcessStoryCommands,
+// HandleTradeBuyMessage, Net_ProcessSpaceBattleCommands, Net_MultiGetFinished) are
+// not ported yet.
+void net_step_commands(Game& game);
+
 } // namespace ig2
