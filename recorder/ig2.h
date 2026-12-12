@@ -128,8 +128,8 @@
 #define G_PlanetGround 0x788954u
 #define PLANET_GROUND_STRIDE 0x8ecu
 #define PLANET_GROUND_SLOTS 200u
-#define SITE_GuardPostRead 0x43a9d5u /* GrWar_MoveGroupToGuardPosts: mov eax,[ecx+eax*4]; the post's cell */
-#define SITE_EnemyMembersRead 0x43a0d6u /* GrWar_FindNearestEnemy: cdq; idiv esi after the member loop */
+#define SITE_GuardPostRead 0x43a9d5u /* GrWarAI_ReturnGroupToPost: mov eax,[ecx+eax*4]; the post's cell */
+#define SITE_EnemyMembersRead 0x43a0d6u /* GrWar_FindEnemyInRange: cdq; idiv esi after the member loop */
 #define G_Planet_Buildings 0x99e918u          /* u32 per planet: its building table (0x20 bytes each) */
 #define G_Planet_BuildingSlotsAlloc 0x99e5f4u /* u32 per planet: table entries - 1 */
 #define PLANET_OBJECT_SIZE 0x290u

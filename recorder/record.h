@@ -318,15 +318,16 @@ typedef struct {
 /* Ground battles read memory past the end of their lists, and what is there differs
    from run to run. The recorder writes what each such read gave, and a replay hands
    the recording's value to the game instead of reading its own memory:
-   STRAY_GUARD_POST: GrWar_MoveGroupToGuardPosts (0x43a940) sends a group's units to
+   STRAY_GUARD_POST: GrWarAI_ReturnGroupToPost (0x43a940) sends a group's units to
      their guard post, the unit at that index: its +0x1a0/+0x1a4 (cell) are x and y.
      Some units' post was never set (0x01010101, 0x09090909: other memory's bytes), so
      the game reads a "unit" far past the array. Also an empty slot (a freed unit).
      ok 0: the memory was not readable, and the game crashed.
-   STRAY_MEMBERS: GrWar_FindNearestEnemy (0x439fe0) reads the enemy's member hit points
-     with its own unit's member count; with more members than the enemy it reads past
-     the enemy's array, and the last value read (x) weighs the enemy as a target. index
-     is the enemy, y the count. */
+   STRAY_MEMBERS: GrWar_FindEnemyInRange (0x439fe0) reads the enemy's member hit points
+     with its own unit's member count and keeps only the last one; with more members
+     than the enemy it reads past the enemy's array, and that value (x) weighs the
+     enemy as a target. index is the enemy, y the count.
+   Both are described in ig2source's docs/bugs.md (Ground battles). */
 enum { STRAY_GUARD_POST = 1, STRAY_MEMBERS = 2 };
 typedef struct {
     uint32_t tick;
