@@ -79,3 +79,15 @@ expected...` if that patch could not be made; every `replay: ...` message.
   (exit code 7) instead of running on as an ordinary game (added 2026-12-12 after an
   old script was refused and the game played on by itself).
 - The script's end: two passes after its last tick, the game ends (exit code 3).
+
+## Console commands at a tick (`IG2REC_CONSOLE`)
+
+For making saves. At the start of tick `IG2REC_CONSOLE_TICK` (default 2) of a game the
+recorder turns on debug mode and runs the commands in `IG2REC_CONSOLE`, separated by
+`;`, through the game's console (`Console_ProcessCommand`, 0x4ba740; the commands are
+in ig2source docs/cheats.md). `complete N` is the recorder's own: it finishes item N
+for the player through `CompleteResearch` (0x4faf80), which also adds a design for a
+new hull. With `IG2REC_CONSOLE_SAVE=N` it then saves to slot N as
+`IG2REC_CONSOLE_NAME` (`ProcessGameSaveLoad`, 0x529e3c) and ends the game. Each
+command is noted in the recording as `console: …`.
+

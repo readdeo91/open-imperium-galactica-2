@@ -1185,8 +1185,73 @@ static void __cdecl on_step_done(HookRegs *r)
     LeaveCriticalSection(&g_lock);
 }
 
+/* IG2REC_CONSOLE: at the start of tick IG2REC_CONSOLE_TICK (default 2) of a game,
+   run these console commands (separated by ';', as typed after Enter with debug mode
+   on: cheats.md), then save to slot IG2REC_CONSOLE_SAVE as IG2REC_CONSOLE_NAME and
+   end the game. The game's own code does the work, so a cheat does everything it
+   does in play (the research cheat also adds designs for new chassis). */
+static char g_console[512], g_console_name[32], g_msg_console[300];
+static uint32_t g_console_tick, g_console_slot, g_console_ticks;
+
+static uint32_t g_call_args[4]; /* fn, a, b, c: absolute addresses, unaffected by the pushes */
+
+static void call_cdecl(uint32_t fn, uint32_t a, uint32_t b, uint32_t c)
+{
+    g_call_args[0] = fn;
+    g_call_args[1] = a;
+    g_call_args[2] = b;
+    g_call_args[3] = c;
+    __asm__ volatile("mov %%esp, %%esi\n\t"
+                     "push %c0+12\n\tpush %c0+8\n\tpush %c0+4\n\t"
+                     "call *%c0\n\t"
+                     "mov %%esi, %%esp"
+                     : : "i"(g_call_args) : "eax", "ecx", "edx", "esi", "memory", "cc");
+}
+
+static void run_console(void)
+{
+    static char line[256];
+    U8(G_DebugMode) = 1;
+    char *p = g_console;
+    while (*p) {
+        uint32_t n = 0;
+        while (*p && *p != ';' && n < sizeof line - 1)
+            line[n++] = *p++;
+        line[n] = 0;
+        if (*p == ';')
+            p++;
+        if (!n)
+            continue;
+        char *m = put_str(g_msg_console, "console: ");
+        *put_str(m, line) = 0;
+        note(g_msg_console);
+        /* "complete N": not a game command. Finishes item N for the player the way
+           research does (CompleteResearch); the `r` cheat skips items whose AI
+           priority for the race is 99. */
+        if (n > 9 && line[0] == 'c' && line[1] == 'o' && line[2] == 'm' && line[3] == 'p' &&
+            line[4] == 'l' && line[5] == 'e' && line[6] == 't' && line[7] == 'e' && line[8] == ' ') {
+            uint32_t item = 0;
+            for (char *q = line + 9; *q >= '0' && *q <= '9'; q++)
+                item = item * 10 + (uint32_t)(*q - '0');
+            call_cdecl(FN_CompleteResearch, U32(G_Player_EmpireID), item, 0);
+        } else {
+            call_cdecl(FN_Console_ProcessCommand, (uint32_t)(uintptr_t)line, 0, 0);
+        }
+    }
+    if (g_console_slot) {
+        call_cdecl(FN_ProcessGameSaveLoad, g_console_slot, (uint32_t)(uintptr_t)g_console_name, 2);
+        note("console: saved; ending the game");
+        flush_to_disk();
+        ExitProcess(0);
+    }
+}
+
 static void __cdecl on_tick_start(HookRegs *r)
 {
+    if (g_console[0] && U8(G_Multiplayer_GameActiveFlag) && ++g_console_ticks == g_console_tick) {
+        run_console();
+        g_console[0] = 0;
+    }
     watch_mats("tick start");
     (void)r;
     fill_stack();
@@ -2260,6 +2325,13 @@ static void start(void)
     g_heap_every = (uint32_t)env_int("IG2REC_HEAP_EVERY", (int)g_heap_every);
     g_stack_tick = (uint32_t)env_int("IG2REC_STACK_TICK", 0);
     g_trace_from = (uint32_t)env_int("IG2REC_TRACE_FROM", 0);
+    if (GetEnvironmentVariableA("IG2REC_CONSOLE", g_console, sizeof g_console) >= sizeof g_console)
+        g_console[0] = 0;
+    g_console_tick = (uint32_t)env_int("IG2REC_CONSOLE_TICK", 2);
+    g_console_slot = (uint32_t)env_int("IG2REC_CONSOLE_SAVE", 0);
+    if (!GetEnvironmentVariableA("IG2REC_CONSOLE_NAME", g_console_name, sizeof g_console_name) ||
+        g_console_name[sizeof g_console_name - 1])
+        *put_str(g_console_name, "console") = 0;
     g_trace_to = (uint32_t)env_int("IG2REC_TRACE_TO", 0);
     {
         char buf[200];

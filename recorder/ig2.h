@@ -83,6 +83,11 @@
 #define G_Game_InitializationComplete 0x9903b4u /* byte */
 #define G_UI_AnimInProgress 0x96e40cu          /* byte */
 #define G_Multiplayer_GameActiveFlag 0x99c581u /* byte */
+#define G_DebugMode 0x99c68du /* byte: init/config debugmode=; lets the console run commands */
+#define G_Player_EmpireID 0x6d2c68u /* int */
+#define FN_CompleteResearch 0x4faf80u /* (empire, item), cdecl: what finishing an invention does */
+#define FN_Console_ProcessCommand 0x4ba740u /* (char *line), cdecl */
+#define FN_ProcessGameSaveLoad 0x529e3cu /* (slot, char *name, 2 = save), cdecl */
 #define G_Net_SessionOpen 0x99c583u            /* byte */
 #define G_CurrentPlanetID 0x982960u            /* int: planet shown by the colony screen */
 #define G_RequestedViewMode 0x98fd50u          /* int: screen to switch to; the message loop does it */
