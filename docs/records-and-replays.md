@@ -321,6 +321,23 @@ different leftover address in each run.
   `g_ColonyLight_WorldAmbient`, correctly named; the retreat names above it label
   planet-indexed arrays whose first slot is unused.)
 
+### Unit matrices: compared with a tolerance
+
+After all of the above, a reference and its replays still differed in about 560 of
+7,284 ticks of the slot 6 run, almost all in the last bits of ground units'
+orientation matrices (+0x1c..+0x87). Traced with debug hooks (`IG2REC_TRACE_FROM`/`TO`):
+the terrain fit `TransformCoordinate_ViewToGrid` (0x408e20) gets the same arguments
+and height grid and gives bit-identical results in both runs. The difference comes
+from `FUN_00419ee0`, which smooths +0x1c towards +0x40 and then rebuilds +0x40 from it
+(the multiply at 0x41a258). Drawing calls it once per screen frame
+(`GrWar_UpdateSelectionVisuals`, 0x41a4b0), and a replay draws a different number of
+frames per tick than the original run did, so the matrix is rebuilt a different
+number of times. It is drawing data that depends on the frame rate, and a 64-bit port
+using SSE floats will not reproduce the x87's last bits anyway. So `ig2rec.py held`
+now lets those floats differ by `--ulps` (default 4) units in the last place of 1.0 and
+compares everything else exactly. With it, 8 of the 7,284 ticks still differ
+(docs/changes/to-trace.md, entry 1).
+
 ## Next
 
 1. Make two runs of the slot 2 script identical at every tick, then commit the open

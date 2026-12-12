@@ -18,7 +18,7 @@
 
 | Problem | Where | Known |
 |---|---|---|
-| Ground state differs from the reference in a few ticks | from tick 2,718 of the slot 6 run (planet 92): about 560 of 7,284 ticks | almost all are the last bits of floats in a few units' orientation; a few are real (landing state at 2,718, a group's flags at 3,634, two fields at 4,757). Replays agree with each other, so the reference's own run differs. Not the x87 control word (0x27f throughout). Not yet explained. |
+| Ground state differs from the reference in 8 ticks | slot 6 run: ticks 1,379, 2,718, 3,357, 3,634, 3,792, 4,785, 4,789, 4,792 of 7,284 | landing state, group flags (+0x188), +0x150, +0x264..+0x26c, two planet records. Not traced yet ([to-trace.md](to-trace.md) entry 1). The other ~558 differing ticks were unit matrix last bits, rebuilt once per drawn frame; `held` now allows 4 ulps there |
 | Every run ends in a crash at its last tick | 0x463259, reading +0x188 of a null pointer | the reference does it too, so it may come from how the scripts end the game; not traced |
 | Runs of the slot 2 script | tick 93,974 | about every other run diverged there; not re-checked since the 2026-12-12 changes |
 | User recordings made before format 8 | the user's slot 1 session, past tick 125,066 | cannot be replayed past its first ground battle: they lack the held state, the reads past lists, and ran without zeroed memory |
@@ -27,7 +27,7 @@
 ## So what can be relied on
 
 A replay reproduces commands, every simulation draw and the random streams of a
-recording made with the current recorder, and repeats itself exactly. It does not
-yet reproduce every ground unit's float state bit for bit, which a port check would
-see as differences in ground battles. The next step is finding why the reference's
-floats differ from its replays' from tick 2,718.
+recording made with the current recorder, and repeats itself exactly. Ground units'
+orientation matrices differ in their last bits (they are rebuilt once per drawn
+frame), so comparisons allow a few ulps there; 8 ticks of real ground state
+differences in the slot 6 run are the next thing to trace.

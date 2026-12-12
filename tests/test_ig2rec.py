@@ -354,3 +354,31 @@ class RecordingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeldToleranceTests(unittest.TestCase):
+    """`held` lets unit matrix floats differ by a few ulps of 1.0, nothing else."""
+
+    @staticmethod
+    def obj(**words):
+        b = bytearray(ig2rec.PLANET_OBJECT_SIZE if hasattr(ig2rec, "PLANET_OBJECT_SIZE") else 0x290)
+        for off, v in words.items():
+            struct.pack_into("<f", b, int(off[1:], 16), v)
+        return bytes(b)
+
+    def test_matrix_floats(self):
+        f = lambda x: struct.unpack("<I", struct.pack("<f", x))[0]
+        self.assertEqual(ig2rec.float_ulps(f(1.0), f(1.0 - 2 ** -23)), 1)
+        self.assertLess(ig2rec.float_ulps(f(1e-3), f(1e-3 + 2 ** -23)), 1.01)  # judged at 1.0's scale
+        a = self.obj(o4c=1.0, o28=1e-3)
+        near = self.obj(o4c=1.0 - 3 * 2 ** -24, o28=1e-3 + 2 ** -23)
+        far = self.obj(o4c=1.0 - 2 ** -16)
+        self.assertEqual(ig2rec.held_same(ig2rec.HELD_OBJECT, a, a, 4), 0)
+        self.assertEqual(ig2rec.held_same(ig2rec.HELD_OBJECT, a, near, 4), 1)
+        self.assertEqual(ig2rec.held_same(ig2rec.HELD_OBJECT, a, near, 0), 2)
+        self.assertEqual(ig2rec.held_same(ig2rec.HELD_OBJECT, a, far, 4), 2)
+
+    def test_other_fields_exact(self):
+        a, b = self.obj(o150=5.0), self.obj(o150=5.0000005)  # outside the matrices
+        self.assertEqual(ig2rec.held_same(ig2rec.HELD_OBJECT, a, b, 1000), 2)
+        self.assertEqual(ig2rec.held_same(ig2rec.HELD_MEMBERS, b"\0" * 4, b"\1" * 4, 1000), 2)

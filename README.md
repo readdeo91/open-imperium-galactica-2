@@ -65,6 +65,7 @@ Recorder settings (environment variables, passed through Wine):
 | `IG2REC_DISABLE` | 0 | 1 = only forward Bink calls |
 | `IG2REC_HEAP_EVERY` | 10 | ticks between heap object hashes (fleets, every planet's ground objects); 0 = off |
 | `IG2REC_COPY_FROM`, `IG2REC_COPY_TO` | off | raw heap object copies at every tick in this range (debugging) |
+| `IG2REC_TRACE_FROM`, `IG2REC_TRACE_TO` | off | notes on unit matrix writes in this tick range: terrain fit calls (`fit:`), where planet 92's unit matrices changed (`mats:`), normalize and multiply calls into them (`matw:`) (debugging) |
 | `IG2REC_STACK_TICK`, `IG2REC_STACK_CALLER` | off | a note with the call stack of every `GetRandom` from that caller (decimal address) in that tick |
 | `IG2REC_STACK_FILL` | 0 | bytes of unused stack zeroed at each tick and frame start (debugging) |
 | `IG2REC_AUTOPLAY` | 0 | 1 with `ig2nt.exe demomode`: the computer plays all 8 empires of the quick start (mode 3, 80 planets) as an ordinary game, a recording of the simulation alone; window held active and input dropped |

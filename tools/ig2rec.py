@@ -1451,6 +1451,39 @@ def held_bytes(f, kind, off, n):
     return bytes(b)
 
 
+# A ground object's orientation matrices: +0x1c (smoothed), +0x40 (terrain fit) and
+# +0x64 (turret), nine floats each. A reference and its replays differ in their last
+# bits from tick 2,718 of the slot 6 run: drawing rebuilds +0x40 once per frame
+# (docs/records-and-replays.md, "Unit matrices"); a 64-bit port
+# using SSE instead of the x87's 80-bit intermediates will too. `held` lets them
+# differ by --ulps units in the last place of 1.0 and compares everything else exactly.
+HELD_MATRICES = (0x1c, 0x88)  # [from, to) object offsets
+
+
+def float_ulps(a, b):
+    """How far apart two float bit patterns are, in units in the last place of 1.0
+    (2**-23): the matrices hold values up to 1, so an element near zero is judged by
+    the matrix's scale, not its own (inf for NaN or infinity)."""
+    x, y = struct.unpack("<f", struct.pack("<I", a))[0], struct.unpack("<f", struct.pack("<I", b))[0]
+    if x != x or y != y or abs(x) == float("inf") or abs(y) == float("inf"):
+        return float("inf") if a != b else 0
+    return abs(x - y) * 2.0 ** 23
+
+
+def held_same(kind, want, got, ulps):
+    """0: equal; 1: only matrix floats differ, within ulps; 2: different."""
+    if want == got:
+        return 0
+    if kind != HELD_OBJECT or not ulps or want is None or got is None or len(want) != len(got):
+        return 2
+    lo, hi = HELD_MATRICES
+    for off in range(0, len(want) - 3, 4):
+        x, y = struct.unpack_from("<I", want, off)[0], struct.unpack_from("<I", got, off)[0]
+        if x != y and not (lo <= off < hi and float_ulps(x, y) <= ulps):
+            return 2
+    return 1
+
+
 def cmd_held(args):
     """Tick by tick, the ground state a replay's ticks left against the recording's
     (format 7). The replay puts the recording's state back at every step, so each
@@ -1462,7 +1495,8 @@ def cmd_held(args):
     for _ in range(args.skip_a):
         next(ta_iter)
     state = {}  # (kind, planet, index) -> the recording's bytes so far
-    bad = ticks = 0
+    bad = ticks = near = 0
+    fields, spread = {}, {}  # (kind, offset) -> times differing, most ulps apart
     first_bad = []
     for k, (ta, tb) in enumerate(zip(ta_iter, tb_iter)):
         if args.to and k >= args.to:
@@ -1482,11 +1516,20 @@ def cmd_held(args):
         if k == 0:
             continue  # the load: everything is written once
         diffs = []
+        within = False
         for key in set(wrote_a) | set(wrote_b):
             want = state.get(key)
             got = wrote_b[key] if key in wrote_b else before.get(key)
-            if want != got:
+            same = held_same(key[0], want, got, args.ulps)
+            if same == 2:
                 diffs.append(key)
+                if args.fields and want is not None and got is not None and len(want) == len(got):
+                    for off in range(0, len(want) - 3, 4):
+                        x, y = struct.unpack_from("<I", want, off)[0], struct.unpack_from("<I", got, off)[0]
+                        if x != y:
+                            fields[(key[0], off)] = fields.get((key[0], off), 0) + 1
+                            spread[(key[0], off)] = max(spread.get((key[0], off), 0), float_ulps(x, y))
+            within |= same == 1
         draws_a = [(r.stream, r.lo, r.hi, r.state_before, r.caller) for r in ta.rng_calls
                    if r.phase != PHASE_FRAME and r.stream != VISUAL_STREAM]
         draws_b = [(r.stream, r.lo, r.hi, r.state_before, r.caller) for r in tb.rng_calls
@@ -1495,11 +1538,19 @@ def cmd_held(args):
             bad += 1
             if len(first_bad) < args.show:
                 first_bad.append((ta.tick, tb.tick, sorted(diffs)[:6], draws_a != draws_b))
+        elif within:
+            near += 1
     for a_tick, b_tick, diffs, draws in first_bad:
         print("tick %d of A / %d of B: %s%s" % (a_tick, b_tick,
               ", ".join("%s planet %d #%d" % (HELD_NAMES.get(kd, kd), pl, ix) for kd, pl, ix in diffs),
               "; draws differ" if draws else ""))
     print("%d of %d ticks left different ground state or draws" % (bad, ticks))
+    if near:
+        print("%d more ticks differed only in unit matrix floats, within %d ulps" % (near, args.ulps))
+    for (kd, off), n in sorted(fields.items(), key=lambda kv: -kv[1]):
+        far = (", at most %.4g ulps of 1.0 apart" % spread[(kd, off)]
+               if kd == HELD_OBJECT and HELD_MATRICES[0] <= off < HELD_MATRICES[1] else "")
+        print("  %s +0x%x: differs %d times%s" % (HELD_NAMES.get(kd, kd), off, n, far))
     return 1 if bad else 0
 
 
@@ -1709,6 +1760,9 @@ def main(argv=None):
     p.add_argument("--commands", action="store_true", help="also count ticks whose commands differ")
     p.add_argument("--buildings", action="store_true",
                    help="also compare building tables (recordings from before 2026-12-12 wrote them past their end)")
+    p.add_argument("--fields", action="store_true", help="list the fields that differ, with how far apart")
+    p.add_argument("--ulps", type=int, default=4,
+                   help="how far unit matrix floats (+0x1c..+0x87) may differ, in units in the last place of 1.0 (0: exact)")
     p.set_defaults(fn=cmd_held)
 
     p = sub.add_parser("diff", help="first difference between two recordings")

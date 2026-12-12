@@ -9,7 +9,7 @@
 | `ig2rec.py dump REC [--from N --to N] [--rng --commands --screen --input --all]` | prints ticks and their records |
 | `ig2rec.py diff A B [--sim] [--start K --start-b K] [--wait-snapshot]` | first difference between two recordings (commands, draw with source line, tick values, streams, `.data` pages, heap objects, saves) |
 | `ig2rec.py script REC -o FILE.rpl [--start K] [--from-save TICK --slot N]` | builds a replay script (version 13); streams the recording (`load_for_script`) |
-| `ig2rec.py held A B [--show N] [--buildings] [--commands]` | ground state of a replay against its recording, tick by tick (format 7) |
+| `ig2rec.py held A B [--show N] [--buildings] [--commands] [--ulps N] [--fields]` | ground state of a replay against its recording, tick by tick (format 7). Unit matrix floats (+0x1c..+0x87) may differ by `--ulps` (default 4) units in the last place of 1.0, counted apart; everything else is exact. `--fields` lists the fields that differ |
 | `make_gamedir.sh` | the working game folder ([files-and-environment.md](files-and-environment.md)) |
 | `run.sh` | runs the game or setup under Wine |
 | `save_watch.sh` | copies every save version out of the game folder |
@@ -34,7 +34,8 @@ make test     # all tests below
 |---|---|
 | `tests/test_hook.c` (32-bit Linux) | the hook stub: registers, flags, replaced bytes |
 | `tests/test_hook_bytes.py` | every hook's expected bytes against the real exe (`IG2_EXE=run/game/ig2nt.exe`; skipped without it) |
-| `tests/test_record.c` + `test_ig2rec.py` | the C writer and the Python reader agree on every record type, including held state and stray reads |
+| `tests/test_record.c` + `test_ig2rec.py` | the C writer and the Python reader agree on every record type, including held state and stray reads; `held`'s matrix tolerance |
+| `tests/test_hook_bytes.py` (needs `IG2_EXE`) | every hook's expected bytes are the exe's; reads byte-list macros (`LCG_STEP`, `NEW_OBJ_SITE`) and checks every `g_hooks` entry was parsed (it used to expect a fixed 20) |
 | `tests/test_replay.c` (32-bit Linux) | the replayer on a fake game memory (0x788000–0x800000 mapped): commands, streams, writes, inputs, held members, guard post reads; `tests/replay_fake.h` gives it a fake `operator new`/`free` |
 
 State on 2026-12-12: `make test` passes (2 skipped: the exe-dependent ones when the

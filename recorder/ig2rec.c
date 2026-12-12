@@ -857,8 +857,37 @@ static __attribute__((noinline)) void fill_stack(void)
 
 static void note_fpu_control(const char *where);
 static void note_dropped_orders(void);
+static uint32_t g_trace_from, g_trace_to;
+/* Debugging, with IG2REC_TRACE_FROM/TO: a note naming the place (frame start, drawing,
+   tick start, step) where any planet 92 unit's matrix +0x40..+0x60 changed. */
+static void watch_mats(const char *where)
+{
+    static uint32_t last;
+    if (!g_trace_to || g_tick < g_trace_from || g_tick > g_trace_to)
+        return;
+    uint32_t rec = G_PlanetGround + 92u * PLANET_GROUND_STRIDE_BYTES;
+    uint32_t n = U32(rec + 0x180), arr = U32(rec + 0x330), flags = U32(rec + 0x188), h = 2166136261u;
+    for (uint32_t i = 0; arr && flags && i < n && i < 1024; i++) {
+        if (!U8(flags + i))
+            continue;
+        uint32_t u = U32(arr + i * 4);
+        for (uint32_t k = 0x40; k < 0x64; k += 4)
+            h = (h ^ U32(u + k)) * 16777619u;
+    }
+    if (h == last)
+        return;
+    last = h;
+    static char m[96];
+    char *p = put_str(m, "mats: changed by ");
+    p = put_str(p, where);
+    p = put_str(p, " tick ");
+    p = put_dec(p, g_tick, 1);
+    *p = 0;
+    note(m);
+}
 static void __cdecl on_frame_start(HookRegs *r)
 {
+    watch_mats("frame start");
     note_fpu_control("frame");
     fill_stack();
     (void)r;
@@ -973,6 +1002,7 @@ static uint32_t g_draw_depth, g_draw_rand;
 
 static void __cdecl on_draw_frame(HookRegs *r)
 {
+    watch_mats("drawing (before)");
     (void)r;
     if (replay_running() && g_draw_depth++ == 0) {
         g_draw_rand = U32(G_CRT_Holdrand);
@@ -981,6 +1011,7 @@ static void __cdecl on_draw_frame(HookRegs *r)
 
 static void __cdecl on_draw_frame_exit(HookRegs *r)
 {
+    watch_mats("drawing");
     (void)r;
     if (g_draw_depth && --g_draw_depth == 0) {
         U32(G_CRT_Holdrand) = g_draw_rand;
@@ -1030,6 +1061,7 @@ static void __cdecl on_sync_state(HookRegs *r)
 
 static void __cdecl on_step_done(HookRegs *r)
 {
+    watch_mats("step done");
     (void)r;
     g_phase = PHASE_OTHER; /* the step and its commands are done */
     replay_on_step_done();
@@ -1040,6 +1072,7 @@ static void __cdecl on_step_done(HookRegs *r)
 
 static void __cdecl on_tick_start(HookRegs *r)
 {
+    watch_mats("tick start");
     (void)r;
     fill_stack();
     save_done();
@@ -1139,6 +1172,7 @@ static void check_screen_state(void)
 
 static void __cdecl on_main_loop_pass(HookRegs *r)
 {
+    watch_mats("pass start");
     (void)r;
     EnterCriticalSection(&g_lock);
     end_pass();
@@ -1403,6 +1437,7 @@ static void __cdecl on_net_advance_step(HookRegs *r)
     g_phase = PHASE_STEP;
     write_tick();           /* the values the tick ran with, as in the original */
     write_heap();
+    watch_mats("step (before)");
     note_fpu_control("step");
     note_dropped_orders();
     write_held();           /* the ground state this run's tick left */
@@ -1539,6 +1574,143 @@ static void note_dropped_orders(void)
     note(m);
 }
 
+/* Debugging (IG2REC_TRACE_FROM / IG2REC_TRACE_TO, ticks): a note at every call of
+   the terrain fit TransformCoordinate_ViewToGrid (0x408e20, from
+   GrWar_UpdateUnitPosition) with its arguments, the x87 control word, the pass phase,
+   the unit, the matrix it is about to overwrite, and a hash of the height grid used. */
+
+uint32_t g_fit_ret; /* read by fit_exit_thunk */
+static uint32_t g_fit_out;
+void fit_exit_thunk(void);
+__attribute__((used)) static void __cdecl on_terrain_fit_exit(void)
+{
+    watch_mats("a fit");
+    static char m[200];
+    char *p = put_str(m, "fit out: tick ");
+    p = put_dec(p, g_tick, 1);
+    p = put_str(p, " m");
+    for (uint32_t i = 0; i < 9; i++) {
+        p = put_str(p, " ");
+        p = put_hex(p, U32(g_fit_out + i * 4));
+    }
+    *p = 0;
+    note(m);
+}
+/* Returned to by the terrain fit when traced: logs its result, then goes back. */
+__asm__(".text\n"
+        "_fit_exit_thunk:\n"
+        "  pushl %eax\n"
+        "  pushal\n"
+        "  calll _on_terrain_fit_exit\n"
+        "  popal\n"
+        "  movl _g_fit_ret, %eax\n"
+        "  xchgl %eax, (%esp)\n"
+        "  retl\n");
+
+/* Debugging: a planet 92 unit whose matrix +0x40..+0x63 holds address a, or -1. */
+static int32_t unit_mat_at(uint32_t a)
+{
+    uint32_t rec = G_PlanetGround + 92u * PLANET_GROUND_STRIDE_BYTES;
+    uint32_t n = U32(rec + 0x180), arr = U32(rec + 0x330), flags = U32(rec + 0x188);
+    for (uint32_t i = 0; arr && flags && i < n && i < 1024; i++)
+        if (U8(flags + i) && a >= U32(arr + i * 4) + 0x40 && a < U32(arr + i * 4) + 0x64)
+            return (int32_t)i;
+    return -1;
+}
+
+static void note_mat_write(const char *what, uint32_t ret, uint32_t a)
+{
+    if (!g_trace_to || g_tick < g_trace_from || g_tick > g_trace_to)
+        return;
+    int32_t u = unit_mat_at(a);
+    if (u < 0)
+        return;
+    static char m[120];
+    char *p = put_str(m, "matw: ");
+    p = put_str(p, what);
+    p = put_str(p, " tick ");
+    p = put_dec(p, g_tick, 1);
+    p = put_str(p, " unit ");
+    p = put_dec(p, (uint32_t)u, 1);
+    p = put_str(p, " at +");
+    p = put_hex(p, a - U32(U32(G_PlanetGround + 92u * PLANET_GROUND_STRIDE_BYTES + 0x330) + 4u * (uint32_t)u));
+    p = put_str(p, " from ");
+    p = put_hex(p, ret);
+    *p = 0;
+    note(m);
+}
+
+static void __cdecl on_vec_normalize(HookRegs *r)
+{
+    uint32_t *st = hook_stack(r);
+    note_mat_write("normalize", st[0], st[1]);
+}
+
+static void __cdecl on_mat_multiply(HookRegs *r)
+{
+    uint32_t *st = hook_stack(r);
+    note_mat_write("multiply", st[0], st[3]);
+}
+
+static void __cdecl on_terrain_fit(HookRegs *r)
+{
+    watch_mats("before a fit");
+    if (!g_trace_to || g_tick < g_trace_from || g_tick > g_trace_to)
+        return;
+    uint32_t *st = hook_stack(r);
+    uint32_t planet = st[4] + 1, out = st[5], unit = out - 0x40, index = 0xffff;
+    if (planet < 200) {
+        uint32_t rec = G_PlanetGround + planet * PLANET_GROUND_STRIDE_BYTES;
+        uint32_t n = U32(rec + 0x180), arr = U32(rec + 0x330);
+        for (uint32_t i = 0; arr && i < n && i < 1024; i++)
+            if (U32(arr + i * 4) == unit) { index = i; break; }
+    }
+    uint16_t cw;
+    __asm__ volatile("fnstcw %0" : "=m"(cw));
+    uint32_t grid = 0, h = 0;
+    if (planet < 200 && U32(0x8249d4u)) {
+        grid = U32(0x8249d4u) + 0x5c4u + U8(0x96f6cbu + (planet - 1) * 0x188u) * 0x2714u + 0xdc8u;
+        if (readable(grid, 5000))
+            for (uint32_t i = 0; i < 5000; i += 4)
+                h = (h ^ U32(grid + i)) * 16777619u;
+    }
+    static char m[300];
+    char *p = put_str(m, "fit: tick ");
+    p = put_dec(p, g_tick, 1);
+    p = put_str(p, " phase ");
+    p = put_dec(p, g_phase, 1);
+    p = put_str(p, " cw ");
+    p = put_hex(p, cw);
+    p = put_str(p, " planet ");
+    p = put_dec(p, planet, 1);
+    p = put_str(p, " unit ");
+    p = put_dec(p, index, 1);
+    p = put_str(p, " x ");
+    p = put_hex(p, st[1]);
+    p = put_str(p, " y ");
+    p = put_hex(p, st[2]);
+    p = put_str(p, " a ");
+    p = put_hex(p, st[3]);
+    p = put_str(p, " grid ");
+    p = put_hex(p, h);
+    p = put_str(p, " base ");
+    p = put_hex(p, planet < 200 && U32(0x8249d4u) ? U32(U32(0x8249d4u) + 0x84u + U8(0x96f6cbu + (planet - 1) * 0x188u) * 0x2714u) : 0);
+    p = put_str(p, " size ");
+    p = put_hex(p, U32(0x6aea8cu));
+    p = put_str(p, " ");
+    p = put_hex(p, U32(0x6aea90u));
+    p = put_str(p, " m");
+    for (uint32_t i = 0; i < 9; i++) {
+        p = put_str(p, " ");
+        p = put_hex(p, U32(out + i * 4));
+    }
+    *p = 0;
+    note(m);
+    g_fit_out = out;
+    g_fit_ret = st[0];
+    st[0] = (uint32_t)(uintptr_t)fit_exit_thunk;
+}
+
 static void write_stray(const RecStrayRead *e)
 {
     EnterCriticalSection(&g_lock);
@@ -1620,6 +1792,9 @@ static const HookSpec g_hooks[] = {
     {"new turret", SITE_NewTurret, 7, NEW_OBJ_SITE, on_new_turret},
     {"new mine", SITE_NewMine, 7, NEW_OBJ_SITE, on_new_mine},
     {"new loaded ground object", SITE_NewLoaded, 7, NEW_OBJ_SITE, on_new_loaded},
+    {"vector normalize", SITE_VectorNormalize, 8, {0x83, 0xec, 0x08, 0x56, 0x8b, 0x74, 0x24, 0x10}, on_vec_normalize},
+    {"matrix multiply", SITE_Matrix3x3Multiply, 8, {0x8b, 0x44, 0x24, 0x04, 0x8b, 0x4c, 0x24, 0x08}, on_mat_multiply},
+    {"terrain fit", SITE_TerrainFit, 6, {0x81, 0xec, 0xb4, 0x00, 0x00, 0x00}, on_terrain_fit},
     {"heap block", SITE_HeapAllocBlock, 5, {0xa1, 0x68, 0x73, 0xc2, 0x00}, on_heap_alloc},
     {"enemy members read", SITE_EnemyMembersRead, 9, {0x99, 0xf7, 0xfe, 0x8b, 0x97, 0xa0, 0x01, 0x00, 0x00},
      on_members_read},
@@ -1943,6 +2118,8 @@ static void start(void)
     g_copy_to = (uint32_t)env_int("IG2REC_COPY_TO", 0);
     g_heap_every = (uint32_t)env_int("IG2REC_HEAP_EVERY", (int)g_heap_every);
     g_stack_tick = (uint32_t)env_int("IG2REC_STACK_TICK", 0);
+    g_trace_from = (uint32_t)env_int("IG2REC_TRACE_FROM", 0);
+    g_trace_to = (uint32_t)env_int("IG2REC_TRACE_TO", 0);
     g_stack_caller = (uint32_t)env_int("IG2REC_STACK_CALLER", 0);
     g_max_bytes = (uint64_t)(uint32_t)env_int("IG2REC_MAX_MB", 8192) << 20;
     g_log_rng = env_int("IG2REC_RNG", 1) != 0;
