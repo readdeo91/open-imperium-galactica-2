@@ -8,6 +8,7 @@ namespace ig2::g {
 
 // ---- random numbers (core/random.h) ----
 inline constexpr Arr<uint32_t> RandomTable{0x993eac};     // u32[21]
+inline constexpr Var<uint32_t> CRT_holdrand{0x71c160};     // the C runtime's rand() state
 inline constexpr Var<int32_t> WeightedPick_Count{0x993280}; // was g_PseudoRandom_State1
 inline constexpr Var<int32_t> WeightedPick_TotalWeight{0x98fd54}; // was g_PseudoRandom_State2
 
@@ -25,6 +26,14 @@ inline constexpr Arr<int32_t> Empire_StartPlanet{0xb769ec}; // [1] = g_Empire_St
 // ---- ground war: one object list per planet, 0x8ec bytes apart (index = planet - 1) ----
 inline constexpr Arr<uint8_t, 0x8ec> GameObject_IsActiveFlag{0x789258};
 inline constexpr Arr<int32_t, 0x8ec> GrBattle_GroupCount{0x7893c0}; // was g_GameObject_SubElementCount
+
+// ---- game settings ----
+inline constexpr Var<int32_t> Difficulty{0x712668};          // 1..4
+inline constexpr Var<uint8_t> IsNetworkGame{0x99c582};
+inline constexpr Arr<uint8_t> EmpireControllerType{0x992d34}; // [empire]: 1 = human
+inline constexpr Var<int32_t> NumAIPlayers{0xb834d8};
+inline constexpr Var<int32_t> StartingMoney{0x98ffc8};
+inline constexpr Var<int32_t> ScenarioInitialNumPlanets{0x999f68};
 
 // ---- player and screens ----
 inline constexpr Var<int32_t> Player_EmpireID{0x6d2c68};

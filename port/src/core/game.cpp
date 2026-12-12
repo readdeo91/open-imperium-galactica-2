@@ -1,5 +1,7 @@
 #include "core/game.h"
 
+#include <algorithm>
+
 namespace ig2 {
 
 static std::filesystem::path find_nocase(const std::filesystem::path& dir, const std::string& name)
@@ -9,6 +11,30 @@ static std::filesystem::path find_nocase(const std::filesystem::path& dir, const
             if (lower_ascii(e.path().filename().string()) == lower_ascii(name))
                 return e.path();
     return dir / name;
+}
+
+// realloc_or_array_resize (0x525400): new + 2 elements, keeping min(old + 1, new + 1)
+// when old > 0; the count becomes new.
+template <class V> static void resize_like_original(V& v, Memory& m, uint32_t count_addr, int n)
+{
+    const int old = m.at<int32_t>(count_addr);
+    V fresh(static_cast<std::size_t>(n + 2));
+    if (old > 0 && n > 0)
+        for (int i = 0; i < std::min(old + 1, n + 1) && i < static_cast<int>(v.size()); i++)
+            fresh[static_cast<std::size_t>(i)] = v[static_cast<std::size_t>(i)];
+    v = std::move(fresh);
+    m.at<int32_t>(count_addr) = n;
+}
+
+void Game::resize_fleets(int n) { resize_like_original(fleets, mem, 0x993144, n); }           // g_NumActiveEmpires_Session
+void Game::resize_fleet_units(int n) { resize_like_original(fleet_units, mem, 0x999f6c, n); } // g_MovingFleetData_Capacity
+
+void Game::not_ported(const std::string& what)
+{
+    for (const auto& w : missing)
+        if (w == what)
+            return;
+    missing.push_back(what);
 }
 
 void Game::open_game_dir(const std::filesystem::path& dir)

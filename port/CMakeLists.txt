@@ -27,6 +27,12 @@ add_library(ig2core
     src/core/colony.cpp
     src/core/planets.cpp
     src/core/buildings.cpp
+    src/core/spies.cpp
+    src/core/empires.cpp
+    src/core/session.cpp
+    src/core/campaign.cpp
+    src/core/designs.cpp
+    src/core/research.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 find_package(ZLIB REQUIRED)

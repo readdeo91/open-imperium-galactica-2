@@ -23,17 +23,23 @@ namespace ig2 {
 // bits 16..30. srand(seed) sets holdrand to the seed.
 class CrtRand {
 public:
-    void srand(uint32_t seed) { holdrand_ = seed; }
+    CrtRand() = default;
+    CrtRand(const CrtRand&) = delete;
+    CrtRand& operator=(const CrtRand&) = delete;
+    // Keep the state at `holdrand` (the game's g_CRT_holdrand in its memory image).
+    void bind(uint32_t* holdrand) { holdrand_ = holdrand; }
+    void srand(uint32_t seed) { *holdrand_ = seed; }
     int rand()
     {
-        holdrand_ = holdrand_ * 214013u + 2531011u;
-        return static_cast<int>((holdrand_ >> 16) & 0x7fff);
+        *holdrand_ = *holdrand_ * 214013u + 2531011u;
+        return static_cast<int>((*holdrand_ >> 16) & 0x7fff);
     }
-    uint32_t state() const { return holdrand_; }
-    void set_state(uint32_t s) { holdrand_ = s; }
+    uint32_t state() const { return *holdrand_; }
+    void set_state(uint32_t s) { *holdrand_ = s; }
 
 private:
-    uint32_t holdrand_ = 1; // the runtime's start value
+    uint32_t own_ = 1; // the runtime's start value
+    uint32_t* holdrand_ = &own_;
 };
 
 class RandomTable {

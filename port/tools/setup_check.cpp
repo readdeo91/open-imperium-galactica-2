@@ -12,6 +12,7 @@
 #include "core/galaxy.h"
 #include "core/game.h"
 #include "core/planets.h"
+#include "core/session.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -93,10 +94,48 @@ template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
     return v;
 }
 
+// With the recording's snapshot from before the set-up (SETUP.txt.before): the
+// port's InitializeGameSession from the seed on, then the whole image compared.
+static int run_session(const char* setup, const char* game_dir, unsigned long seed, const Snapshot& snap,
+                       const std::vector<Draw>& draws, int mode)
+{
+    std::ifstream d(std::string(setup) + ".before", std::ios::binary);
+    std::vector<uint8_t> before((std::istreambuf_iterator<char>(d)), {});
+    if (before.size() != snap.bytes.size()) {
+        std::fprintf(stderr, "%s.before: missing or not the size of the .data snapshot\n", setup);
+        return 2;
+    }
+    auto game = std::make_unique<ig2::Game>();
+    game->open_game_dir(game_dir);
+    auto& m = game->mem;
+    std::memcpy(m.ptr(snap.base, static_cast<uint32_t>(before.size())), before.data(), before.size());
+    std::printf("seed %lu, mode %d, %zu draws before the first tick\n", seed, mode, draws.size());
+    ig2::initialize_game_session_from_seed(*game, static_cast<uint32_t>(seed), mode);
+    check_draws("InitializeGameSession", game->rng, draws);
+    for (const auto& w : game->missing)
+        std::printf("  not ported: %s\n", w.c_str());
+    int bad = 0;
+    for (std::size_t i = 0; i < snap.bytes.size(); i++)
+        bad += m.ptr(snap.base + static_cast<uint32_t>(i))[0] != snap.bytes[i];
+    std::printf("%d bytes differ from the first tick's snapshot (tools/imagediff.py with IG2_DUMP lists them)\n", bad);
+    if (const char* dump = std::getenv("IG2_DUMP")) {
+        std::ofstream out(dump, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),
+                  static_cast<std::streamsize>(snap.bytes.size()));
+    }
+    return failures || bad ? 1 : 0;
+}
+
 int main(int argc, char** argv)
 {
+    int session_mode = -1;
+    if (argc == 5 && std::strcmp(argv[1], "--session") == 0) {
+        session_mode = std::atoi(argv[2]);
+        argv += 2;
+        argc -= 2;
+    }
     if (argc != 3) {
-        std::fprintf(stderr, "usage: %s SETUP.txt GAME_DIR\n", argv[0]);
+        std::fprintf(stderr, "usage: %s [--session MODE] SETUP.txt GAME_DIR\n", argv[0]);
         return 2;
     }
     std::FILE* f = std::fopen(argv[1], "r");
@@ -127,6 +166,9 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "%s: no snapshot (run setup-vectors again)\n", argv[1]);
         return 2;
     }
+
+    if (session_mode >= 0)
+        return run_session(argv[1], argv[2], seed, snap, draws, session_mode);
 
     auto game = std::make_unique<ig2::Game>();
     game->open_game_dir(argv[2]);

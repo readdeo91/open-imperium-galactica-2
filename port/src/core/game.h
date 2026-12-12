@@ -10,13 +10,15 @@
 #include "core/text.h"
 
 #include <filesystem>
+#include <array>
+#include <string>
 #include <vector>
 
 namespace ig2 {
 
 struct Game {
     Memory mem;
-    CrtRand crt;      // the C runtime's rand() state (not in .data)
+    CrtRand crt;      // the C runtime's rand() state, bound to g_CRT_holdrand in mem
     RandomTable rng;  // bound to g_RandomTable in mem
     WeightedPick pick{&g::WeightedPick_Count(mem), &g::WeightedPick_TotalWeight(mem)};
     DataFiles data;
@@ -25,10 +27,29 @@ struct Game {
     std::vector<ColonySurface> colony_surfaces;      // g_ColonySurfaces (heap)
     std::vector<ColonyBackground> colony_backgrounds; // g_ColonyBackgrounds (heap)
 
+    // g_Fleets (0x80 bytes each) and g_FleetUnits (6 bytes each): heap arrays grown
+    // by realloc_or_array_resize; the counts are in the image.
+    std::vector<std::array<uint8_t, 0x80>> fleets;
+    std::vector<std::array<uint8_t, 6>> fleet_units;
+    void resize_fleets(int n);
+    void resize_fleet_units(int n);
+    // g_EmpireUnitDesigns[empire]: each empire's unit designs (core/designs.h), heap.
+    std::vector<std::vector<std::array<uint8_t, 0x84>>> unit_designs = std::vector<std::vector<std::array<uint8_t, 0x84>>>(19);
+    // Each planet's ground battle unit groups (g_PlanetData[i] +0x330, heap), not ported yet.
+    std::vector<std::vector<int>> ground_groups = std::vector<std::vector<int>>(200);
+
+    // Steps of the original that the port skips for now (named once each).
+    std::vector<std::string> missing;
+    void not_ported(const std::string& what);
+
     // g_Planet_Buildings: each planet's building records (heap), index = planet 0..200.
     std::vector<std::vector<BuildingRecord>> buildings = std::vector<std::vector<BuildingRecord>>(201);
 
-    Game() { rng.bind(&g::RandomTable(mem, 0)); }
+    Game()
+    {
+        rng.bind(&g::RandomTable(mem, 0));
+        crt.bind(&g::CRT_holdrand(mem));
+    }
     Game(const Game&) = delete;
     Game& operator=(const Game&) = delete;
 
