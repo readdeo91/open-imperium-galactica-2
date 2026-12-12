@@ -32,6 +32,7 @@ void planet_buildings_resize(Game& game, int planet, int new_alloc)
     }
     list = std::move(fresh);
     alloc = new_alloc;
+    game.heap_pointer(g::kPlanet_Buildings + static_cast<uint32_t>(planet) * 4, true);
 }
 
 void colony_grid_from_surface(Game& game, int map)

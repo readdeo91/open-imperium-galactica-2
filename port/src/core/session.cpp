@@ -7,6 +7,7 @@
 #include "core/colonies.h"
 #include "core/ui_init.h"
 #include "core/diplomacy.h"
+#include "core/messages.h"
 #include "core/empires.h"
 #include "core/game.h"
 #include "core/planets.h"
@@ -320,7 +321,7 @@ void session_after_designs(Game& game, int mode)
     m.at<int32_t>(0x99bf98) = 1; // g_SpyUI_SelectedSpy
     zero32(m, 0x9965c4, 8);      // g_UI_NotificationFlags
     m.at<int32_t>(0x992cc4) = 0; // g_SpyReport_Count
-    game.not_ported("InitMessageAnimations");
+    init_message_animations(game);
     init_message_system(game);
     research_ui_init_state(game);
     research_update_unlocks(game);

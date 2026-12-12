@@ -36,6 +36,7 @@ add_library(ig2core
     src/core/colonies.cpp
     src/core/ui_init.cpp
     src/core/diplomacy.cpp
+    src/core/messages.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 find_package(ZLIB REQUIRED)

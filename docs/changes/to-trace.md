@@ -113,3 +113,21 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 - The grown tail of the CRT's `realloc`, direct `HeapAlloc` calls, and the stack.
   If a run-to-run difference turns up in a field none of the holds cover, check
   these. (Zeroing the stack every tick made runs differ more: `IG2REC_STACK_FILL`.)
+
+## The port's new-game set-up
+
+### 11. What the first tick changes before the snapshot
+
+- The recorder's first `.data` snapshot is taken after tick 1, so the set-up's
+  result can only be compared once the tick is ported too. Seen in the 2026-12-12
+  recording: computer empires 2-8 and 11-16 have 2 more unit designs, radar factor
+  1.5 and upgraded radar levels, the diplomacy matrix (6,090 bytes), planet weather
+  (672 bytes of `g_PlanetData`), info strings and chart history. A snapshot right
+  after `InitializeGameSession` returns (caller of the session's last call) would
+  split the two.
+
+### 12. Unit designs are on the heap
+
+- `g_EmpireUnitDesigns[empire]` points to heap arrays the snapshots do not hold;
+  the port's designs are unchecked until something that uses them (fleets, saves)
+  is compared.

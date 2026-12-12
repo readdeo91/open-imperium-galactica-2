@@ -87,36 +87,58 @@ The new game's set-up is the start of every subsystem. Checked from the recorder
 snapshot at the session's seed (`OUTPUT.before`, recorder 2026-12-12) to the first
 tick's (`tools/imagediff.py` lists what still differs, by global). In order:
 
-| Step | Ported |
-|---|---|
-| scenario name, UI locks, config defaults, difficulty, `InfoUI_ClearDescriptionLog`, `InfoUI_ResetChartHistory`, player empire | before the snapshot |
-| `InitRandomTable` | yes |
-| notice lines, `CleanupPlanetData` ×200 (ground battle objects), battle object ids, per-planet and per-empire counters | |
-| fleets and fleet units arrays, building lists (`realloc_or_array_resize`) | building lists |
-| `InitCampaignSettings` (story tables, `LoadCampaignFleetData`, `LoadCampaignValuesData`, `LoadCampaignBuildingData`, `Designs_LoadTxt`) | |
-| money, active empires, discovery matrices, peace days | |
-| quick start: computer players dropped (GetRandom line 0xac8) | |
-| `InitGameSubsystems` (galaxy), empire 3's trade buildings | galaxy yes; buildings yes |
-| UI flags, `InitializeEmpireResources(1, 0)`, date 12.3.2327 (`Time_DateToTicks`), counters | |
-| spies: centres, candidates, `CreateNewSpy` per empire (race 5 none) | |
-| production queues, unit design counts, `UnitDesigns_ResizeArrays` | |
-| item table from `g_DefaultItemTable`, empire item status, item strength (reads firepower with the wrong stride) | |
-| unit designs from `g_DefaultMarketData`, `UnitDesign_FitBestEquipment`, `UnitDesign_RecalcStats` | |
-| `InitializeGameData`, `InitializeEmpires` (quick start) | |
-| fleet/tank counters, lab counts, per planet: random metadata (6 draws, lines 0xb9e-0xba5) | |
-| research, current planet, wormholes, `EffectList_Clear`, radar ranges | |
-| UI state, `Design_LoadSlotTypeNames`, `InitColonyView`, `InitMessageAnimations`, `InitMessageSystem`, `ResearchUI_InitState`, `Research_UpdateUnlocks`, `InitTrade` | |
-| status texts, `LoadInfoStrings`, `ResetStoryState`, `InitializeCampaign`, `LoadGameInfoStrings`, `SyncGameState` | |
-| quick start fleets: per empire `Story_ResolvePlanet`, `CreateNewFleet`, `Fleet_AddOneUnit`, `AddUnitToFleet`; traders (GetRandom line 0xc79) | |
-| `InitTaskQueue`, `Story_Start`, `InitSpaceBattleData` ×10 | |
-| difficulty 1 extras: `FindEmpireHomePlanet`, `PlaceBuildingOnPlanet` ×16 | |
-| `UpdateStarmapBounds`, speed, pause, `Empire_DailyUpdate` | |
+`core/session.cpp` follows it from `InitRandomTable` on. Against the recording of
+2026-12-12 (quick start, 80 planets): 3,511 of the 3,536 set-up draws match, and
+8,617 bytes of the 5.8 MB image still differ (most from the steps below not yet
+ported and from the first tick itself).
+
+| Step | Ported | Where |
+|---|---|---|
+| scenario name, UI locks, config defaults, difficulty, `InfoUI_ClearDescriptionLog`, `InfoUI_ResetChartHistory`, player empire | before the snapshot | |
+| `InitRandomTable` | yes | `core/random.h` |
+| notice colours, `CleanupPlanetData` ×200, battle object ids, per-planet and per-empire counters | yes (notice line strings: screen) | `core/session.cpp` |
+| fleets and fleet units arrays, building lists (`realloc_or_array_resize`) | yes | `core/game.cpp`, `core/buildings.cpp` |
+| `InitCampaignSettings` (story tables, `LoadCampaignFleetData`, `LoadCampaignValuesData`, `LoadCampaignBuildingData`, `Designs_LoadTxt`) | yes | `core/campaign.h` |
+| money, active empires, discovery matrices, peace days | yes | `core/session.cpp` |
+| quick start: computer players dropped (GetRandom line 0xac8) | yes | |
+| `InitGameSubsystems` (galaxy), empire 3's trade buildings | yes | `core/planets.h` |
+| UI flags, `InitializeEmpireResources(1, 0)`, date 12.3.2327 (`Time_DateToTicks`), counters | yes | `core/empires.h` |
+| spies: centres, candidates, `CreateNewSpy` per empire (race 5 none) | yes | `core/spies.h` |
+| production queues, unit design counts, `UnitDesigns_ResizeArrays` | yes | `core/designs.h` |
+| item table from the defaults, empire item status, item strength | yes | `core/session.cpp` |
+| unit designs from `g_DefaultMarketData`, `UnitDesign_FitBestEquipment`, `UnitDesign_RecalcStats` | yes (heap: not in the snapshots) | `core/designs.h` |
+| `InitializeGameData` (`CompleteResearch`, `Research_UpdateUnlocks`), `InitializeEmpires` (quick start) | yes | `core/research.h`, `core/colonies.h` |
+| fleet/tank counters, lab counts, per planet: knowledge reset, colour and looks (6 draws, lines 0xb9e-0xba5) | yes | `core/session.cpp` |
+| research, current planet, wormholes, radar ranges | yes; `EffectList_Clear` (heap) not yet | |
+| UI state, `Design_LoadSlotTypeNames`, `InitColonyView`, `InitMessageAnimations` (`ResetMessageSystem`), `InitMessageSystem` (`Diplomacy_LoadSpecials`), `ResearchUI_InitState`, `Research_UpdateUnlocks`, `InitTrade` | yes | `core/ui_init.h`, `core/messages.h`, `core/diplomacy.h` |
+| status texts | yes | |
+| `LoadInfoStrings`, `ResetStoryState`, `InitializeCampaign`, `LoadGameInfoStrings`, `SyncGameState` | `SyncGameState` only | `core/ui_init.h` |
+| quick start fleets: per empire `Story_ResolvePlanet`, `CreateNewFleet`, `Fleet_AddOneUnit`, `AddUnitToFleet`; traders (GetRandom line 0xc79) | | |
+| `InitTaskQueue`, `Story_Start`, `InitSpaceBattleData` ×10 | | |
+| difficulty 1 extras: `FindEmpireHomePlanet`, `PlaceBuildingOnPlanet` ×16 | | |
+| `UpdateStarmapBounds`, speed, pause, `Empire_DailyUpdate` | | |
+
+Bugs of the original kept here:
+
+- `LoadResearchInfoText` writes an item's second line over its first.
+- `InitializeEmpires` passes the empire as the race to `Planet_Colonize`: a quick
+  start colony's race byte is its owner's empire number.
+- `Colony_AddPowerPlants` reads a building's energy use as an int over the short
+  field and the next two bytes.
+- `InitMessageSystem` seeds the C runtime's `rand()` with `time(0)`: the emperors'
+  birthdays and ages differ in every game (`Game::wall_clock`; `setup_check` finds
+  the recording's time from the snapshot).
+
+Strings and lists the original keeps on the heap are kept in `Game`; their pointer
+slots in the image are marked (`Game::heap_pointer`) and compared only for null.
 
 Checking against a recording that starts a new game:
 
 ```bash
-tools/ig2rec.py setup-vectors REC -o setup.txt   # also setup.txt.data: the first snapshot
-build/port/setup_check setup.txt run/game
+tools/ig2rec.py setup-vectors REC -o setup.txt   # also setup.txt.data (first tick) and setup.txt.before
+build/port/setup_check setup.txt run/game                 # galaxy steps, from the settings
+IG2_DUMP=port.data build/port/setup_check --session 3 setup.txt run/game   # the whole session (mode 3: quick start)
+tools/imagediff.py port.data setup.txt.data               # what still differs, by global
 ```
 
 `setup_check` reads the original's data files from the game folder (the port reads

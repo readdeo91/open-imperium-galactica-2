@@ -47,6 +47,7 @@ struct Game {
     void heap_pointer(uint32_t addr, bool non_null);
     std::vector<std::string> mafia_names; // g_MafiaBuildingNames (64 CStrings)
     std::vector<struct DiploSpecial> diplo_specials;
+    std::vector<uint8_t> message_animations; // g_MessageAnimations_Buffer
     // time(0) for the original's srand(time(0)) calls (a check sets it to the
     // recording's).
     std::function<uint32_t()> wall_clock = [] { return static_cast<uint32_t>(std::time(nullptr)); };
