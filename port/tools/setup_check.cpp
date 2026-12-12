@@ -110,6 +110,29 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
     auto& m = game->mem;
     std::memcpy(m.ptr(snap.base, static_cast<uint32_t>(before.size())), before.data(), before.size());
     std::printf("seed %lu, mode %d, %zu draws before the first tick\n", seed, mode, draws.size());
+    // InitMessageSystem's srand(time(0)): the time whose rand() values give the
+    // snapshot's first empire diplomacy numbers (searched near the seed, itself a time)
+    {
+        const int32_t want[5] = {snap_get<int32_t>(snap, 0x834530), snap_get<int32_t>(snap, 0x8a7720),
+                                 snap_get<int32_t>(snap, 0x8a9714), snap_get<int32_t>(snap, 0x8a779c),
+                                 snap_get<int32_t>(snap, 0x8a9d14)};
+        for (int64_t d = 0; d < 7200; d++)
+            for (int sign : {1, -1}) {
+                const uint32_t t = static_cast<uint32_t>(static_cast<int64_t>(seed) + sign * d);
+                uint32_t h = t;
+                auto rnd = [&h] {
+                    h = h * 214013u + 2531011u;
+                    return static_cast<int>((h >> 16) & 0x7fff);
+                };
+                if (rnd() % 10 == want[0] && rnd() % 10 == want[1] && rnd() % 12 + 1 == want[2] && rnd() % 10 == want[3] &&
+                    rnd() % 10 + 30 == want[4]) {
+                    game->wall_clock = [t] { return t; };
+                    std::printf("time(0) at the set-up: %u (seed %+lld)\n", t, static_cast<long long>(t) - static_cast<long long>(seed));
+                    d = 7200;
+                    break;
+                }
+            }
+    }
     std::vector<uint8_t> trace;
     game->rng.trace = &trace;
     ig2::initialize_game_session_from_seed(*game, static_cast<uint32_t>(seed), mode);
@@ -122,6 +145,14 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
         }
     for (const auto& w : game->missing)
         std::printf("  not ported: %s\n", w.c_str());
+    // heap pointers: only whether they are null is compared
+    for (uint32_t a : game->heap_slots) {
+        const uint8_t* want = snap.at(a, 4);
+        uint32_t w = 0;
+        std::memcpy(&w, want, 4);
+        if ((w != 0) == (m.at<uint32_t>(a) != 0))
+            m.at<uint32_t>(a) = w;
+    }
     int bad = 0;
     for (std::size_t i = 0; i < snap.bytes.size(); i++)
         bad += m.ptr(snap.base + static_cast<uint32_t>(i))[0] != snap.bytes[i];

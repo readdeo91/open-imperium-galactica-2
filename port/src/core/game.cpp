@@ -29,6 +29,13 @@ template <class V> static void resize_like_original(V& v, Memory& m, uint32_t co
 void Game::resize_fleets(int n) { resize_like_original(fleets, mem, 0x993144, n); }           // g_NumActiveEmpires_Session
 void Game::resize_fleet_units(int n) { resize_like_original(fleet_units, mem, 0x999f6c, n); } // g_MovingFleetData_Capacity
 
+void Game::heap_pointer(uint32_t addr, bool non_null)
+{
+    if (std::find(heap_slots.begin(), heap_slots.end(), addr) == heap_slots.end())
+        heap_slots.push_back(addr);
+    mem.at<uint32_t>(addr) = non_null ? 0x48454150u : 0; // "PAEH"
+}
+
 void Game::not_ported(const std::string& what)
 {
     for (const auto& w : missing)

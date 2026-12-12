@@ -41,8 +41,11 @@ void unit_designs_resize_arrays(Game& game)
         const int num = m.at<int32_t>(0x9828f4 + static_cast<uint32_t>(e - 1) * 4); // g_EmpireNumUnitDesigns_E1
         if (cap != 0 && cap >= num && num + 10 >= cap)
             continue;
-        // (for the player also the design screen's lists g_Transfer_DesignCountA/B,
-        // g_DesignUI_List: screen state)
+        // for the player also the design screen's lists (screen state, not kept)
+        if (e == g::Player_EmpireID(m))
+            for (uint32_t a : {0xb80098u, 0xb8009cu, 0x83158cu}) // g_Transfer_DesignCountA/B, g_DesignUI_List
+                game.heap_pointer(a, true);
+        game.heap_pointer(0x990a00 + static_cast<uint32_t>(e) * 4, true);
         auto& list = game.unit_designs.at(static_cast<std::size_t>(e));
         const int n = num + 10;
         std::vector<std::array<uint8_t, 0x84>> fresh(static_cast<std::size_t>(n + 2));

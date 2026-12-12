@@ -5,6 +5,8 @@
 #include "core/designs.h"
 #include "core/research.h"
 #include "core/colonies.h"
+#include "core/ui_init.h"
+#include "core/diplomacy.h"
 #include "core/empires.h"
 #include "core/game.h"
 #include "core/planets.h"
@@ -313,16 +315,16 @@ void session_after_designs(Game& game, int mode)
     m.at<int32_t>(0x982d34) = 1; // g_DesignUI_ListPos
     m.at<int32_t>(0x9903b8) = 3; // g_DesignUI_SelectedDesign
     m.at<int32_t>(0x98fd5c) = 1; // g_Research_TreeUnlockedFlag
-    game.not_ported("Design_LoadSlotTypeNames");
-    game.not_ported("InitColonyView");
+    design_load_slot_type_names(game);
+    init_colony_view(game);
     m.at<int32_t>(0x99bf98) = 1; // g_SpyUI_SelectedSpy
     zero32(m, 0x9965c4, 8);      // g_UI_NotificationFlags
     m.at<int32_t>(0x992cc4) = 0; // g_SpyReport_Count
     game.not_ported("InitMessageAnimations");
-    game.not_ported("InitMessageSystem");
-    game.not_ported("ResearchUI_InitState");
+    init_message_system(game);
+    research_ui_init_state(game);
     research_update_unlocks(game);
-    game.not_ported("InitTrade");
+    init_trade(game);
     m.at<int32_t>(0xa9dc54) = 0; // g_StatusBar_QueueCount
     m.at<int32_t>(0xa9dc58) = 0; // g_MessageList_Count
     const std::string a = mem_cstr(m, 0x9a30e0, 64);

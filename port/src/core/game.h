@@ -4,6 +4,7 @@
 #include "core/archive.h"
 #include "core/buildings.h"
 #include "core/colony.h"
+#include "core/diplomacy.h"
 #include "core/globals.h"
 #include "core/memory.h"
 #include "core/random.h"
@@ -11,6 +12,8 @@
 
 #include <filesystem>
 #include <array>
+#include <ctime>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -37,6 +40,16 @@ struct Game {
     std::vector<std::vector<std::array<uint8_t, 0x84>>> unit_designs = std::vector<std::vector<std::array<uint8_t, 0x84>>>(19);
     // Each planet's ground battle unit groups (g_PlanetData[i] +0x330, heap), not ported yet.
     std::vector<std::vector<int>> ground_groups = std::vector<std::vector<int>>(200);
+
+    // Image slots that hold a heap pointer in the original (CStrings, lists): the
+    // port marks them (0 or a non-zero marker) and keeps the object itself in Game.
+    std::vector<uint32_t> heap_slots;
+    void heap_pointer(uint32_t addr, bool non_null);
+    std::vector<std::string> mafia_names; // g_MafiaBuildingNames (64 CStrings)
+    std::vector<struct DiploSpecial> diplo_specials;
+    // time(0) for the original's srand(time(0)) calls (a check sets it to the
+    // recording's).
+    std::function<uint32_t()> wall_clock = [] { return static_cast<uint32_t>(std::time(nullptr)); };
 
     // Steps of the original that the port skips for now (named once each).
     std::vector<std::string> missing;
