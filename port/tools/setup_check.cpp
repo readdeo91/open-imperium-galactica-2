@@ -266,7 +266,27 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
             for (std::size_t i = 0; i < want.size(); i++)
                 diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];
             std::printf("snapshot at tick %d (%d steps): %d bytes differ\n", tick, sim, diff);
-            if (dump_dir) {
+            // the fleet records against the recording's copy (PATH.fleetsT), slot by slot
+            if (std::ifstream ff(std::string(path) + ".fleets" + std::to_string(tick), std::ios::binary); ff) {
+                const std::vector<uint8_t> fw((std::istreambuf_iterator<char>(ff)), {});
+                int fleets_bad = 0;
+                for (std::size_t o = 0; o + 0x84 <= fw.size(); o += 0x84) {
+                    uint32_t slot = 0;
+                    std::memcpy(&slot, &fw[o], 4);
+                    const bool have = slot < game.fleets.size() && static_cast<int>(slot) <= m.at<int32_t>(0x993a58);
+                    // slots past the port's count are spare records: only a used one counts
+                    const bool used = std::any_of(fw.begin() + static_cast<std::ptrdiff_t>(o + 4), fw.begin() + static_cast<std::ptrdiff_t>(o + 0x84),
+                                                  [](uint8_t c) { return c != 0; });
+                    if (have ? std::memcmp(game.fleet(static_cast<int>(slot)), &fw[o + 4], 0x80) != 0 : used)
+                        fleets_bad++;
+                }
+                if (fleets_bad)
+                    std::printf("snapshot at tick %d: %d fleet records differ\n", tick, fleets_bad);
+            }
+            // IG2_DUMP_AT=t1,t2,...: only those snapshots are written (a long run's dumps fill the disk)
+            const char* dump_at = std::getenv("IG2_DUMP_AT");
+            const bool dump_this = dump_dir && (!dump_at || ("," + std::string(dump_at) + ",").find("," + std::to_string(tick) + ",") != std::string::npos);
+            if (dump_this) {
                 std::ofstream out(std::string(dump_dir) + "/port.snap" + std::to_string(tick), std::ios::binary);
                 out.write(reinterpret_cast<const char*>(m.ptr(base, static_cast<uint32_t>(want.size()))),
                           static_cast<std::streamsize>(want.size()));

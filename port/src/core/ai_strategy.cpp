@@ -868,6 +868,11 @@ void ai_update_empire_strategy(Game& game, int empire)
     Strategy(game).update(empire);
 }
 
+int ai_pick_war_target(Game& game, int empire)
+{
+    return Strategy(game).pick_war_target(empire);
+}
+
 int ai_evade_or_regroup_fleet(Game& game, int fleet, int kind, int target)
 {
     return Strategy(game).evade_or_regroup(fleet, kind, target);

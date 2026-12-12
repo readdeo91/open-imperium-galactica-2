@@ -147,11 +147,12 @@ this order (`core/tick.cpp`: `sim_tick`):
 | Step | When | Port |
 |---|---|---|
 | `Time_AdvanceClock` | every tick | ported |
-| `Game_HalfYearAutosave` | a new day; on the 1st of months 1 and 7 it autosaves | the day check and the save's resize of the fleet lists (count + 100, `ProcessSaveData`); writing the save is Phase 4 |
+| `Game_HalfYearAutosave` | a new day; on the 1st of months 1 and 7 it autosaves | the day check, the save's resize of the fleet lists (count + 100, `ProcessSaveData`) and `CleanupGameResources` (every save and load ends with it: the fleet and planet unit totals are rebuilt); writing the file is Phase 4 |
 | `RecalculateEmpireEconomy` | a new day with day % 6 == 1 | ported (losing a colony throws) |
-| `Empire_DailyUpdate`, `AI_DailyUpdate`, `Espionage_Service`, `ProcessDiplomacyAI` | a new day | ported; `ProcessDiplomacyAI` only counts days: a computer empire's diplomatic move throws |
+| `Empire_DailyUpdate`, `AI_DailyUpdate`, `Espionage_Service`, `ProcessDiplomacyAI` | a new day | ported; `ProcessDiplomacyAI` makes every check and draw of a computer empire's move, but sending the message (`Diplomacy_SendMessage`) or declaring war throws |
 | `UpdateTradeTimers`, `UpdateResearch`, `Diplomacy_DailyUpdate` | every tick | ported |
-| `InfoUI_SampleChartsMonthly`, `Story_TickTimers`, `StoryMsg_RemoveExpired`, `Planets_RepairBuildings` | every tick | not yet |
+| `InfoUI_SampleChartsMonthly` | every tick | ported |
+| `Story_TickTimers`, `StoryMsg_RemoveExpired`, `Planets_RepairBuildings` | every tick | not yet |
 | `Starmap_UpdateSimulation` | every tick | ported: movement, radar, production (`OnUnitBuilt`, tanks and their 20 ground groups), traders, colonization, merges; story events and space battles not yet |
 | `Game_CheckVictory`, `GrWar_Tick`, `Colony_TickBattleEffects`, `SpaceBattles_UpdateAll` | every tick | not yet |
 
@@ -169,18 +170,29 @@ tools/imagediff.py dump/port.snapT tv.txt.snapT          # .data at tick T, by g
 
 Each step must make the original's draws: the stream, the state before, and for
 `GetRandom` and `Random_WeightedPick` the range or the weight and running total (a
-pick with another weight draws the same and only parts later). With `IG2_TICKS_DUMP`
-the checker also writes the port's fleet records (`port.fleetsT`, slot + 0x80 bytes);
-`tick-vectors` writes the original's from the snapshots' heap copies (`tv.txt.fleetsT`).
+pick with another weight draws the same and only parts later). `tick-vectors` also
+writes the original's fleet records from the snapshots' heap copies
+(`tv.txt.fleetsT`, slot + 0x80 bytes); the checker compares them at each snapshot
+and prints only the snapshots where some differ. With `IG2_TICKS_DUMP` it writes the
+port's `.data` and fleets at each snapshot (`IG2_DUMP_AT=t1,t2` limits that to
+those ticks: a long run's dumps fill the disk) and, with `IG2_BUILDINGS_AT=t1,...`,
+the building lists before those ticks (the autosaves copied beside the recording
+hold the original's).
 
-State on 2026-12-12: the whole s50 recording matches: all 48,608 simulation steps of
-its 49,400 ticks (about four game years), every draw with its arguments. `.data`
-matches at every snapshot except screen-side globals, `g_StoryTrig_FleetArrived`
-(`UpdateStoryState` not ported) and heap pointers; the fleet records match at every
-snapshot, and the building lists match all five autosaves (`IG2_BUILDINGS_AT=6242,...`
-with `IG2_TICKS_DUMP` writes the port's; the autosaves copied beside the recording
-hold the original's). This game had no space or ground battle and no diplomatic
-move; those paths are still unported or unchecked.
+State on 2026-12-12:
+
+- **s50** (a computer-played new game, a snapshot every 50 ticks): all 48,608
+  simulation steps of its 49,400 ticks (about four game years) match, every draw
+  with its arguments.
+- **long2-2** (`newgame-20261212-long2-2.bin`, a snapshot every 500 ticks): all
+  137,708 simulation steps of its 138,500 ticks (about 7.7 game years) match. The
+  fleet records match at all 276 snapshots and the building lists at all 15
+  autosaves. Computer empires roll their diplomatic moves here, but none sent a
+  message.
+- `.data` matches at every snapshot except screen-side globals, story globals
+  (`UpdateStoryState` not ported) and heap pointers.
+- Neither game had a space or ground battle or a diplomatic message; those paths
+  are still unported.
 
 Checking against a recording that starts a new game:
 

@@ -31,7 +31,10 @@ void init_message_system(Game& game);
 // ProcessDiplomacyAI (0x491f20), each day: with diplomacy on, every pair's days
 // since the last computer message (g_Diplomacy_DaysSinceAIMessage) grow by one;
 // a computer empire that knows another and has not written to it for over 300
-// days (30 with cheats) may make a move: not ported.
+// days (30 with cheats) speaks with chance 1/100: offers (peace, cease fire, pact,
+// alliance, trade), talk, threats, breaking treaties and war, in the order of
+// ig2source docs/diplomacy.md. Sending the message and declaring war throw (not
+// ported yet).
 void process_diplomacy_ai(Game& game);
 
 // Diplomacy_DailyUpdate (0x48f540), every tick: once a day (g_Diplomacy_LastUpdateDay),

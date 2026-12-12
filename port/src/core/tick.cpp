@@ -1,6 +1,7 @@
 #include "core/diplomacy.h"
 #include "core/tick.h"
 
+#include "core/ai.h"
 #include "core/ai_daily.h"
 #include "core/charts.h"
 #include "core/economy.h"
@@ -35,10 +36,15 @@ bool game_day_began(Game& game)
     if (day == 1 && m.at<int32_t>(0x993284) % 6 == 1 && !m.at<uint8_t>(0xbc806c) && !m.at<uint8_t>(0xbc8198) &&
         !m.at<uint8_t>(0x99c582) && m.at<uint8_t>(0xa08d01)) {
         // ProcessGameSaveLoad(0x18, "Autosave year month 1", 2): ProcessSaveData
-        // resizes the fleet and ship lists to their counts + 100 on the way.
+        // resizes the fleet and ship lists to their counts + 100 on the way, and
+        // every save ends with InitGameVariables (UI timers only) and
+        // CleanupGameResources, which rebuilds the fleet and planet unit totals from
+        // the ship and tank lists. A fleet's tank strength (+0x68) is a sum of
+        // truncated terms, so the rebuild can differ from the running total by one.
         game.resize_fleets(m.at<int32_t>(0x993a58) + 100);       // g_FleetCount
         game.resize_fleet_units(m.at<int32_t>(0x990004) + 100);  // g_FleetUnitCount
-        game.not_ported("the half-year autosave (writing the save; ProcessSaveData's other side effects)");
+        game.not_ported("the half-year autosave (writing the save file)");
+        cleanup_game_resources(game);
     }
     return true;
 }

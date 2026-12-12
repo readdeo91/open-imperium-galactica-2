@@ -149,4 +149,11 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   and viewed-message arrays and the wormhole emitters; whether writing leaves any of
   that changed is not checked yet (`.data` matches after ticks 6,242, 15,242, but
   the heap lists are not compared).
+- Every save and load ends with `InitGameVariables` (UI timers only) and
+  `CleanupGameResources` (save.c 935), which rebuilds every fleet's and planet's unit
+  totals from the ship and tank lists. A fleet's tank strength (+0x68) is a running
+  sum of truncated `sqrt(hull × firepower) × count` terms, so the rebuild can differ
+  by one from the running total: in long2-2, fleet 1 went from 20 to 21 at the
+  autosave of tick 87,242. Ported (the port's autosave runs the rebuild). Saving a
+  game can therefore change a fleet's strength, and with it the AI's war targets.
 

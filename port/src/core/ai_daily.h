@@ -21,6 +21,10 @@ void ai_daily_update(Game& game);
 // the sector grid or fetch tanks; when threatened it leaves its tanks behind.
 void ai_update_empire_strategy(Game& game, int empire);
 
+// AI_PickWarTarget (0x4dda10)(empire): the empire it would attack, 0 for none
+// (see Strategy::pick_war_target).
+int ai_pick_war_target(Game& game, int empire);
+
 // AI_EvadeOrRegroupFleet (0x4dce10)(fleet, kind, target): nonzero when the fleet
 // was sent away from a threat or to regroup.
 int ai_evade_or_regroup_fleet(Game& game, int fleet, int kind, int target);

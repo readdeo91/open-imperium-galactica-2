@@ -1,5 +1,6 @@
 #include "core/diplomacy.h"
 
+#include "core/ai_daily.h"
 #include "core/campaign.h"
 #include "core/game.h"
 #include "core/globals.h"
@@ -111,11 +112,234 @@ void init_message_system(Game& game)
     m.at<uint8_t>(0x8ab5a0) = 0;  // g_DiplomacyUI_Opened
 }
 
+namespace {
+
+// The relation matrix (0x26-byte records from 0x9fc150, a * 19 + b: how a sees b).
+constexpr uint32_t kMatrix = 0x9fc150;
+enum : uint32_t {
+    kSpyGrievance = 0x00,
+    kTreatyHistory = 0x02,
+    kGrudge = 0x0a,
+    kTrust = 0x0c,
+    kGiftBalance = 0x10,
+    kRelativeStrength = 0x1c,
+    kSharedViews = 0x1e,
+    kAttitude = 0x22,
+    kTradeAgreement = 0x24,
+    kRelation = 0x25,
+};
+
+struct Diplo {
+    Game& game;
+    Memory& m;
+    explicit Diplo(Game& g) : game(g), m(g.mem) {}
+
+    uint32_t rec(int a, int b) { return kMatrix + static_cast<uint32_t>(a * 19 + b) * 0x26; }
+    int16_t v(int a, int b, uint32_t off) { return m.at<int16_t>(rec(a, b) + off); }
+    uint8_t rel(int a, int b) { return m.at<uint8_t>(rec(a, b) + kRelation); }
+    bool net() { return m.at<uint8_t>(0x99c582) != 0; } // g_IsNetworkGame
+    int draw(int lo, int hi) { return game.rng.draw(9, lo, hi); }
+
+    // Empire_CountWars (0x4dd9d0): the empires a is at war with (status 1).
+    int count_wars(int a)
+    {
+        int n = 0;
+        for (int c = 1; c <= m.at<int32_t>(0x6d2cfc); c++) // g_EmpireCount
+            if (c != a && rel(a, c) == 1)
+                n++;
+        return n;
+    }
+
+    // CanProposeCeaseFire (0x491050) and CanMakePeace (0x491160)(a, b, bias): at war
+    // (cease fire) or below Neutral (peace), trust above 4,899 and either trust above
+    // 5,499, b's relative strength at least 5,500 (6,000 for peace) or two wars; then
+    // relative strength + ftol(((shared views - 5000) * 0.2 - (grudge + spy
+    // grievance) * 0.5) / 2) + (trust - 5000) / 2 + bias above (13 - wars) * 500
+    // ((15 - wars) * 500 for peace). Network games add 1,000 to the bias.
+    bool can_settle(int a, int b, int bias, bool peace)
+    {
+        if (net())
+            bias += 1000;
+        if (peace ? rel(a, b) >= 3 : rel(a, b) != 1)
+            return false;
+        const double views = static_cast<double>(v(a, b, kSharedViews) - 5000) * 0.2;
+        const double hate = (static_cast<double>(v(a, b, kGrudge)) + static_cast<double>(v(a, b, kSpyGrievance))) * 0.5;
+        const int term = static_cast<int32_t>((views - hate) / 2.0);
+        const int wars = count_wars(a);
+        const int trust = v(a, b, kTrust);
+        const int strength = v(a, b, kRelativeStrength);
+        if (trust < 0x1324 || (trust < 0x157c && strength < (peace ? 0x1770 : 0x157c) && wars <= 1))
+            return false;
+        return strength + term + (trust - 5000) / 2 + bias > ((peace ? 15 : 13) - wars) * 500;
+    }
+
+    // CanProposeAlliance (0x4912e0)(a, b, bias): with a pact, trust above 4,899, spy
+    // grievance below 1,000, treaty history above 5,720, attitude + bias above 7,000
+    // (bias +1,000 in network games) and b not a's war target; refused when a is one
+    // of the two strongest empires other than b and b is already allied with both.
+    bool can_propose_alliance(int a, int b, int bias)
+    {
+        if (net())
+            bias += 1000;
+        const auto strength = [&](int e) { return m.at<float>(0x99c588 + static_cast<uint32_t>(e) * 4); };
+        const auto active = [&](int e) { return m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e)) != 0; };
+        const int n = m.at<int32_t>(0x6d2cf8); // g_MajorEmpireCount
+        int first = 0;
+        for (int e = 1; e <= n; e++)
+            if (active(e) && e != b && (first == 0 || strength(first) < strength(e)))
+                first = e;
+        int second = 0;
+        for (int e = 1; e <= n; e++)
+            if (active(e) && e != b && e != first && (second == 0 || strength(second) < strength(e)))
+                second = e;
+        // rel(b, first) and rel(b, second) == 5, plus a being one of them: below 3
+        const int lined_up = (rel(b, first) == 5) + (a == first || a == second) + (rel(b, second) == 5);
+        return rel(a, b) == 4 && lined_up < 3 && v(a, b, kTrust) > 0x1323 && v(a, b, kSpyGrievance) < 1000 &&
+               v(a, b, kTreatyHistory) > 0x1658 && v(a, b, kAttitude) + bias > 7000 && ai_pick_war_target(game, a) != b;
+    }
+
+    void move(int a, int b);
+};
+
+// One computer empire a's diplomatic move towards b (the body of ProcessDiplomacyAI's
+// loop, from the decision to speak). A later match replaces an earlier one; at most
+// one message goes out. g_DiplomacyProcessingActive (0xba1448, set while a network
+// message is handled) cuts the checks short.
+void Diplo::move(int a, int b)
+{
+    const uint32_t R = rec(a, b);
+    const auto busy = [&] { return m.at<int32_t>(0xba1448) != 0; };
+    const auto relation = [&] { return m.at<uint8_t>(R + kRelation); };
+    int32_t& peace_days = m.at<int32_t>(0x99045c + static_cast<uint32_t>(a * 19 + b) * 4); // g_Diplomacy_PeaceDaysLeft
+    int category = -1, kind = 0, third = 0;
+
+    // the friendly offers (category 0 treaties, category 6 talk)
+    [&] {
+        if (busy())
+            return;
+        if (relation() < 3) {
+            if (can_settle(a, b, -1000, true) && draw(1, 100) < 51 && draw(1, 2) == 1)
+                category = 0, kind = 1; // peace treaty
+            if (busy())
+                return;
+        }
+        if (relation() == 1) {
+            if (can_settle(a, b, -1000, false) && draw(1, 100) < 34 && draw(1, 2) == 1)
+                category = 0, kind = 0; // cease fire
+            if (busy())
+                return;
+        }
+        if (relation() == 3) {
+            const int bias = net() ? 0 : -1000;
+            if (v(a, b, kTrust) > 0x1323 && v(a, b, kSpyGrievance) < 1000 && v(a, b, kAttitude) + bias > 6000 &&
+                ai_pick_war_target(game, a) != b && draw(1, 100) < 34) {
+                if (draw(1, 2) == 1)
+                    category = 0, kind = 3; // nonaggression pact
+                else
+                    category = 6, kind = 2; // talk: improve the relationship
+            }
+            if (busy())
+                return;
+        }
+        if (relation() == 4) {
+            if (can_propose_alliance(a, b, -1000) && draw(1, 100) < 34) {
+                if (draw(1, 3) == 1)
+                    category = 0, kind = 5; // alliance
+                else if (draw(1, 2) == 1)
+                    category = 6, kind = 2;
+            }
+            if (busy())
+                return;
+        }
+        if (relation() > 3 && m.at<uint8_t>(R + kTradeAgreement) == 0) {
+            const int bias = net() ? 400 : -600;
+            const int trust = v(a, b, kTrust), gifts = v(a, b, kGiftBalance);
+            if (trust > 0x1323 && v(a, b, kSpyGrievance) < 1000 && (v(a, b, kTreatyHistory) > 0x14f0 || gifts > 0x13ec) &&
+                v(a, b, kAttitude) + bias + (gifts - 5000) / 2 > 7000 && ai_pick_war_target(game, a) != b &&
+                draw(1, 100) < 34)
+                category = 0, kind = 8; // trade agreement
+        }
+    }();
+
+    if (relation() == 5 && draw(1, 100) < 6)
+        category = 6, kind = 8; // talk: compliments to an ally
+
+    // the hostile branch
+    bool turn_on = false;
+    [&] {
+        if (draw(1, 100) >= 51)
+            return;
+        if (!(ai_pick_war_target(game, a) == b ||
+              (draw(1, 100) < 51 && relation() == 1 && !can_settle(a, b, -1000, false))) ||
+            peace_days >= 500)
+            return;
+        if (relation() < 2) {
+            const int wars = count_wars(a);
+            const int strength = v(a, b, kRelativeStrength);
+            if (strength > 6999 || (strength > 5999 && wars > 1))
+                return; // b is much stronger
+        }
+        if (draw(1, 100) < 31 && relation() < 4) {
+            category = 6;
+            kind = draw(1, 2) == 1 ? 1 : 4; // talk: threat or insult
+        }
+        if (draw(1, 100) < 51)
+            turn_on = true;
+    }();
+    if (draw(1, 100) < 51 && v(a, b, kSpyGrievance) > 1000 && relation() > 1) {
+        category = 6, kind = 3; // talk: your spies did too much damage
+        draw(1, 100);           // drawn and not used
+        turn_on = true;
+    }
+
+    [&] {
+        if (busy())
+            return;
+        if (turn_on && relation() > 2) {
+            if (relation() == 5)
+                category = 0, kind = 6; // break the alliance
+            if (relation() == 4)
+                category = 0, kind = 4; // break the pact
+            if (draw(1, 100) < 51 && (relation() == 3 || m.at<int32_t>(0x712668) > 2) && // g_Difficulty
+                ai_pick_war_target(game, a) == b && peace_days < 0) {
+                const auto race = [&](int e) { return m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(e)); };
+                if (race(a) == 5 || race(b) == 5 || (!m.at<uint8_t>(0x9965b3) && !net()))
+                    throw std::logic_error("ProcessDiplomacyAI: Diplomacy_DeclareWar (not ported)");
+                throw std::logic_error("ProcessDiplomacyAI: a war declaration message (not ported)");
+            }
+            if (busy())
+                return;
+        }
+        if (draw(1, 100) < 26 && relation() > 2) {
+            const int c = ai_pick_war_target(game, a);
+            if (c > 0 && c != b && v(b, c, kAttitude) < 0x1194 && rel(b, c) == 3) {
+                if (draw(1, 2) == 1)
+                    category = 0, kind = 7; // declare war together on c
+                else
+                    category = 6, kind = 6; // talk: report a plot of c
+                third = c;
+            }
+        }
+    }();
+
+    draw(1, 100); // drawn and not used
+    if (category >= 0) {
+        m.at<int32_t>(0x9fc00c + static_cast<uint32_t>(b + a * 9) * 4) = 0; // g_Diplomacy_DaysSinceAIMessage
+        (void)kind;
+        (void)third;
+        throw std::logic_error("ProcessDiplomacyAI: Diplomacy_SendMessage (not ported)");
+    }
+}
+
+} // namespace
+
 void process_diplomacy_ai(Game& game)
 {
     auto& m = game.mem;
-    const bool net = m.at<uint8_t>(0x99c582) != 0; // g_IsNetworkGame
-    if (m.at<int32_t>(0x9a301c) != 0 || (!m.at<uint8_t>(0x9965b3) && !net)) // g_Debug_AIDisabled, g_Feature_DiplomacyEnabled
+    Diplo d(game);
+    const bool net = d.net();
+    const bool enabled = m.at<uint8_t>(0x9965b3) != 0; // g_Feature_DiplomacyEnabled
+    if (m.at<int32_t>(0x9a301c) != 0 || (!enabled && !net)) // g_Debug_AIDisabled
         return;
     const int n = m.at<int32_t>(0x6d2cf8); // g_MajorEmpireCount
     // g_Diplomacy_DaysSinceAIMessage: rows of 9 from empire 1, columns 1..n
@@ -131,8 +355,25 @@ void process_diplomacy_ai(Game& game)
                 a == 5 || b == 5 || !m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(b + a * 19)))
                 continue;
             const int days = m.at<int32_t>(0x9fc00c + static_cast<uint32_t>(b + a * 9) * 4);
-            if (days > 300 || (days > 30 && cheat && !net))
-                throw std::logic_error("ProcessDiplomacyAI: an empire's diplomatic move (not ported)");
+            if (!(days > 300 || (days > 30 && cheat && !net)))
+                continue;
+            if (game.rng.draw(9, 1, 100) != 1 && !(cheat && !net && game.rng.draw(9, 1, 10) == 1))
+                continue;
+            if (!net) {
+                if (b == m.at<int32_t>(0x6d2c68)) { // g_Player_EmpireID
+                    // a's unanswered message to the player (the last event from a; -1
+                    // when none, which reads the byte before the first record)
+                    int ev = -1;
+                    for (int k = 0; k < m.at<int32_t>(0x834504); k++) // g_NumDiplomaticEvents
+                        if (m.at<int32_t>(0x8aa638 + static_cast<uint32_t>(k) * 0xc4) == a)
+                            ev = k;
+                    if (m.at<uint8_t>(static_cast<uint32_t>(0x8aa64f + ev * 0xc4)) != 0)
+                        continue;
+                }
+                if (!enabled)
+                    continue;
+            }
+            d.move(a, b);
         }
     }
 }
