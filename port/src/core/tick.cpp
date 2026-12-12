@@ -1,0 +1,56 @@
+#include "core/tick.h"
+
+#include "core/empires.h"
+#include "core/game.h"
+
+namespace ig2 {
+
+void time_advance_clock(Game& game)
+{
+    auto& m = game.mem;
+    int32_t& clock = m.at<int32_t>(0x993a14); // g_Game_Clock
+    clock += m.at<int32_t>(0x98ffc4);        // g_Game_SimulationSpeedMultiplier
+    m.at<int32_t>(0x99660c)++;               // g_SimTickCount
+    m.at<int32_t>(0x990458) = clock / 18000;            // g_Game_CurrentYear
+    m.at<int32_t>(0x993284) = clock / 1500 % 12 + 1;    // g_Game_CurrentMonth
+    m.at<int32_t>(0x993f08) = clock / 50 % 30 + 1;      // g_Game_CurrentDay
+}
+
+bool game_day_began(Game& game)
+{
+    auto& m = game.mem;
+    const int32_t day = m.at<int32_t>(0x993f08);
+    int32_t& last = m.at<int32_t>(0x96e44c); // g_GameStartDay
+    if (last == day)
+        return false;
+    last = day;
+    if (day == 1 && m.at<int32_t>(0x993284) % 6 == 1 && !m.at<uint8_t>(0xbc806c) && !m.at<uint8_t>(0xbc8198) &&
+        !m.at<uint8_t>(0x99c582) && m.at<uint8_t>(0xa08d01))
+        game.not_ported("the half-year autosave");
+    return true;
+}
+
+void sim_tick(Game& game)
+{
+    auto& m = game.mem;
+    time_advance_clock(game);
+    if (game_day_began(game)) {
+        if (m.at<int32_t>(0x993f08) % 6 == 1)
+            game.not_ported("RecalculateEmpireEconomy");
+        empire_daily_update(game);
+        if (m.at<int32_t>(0x9a301c) == 0) // g_Debug_AIDisabled
+            game.not_ported("AI_DailyUpdate");
+        game.not_ported("Espionage_Service");
+        game.not_ported("ProcessDiplomacyAI");
+    }
+    for (const char* step : {"UpdateTradeTimers", "InfoUI_SampleChartsMonthly", "UpdateResearch", "Story_TickTimers",
+                             "StoryMsg_RemoveExpired", "Diplomacy_DailyUpdate", "Planets_RepairBuildings",
+                             "Starmap_UpdateSimulation", "Game_CheckVictory"})
+        game.not_ported(step);
+    m.at<int32_t>(0x993f0c)++; // g_GameTotalMonths (the simulated tick count)
+    game.not_ported("GrWar_Tick, Colony_TickBattleEffects");
+    game.not_ported("SpaceBattles_UpdateAll");
+    m.at<uint8_t>(0x999f58) = 0; // g_IsGameSimulationPaused
+}
+
+} // namespace ig2

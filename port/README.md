@@ -139,6 +139,23 @@ Bugs of the original kept here:
 Strings and lists the original keeps on the heap are kept in `Game`; their pointer
 slots in the image are marked (`Game::heap_pointer`) and compared only for null.
 
+### The simulation tick (`MainGameLoop_Update` 0x4c1140): next
+
+Every 50 ms of game time, when not paused and no battle screen holds the game, in
+this order (none ported yet; checked tick by tick against the `.data` snapshots and
+the draws, from the `.done` snapshot on):
+
+| Step | When |
+|---|---|
+| `Time_AdvanceClock` | every tick |
+| `RecalculateEmpireEconomy` | a new day with day % 6 == 1 (`Game_HalfYearAutosave` says a day began; it also autosaves) |
+| `Empire_DailyUpdate` (ported), `AI_DailyUpdate`, `Espionage_Service`, `ProcessDiplomacyAI` | a new day |
+| `UpdateTradeTimers`, `InfoUI_SampleChartsMonthly`, `UpdateResearch`, `Story_TickTimers`, `StoryMsg_RemoveExpired`, `Diplomacy_DailyUpdate`, `Planets_RepairBuildings`, `Starmap_UpdateSimulation`, `Game_CheckVictory` | every tick |
+| `g_GameTotalMonths` + 1 (a tick counter: being renamed `g_Game_SimTickCount`), `GrWar_Tick`, `Colony_TickBattleEffects`, `SpaceBattles_UpdateAll` | every tick (ground battles not on the space battle screen) |
+
+While the player watches a space battle (view 0xb) or their occupied planet (view 3)
+only `UpdateGlobalCombatStatus` runs (view 3 also repairs buildings).
+
 Checking against a recording that starts a new game:
 
 ```bash

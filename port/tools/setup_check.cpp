@@ -13,6 +13,7 @@
 #include "core/game.h"
 #include "core/planets.h"
 #include "core/session.h"
+#include "core/tick.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -178,6 +179,23 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
     std::printf("%d bytes differ (tools/imagediff.py with IG2_DUMP lists them)\n", bad);
     if (const char* dump = std::getenv("IG2_DUMP")) {
         std::ofstream out(dump, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),
+                  static_cast<std::streamsize>(snap.bytes.size()));
+    }
+    if (const char* tick_dump = std::getenv("IG2_TICK_DUMP")) {
+        // the first simulation tick, against the first tick's snapshot (.data); the
+        // screen's frames between the two snapshots are not run
+        game->missing.clear();
+        ig2::sim_tick(*game);
+        for (const auto& w : game->missing)
+            std::printf("  tick: not ported: %s\n", w.c_str());
+        std::ifstream dt(std::string(setup) + ".data", std::ios::binary);
+        const std::vector<uint8_t> after((std::istreambuf_iterator<char>(dt)), {});
+        int tick_bad = 0;
+        for (std::size_t i = 0; i < after.size() && i < snap.bytes.size(); i++)
+            tick_bad += m.ptr(snap.base + static_cast<uint32_t>(i))[0] != after[i];
+        std::printf("after tick 1: %d bytes differ from .data\n", tick_bad);
+        std::ofstream out(tick_dump, std::ios::binary);
         out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),
                   static_cast<std::streamsize>(snap.bytes.size()));
     }

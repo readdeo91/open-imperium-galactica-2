@@ -40,6 +40,7 @@ add_library(ig2core
     src/core/infotext.cpp
     src/core/fleets.cpp
     src/core/ai.cpp
+    src/core/tick.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 find_package(ZLIB REQUIRED)
