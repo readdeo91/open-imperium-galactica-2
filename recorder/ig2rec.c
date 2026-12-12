@@ -15,6 +15,8 @@
  *   IG2REC_AUTOPLAY_INPUT  1 = with autoplay: keep mouse and keyboard input (default: dropped)
  *   IG2REC_FLIP_MS         with IG2REC_SPEED: real ms between screen updates (default 50)
  *   IG2REC_AUTOPLAY        1 = with `demomode`: the computer plays all 18 empires, no demo script
+ *   IG2REC_WAR             1 = with autoplay: every pair of major empires starts at war, has
+ *                          met, and knows every planet (for recordings with battles; autoplay_start)
  *   IG2REC_DIFFICULTY      1-4: the new game's difficulty, set when its session draws its seed
  *                          (before the set-up reads it; for checks of each difficulty's start)
  *   IG2REC_SPEED           without a replay: run the clock this many times faster (games nobody
@@ -2258,6 +2260,11 @@ static int throttle_flips(uint32_t every_ms)
 #define G_EmpireController_1 0x992d35u   /* g_EmpireControllerType_Array[1] */
 #define G_FleetCount_Autoplay 0x993a58u  /* g_FleetCount */
 #define G_Fleets_Autoplay 0x999b70u      /* g_Fleets: 0x80-byte records, slot 0 unused */
+#define G_MajorEmpireCount_Autoplay 0x6d2cf8u   /* g_MajorEmpireCount */
+#define G_DiplomacyRelation_Autoplay 0x9fc175u  /* g_DiplomacyMatrix_RelationType */
+#define G_EmpireDiscovery_Autoplay 0x96e78cu    /* g_EmpireDiscoveryMatrix: byte a * 19 + b */
+#define G_MaxPlanets_Autoplay 0x6d2cf4u         /* g_MaxPlanets_Global */
+#define G_PlanetRecords_Autoplay 0x96f520u      /* planet records, 0x188 bytes */
 
 static int __cdecl autoplay_start(uint32_t a, uint32_t b)
 {
@@ -2272,6 +2279,25 @@ static int __cdecl autoplay_start(uint32_t a, uint32_t b)
         uint32_t f1 = U32(G_Fleets_Autoplay) + 0x80;
         U8(f1 + 0x15) = 0xff;
         U8(f1 + 0x53) = 0x44;
+    }
+    if (env_int("IG2REC_WAR", 0)) {
+        /* Every pair of major empires at war (g_DiplomacyMatrix_RelationType, 0x26-byte
+           records from 0x9fc150 + 0x25, a * 19 + b), so that a computer-played game has
+           battles. The port's checker does the same (IG2_AUTOPLAY_WAR). */
+        int n = I32(G_MajorEmpireCount_Autoplay);
+        for (int a = 1; a <= n; a++)
+            for (int b = 1; b <= n; b++)
+                if (a != b) {
+                    U8(G_DiplomacyRelation_Autoplay + (uint32_t)(a * 19 + b) * 0x26u) = 1;
+                    U8(G_EmpireDiscovery_Autoplay + (uint32_t)(a * 19 + b)) = 1;
+                }
+        /* and every major empire knows every planet (planet +0xd8 + empire * 2, what
+           radar sets to 1): the computer only attacks planets and fleets it knows, and
+           in demo-mode games the empires hardly explore */
+        for (int p = 1; p <= I32(G_MaxPlanets_Autoplay); p++)
+            for (int a = 1; a <= n; a++)
+                I16(G_PlanetRecords_Autoplay + (uint32_t)p * 0x188u + 0xd8u + (uint32_t)a * 2u) = 1;
+        note("autoplay: every pair of major empires starts at war and has met, every planet known (IG2REC_WAR)");
     }
     U32(G_RequestedViewMode) = 2;    /* the starmap, through the main loop's screen switch */
     return 0;

@@ -6,9 +6,12 @@
 #include "core/buildings.h"
 #include "core/colony.h"
 #include "core/designs.h"
+#include "core/fleets.h"
+#include "core/planets.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 namespace ig2 {
@@ -929,6 +932,227 @@ bool grwar_remove_one_tank(Game& game, int planet, int design, int owner)
     g.used[static_cast<std::size_t>(found)] = 0;
     g.units[static_cast<std::size_t>(found)].reset();
     return true;
+}
+
+void grwar_initialize_invasion_effect(Game& game, int fleet, int planet, bool simulated)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    m.at<uint8_t>(0x83043e) = 1;              // (g_ColonyCam_ZoomKeys + 2)
+    m.at<int32_t>(b + 0x338) = fleet;         // the invading fleet
+    const int owner = game.fleet(fleet)[0x15];
+    int x = 0, y = 0; // the original's are not set before the first spot is found
+    for (int s = 1; s <= m.at<int32_t>(0x96df60); s++) { // g_TankStackCount
+        const uint32_t S = 0x999fa0 + static_cast<uint32_t>(s) * 8;
+        const int16_t design = m.at<int16_t>(S + 2);
+        if (design == 0x7fff || m.at<int16_t>(S) != fleet || field<int16_t>(game.design(owner, design), 0x16) != 2)
+            continue;
+        for (int k = 0; k < m.at<int32_t>(S + 4); k++) {
+            // (GameYield(1) between tanks)
+            if (simulated) {
+                x = 100;
+                y = 100;
+            } else if (!colony_find_tank_spot(game, planet, x, y, 0x78, 0x78) &&
+                       !colony_find_tank_spot(game, planet, x, y, -1, -1))
+                throw std::logic_error("GrWar_InitializeInvasionEffect: no free spot (the original keeps its old x, y)");
+            const int chassis = design_field(game, owner, design, 0x44);
+            const int hp = m.at<int32_t>(0x6ace88 + static_cast<uint32_t>(chassis - 0x13) * 4); // g_GrWar_ChassisHitPoints
+            const int i = add_tank_to_planet(game, planet, design, hp, owner, fleet, true, x, y, 0);
+            if (!m.at<uint8_t>(0x99c582)) {
+                GroundUnit& u = unit_at(game, planet, i);
+                u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) | 0x8000002u);
+            }
+            if (m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(owner)) != 1) { // the computer lands them at once
+                GroundUnit& u = unit_at(game, planet, i);
+                check_group_collision(game, u, x, y);
+                u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) & ~2u);
+                u.set<uint32_t>(0x278, (u.get<uint32_t>(0x278) & ~0x25u) | 0x1a);
+            }
+            if (unit_at(game, planet, i).get<uint32_t>(0x188) & 0x400000u) {
+                // a second unit tied to it (flag 0x400000 from the design)
+                if (!colony_find_tank_spot(game, planet, x, y, -1, -1))
+                    throw std::logic_error("GrWar_InitializeInvasionEffect: no free spot (the original keeps its old x, y)");
+                const int j = add_tank_to_planet(game, planet, design, 0x8000, owner, -1, true, x, y, 0);
+                GroundUnit& v = unit_at(game, planet, j);
+                check_group_collision(game, v, x, y);
+                unit_at(game, planet, i).set<int32_t>(0x1e4, j);
+                v.set<int32_t>(0x1e0, i);
+                v.set<float>(0x150, 3.0f);
+                v.set<float>(0x108, 2.5f);
+                v.set<float>(0x110, 0.15f);
+                v.set<float>(0x114, 0.3f);
+                v.set<uint32_t>(0x188, v.get<uint32_t>(0x188) | 0x8000002u);
+            }
+        }
+        tanks_remove(game, fleet, design, m.at<int32_t>(S + 4));
+    }
+    rearrange_tank_groups(game, planet, game.fleet(fleet)[0x15]);
+}
+
+namespace {
+
+// GrWar_ResetMinesAndPods (0x439c40), thiscall on the planet's battle: mines are
+// removed; Repair pods (+0x1d0 bit 0x10) get 3 charges per member (+0x120), air and
+// laser strike pods (bits 0x8, 0x20) one per member (+0x288).
+void grwar_reset_mines_and_pods(Game& game, int planet)
+{
+    auto& m = game.mem;
+    for (int i = 0; i < m.at<int32_t>(grwar_battle(planet) + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        GroundUnit& u = unit_at(game, planet, i);
+        if (u.get<uint32_t>(0x188) & 0x20000u)
+            throw std::logic_error("GrWar_ResetMinesAndPods: a mine (RemoveUnitGroup, then the freed unit is read)");
+        const int members = u.get<int32_t>(0x190);
+        if (u.raw[0x1d0] & 0x10)
+            u.set<int32_t>(0x120, members * 3);
+        u.set<int32_t>(0x288, (u.raw[0x1d0] & 0x28) ? members : 0);
+    }
+}
+
+// FinalizeGroundBattleOutcome (0x425950), thiscall on the planet's battle: every
+// living member of every group (not turrets) is back at full hit points (+0x158).
+void finalize_ground_battle_outcome(Game& game, int planet)
+{
+    for (int i = 0; i < game.mem.at<int32_t>(grwar_battle(planet) + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        GroundUnit& u = unit_at(game, planet, i);
+        if (u.get<uint32_t>(0x188) & 0x4000000u)
+            continue;
+        for (int32_t& hp : u.list154)
+            if (hp > 0)
+                hp = u.get<int32_t>(0x158);
+    }
+}
+
+} // namespace
+
+void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(planet) * g::kPlanetRecordSize;
+    grwar_reset_mines_and_pods(game, planet);
+    const int invader = m.at<int32_t>(b + 0x338);
+    if (invader > 0)
+        game.fleet(invader)[0x52] &= 0xfe;
+    m.at<uint8_t>(rec + 0x64) = 0; // g_Planet_GroundWarOn
+    if (winner == -10)
+        winner = m.at<uint8_t>(rec + 0x20);
+    if (!simulated)
+        throw std::logic_error("EndColonyGroundBattle after a played battle: not ported");
+    if (winner == m.at<int32_t>(0x6d2c68) && m.at<int32_t>(0xbca2b8) == 0x21) { // Tutorial_SignalEvent(0x21)
+        m.at<int32_t>(0xbca2b8) = 0;
+        if (m.at<uint8_t>(0xbc8198))
+            throw std::logic_error("Tutorial_SignalEvent: the tutorial's click wait (not ported)");
+    }
+    if (m.at<uint8_t>(0x750800) && m.at<int32_t>(0x99c008) == 3 && !m.at<uint8_t>(0x990a61) && !m.at<uint8_t>(0x96e40c) &&
+        m.at<int32_t>(0x982960) == planet) {
+        m.at<uint8_t>(0x750800) = 0; // g_Colony_Placing
+        m.at<uint8_t>(0x824a60) = 1; // g_Colony_PlacementModelRemove
+    }
+    for (uint32_t a : {0x7f8ab0u, 0x824a58u, 0x779758u, 0x824fc0u}) // the colony screen's lists close
+        m.at<uint8_t>(a) = 0;
+
+    // The other empires' surviving tanks go back to their fleet when it has room,
+    // else to a fleet of theirs with room within 20 (measured from fleet 0, then from
+    // each fleet found: a bug), else they are lost.
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        const GroundUnit& u = unit_at(game, planet, i);
+        const int owner = u.get<int32_t>(0x198);
+        if (owner == m.at<uint8_t>(rec + 0x20) || (u.get<uint32_t>(0x188) & 0x28000u))
+            continue;
+        const int members = u.get<int32_t>(0x190), design = u.get<int32_t>(0x15c);
+        int f = u.list19c.empty() ? 0 : u.list19c[0];
+        if (f < 0 || game.fleet(f)[0x15] != owner)
+            f = 0;
+        const auto has_room = [&](int g) { return field<int32_t>(game.fleet(g), 0x5c) < field<int32_t>(game.fleet(g), 0x78); };
+        if (!has_room(f) || f == 0) {
+            f = 0;
+            int ref = 0;
+            for (int g = 1; g <= m.at<int32_t>(0x993a58); g++) {
+                uint8_t* G = game.fleet(g);
+                if (G[0x15] != owner || !has_room(g))
+                    continue;
+                uint8_t* R = game.fleet(ref);
+                const double d = std::fabs(static_cast<double>(field<float>(R, 0x30)) - field<float>(G, 0x30)) +
+                                 std::fabs(static_cast<double>(field<float>(R, 0x34)) - field<float>(G, 0x34));
+                if (d <= 20.0) {
+                    f = g;
+                    ref = g;
+                }
+            }
+        }
+        if (f != 0)
+            add_unit_to_fleet(game, f, design, members);
+        const int partner = unit_at(game, planet, i).get<int32_t>(0x1e4);
+        if (partner != -1) {
+            remove_unit_group(game, planet, partner);
+            grwar_forget_group_as_target(game, planet, partner);
+        }
+        remove_unit_group(game, planet, i);
+        grwar_forget_group_as_target(game, planet, i);
+    }
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+        if (used_at(game, planet, i) && (unit_at(game, planet, i).get<uint32_t>(0x188) & 0x8000u)) {
+            grwar_forget_group_as_target(game, planet, i);
+            remove_unit_group(game, planet, i);
+        }
+    // (after a played battle the winner takes the planet here)
+    if (g::Planet_BuildingCount(m, planet) == 0)
+        planet_change_owner(game, planet, 0);
+    // the colony view's terrain grid and object lists are freed
+    const uint32_t c = 0x76cac0 + static_cast<uint32_t>(planet) * 0xc0; // g_ColonyGround_Records
+    colony_free_proximity_map(game, planet);
+    if (m.at<uint8_t>(c + 0xa8)) {
+        m.at<int32_t>(c + 0xb0) = 0;
+        m.at<int32_t>(c + 0xac) = 0;
+        for (uint32_t k = 0; k < 14; k++) {
+            m.at<int32_t>(c + 0x38 + k * 4) = 0;
+            m.at<int32_t>(c + 0x70 + k * 4) = 0;
+        }
+        m.at<uint8_t>(c + 0xa8) = 0;
+    }
+    for (uint32_t k = 0; k < 16; k++) // g_GrWar_RetreatE1.. (18 bytes)
+        m.at<uint8_t>(b + 0x89f + k) = 0;
+    m.at<uint16_t>(b + 0x8af) = 0;
+    finalize_ground_battle_outcome(game, planet);
+    // A bug: the tank groups rearranged are those of the owner of planet - 1.
+    rearrange_tank_groups(game, planet, m.at<uint8_t>(rec - g::kPlanetRecordSize + 0x20));
+    if (planet == m.at<int32_t>(0x982960))
+        game.not_ported("RefreshCurrentPlanetUI");
+    m.at<int32_t>(0x99ec70) = 0; // g_Net_GroundBattleActive
+}
+
+void simulate_ground_battle(Game& game, int planet)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    m.at<int32_t>(0x830460) = 0; // g_GrWarSim_Step
+    m.at<uint8_t>(b + 0x88c) = 1;
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        GroundUnit& u = unit_at(game, planet, i);
+        uint32_t f = u.get<uint32_t>(0x188) & 0xfffff6ffu;
+        u.set<uint32_t>(0x188, f);
+        if (!(f & 0x20000000u)) {
+            u.set<int32_t>(0x1b8, 0);
+            u.set<uint32_t>(0x188, f & 0xfffff27fu);
+            u.set<int32_t>(0x1b0, u.get<int32_t>(0x1a0));
+            u.set<int32_t>(0x1bc, -1);
+            u.set<int32_t>(0x23c, 10000);
+            u.set<int32_t>(0x1b4, u.get<int32_t>(0x1a4));
+        }
+    }
+    if (grwar_get_winner(game, planet) == -1)
+        throw std::logic_error("SimulateGroundBattle: the fight itself is not ported yet");
+    // (the battle report goes to the game log)
+    end_colony_ground_battle(game, planet, grwar_get_winner(game, planet), true);
+    m.at<uint8_t>(b + 0x88c) = 0;
 }
 
 } // namespace ig2

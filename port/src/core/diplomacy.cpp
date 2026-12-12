@@ -378,6 +378,64 @@ void process_diplomacy_ai(Game& game)
     }
 }
 
+void diplomacy_declare_war(Game& game, int a, int b, bool declared, int skip)
+{
+    auto& m = game.mem;
+    if (a == 9 || a == 10 || b == 9 || b == 10 || a == b)
+        return;
+    const auto rec = [](int x, int y) { return kMatrix + static_cast<uint32_t>(x * 19 + y) * 0x26; };
+    const auto disc = [&](int x, int y) -> uint8_t& { return m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(x * 19 + y)); };
+    const uint8_t old = m.at<uint8_t>(rec(a, b) + kRelation);
+    if (old == 1)
+        return;
+    disc(a, b) = 1;
+    disc(b, a) = 1;
+    // the old status's row of the grudge tables: alliance 0, pact 1, neutral 2, else 3
+    const int row = old == 5 ? 0 : old == 4 ? 1 : old == 3 ? 2 : 3;
+    const int column = declared ? 0 : 1;
+    int16_t& victim_trust = m.at<int16_t>(rec(b, a) + kTrust);
+    if (victim_trust > 1999)
+        victim_trust = 2000;
+    for (int c = 1; c < 19; c++) {
+        const uint8_t rel_bc = m.at<uint8_t>(rec(b, c) + kRelation);
+        if (rel_bc == 1 || rel_bc == 2 || !disc(c, a) || c == a || c == skip)
+            continue;
+        const uint32_t k = static_cast<uint32_t>(row + column * 4) * 8;
+        // g_Diplomacy_WarGrudge_Victim (0x6c7d94) for b itself, _Others (0x6c7d98) for the rest
+        const int16_t add = m.at<int16_t>((c == b ? 0x6c7d94 : 0x6c7d98) + k);
+        const uint32_t R = rec(c, a);
+        m.at<int16_t>(R + kGrudge) = static_cast<int16_t>(m.at<int16_t>(R + kGrudge) + add);
+        // the cut is to trust (+0x0c), the clamp at 0 to effective trust (+0x06): a bug
+        if (rel_bc == 5) {
+            m.at<int16_t>(R + kTrust) = static_cast<int16_t>(m.at<int16_t>(R + kTrust) - 5000);
+            if (m.at<int16_t>(R + 6) < 0)
+                m.at<int16_t>(R + 6) = 0;
+        }
+        if (rel_bc == 4) {
+            m.at<int16_t>(R + kTrust) = static_cast<int16_t>(m.at<int16_t>(R + kTrust) - 2000);
+            if (m.at<int16_t>(R + 6) < 0)
+                m.at<int16_t>(R + 6) = 0;
+        }
+    }
+    m.at<uint8_t>(rec(a, b) + kRelation) = 1;
+    m.at<uint8_t>(rec(b, a) + kRelation) = 1;
+    m.at<uint8_t>(rec(a, b) + kTradeAgreement) = 0;
+    m.at<uint8_t>(rec(b, a) + kTradeAgreement) = 0;
+    const int player = m.at<int32_t>(0x6d2c68);
+    if ((disc(player, a) || disc(player, b) || m.at<uint8_t>(0x99c68c)) && a < 9 && b < 9)
+        game.not_ported("AddGameMessage_TwoParams 6 (a war declared)");
+    const auto has_event = [&](int e) {
+        for (int k = 0; k < m.at<int32_t>(0x834504); k++)
+            if (m.at<int32_t>(0x8aa638 + static_cast<uint32_t>(k) * 0xc4) == e)
+                return true;
+        return false;
+    };
+    if (a == player && !has_event(b))
+        game.not_ported("OnEmpireMet (war declared)");
+    if (b == player && !has_event(a))
+        game.not_ported("OnEmpireMet (war declared)");
+}
+
 void diplomacy_daily_update(Game& game)
 {
     auto& m = game.mem;

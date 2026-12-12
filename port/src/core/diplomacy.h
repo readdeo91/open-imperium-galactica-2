@@ -37,6 +37,15 @@ void init_message_system(Game& game);
 // ported yet).
 void process_diplomacy_ai(Game& game);
 
+// Diplomacy_DeclareWar (0x47dc70)(a, b, declared, skip): nothing for empires 9 and
+// 10 or a pair already at war. Otherwise both know each other, b's trust in a is
+// capped at 2,000, every other empire c that knows a and is not at war or in hold
+// fire with b (and is not `skip`) gains a grudge against a (g_Diplomacy_WarGrudge_*,
+// by the old status and whether it was declared) and, as b's ally or pact partner,
+// loses 5,000 or 2,000 trust in a; then the pair is at war and their trade agreement
+// ends. The war message and OnEmpireMet for the player are not ported.
+void diplomacy_declare_war(Game& game, int a, int b, bool declared, int skip);
+
 // Diplomacy_DailyUpdate (0x48f540), every tick: once a day (g_Diplomacy_LastUpdateDay),
 // on 1 January the emperors grow a year older and their birthday flags clear;
 // with the message system up, pending diplomatic offers whose terms no longer hold

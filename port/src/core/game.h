@@ -48,6 +48,8 @@ struct Game {
     }
     // Each planet's ground battle units (g_PlanetData[i] +0x330/+0x188, heap), index = planet - 1.
     std::vector<PlanetGroundUnits> ground_units = std::vector<PlanetGroundUnits>(200);
+    // g_ColonyGround_ProximityGrid (heap, 200 x 200 per planet, built on first use)
+    std::vector<std::vector<int8_t>> proximity_grids = std::vector<std::vector<int8_t>>(256);
 
     // Image slots that hold a heap pointer in the original (CStrings, lists): the
     // port marks them (0 or a non-zero marker) and keeps the object itself in Game.

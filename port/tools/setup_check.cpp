@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -131,6 +132,24 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
     if (autoplay) {
         std::printf("autoplay recording: empire 1 played by the computer\n");
         m.at<uint8_t>(0x992d35) = 2;
+        // IG2_AUTOPLAY_WAR=1 for a recording made with IG2REC_WAR: every pair of major
+        // empires starts at war (the recording's summary notes it)
+        if (const char* w = std::getenv("IG2_AUTOPLAY_WAR"); w && std::atoi(w)) {
+            const int n = m.at<int32_t>(0x6d2cf8);
+            for (int a = 1; a <= n; a++)
+                for (int b = 1; b <= n; b++)
+                    if (a != b) {
+                        m.at<uint8_t>(0x9fc175 + static_cast<uint32_t>(a * 19 + b) * 0x26) = 1;
+                        if (std::atoi(w) >= 2)
+                            m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(a * 19 + b)) = 1; // met
+                    }
+            // IG2_AUTOPLAY_WAR=2: a later IG2REC_WAR recording, whose empires have also met and know every planet
+            if (std::atoi(w) >= 2)
+                for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++)
+                    for (int a = 1; a <= n; a++)
+                        m.at<int16_t>(0x96f520 + static_cast<uint32_t>(p) * 0x188 + 0xd8 + static_cast<uint32_t>(a) * 2) = 1;
+            std::printf("autoplay: every pair of major empires starts at war\n");
+        }
         if (m.at<int32_t>(0x993a58) == 0)
             std::printf("autoplay with no fleets: fleet slot 1 not marked (not ported)\n");
     }
@@ -196,7 +215,12 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
                         q = *e ? e + 1 : e;
                     }
                 game.missing.clear();
-                ig2::sim_tick(game);
+                try {
+                    ig2::sim_tick(game);
+                } catch (const std::logic_error& e) {
+                    std::printf("tick %d (after %d steps): %s\n", tick, sim, e.what());
+                    return 1;
+                }
                 sim++;
                 // IG2_MISSING_FROM=t: every unported step from tick t on, not only each first one
                 const char* all_from = std::getenv("IG2_MISSING_FROM");

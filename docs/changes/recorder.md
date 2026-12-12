@@ -57,6 +57,7 @@ Heap addresses inside objects (offsets 0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x
 | `IG2REC_STACK_FILL` | 0 | zero unused stack at each tick and frame (debugging) |
 | `IG2REC_MAX_MB` | 8192 | stop writing (and end a replay) at this size |
 | `IG2REC_AUTOPLAY`, `IG2REC_AUTOPLAY_INPUT` | 0 | computer plays every empire (with `demomode`) |
+| `IG2REC_WAR` | 0 | autoplay: 1 = all major empires at war, 2 = also met and all planets known |
 | `IG2REC_DIFFICULTY` | off | 1-4: the new game's difficulty, written to `g_Difficulty` when `InitializeGameSession` draws its seed (before its first read; the `.before` snapshot has it). Changes the game: for checks of each difficulty's start |
 | `IG2REC_SPEED`, `IG2REC_FLIP_MS` | 1, 50 | faster clock and flip throttle for unattended runs |
 | `IG2REC_PROFILE` | off | sample the main thread to a file |

@@ -1,5 +1,8 @@
 #include "core/starmap_sim.h"
 
+#include "core/ai_daily.h"
+#include "core/battles.h"
+
 #include "core/designs.h"
 #include "core/fleets.h"
 #include "core/game.h"
@@ -859,15 +862,35 @@ bool Sim::move_fleet(int f)
                 if (b & 0x40)
                     game.not_ported("Story_TriggerSpecialEvent 0x12 (attack on a story fleet)");
                 else if (!(b & 4)) {
-                    game.not_ported("StartFleetBattle");
+                    start_fleet_battle(game, f, e, 0);
                     battle = true;
                 }
             }
             if (field<uint8_t>(F, 0x15) != 0xff && field<int16_t>(F, 0x40) == 2 && field<int16_t>(F, 0x42) == 1) {
-                game.not_ported(field<uint8_t>(F, 0x53) & 0x40 ? "Story_TriggerSpecialEvent 0x12 (a story fleet attacks)"
-                                                                : "StartFleetBattle / StartPlanetInvasion (a planet attacked)");
-                if (!(field<uint8_t>(F, 0x53) & 0x40))
+                if (field<uint8_t>(F, 0x53) & 0x40)
+                    game.not_ported("Story_TriggerSpecialEvent 0x12 (a story fleet attacks)");
+                else {
+                    // A planet attacked: a space battle with the nearest idle fleet of its
+                    // owner, else with its orbit units and defences; with none of those (or
+                    // info tag -8080 or -8241) straight to the invasion.
+                    const int p = static_cast<int>(field<float>(F, 0x44));
+                    bool invade = planet_has_info_tag(game, p, -8080) || planet_has_info_tag(game, p, -8241);
+                    int defender = 0;
+                    if (!invade) {
+                        defender = find_nearest_fleet_to_planet(game, p, 15.0f, true, true, false, false, 0);
+                        if (defender == 0 && m.at<int32_t>(0x96f634 + static_cast<uint32_t>(p) * 0x188) == 0) { // g_Planet_OrbitCount
+                            int defences = 0;
+                            for (int type : {0x25, 0x24, 0x1f, 0x1e, 0x1d, 0x1c, 0x26})
+                                defences += count_units_of_type_on_planet(game, p, type, true);
+                            invade = defences == 0;
+                        }
+                    }
+                    if (invade)
+                        start_planet_invasion(game, f, p);
+                    else
+                        start_fleet_battle(game, f, defender, p);
                     battle = true;
+                }
             }
             const int t3 = static_cast<int>(field<float>(F, 0x44));
             if (field<uint8_t>(F, 0x15) != 0xff && field<int16_t>(F, 0x40) == 1 && field<int16_t>(F, 0x42) == 2 &&

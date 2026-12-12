@@ -157,3 +157,21 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   autosave of tick 87,242. Ported (the port's autosave runs the rebuild). Saving a
   game can therefore change a fleet's strength, and with it the AI's war targets.
 
+### 15. The original stops in the war2 recording
+
+- The `IG2REC_WAR=2` recording of 2026-12-13 ends in the middle of tick 17,241 with
+  no error in the recorder's log. Whether the game crashed there (and on what) is
+  not known yet; the port gets there once `Diplomacy_SendMessage` is ported.
+
+### 16. The computer barely expands in an autoplay game
+
+- In the autoplay recordings each empire holds only 1-3 planets after years and the
+  empires seldom meet: in the first war recording only empires 4 and 5 met, and they
+  fought once. This is the original's behaviour (the port matches it), not a
+  recorder effect that is understood: why the computer explores so little here is
+  not traced. `IG2REC_WAR=2` works around it for battle recordings.
+
+### 17. `crc.!` after every text read
+
+- Every `text.dat` entry stores CRC 0, so each compressed read logs a "CRC error"
+  to `crc.!` and carries on. The file only names the last file read; it is harmless.

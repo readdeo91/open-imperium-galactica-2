@@ -96,4 +96,26 @@ void grwar_forget_group_as_target(Game& game, int planet, int i);
 // of one is removed. False when there is none.
 bool grwar_remove_one_tank(Game& game, int planet, int design, int owner);
 
+// GrWar_InitializeInvasionEffect (0x427130)(fleet, planet, simulated): the fleet
+// becomes the planet's invader (battle +0x338) and its tanks land as ground units
+// (AddTankToPlanet with the chassis' hit points, merged into groups): at grid cell
+// (100, 100) for an automatic battle, else on a free spot. A computer player's land
+// at once (GrWar_CheckGroupCollision, out of the landing state). Then they leave
+// the fleet (Tanks_Remove) and the invader's tank groups are rearranged.
+void grwar_initialize_invasion_effect(Game& game, int fleet, int planet, bool simulated);
+
+// SimulateGroundBattle (0x42f400), thiscall on the planet's battle: the automatic
+// ground battle. Every unit's target and move state is reset; then the fight runs
+// until GrWar_GetWinner has a winner (not ported yet: only a battle already decided
+// is), and EndColonyGroundBattle(planet, winner, simulated).
+void simulate_ground_battle(Game& game, int planet);
+
+// EndColonyGroundBattle (0x464060)(planet, winner, simulated): mines removed, pods
+// recharged, the invader's battle flag cleared; the invaders' surviving tank groups
+// return to a fleet with room (theirs, else one within 20) or are lost; units with
+// flag 0x8000 go; a planet with no buildings left becomes unowned; every member is
+// healed; the tank groups of planet - 1's owner are rearranged (a bug). After a
+// played battle (not ported) it also hands the planet to the winner.
+void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated);
+
 } // namespace ig2

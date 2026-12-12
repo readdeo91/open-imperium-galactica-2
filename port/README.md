@@ -93,7 +93,7 @@ before the first tick (`.done`; recordings from 2026-12-12 on). Against the
 quick-start recording of 2026-12-12 (80 planets, difficulty 2) all 3,531 draws and
 every byte of game state match; `setup_check` leaves out only the C runtime's stdio
 state and `Log_Write`'s flush mark. The campaign's story pick (`InitializeCampaign`
-with mode 0, `Story_Start`) and `HandleEmpireDefeat` are not ported yet.
+with mode 0, `Story_Start`) is not ported yet.
 
 | Step | Ported | Where |
 |---|---|---|
@@ -149,12 +149,13 @@ this order (`core/tick.cpp`: `sim_tick`):
 | `Time_AdvanceClock` | every tick | ported |
 | `Game_HalfYearAutosave` | a new day; on the 1st of months 1 and 7 it autosaves | the day check, the save's resize of the fleet lists (count + 100, `ProcessSaveData`) and `CleanupGameResources` (every save and load ends with it: the fleet and planet unit totals are rebuilt); writing the file is Phase 4 |
 | `RecalculateEmpireEconomy` | a new day with day % 6 == 1 | ported (losing a colony throws) |
-| `Empire_DailyUpdate`, `AI_DailyUpdate`, `Espionage_Service`, `ProcessDiplomacyAI` | a new day | ported; `ProcessDiplomacyAI` makes every check and draw of a computer empire's move, but sending the message (`Diplomacy_SendMessage`) or declaring war throws |
+| `Empire_DailyUpdate`, `AI_DailyUpdate`, `Espionage_Service`, `ProcessDiplomacyAI` | a new day | ported, with `HandleEmpireDefeat`; `ProcessDiplomacyAI` makes every check and draw of a computer empire's move, but sending the message (`Diplomacy_SendMessage`) or declaring war throws |
 | `UpdateTradeTimers`, `UpdateResearch`, `Diplomacy_DailyUpdate` | every tick | ported |
 | `InfoUI_SampleChartsMonthly` | every tick | ported |
 | `Story_TickTimers`, `StoryMsg_RemoveExpired`, `Planets_RepairBuildings` | every tick | not yet |
-| `Starmap_UpdateSimulation` | every tick | ported: movement, radar, production (`OnUnitBuilt`, tanks and their 20 ground groups), traders, colonization, merges; story events and space battles not yet |
-| `Game_CheckVictory`, `GrWar_Tick`, `Colony_TickBattleEffects`, `SpaceBattles_UpdateAll` | every tick | not yet |
+| `Starmap_UpdateSimulation` | every tick | ported: movement, radar, production (`OnUnitBuilt`, tanks and their 20 ground groups), traders, colonization, merges, automatic space battles (`StartFleetBattle`, `SimulateSpaceBattle`) and invasions (`StartPlanetInvasion`, `EndColonyGroundBattle`; `core/battles.cpp`, `core/grwar.cpp`); story events not yet. Played battles throw, and so does an automatic ground battle with defenders (`SimulateGroundBattle`'s fight) |
+| `Game_CheckVictory` | every tick | ported (`Game_Win` and the campaign's last-rival story throw) |
+| `GrWar_Tick`, `Colony_TickBattleEffects`, `SpaceBattles_UpdateAll` | every tick | not yet |
 
 While the player watches a space battle (view 0xb) or their occupied planet (view 3)
 only `UpdateGlobalCombatStatus` runs (view 3 also repairs buildings).
@@ -191,8 +192,15 @@ State on 2026-12-12:
   message.
 - `.data` matches at every snapshot except screen-side globals, story globals
   (`UpdateStoryState` not ported) and heap pointers.
-- Neither game had a space or ground battle or a diplomatic message; those paths
-  are still unported.
+- Neither game had a battle or a diplomatic message.
+- **war** (`newgame-20261213-war.bin`, `IG2REC_WAR=1`, checked with
+  `IG2_AUTOPLAY_WAR=1`): all 141,208 simulation steps match, with its automatic
+  space battle at tick 109,092.
+- **war2** (`newgame-20261213-war2.bin`, `IG2REC_WAR=2`): matches through space
+  battles, invasions of undefended planets, captured buildings' research and an
+  empire's defeat, to tick 16,742, where a computer empire sends a diplomatic
+  message (`Diplomacy_SendMessage`, not ported). The original's recording stops in
+  tick 17,241.
 
 Checking against a recording that starts a new game:
 

@@ -18,6 +18,17 @@ void empire_update_budget_shares(Game& game);
 // `reset`) and the five budget pools = share * money.
 void initialize_empire_resources(Game& game, bool reset, int empire);
 
+// Game_CheckVictory (misc.c 114485): with no other major empire left the player wins
+// (Game_Win: not ported, throws); in the campaign, only allies left also wins, and
+// a last rival with less than half the player's strength and planets starts story
+// 0x195 (not ported, throws).
+void game_check_victory(Game& game);
+
+// HandleEmpireDefeat (0x521e90)(empire): its fleets are deleted, a diplomatic
+// conversation with it closes (an open one: not ported), it becomes inactive; then
+// Game_CheckVictory. The player's defeat in a network game is not ported.
+void handle_empire_defeat(Game& game, int e);
+
 } // namespace ig2
 
 namespace ig2 {
@@ -26,7 +37,7 @@ namespace ig2 {
 // 1. military strength (1.0 + per planet (defence/200 + tanks + fortress +
 //    population/2000) + per fleet (firepower + tank strength)), planet counts,
 //    fleet defence; main empires without planets lose a day (HandleEmpireDefeat at
-//    0, or below 96 with strength 1.0: not ported);
+//    0, or below 96 with strength 1.0);
 // 2. per pair of active empires (a, b) the diplomacy record 0x26 bytes at
 //    0x9fc150 + (19a + b) * 0x26: relative strength from log(strength a / b), decay
 //    of grudges and talk, treaty affinity, trust, fear, the effective trust, the
@@ -37,5 +48,16 @@ namespace ig2 {
 // 4. AI war states.
 // All x87 sums are done in doubles as the original's 53-bit precision does.
 void empire_daily_update(Game& game);
+
+// Game_CheckVictory (misc.c 114485): with no other major empire left the player wins
+// (Game_Win: not ported, throws); in the campaign, only allies left also wins, and
+// a last rival with less than half the player's strength and planets starts story
+// 0x195 (not ported, throws).
+void game_check_victory(Game& game);
+
+// HandleEmpireDefeat (0x521e90)(empire): its fleets are deleted, a diplomatic
+// conversation with it closes (an open one: not ported), it becomes inactive; then
+// Game_CheckVictory. The player's defeat in a network game is not ported.
+void handle_empire_defeat(Game& game, int e);
 
 } // namespace ig2

@@ -8,6 +8,7 @@ namespace ig2 {
 
 namespace {
 constexpr uint32_t kGrid = 0x760820; // g_Colony_PlacementGrid, 200 x 200
+constexpr uint32_t kGroundRecords = 0x76cac0; // g_ColonyGround_Records: 0xc0 per planet
 
 uint8_t& cell(Game& game, int x, int y)
 {
@@ -195,13 +196,61 @@ bool colony_find_building_spot(Game& game, int planet, int type, int& x, int& y)
     return colony_grid_find_free(game, cx, cy, x, y, g::BuildingModel_CellsX(m, type), g::BuildingModel_CellsY(m, type));
 }
 
-bool colony_find_tank_spot(Game& game, int planet, int& x, int& y, int px, int /*py*/)
+void colony_build_proximity_map(Game& game, int planet)
 {
     auto& m = game.mem;
-    if (px != -1)
-        throw std::logic_error("Colony_FindTankSpot near a given point: ProcessPlanetEnvironmentData's proximity part is not ported");
+    const uint32_t rec = kGroundRecords + static_cast<uint32_t>(planet) * 0xc0;
+    if (!m.at<uint8_t>(rec + 0xb8)) {
+        game.heap_pointer(rec + 0xb4, true);
+        m.at<uint8_t>(rec + 0xb8) = 1;
+    }
+    auto& grid = game.proximity_grids.at(static_cast<std::size_t>(planet));
+    grid.assign(40000, 0);
+    const auto& list = game.buildings[static_cast<std::size_t>(planet)];
+    for (int i = 1; i <= g::Planet_BuildingSlotsUsed(m, planet); i++) {
+        const auto& b = list.at(static_cast<std::size_t>(i));
+        if (!b.type())
+            continue;
+        const int cx = ftol(b.get<float>(0xc)), cy = ftol(b.get<float>(0x10));
+        int w = g::BuildingModel_CellsX(m, b.type()) + 22;
+        int h = g::BuildingModel_CellsY(m, b.type()) + 22;
+        for (int ring = 1; ring < 13; ring++, w -= 2, h -= 2)
+            for (int xx = cx - w / 2; xx < w / 2 + rem2(w) + cx; xx++)
+                for (int yy = cy - h / 2 - rem2(h); yy < cy + h / 2; yy++) {
+                    // one row up, and only the linear index is checked (rows wrap)
+                    const int k = yy * 200 - 200 + xx;
+                    if (k >= 0 && k < 40000 && grid[static_cast<std::size_t>(k)] < ring)
+                        grid[static_cast<std::size_t>(k)] = static_cast<int8_t>(ring);
+                }
+    }
+}
+
+void colony_free_proximity_map(Game& game, int planet)
+{
+    auto& m = game.mem;
+    const uint32_t rec = kGroundRecords + static_cast<uint32_t>(planet) * 0xc0;
+    if (!m.at<uint8_t>(rec + 0xb8))
+        return;
+    game.heap_pointer(rec + 0xb4, false);
+    game.proximity_grids.at(static_cast<std::size_t>(planet)).clear();
+    m.at<uint8_t>(rec + 0xb8) = 0;
+}
+
+bool colony_find_tank_spot(Game& game, int planet, int& x, int& y, int px, int py)
+{
+    auto& m = game.mem;
     const int map = g::Planet_ColonyMapID(m, planet);
     colony_grid_from_surface(game, map);
+    if (px != -1) {
+        // ProcessPlanetEnvironmentData's proximity part: cells within 12 rings of a
+        // building are taken too (the grid is built once and kept until freed)
+        if (!m.at<uint8_t>(kGroundRecords + static_cast<uint32_t>(planet) * 0xc0 + 0xb8))
+            colony_build_proximity_map(game, planet);
+        const auto& grid = game.proximity_grids.at(static_cast<std::size_t>(planet));
+        for (int k = 0; k < 40000; k++)
+            if (grid[static_cast<std::size_t>(k)] > 0)
+                cell(game, k % 200, k / 200) = 1;
+    }
     int sum_x = 0, sum_y = 0, n = 0;
     const auto& list = game.buildings[static_cast<std::size_t>(planet)];
     for (int i = 1; i <= g::Planet_BuildingSlotsUsed(m, planet); i++) {
@@ -225,6 +274,10 @@ bool colony_find_tank_spot(Game& game, int planet, int& x, int& y, int px, int /
     if (n != 0) {
         cx = sum_x / n;
         cy = sum_y / n;
+    }
+    if (px != -1) {
+        cx = px;
+        cy = py;
     }
     return colony_grid_find_free(game, cx, cy, x, y, 1, 1);
 }

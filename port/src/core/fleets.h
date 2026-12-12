@@ -65,7 +65,7 @@ void fleet_next_waypoint(Game& game, int fleet);
 
 // Fleet_Delete (0x51d7f0): fleets attacking it stop, its ships are removed
 // (Fleet_RemoveUnit), the record is freed (owner 0xff) and the owner's fleet count
-// lowered. Tanks aboard: not ported yet.
+// lowered; its tank stacks are deleted (Tanks_Delete).
 void fleet_delete(Game& game, int fleet);
 
 // (Fleet_RemoveUnit: ai_daily.h)

@@ -71,7 +71,7 @@ void sim_tick(Game& game)
     diplomacy_daily_update(game);
     game.not_ported("Planets_RepairBuildings");
     starmap_update_simulation(game);
-    game.not_ported("Game_CheckVictory");
+    game_check_victory(game);
     m.at<int32_t>(0x993f0c)++; // g_GameTotalMonths (the simulated tick count)
     game.not_ported("GrWar_Tick, Colony_TickBattleEffects");
     game.not_ported("SpaceBattles_UpdateAll");

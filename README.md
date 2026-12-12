@@ -73,6 +73,7 @@ Recorder settings (environment variables, passed through Wine):
 | `IG2REC_STACK_FILL` | 0 | bytes of unused stack zeroed at each tick and frame start (debugging) |
 | `IG2REC_AUTOPLAY` | 0 | 1 with `ig2nt.exe demomode`: the computer plays all 8 empires of the quick start (mode 3, 80 planets) as an ordinary game, a recording of the simulation alone; window held active and input dropped |
 | `IG2REC_AUTOPLAY_INPUT` | 0 | 1 = keep input and normal focus in an autoplay game (to watch it) |
+| `IG2REC_WAR` | 0 | autoplay only: 1 = every pair of major empires starts at war; 2 = also met and every planet known (the computer barely explores in an autoplay game, so without 2 they seldom meet). Changes the game: for recordings with battles; check them with `IG2_AUTOPLAY_WAR` set the same |
 | `IG2REC_SPEED` | 1 | game clock this many times faster (at most 64), for recordings nobody plays; not in replays, which set their own |
 | `IG2REC_FLIP_MS` | 50 | with `IG2REC_SPEED`: let the page flip through only every this many ms of real time (1000 for unattended runs) |
 

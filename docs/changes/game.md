@@ -69,6 +69,7 @@ In `DllMain`, before the game's first instruction, the recorder:
 | Window held active | `g_Window_IsActive` (0x9961f4) | set to 1 at every main-loop clock read (the game runs screen input and drawing only while it is 1) | replays, autoplay without input |
 | Autoplay: quick start | 0x4ca156 (`push 4` → `push 0`) | demo mode starts the game's own quick start (mode 3) instead of an empty galaxy | `IG2REC_AUTOPLAY=1` |
 | Autoplay: no demo script | 0x4ca1a7 (call `Tutorial_StartScript("demo")`) | redirected to the recorder's `autoplay_start`: all empires to the computer, starmap opened | `IG2REC_AUTOPLAY=1` |
+| Autoplay: war | `autoplay_start` | relation 1 (war) for every pair of major empires; with 2 also the met flags and every planet's knowledge for them | `IG2REC_WAR=1` or `2` |
 | Autoplay: no demo model | 0x64e280 (`DemoMode_ShowModel`) | first byte becomes `ret` | `IG2REC_AUTOPLAY=1` |
 | Stack fill (debugging) | — | zeroes unused stack at each tick and frame start | `IG2REC_STACK_FILL` > 0 (off: it made runs differ more) |
 

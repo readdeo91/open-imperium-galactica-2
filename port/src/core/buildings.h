@@ -67,9 +67,17 @@ bool colony_find_building_spot(Game& game, int planet, int type, int& x, int& y)
 
 // Colony_FindTankSpot (0x441730)(planet, &x, &y, px, py): like
 // Colony_FindBuildingSpot for a 1 x 1 spot, ground units marked 3 x 3, from the
-// buildings' average position; x, y are only written when a spot is found. Near a
-// given point (px != -1, the proximity grid): not ported.
+// buildings' average position; x, y are only written when a spot is found. With a
+// point (px != -1) the search starts there and cells within the proximity grid's
+// rings (near buildings) are taken too.
 bool colony_find_tank_spot(Game& game, int planet, int& x, int& y, int px, int py);
+
+// ColonyGrid_BuildProximityMap (0x438ab0): the planet's proximity grid (200 x 200):
+// around every building 12 rings from its footprint + 22 cells inward, a cell
+// keeping the highest ring (1-12). Built on first use and kept (stale) until the
+// ground battle ends (colony_free_proximity_map).
+void colony_build_proximity_map(Game& game, int planet);
+void colony_free_proximity_map(Game& game, int planet);
 
 // Planet_AddBuilding (0x5209d0): puts a building in the first free slot (or a new
 // one), with damage damage_percent % of the type's hit points, the type's build time * 50

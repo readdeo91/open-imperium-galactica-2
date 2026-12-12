@@ -5,6 +5,7 @@
 #include "core/galaxy.h"
 #include "core/fleets.h"
 #include "core/game.h"
+#include "core/research.h"
 
 #include <stdexcept>
 
@@ -224,8 +225,19 @@ void planet_change_owner(Game& game, int planet, int owner)
         if (bd.type() == 0 || bd.get<int16_t>(8) != 0)
             continue;
         const int item = m.at<uint8_t>(0x6a2288 + static_cast<uint32_t>(bd.type()) * 0x24); // g_BuildingTypeData
-        if (m.at<uint8_t>(0x982d7d + static_cast<uint32_t>(owner + item * 0x114)) < 5)  // g_EmpireResearchStatus
-            throw std::logic_error("Planet_ChangeOwner: research from captured buildings is not ported yet");
+        // a captured building's item the new owner lacks is researched at once
+        const uint32_t at = static_cast<uint32_t>(owner + item * 0x114);
+        if (m.at<uint8_t>(0x982d7d + at) > 4) // g_EmpireResearchStatus
+            continue;
+        m.at<uint8_t>(0x982ddc + at) = 1; // g_Item_ResearchAcquired
+        const float points = static_cast<float>(m.at<int32_t>(0x982d70 + static_cast<uint32_t>(item) * 0x114)); // g_Item_ResearchPoints
+        const float mult = m.at<float>(0x6bd09c + static_cast<uint32_t>(m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(owner))) * 4);
+        m.at<int32_t>(0x982d90 + static_cast<uint32_t>(item) * 0x114 + static_cast<uint32_t>(owner) * 4) = // g_ResearchProgressArray
+            static_cast<int32_t>(static_cast<double>(points) * mult);
+        m.at<uint8_t>(0x982d7d + at) = 5;
+        research_update_unlocks(game);
+        if (owner == m.at<int32_t>(0x6d2c68))
+            game.not_ported("AddGameMessage 7 (a technology from a captured building)");
     }
     m.at<int32_t>(0x992944 + static_cast<uint32_t>(planet) * 4) = 0; // g_Planet_LastNearestFleet_NeverRead
     m.at<int32_t>(0x996620 + static_cast<uint32_t>(planet) * 4) = 0; // g_Planet_RevoltCounter

@@ -2,7 +2,9 @@
 
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
 
+#include "core/fleets.h"
 #include "core/game.h"
 
 namespace ig2 {
@@ -89,6 +91,60 @@ int sign(int v) { return v > 0 ? 1 : (v < 0 ? -1 : 0); }
 
 } // namespace
 
+void game_check_victory(Game& game)
+{
+    auto& m = game.mem;
+    const int player = m.at<int32_t>(0x6d2c68);
+    const auto active = [&](int e) { return m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e)) != 0; };
+    int others = 0, not_allied = 0, last = 0;
+    for (int e = 1; e <= m.at<int32_t>(0x6d2cf8); e++) // g_MajorEmpireCount
+        if (active(e) && e != player) {
+            others++;
+            last = e;
+            if (m.at<uint8_t>(0x9fc175 + static_cast<uint32_t>(e + player * 19) * 0x26) != 5) // not allied
+                not_allied++;
+        }
+    if (others == 0 && active(player) && m.at<int32_t>(0x99c008) < 0xe)
+        throw std::logic_error("Game_CheckVictory: Game_Win is not ported");
+    const bool net = m.at<uint8_t>(0x99c582) != 0;
+    const int race_index = m.at<int32_t>(0x712664); // g_SelectedRaceIndex (> 0: the campaign)
+    if (net || race_index < 1)
+        return;
+    if (active(player) && not_allied == 0)
+        throw std::logic_error("Game_CheckVictory: Game_Win (only allies left) is not ported");
+    if (m.at<int32_t>(0xba1460) == 0 && active(player) && others == 1 && not_allied > 0) {
+        const float rival = m.at<float>(0x99c588 + static_cast<uint32_t>(last) * 4);
+        const float own = m.at<float>(0x99c588 + static_cast<uint32_t>(player) * 4);
+        if (static_cast<float>(rival + rival) < own &&
+            m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(last) * 4) * 2 < m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(player) * 4))
+            throw std::logic_error("Game_CheckVictory: Story_Start 0x195 (the last rival) is not ported");
+    }
+}
+
+void handle_empire_defeat(Game& game, int e)
+{
+    auto& m = game.mem;
+    const int player = m.at<int32_t>(0x6d2c68);
+    if (e < 9 && e != player)
+        game.not_ported("AddGameMessage 3 (an empire is defeated)");
+    for (int f = 1; f <= m.at<int32_t>(0x993a58); f++)
+        if (game.fleet(f)[0x15] == e)
+            fleet_delete(game, f);
+    // CloseDiplomacyEventForEmpire (0x47f6a0 area): the conversation open with it ends
+    if (e < 9) {
+        int found = -1;
+        for (int k = 0; k < m.at<int32_t>(0x834504); k++) // g_NumDiplomaticEvents
+            if (m.at<int32_t>(0x8aa638 + static_cast<uint32_t>(k) * 0xc4) == e)
+                found = k;
+        if (found != -1 && m.at<int32_t>(0x6c81c8) == found) // g_CurrentDiplomaticEventIndex
+            throw std::logic_error("CloseDiplomacyEventForEmpire: the open conversation (not ported)");
+    }
+    m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e)) = 0; // g_EmpireActiveFlags
+    if (e == player && m.at<uint8_t>(0x99c581))
+        throw std::logic_error("HandleEmpireDefeat: the player's defeat in a network game (not ported)");
+    game_check_victory(game);
+}
+
 void empire_daily_update(Game& game)
 {
     auto& m = game.mem;
@@ -134,7 +190,7 @@ void empire_daily_update(Game& game)
         int32_t& days = m.at<int32_t>(0x99c634 + static_cast<uint32_t>(e) * 4);
         days--;
         if (days <= 0 || (m.at<uint32_t>(0x99c588 + static_cast<uint32_t>(e) * 4) == 0x3f800000 && days <= 0x5f))
-            game.not_ported("HandleEmpireDefeat");
+            handle_empire_defeat(game, e);
     }
     auto rec_of = [](int a, int b) { return 0x9fc150 + static_cast<uint32_t>(19 * a + b) * 0x26; };
     auto s16 = [&](uint32_t a) -> int16_t& { return m.at<int16_t>(a); };
