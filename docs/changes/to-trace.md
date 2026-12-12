@@ -119,9 +119,9 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 ### 11. Set-up paths not yet checked
 
 - The recorder's `.done` snapshot (2026-12-12) settled what the first tick changes:
-  the quick start at difficulty 2 matches byte for byte. Not yet checked against a
-  recording: difficulty 1's second colony (`IG2REC_DIFFICULTY=1` records one), the
-  campaign (mode 0: story pick, `Story_Start`, neighbours' home planets), network
+  the quick start at difficulty 2 and at difficulty 1 (with its second colony;
+  `newgame-20261212-d1-2.bin`, `IG2REC_DIFFICULTY=1`) match byte for byte, every
+  draw too. Not yet checked against a recording: the campaign (mode 0: story pick, `Story_Start`, neighbours' home planets), network
   games, and `HandleEmpireDefeat` (an empire without planets).
 
 ### 12. Unit designs are on the heap
