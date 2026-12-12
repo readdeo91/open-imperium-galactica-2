@@ -82,6 +82,12 @@ public:
     // When set, the stream of every step is appended (for finding where a run
     // leaves a recording).
     std::vector<uint8_t>* trace = nullptr;
+    // When set, each step's stream and the state before it.
+    struct Step {
+        uint8_t stream;
+        uint32_t state_before;
+    };
+    std::vector<Step>* log = nullptr;
 
 private:
     std::array<uint32_t, kStreams> own_{};

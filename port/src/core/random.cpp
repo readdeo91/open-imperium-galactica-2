@@ -34,6 +34,8 @@ int RandomTable::draw(int stream, int32_t lo, int32_t hi)
 uint32_t RandomTable::step_stream(int stream)
 {
     auto& s = table_[stream];
+    if (log)
+        log->push_back({static_cast<uint8_t>(stream), s});
     s = step(s);
     steps_++;
     if (trace)

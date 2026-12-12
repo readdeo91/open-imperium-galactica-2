@@ -1571,6 +1571,45 @@ def cmd_rng_vectors(args):
     print("%s: %d draws in %d ticks" % (args.output, draws, ticks))
 
 
+def cmd_tick_vectors(args):
+    """The simulation ticks of a recording, as text for the port's tick_check. Per
+    tick, in recording order: `D phase kind stream lo hi state caller line` for each
+    draw (state before the draw; phase 1 = screen frame, 2 = the simulation step,
+    3 = the commands step after it, 0 = other), then `T tick clock day view speed
+    paused sim_ticks streams...` (the tick record: values and the 21 streams after
+    the simulation step). Snapshots after the first tick go to OUTPUT.snap<tick>
+    (`N tick` lines name them), up to --snapshots. Streamed: any recording length."""
+    ticks = draws = snaps = pre_snaps = 0
+    with open(args.output, "w") as out:
+        for rtype, offset, p in iter_records(args.rec):
+            if rtype == REC_RNG:
+                if ticks or pre_snaps >= 2:  # after the set-up's end (.done)
+                    r = Rng(*RNG.unpack(p))
+                    out.write("D %d %d %d %d %d %08x %x %d\n" % (r.phase, r.kind, r.stream, r.lo, r.hi, r.state_before,
+                                                                 r.caller, r.line))
+                    draws += 1
+            elif rtype == REC_TICK:
+                v = TICK.unpack_from(p)
+                vals = dict(zip(TICK_FIELDS, v[1:15]))
+                streams = v[15:15 + RNG_STREAMS]
+                out.write("T %d %d %d %d %d %d %d %s\n" % (v[0], vals["game_clock"], vals["game_day"], vals["view_mode"],
+                                                          vals["speed"], vals["paused"], vals["sim_ticks"],
+                                                          " ".join("%08x" % x for x in streams)))
+                ticks += 1
+                if args.ticks and ticks >= args.ticks:
+                    break
+            elif rtype == REC_SNAPSHOT and not ticks:
+                pre_snaps += 1
+            elif rtype == REC_SNAPSHOT and snaps < args.snapshots:
+                tick, start, length = SNAPSHOT.unpack(p[:SNAPSHOT.size])
+                with open(args.rec, "rb") as rf, open("%s.snap%d" % (args.output, tick), "wb") as sf:
+                    rf.seek(offset + SNAPSHOT.size)  # the records' iterator leaves snapshot bytes in the file
+                    sf.write(rf.read(length))
+                out.write("N %d\n" % tick)
+                snaps += 1
+    print("%s: %d draws in %d ticks, %d snapshots" % (args.output, draws, ticks, snaps))
+
+
 def cmd_setup_vectors(args):
     """What a new game's set-up produced, as text for the port's setup_check:
     `seed S` (the last InitRandomTable before the first draw); `R stream kind line
@@ -1907,6 +1946,13 @@ def main(argv=None):
     p.add_argument("--exe", help="ig2nt.exe, to show GetRandom's source file names")
     p.add_argument("--names", help="ig2source names/names.csv, to name call sites")
     p.set_defaults(fn=cmd_dump)
+
+    p = sub.add_parser("tick-vectors", help="the simulation ticks' draws and values, as text for the port's tick_check")
+    p.add_argument("rec")
+    p.add_argument("-o", "--output", required=True)
+    p.add_argument("--ticks", type=int, default=0)
+    p.add_argument("--snapshots", type=int, default=8)
+    p.set_defaults(fn=cmd_tick_vectors)
 
     p = sub.add_parser("rng-vectors", help="every random draw of a recording, as text for the port's rng_check")
     p.add_argument("rec")

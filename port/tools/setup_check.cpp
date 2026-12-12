@@ -15,6 +15,7 @@
 #include "core/session.h"
 #include "core/tick.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -97,6 +98,137 @@ template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
 
 // With the recording's snapshot from before the set-up (SETUP.txt.before): the
 // port's InitializeGameSession from the seed on, then the whole image compared.
+// The ticks after the set-up, against tools/ig2rec.py tick-vectors: the draws of
+// each simulation step (stream and state before each), the streams after it, and
+// the memory at each snapshot. Draws of the screen frames and the commands step are
+// made as the recording has them (stepping the stream). Stops at the first
+// difference (IG2_TICKS_KEEP=1: sets the streams to the recording's and goes on).
+static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
+{
+    struct RecDraw {
+        int phase, kind, stream, lo, hi;
+        uint32_t state, caller;
+        int line;
+    };
+    std::FILE* f = std::fopen(path, "r");
+    if (!f) {
+        std::perror(path);
+        return 2;
+    }
+    const bool keep = std::getenv("IG2_TICKS_KEEP") != nullptr;
+    const char* dump_dir = std::getenv("IG2_TICKS_DUMP");
+    auto& m = game.mem;
+    std::vector<RecDraw> pending;
+    std::vector<ig2::RandomTable::Step> log;
+    char line[1024];
+    int sim = 0, bad_ticks = 0;
+    std::vector<std::string> missing_seen;
+    while (std::fgets(line, sizeof line, f)) {
+        if (line[0] == 'D') {
+            RecDraw d{};
+            unsigned long st = 0, caller = 0;
+            std::sscanf(line, "D %d %d %d %d %d %lx %lx %d", &d.phase, &d.kind, &d.stream, &d.lo, &d.hi, &st, &caller,
+                        &d.line);
+            d.state = static_cast<uint32_t>(st);
+            d.caller = static_cast<uint32_t>(caller);
+            if (d.phase == 2) {
+                pending.push_back(d);
+            } else {
+                if (game.rng.state(d.stream) != d.state) {
+                    std::printf("tick after %d steps: a %s draw (caller %x) finds stream %d at %08x, the port has %08x\n",
+                                sim, d.phase == 1 ? "screen frame" : "commands step", d.caller, d.stream, d.state,
+                                game.rng.state(d.stream));
+                    if (!keep)
+                        return 1;
+                    game.rng.set_state(d.stream, d.state);
+                }
+                game.rng.step_stream(d.stream);
+            }
+        } else if (line[0] == 'T') {
+            int tick = 0, clock = 0, day = 0, view = 0, speed = 0, paused = 0, sim_ticks = 0;
+            int pos = 0;
+            std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);
+            uint32_t streams[ig2::RandomTable::kStreams];
+            const char* q = line + pos;
+            for (auto& x : streams) {
+                int n = 0;
+                unsigned long v = 0;
+                std::sscanf(q, " %lx%n", &v, &n);
+                x = static_cast<uint32_t>(v);
+                q += n;
+            }
+            log.clear();
+            game.rng.log = &log;
+            if (sim_ticks != m.at<int32_t>(0x993f0c)) {
+                game.missing.clear();
+                ig2::sim_tick(game);
+                sim++;
+                for (const auto& w : game.missing)
+                    if (std::find(missing_seen.begin(), missing_seen.end(), w) == missing_seen.end()) {
+                        missing_seen.push_back(w);
+                        std::printf("tick %d: not ported: %s\n", tick, w.c_str());
+                    }
+            }
+            game.rng.log = nullptr;
+            bool ok = true;
+            for (std::size_t i = 0; i < std::max(log.size(), pending.size()); i++) {
+                const bool have_p = i < log.size(), have_r = i < pending.size();
+                if (have_p && have_r && log[i].stream == pending[i].stream && log[i].state_before == pending[i].state)
+                    continue;
+                ok = false;
+                std::printf("tick %d (clock %d, day %d), draw %zu of the step:", tick, clock, day, i);
+                if (have_r)
+                    std::printf(" original: stream %d state %08x caller %x line %d range %d..%d;", pending[i].stream,
+                                pending[i].state, pending[i].caller, pending[i].line, pending[i].lo, pending[i].hi);
+                else
+                    std::printf(" original: no more draws;");
+                if (have_p)
+                    std::printf(" port: stream %d state %08x\n", log[i].stream, log[i].state_before);
+                else
+                    std::printf(" port: no more draws\n");
+                break;
+            }
+            for (int s2 = 0; ok && s2 < ig2::RandomTable::kStreams; s2++)
+                if (game.rng.state(s2) != streams[s2]) {
+                    ok = false;
+                    std::printf("tick %d: stream %d is %08x after the step, the original's %08x\n", tick, s2,
+                                game.rng.state(s2), streams[s2]);
+                }
+            if (m.at<int32_t>(0x993a14) != clock) {
+                ok = false;
+                std::printf("tick %d: clock %d, the original's %d\n", tick, m.at<int32_t>(0x993a14), clock);
+            }
+            pending.clear();
+            if (!ok) {
+                bad_ticks++;
+                if (!keep) {
+                    std::printf("stopped at tick %d after %d simulation steps\n", tick, sim);
+                    return 1;
+                }
+                for (int s2 = 0; s2 < ig2::RandomTable::kStreams; s2++)
+                    game.rng.set_state(s2, streams[s2]);
+            }
+        } else if (line[0] == 'N') {
+            int tick = 0;
+            std::sscanf(line, "N %d", &tick);
+            std::ifstream sf(std::string(path) + ".snap" + std::to_string(tick), std::ios::binary);
+            const std::vector<uint8_t> want((std::istreambuf_iterator<char>(sf)), {});
+            int diff = 0;
+            for (std::size_t i = 0; i < want.size(); i++)
+                diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];
+            std::printf("snapshot at tick %d (%d steps): %d bytes differ\n", tick, sim, diff);
+            if (dump_dir) {
+                std::ofstream out(std::string(dump_dir) + "/port.snap" + std::to_string(tick), std::ios::binary);
+                out.write(reinterpret_cast<const char*>(m.ptr(base, static_cast<uint32_t>(want.size()))),
+                          static_cast<std::streamsize>(want.size()));
+            }
+        }
+    }
+    std::fclose(f);
+    std::printf("%d simulation steps, %d with differences\n", sim, bad_ticks);
+    return bad_ticks ? 1 : 0;
+}
+
 static int run_session(const char* setup, const char* game_dir, unsigned long seed, Snapshot snap,
                        const std::vector<Draw>& draws, int mode)
 {
@@ -182,23 +314,8 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
         out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),
                   static_cast<std::streamsize>(snap.bytes.size()));
     }
-    if (const char* tick_dump = std::getenv("IG2_TICK_DUMP")) {
-        // the first simulation tick, against the first tick's snapshot (.data); the
-        // screen's frames between the two snapshots are not run
-        game->missing.clear();
-        ig2::sim_tick(*game);
-        for (const auto& w : game->missing)
-            std::printf("  tick: not ported: %s\n", w.c_str());
-        std::ifstream dt(std::string(setup) + ".data", std::ios::binary);
-        const std::vector<uint8_t> after((std::istreambuf_iterator<char>(dt)), {});
-        int tick_bad = 0;
-        for (std::size_t i = 0; i < after.size() && i < snap.bytes.size(); i++)
-            tick_bad += m.ptr(snap.base + static_cast<uint32_t>(i))[0] != after[i];
-        std::printf("after tick 1: %d bytes differ from .data\n", tick_bad);
-        std::ofstream out(tick_dump, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),
-                  static_cast<std::streamsize>(snap.bytes.size()));
-    }
+    if (const char* ticks = std::getenv("IG2_TICKS"))
+        return run_ticks(*game, ticks, snap.base) || failures || bad ? 1 : 0;
     return failures || bad ? 1 : 0;
 }
 
