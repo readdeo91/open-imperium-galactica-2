@@ -10,6 +10,7 @@
 #include "core/messages.h"
 #include "core/infotext.h"
 #include "core/fleets.h"
+#include "core/ai.h"
 #include "core/story.h"
 #include "core/empires.h"
 #include "core/game.h"
@@ -48,6 +49,7 @@ void cleanup_planet_data(Game& game, int index)
 }
 
 void session_after_designs(Game& game, int mode);
+void session_finish(Game& game, int mode);
 
 void initialize_game_session_from_seed(Game& game, uint32_t seed, int mode)
 {
@@ -346,7 +348,192 @@ void session_after_designs(Game& game, int mode)
     sync_game_state(game);
     if (mode == 0 || mode == 2 || mode == 3) // (the flag set at the session's start)
         create_quick_start_fleets(game);
-    game.not_ported("the rest of InitializeGameSession from 0x4c0c93");
+    session_finish(game, mode);
+}
+
+void update_starmap_bounds(Game& game)
+{
+    auto& m = game.mem;
+    m.at<float>(0xb47cf0) = m.at<float>(0x992c6c); // g_Starmap_ZoomTarget = g_Starmap_Zoom
+    float max_x = -300.0f, max_y = -300.0f, min_x = 300.0f, min_y = 300.0f;
+    m.at<int32_t>(0xad4214) = 0;          // g_Starmap_RotationTarget
+    m.at<uint32_t>(0xb80b5c) = 0xbf733333; // g_Starmap_TiltTarget (-0.95)
+    const int player = g::Player_EmpireID(m);
+    int seen = 0;
+    for (int p = 1; p <= g::MaxPlanets_Global(m); p++) {
+        const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(p) * g::kPlanetRecordSize;
+        if (m.at<int16_t>(rec + 0x60 + static_cast<uint32_t>(player) * 2) <= 0 && m.at<uint8_t>(rec + 0x20) != player)
+            continue;
+        const float x = m.at<float>(rec + 0x18), y = m.at<float>(rec + 0x1c);
+        if (x > max_x)
+            max_x = x;
+        if (y > max_y)
+            max_y = y;
+        if (x < min_x)
+            min_x = x;
+        if (y < min_y)
+            min_y = y;
+        seen++;
+    }
+    if (seen <= 0)
+        return;
+    m.at<float>(0xaffde8) = static_cast<float>((static_cast<double>(min_x) + max_x) / m.at<float>(0x67e318));
+    m.at<float>(0xb0d8cc) = static_cast<float>((static_cast<double>(min_y) + max_y) / m.at<float>(0x67e358));
+    auto half_abs = [](double v) {
+        const int32_t i = static_cast<int32_t>(v); // __ftol
+        return static_cast<float>((i < 0 ? -i : i) / 2);
+    };
+    const float w = half_abs(static_cast<double>(max_x) - min_x);
+    const float h = half_abs(-static_cast<double>(min_y) - -static_cast<double>(max_y));
+    const double c = m.at<float>(0x67e838);
+    auto fit = [&](float v, uint32_t div) {
+        const int32_t i = static_cast<int32_t>(v * c / m.at<float>(div) - c);
+        return static_cast<float>(i < 0 ? -i : i);
+    };
+    float a = fit(w, 0x67e74c);
+    const float b = fit(h, 0x67e748);
+    if (a > b)
+        a = b;
+    m.at<float>(0xb47cf0) = static_cast<float>(a / m.at<double>(0x67e308));
+    m.at<float>(0x70bcb8) = m.at<float>(0xb47cf0); // g_Starmap_FitZoom_Unused
+}
+
+void set_game_speed(Game& game, int speed, bool force)
+{
+    auto& m = game.mem;
+    int32_t& setting = m.at<int32_t>(0x99bf40);
+    int32_t& sim = m.at<int32_t>(0x98ffc4);
+    int32_t& battle = m.at<int32_t>(0x96e434);
+    const int32_t net_speed = m.at<int32_t>(0x999f60);
+    if (!m.at<uint8_t>(0x99c582)) {
+        if (m.at<int32_t>(0x99c690) != 0) // g_SpaceBattle_SpeedLocked
+            return;
+        setting = speed;
+        if (speed == 1) {
+            sim = 1;
+            battle = 1;
+            return;
+        }
+        if (speed == 2) {
+            sim = 4;
+            battle = 2;
+            return;
+        }
+    } else {
+        if (net_speed != 4) {
+            setting = net_speed;
+            if (net_speed == 1) {
+                sim = 4;
+                battle = 1;
+            } else if (net_speed == 2) {
+                sim = 8;
+                battle = 2;
+            } else if (net_speed == 3) {
+                sim = 16;
+                battle = 2;
+            }
+            return;
+        }
+        if (!force)
+            return;
+        setting = speed;
+        if (speed == 1) {
+            sim = 4;
+            battle = 1;
+            return;
+        }
+        if (speed == 2) {
+            sim = 8;
+            battle = 2;
+            return;
+        }
+    }
+    setting = speed;
+    if (speed == 3) {
+        sim = 16;
+        battle = 4;
+    }
+}
+
+void set_game_paused(Game& game, bool paused, bool force)
+{
+    auto& m = game.mem;
+    uint8_t& p = m.at<uint8_t>(0x990cf9); // g_Game_Paused
+    if (m.at<uint8_t>(0x99c582) && m.at<int32_t>(0x999f60) != 4)
+        p = 0;
+    else if (m.at<uint8_t>(0x99c582) && !force)
+        return;
+    else
+        p = paused;
+}
+
+void session_finish(Game& game, int mode)
+{
+    auto& m = game.mem;
+    init_task_queue(game);
+    m.at<uint8_t>(0xb8224c) = 0; // g_Starmap_BackgroundGenerated
+    m.at<uint8_t>(0x77f5ac) = 0; // g_Colony_ReusePreviewModel
+    if (mode == 0)
+        game.not_ported("Story_Start (campaign)");
+    for (uint32_t b = 0xa9e6c8; b < 0xabb200; b += 0x2dec) // g_SpaceBattleDataArray
+        if (m.at<uint8_t>(b + 0x1f7e))
+            game.not_ported("InitSpaceBattleData of a used battle (a second game in one run)");
+    m.at<uint8_t>(0xb8226e) = 0; // g_Starmap_OverlayFlag
+    m.at<uint8_t>(0x967144) = 0; // g_InfoUI_Opened
+    m.at<uint8_t>(0x934e5b) = 0; // g_HelpUI_FullyOpen
+    m.at<uint8_t>(0xad2b41) = 0; // g_SpyUI_Opened
+    if (mode != 2 && mode != 1 && m.at<int32_t>(0x712668) == 1)
+        game.not_ported("difficulty 1 start: FindEmpireHomePlanet, PlaceBuildingOnPlanet x16");
+    if (mode == 0)
+        game.not_ported("campaign home planets (FindEmpireHomePlanet)");
+    update_starmap_bounds(game);
+    m.at<float>(0x990a5c) = m.at<float>(0xaffde8);       // g_Starmap_Camera_X
+    m.at<float>(0x993a24) = m.at<float>(0xb0d8cc);       // g_Starmap_Camera_Y
+    m.at<float>(0x992c6c) = m.at<float>(0xb47cf0);       // g_Starmap_Zoom
+    m.at<uint32_t>(0x993f00) = m.at<uint32_t>(0xb80b5c); // g_Starmap_Tilt
+    m.at<uint32_t>(0x990b00) = m.at<uint32_t>(0xad4214); // g_Starmap_Rotation
+    const int n = g::ScenarioNumPlanets(m);
+    for (int p = 0; p < n; p++) {
+        const uint32_t v = 0x7893ec + static_cast<uint32_t>(p) * 0x8ec; // g_PlanetVisualData_Base
+        m.at<uint32_t>(v - 4) = 0xc4016383;
+        m.at<uint32_t>(v) = 0x43f9ebeb;
+        m.at<uint32_t>(v + 4) = 0xc4898000;
+        m.at<uint32_t>(v + 8) = 0xbf490e56;
+        m.at<uint32_t>(v + 0xc) = 0;
+        m.at<int32_t>(v - 0x64) = -1;
+    }
+    for (int p = 0; p < n; p++) {
+        const uint32_t a = 0x96f714 + static_cast<uint32_t>(p) * 0x188; // g_Planet1_AutoBuildMode
+        if (m.at<uint8_t>(a - 0x4c)) {
+            m.at<uint8_t>(a) = 1;
+            m.at<uint8_t>(a + 1) = 2;
+            m.at<uint8_t>(a - 0x38) = 3;
+        }
+    }
+    const int empires = m.at<int32_t>(0x6d2cfc), majors = m.at<int32_t>(0x6d2cf8);
+    for (int e = 1; e <= empires; e++) {
+        const uint32_t ue = static_cast<uint32_t>(e);
+        m.at<uint8_t>(0x988d71 + ue) = 0;
+        m.at<uint8_t>(0x98b32d + ue) = 0;
+        m.at<uint8_t>(0x98d8e9 + ue) = 0;
+        m.at<uint8_t>(0x98cbe2) = 7; // g_Item_Prerequisite2_Item147
+        if (e <= majors)
+            for (int k = 1; k <= majors; k++) {
+                const uint32_t a = 0x98b3b1 + (ue - 1) * 9 + static_cast<uint32_t>(k);
+                m.at<uint8_t>(a - 0x25bc) = 0;
+                m.at<uint8_t>(a) = 0;
+                m.at<uint8_t>(a + 0x25bc) = 0;
+            }
+    }
+    if (!m.at<uint8_t>(0x99c582) && m.at<int32_t>(0x712668) == 1)
+        m.at<uint8_t>(0x9886f9 + static_cast<uint32_t>(g::Player_EmpireID(m))) = 5; // item 83 researched
+    const int r = game.rng.draw(1, 0xa0, 0xf0); // main.cpp line 0xd24
+    for (uint32_t a : {0xbc968cu, 0xbc9690u, 0xbc9694u, 0xbc9698u, 0xbc969cu, 0x99c690u})
+        m.at<int32_t>(a) = 0; // g_UI_ScreenLocked.., g_SpaceBattle_SpeedLocked
+    m.at<int32_t>(0xba145c) = r * 50; // g_Market_ExtraOfferTimer
+    set_game_speed(game, 1, true);
+    set_game_paused(game, false, true);
+    game.not_ported("Empire_DailyUpdate (end of the session)");
 }
 
 } // namespace ig2

@@ -25,6 +25,15 @@ void fleet_add_one_unit(Game& game, int fleet, int design);
 // UnitTotals_Add (0x51ec20). Planets (fleet <= 0) are not ported yet.
 void add_unit_to_fleet(Game& game, int fleet, int design, int count);
 
+// FleetTotals_AddShips (0x51e0c0): a fleet's ship totals (+0x54 count, +0x60
+// firepower, +0x6c hull, +0x78 tank capacity; colonizers, terraformers).
+void fleet_totals_add_ships(Game& game, int fleet, int design, int n);
+
+// UnitTotals_Add (0x51ec20): tanks (design kind 2) add to the count and to the
+// strength sqrt(hull * firepower) * n (x87 doubles, truncated); other kinds to a
+// fleet's ship and fighter totals. Owner <= 0 is planet -owner.
+void unit_totals_add(Game& game, int owner, int design, int n);
+
 // The quick-start fleets of InitializeGameSession (0x4c0a1d..0x4c0c8d): per
 // active empire 1-8 a fleet 15 above story planet -k (Story_ResolvePlanet mode 2)
 // with 2-3 ships of design 0x2b (more for the player at difficulty 1 and 2) and

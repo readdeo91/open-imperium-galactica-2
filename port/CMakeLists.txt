@@ -39,6 +39,7 @@ add_library(ig2core
     src/core/messages.cpp
     src/core/infotext.cpp
     src/core/fleets.cpp
+    src/core/ai.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 find_package(ZLIB REQUIRED)

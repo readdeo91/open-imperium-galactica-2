@@ -35,6 +35,8 @@ void fleet_changed(Game& game, int fleet)
         m.at<uint8_t>(0x982d2c) = 1; // g_UI_PlayerFleetsChanged
 }
 
+} // namespace
+
 void fleet_totals_add_ships(Game& game, int fleet, int design, int n)
 {
     if (fleet < 0)
@@ -65,8 +67,16 @@ void fleet_totals_add_ships(Game& game, int fleet, int design, int n)
 
 void unit_totals_add(Game& game, int fleet, int design, int n)
 {
+    auto& m = game.mem;
     if (fleet < 1) {
-        game.not_ported("UnitTotals_Add for a planet");
+        const uint32_t prec = g::kPlanetRecords + static_cast<uint32_t>(-fleet) * g::kPlanetRecordSize;
+        uint8_t* d = design_of(game, m.at<uint8_t>(prec + 0x20), design);
+        if (field<int16_t>(d, 0x16) != 2)
+            return; // GameAssert "Fighters on planet"
+        m.at<int32_t>(prec + 0x58) += n; // g_Planet_TankCount
+        const double s = std::sqrt(static_cast<double>(field<int32_t>(d, 0x30) * field<int32_t>(d, 0x2c)));
+        int32_t& strength = m.at<int32_t>(prec + 0x5c); // g_Planet_TankStrength
+        strength = static_cast<int32_t>(s * n + static_cast<double>(strength));
         return;
     }
     uint8_t* f = game.fleets.at(static_cast<std::size_t>(fleet)).data();
@@ -86,6 +96,8 @@ void unit_totals_add(Game& game, int fleet, int design, int n)
     field<int32_t>(f, 0x64) += fp;
     field<int32_t>(f, 0x70) += hull;
 }
+
+namespace {
 
 void tanks_add(Game& game, int owner, int design, int n)
 {
