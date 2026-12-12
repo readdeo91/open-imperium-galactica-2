@@ -12,7 +12,7 @@ namespace ig2 {
 namespace {
 
 constexpr uint32_t kFleetCount = 0x993a58;      // g_FleetCount
-constexpr uint32_t kFleetCapacity = 0x993144;   // g_NumActiveEmpires_Session (the fleets' capacity)
+constexpr uint32_t kFleetCapacity = 0x993144;   // g_Fleets_Capacity
 constexpr uint32_t kFleetUnitCount = 0x990004;  // g_FleetUnitCount
 constexpr uint32_t kFleetUnitCapacity = 0x999f6c;
 constexpr uint32_t kTankStacks = 0x999fa0;      // owner short, design short, count int

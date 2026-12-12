@@ -116,15 +116,13 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 
 ## The port's new-game set-up
 
-### 11. What the first tick changes before the snapshot
+### 11. Set-up paths not yet checked
 
-- The recorder's first `.data` snapshot is taken after tick 1, so the set-up's
-  result can only be compared once the tick is ported too. Seen in the 2026-12-12
-  recording: computer empires 2-8 and 11-16 have 2 more unit designs, radar factor
-  1.5 and upgraded radar levels, the diplomacy matrix (6,090 bytes), planet weather
-  (672 bytes of `g_PlanetData`), info strings and chart history. A snapshot right
-  after `InitializeGameSession` returns (caller of the session's last call) would
-  split the two.
+- The recorder's `.done` snapshot (2026-12-12) settled what the first tick changes:
+  the quick start at difficulty 2 matches byte for byte. Not yet checked against a
+  recording: difficulty 1's second colony (`IG2REC_DIFFICULTY=1` records one), the
+  campaign (mode 0: story pick, `Story_Start`, neighbours' home planets), network
+  games, and `HandleEmpireDefeat` (an empire without planets).
 
 ### 12. Unit designs are on the heap
 

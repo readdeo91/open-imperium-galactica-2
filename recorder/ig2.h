@@ -114,6 +114,7 @@
 #define G_CRT_Holdrand 0x71c160u /* the C library's rand() state (srand(time(0)) at start-up) */
 #define FN_MainWndProc 0x4becf0u /* stdcall (hwnd, message, wparam, lparam) */
 #define FN_Game_DrawFrame 0x4b9f20u   /* draws the screen; the main loop calls it once a pass */
+#define G_Difficulty 0x712668u  /* g_Difficulty: 1 easy .. 4 */
 #define SITE_SessionDone 0x4c10fau  /* InitializeGameSession, after its last call (Empire_DailyUpdate) */
 #define SITE_DrawFrameExit 0x4ba680u  /* Game_DrawFrame's only way out (its early return jumps here) */
 /* Right after operator_new(0x290) returns a planet ground object (EAX), before the

@@ -15,6 +15,8 @@
  *   IG2REC_AUTOPLAY_INPUT  1 = with autoplay: keep mouse and keyboard input (default: dropped)
  *   IG2REC_FLIP_MS         with IG2REC_SPEED: real ms between screen updates (default 50)
  *   IG2REC_AUTOPLAY        1 = with `demomode`: the computer plays all 18 empires, no demo script
+ *   IG2REC_DIFFICULTY      1-4: the new game's difficulty, set when its session draws its seed
+ *                          (before the set-up reads it; for checks of each difficulty's start)
  *   IG2REC_SPEED           without a replay: run the clock this many times faster (games nobody
  *                          plays, e.g. demomode); also lets several run at once
  *   IG2REC_SCREEN          0 = do not record what screens write between ticks
@@ -743,8 +745,12 @@ static void __cdecl on_init_random_table(HookRegs *r)
     rec_write(&g_w, REC_SEED, &e, sizeof e, 0, 0);
     /* InitializeGameSession's seed: a snapshot of the state the new game's set-up
        starts from (the port's set-up is checked from it to the first tick's) */
-    if (s[0] == IG2_CALLER_SESSION_SEED)
+    if (s[0] == IG2_CALLER_SESSION_SEED) {
+        int difficulty = env_int("IG2REC_DIFFICULTY", 0);
+        if (difficulty >= 1 && difficulty <= 4)
+            U32(G_Difficulty) = (uint32_t)difficulty;
         write_snapshot();
+    }
     LeaveCriticalSection(&g_lock);
 }
 

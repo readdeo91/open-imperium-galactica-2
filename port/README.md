@@ -87,10 +87,13 @@ The new game's set-up is the start of every subsystem. Checked from the recorder
 snapshot at the session's seed (`OUTPUT.before`, recorder 2026-12-12) to the first
 tick's (`tools/imagediff.py` lists what still differs, by global). In order:
 
-`core/session.cpp` follows it from `InitRandomTable` on. Against the recording of
-2026-12-12 (quick start, 80 planets): 3,511 of the 3,536 set-up draws match, and
-8,617 bytes of the 5.8 MB image still differ (most from the steps below not yet
-ported and from the first tick itself).
+`core/session.cpp` follows it from `InitRandomTable` on, to its end. The recorder
+takes a snapshot when the session draws its seed (`.before`) and one when it returns,
+before the first tick (`.done`; recordings from 2026-12-12 on). Against the
+quick-start recording of 2026-12-12 (80 planets, difficulty 2) all 3,531 draws and
+every byte of game state match; `setup_check` leaves out only the C runtime's stdio
+state and `Log_Write`'s flush mark. The campaign's story pick (`InitializeCampaign`
+with mode 0, `Story_Start`) and `HandleEmpireDefeat` are not ported yet.
 
 | Step | Ported | Where |
 |---|---|---|
@@ -109,14 +112,14 @@ ported and from the first tick itself).
 | unit designs from `g_DefaultMarketData`, `UnitDesign_FitBestEquipment`, `UnitDesign_RecalcStats` | yes (heap: not in the snapshots) | `core/designs.h` |
 | `InitializeGameData` (`CompleteResearch`, `Research_UpdateUnlocks`), `InitializeEmpires` (quick start) | yes | `core/research.h`, `core/colonies.h` |
 | fleet/tank counters, lab counts, per planet: knowledge reset, colour and looks (6 draws, lines 0xb9e-0xba5) | yes | `core/session.cpp` |
-| research, current planet, wormholes, radar ranges | yes; `EffectList_Clear` (heap) not yet | |
+| research, current planet, wormholes, `EffectList_Clear`, radar ranges | yes | |
 | UI state, `Design_LoadSlotTypeNames`, `InitColonyView`, `InitMessageAnimations` (`ResetMessageSystem`), `InitMessageSystem` (`Diplomacy_LoadSpecials`), `ResearchUI_InitState`, `Research_UpdateUnlocks`, `InitTrade` | yes | `core/ui_init.h`, `core/messages.h`, `core/diplomacy.h` |
 | status texts | yes | |
-| `LoadInfoStrings`, `ResetStoryState`, `InitializeCampaign`, `LoadGameInfoStrings`, `SyncGameState` | `SyncGameState` only | `core/ui_init.h` |
-| quick start fleets: per empire `Story_ResolvePlanet`, `CreateNewFleet`, `Fleet_AddOneUnit`, `AddUnitToFleet`; traders (GetRandom line 0xc79) | | |
-| `InitTaskQueue`, `Story_Start`, `InitSpaceBattleData` ×10 | | |
-| difficulty 1 extras: `FindEmpireHomePlanet`, `PlaceBuildingOnPlanet` ×16 | | |
-| `UpdateStarmapBounds`, speed, pause, `Empire_DailyUpdate` | | |
+| `LoadInfoStrings`, `ResetStoryState`, `InitializeCampaign`, `LoadGameInfoStrings`, `SyncGameState` | yes; `InitializeCampaign` only its clearing part (mode 0 picks a story: not yet) | `core/infotext.h`, `core/story.h`, `core/ui_init.h` |
+| quick start fleets: per empire `Story_ResolvePlanet`, `CreateNewFleet`, `Fleet_AddOneUnit`, `AddUnitToFleet`; traders (GetRandom line 0xc79) | yes | `core/fleets.h` |
+| `InitTaskQueue` (`ProcessAIAgents`: the computer empires' designs; `CleanupGameResources`), `Story_Start`, `InitSpaceBattleData` ×10 | yes; `Story_Start` (campaign) not yet; `InitSpaceBattleData` only for unused battles | `core/ai.h` |
+| difficulty 1 extras: `FindEmpireHomePlanet`, `PlaceBuildingOnPlanet` ×16 | yes | `core/colonies.h` |
+| `UpdateStarmapBounds`, speed, pause, `Empire_DailyUpdate` | yes | `core/session.cpp`, `core/empires.h` |
 
 Bugs of the original kept here:
 
@@ -125,6 +128,10 @@ Bugs of the original kept here:
   start colony's race byte is its owner's empire number.
 - `Colony_AddPowerPlants` reads a building's energy use as an int over the short
   field and the next two bytes.
+- `CreateNewFleet` gets the traders' speed 5 from an argument left on the stack by
+  the `GetRandom` calls before it; the traders' x is the second of their two draws.
+- `Empire_DailyUpdate` sets a diplomacy record's message count to 0 whenever it is
+  not 0 (meant: below 0).
 - `InitMessageSystem` seeds the C runtime's `rand()` with `time(0)`: the emperors'
   birthdays and ages differ in every game (`Game::wall_clock`; `setup_check` finds
   the recording's time from the snapshot).
@@ -138,7 +145,7 @@ Checking against a recording that starts a new game:
 tools/ig2rec.py setup-vectors REC -o setup.txt   # also setup.txt.data (first tick) and setup.txt.before
 build/port/setup_check setup.txt run/game                 # galaxy steps, from the settings
 IG2_DUMP=port.data build/port/setup_check --session 3 setup.txt run/game   # the whole session (mode 3: quick start)
-tools/imagediff.py port.data setup.txt.data               # what still differs, by global
+tools/imagediff.py port.data setup.txt.done               # what still differs, by global
 ```
 
 `setup_check` reads the original's data files from the game folder (the port reads
