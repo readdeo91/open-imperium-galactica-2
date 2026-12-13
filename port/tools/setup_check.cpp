@@ -179,6 +179,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     int sim = 0, bad_ticks = 0;
     std::vector<std::string> missing_seen;
     bool stepped = false;
+    int colony_kept_view = -1; // g_CurrentViewMode before a ground battle's colony screen
     // An autoplay recording (ig2rec.c autoplay_start, demo mode with IG2REC_AUTOPLAY):
     // the recorder hands empire 1 to the computer after the set-up and clears
     // g_DemoMode once the starmap is set up (taken as the first simulation tick).
@@ -331,6 +332,28 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             // the battle screen closed (SpaceBattle_LeaveView): an ended battle finishes
             if (game.screen_view == 0xb && view != 0xb)
                 ig2::space_battle_leave_view(game);
+            // A new screen. The main loop (0x4c1e..) takes a requested view's planet
+            // (g_Starmap_TargetPlanetID) as g_CurrentPlanetID. Only then is the planet
+            // known here: a colony screen opened that way (a ground battle's) becomes
+            // g_CurrentViewMode, so GrWar_Tick plays its battle; one the player opened
+            // stays unknown (its GrWar_UpdateProjectiles only charges the planet's strikes
+            // and moves nothing without a battle) and the old view is kept.
+            if (game.screen_view >= 0 && view != game.screen_view) {
+                if (m.at<int32_t>(0x98fd50) > 0 && view == m.at<int32_t>(0x98fd50)) { // g_RequestedViewMode
+                    if (m.at<int32_t>(0x96df64) > 0)                                  // g_Starmap_TargetPlanetID
+                        m.at<int32_t>(0x982960) = m.at<int32_t>(0x96df64);            // g_CurrentPlanetID
+                    m.at<int32_t>(0x96df64) = 0;
+                    m.at<int32_t>(0x98fd50) = 0;
+                    if (view == 3) {
+                        if (colony_kept_view < 0)
+                            colony_kept_view = m.at<int32_t>(0x99c008);
+                        m.at<int32_t>(0x99c008) = 3; // g_CurrentViewMode
+                    }
+                } else if (colony_kept_view >= 0 && view != 3) {
+                    m.at<int32_t>(0x99c008) = colony_kept_view;
+                    colony_kept_view = -1;
+                }
+            }
             game.screen_view = view; // the colony screen's markers; the battle screen's scene
             if (view == 0xb)
                 ig2::space_battle_enter_view(game);

@@ -1965,6 +1965,869 @@ void grwar_refresh_design_units(Game& game, int empire, int design)
     }
 }
 
+// ---- the played battle's computer players (GrWarAI_Update and its helpers). They
+// run on the colony screen of the battle's planet only (GrWar_Tick). An empire's AI
+// record is battle + e * 0x40: +0x33c tactic (0 none, 1..5 attacker formations, 6 the
+// owner's posts), +0x340 how it started (1, or 3 when the owner had no tanks),
+// +0x344 phase (1 forming up, 2 holding, 3 attacking), +0x348/+0x34c the front point,
+// +0x350/+0x354 the second point (tactic 2's third group), +0x358/+0x35c the enemy's
+// centre at the start, +0x360 a countdown, +0x364 tactic 4/5's step count,
+// +0x368.. per group (1..4) the attacker a post group answers (tactic 6).
+// A group's members: +0x248 its AI group (0..4), +0x24c its post (> 0 a group,
+// <= 0 minus a building slot), +0x25c the hits it took, +0x260 the last attacker.
+namespace {
+
+// Live, not dead, not leaving, not of the 0x18c byte bit 4 (the test every loop of
+// GrWarAI makes), and with none of `mask`.
+bool ai_alive(const GroundUnit& u, uint32_t mask)
+{
+    const uint32_t f = u.get<uint32_t>(0x188);
+    return !(f & 2) && !(f & mask) && !(u.raw[0x18c] & 4);
+}
+
+// UpdateTankPosition (0x419570)(x, y), thiscall on the group: a move order to grid
+// cell (x, y) (clamped to 10..190; nothing outside 0..199, nor for turrets, buildings'
+// groups (0x20000), groups with 0x28000000 or +0x278 bit 8). A new goal restarts the
+// path (+0x1b8 0, +0x1bc -1); the target is dropped; flag 0x400 replaces 0x900.
+void update_tank_position(GroundUnit& u, int x, int y)
+{
+    const uint32_t f = u.get<uint32_t>(0x188);
+    if ((f & 0x4020000) || x < 0 || x >= 200 || y < 0 || y >= 200 || (f & 0x28000000) || (u.raw[0x278] & 8))
+        return;
+    x = std::clamp(x, 10, 190);
+    y = std::clamp(y, 10, 190);
+    if (x != u.get<int32_t>(0x1b0) || y != u.get<int32_t>(0x1b4)) {
+        u.set<int32_t>(0x1b8, 0);
+        u.set<int32_t>(0x1bc, -1);
+    }
+    u.set<int32_t>(0x1b0, x);
+    u.set<int32_t>(0x1b4, y);
+    u.set<int32_t>(0x23c, 10000);
+    u.set<uint32_t>(0x188, (f & 0xfffff6ffu) | 0x400);
+}
+
+// GrWar_FindEnemyInRange (0x439fe0)(battle), thiscall on group i: the enemy group with
+// the lowest score: the distance (at least the range, +0x148) plus the target's
+// member hit points / 500, halved for the current target (always: the flags without
+// 0x100 are never 0), / 1000 when the current target's path counter is 499, x 1000
+// for a turret of a building that is off, / 3 within range. Groups of buildings
+// (0x20000) only when visible (+0x28c) or spotted by the owner (battle +0x8d8 + e).
+// The hit points read are the target's member at the index of the searching group's
+// last member (its count - 1), over the target's own count when it has fewer: a read
+// past the target's list. 10000: none.
+int find_enemy_in_range(Game& game, int p, int i)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(p);
+    GroundUnit& u = unit_at(game, p, i);
+    const int owner = u.get<int32_t>(0x194);
+    float best = 1.0e10f;
+    int result = 10000;
+    for (int k = 0; k < m.at<int32_t>(b + 0x180); k++) {
+        if (!used_at(game, p, k))
+            continue;
+        GroundUnit& t = unit_at(game, p, k);
+        const uint32_t f = t.get<uint32_t>(0x188);
+        if (!ai_alive(t, 0x40000000) || t.get<int32_t>(0x194) == owner)
+            continue;
+        if ((f & 0x20000) && !t.raw[0x28c] && !m.at<uint8_t>(b + 0x8d8 + static_cast<uint32_t>(owner)))
+            continue;
+        const int count = u.get<int32_t>(0x190);
+        if (count - 1 < 0)
+            continue;
+        if (count > static_cast<int>(t.list154.size()))
+            throw std::logic_error("GrWar_FindEnemyInRange: reads past a smaller target's member list (heap memory)");
+        const int hp = t.list154[static_cast<std::size_t>(count - 1)] / count;
+        const float dx = static_cast<float>(u.get<int32_t>(0x1a0) - t.get<int32_t>(0x1a0));
+        const float dy = static_cast<float>(u.get<int32_t>(0x1a4) - t.get<int32_t>(0x1a4));
+        float d = static_cast<float>(std::sqrt(static_cast<double>(dx) * dx + static_cast<double>(dy) * dy));
+        const float range = u.get<float>(0x148);
+        if (d <= range)
+            d = range;
+        float score = static_cast<float>(hp / 500) + d;
+        if (u.get<int32_t>(0x23c) == k) {
+            if (u.get<uint32_t>(0x188) & 0xfffffeffu)
+                score = score / 2.0f;
+            if (u.get<int32_t>(0x1b8) == 499)
+                score = score / 1000.0f;
+        }
+        if (f & 0x4000000) {
+            const uint8_t on = building_at(game, t.get<int32_t>(0x280), t.get<int32_t>(0x238)).raw[0x19];
+            if (!(on & 1) || (on & 0x20))
+                score = score * 1000.0f;
+        }
+        if (d <= range)
+            score = score / 3.0f;
+        if (score < best) {
+            best = score;
+            result = k;
+        }
+    }
+    return result;
+}
+
+// The groups of AI group g of empire e that take orders (not turrets: 0x4000000, nor
+// buildings' groups, nor those with 0x40000000).
+template <class F> void for_ai_group(Game& game, int p, int e, int g, F f)
+{
+    for (int i = 0; i < game.mem.at<int32_t>(grwar_battle(p) + 0x180); i++) {
+        if (!used_at(game, p, i))
+            continue;
+        GroundUnit& u = unit_at(game, p, i);
+        if (ai_alive(u, 0x44020000) && u.get<int32_t>(0x194) == e && u.get<int32_t>(0x248) == g)
+            f(i, u);
+    }
+}
+
+// SetUnitGroupTarget (0x43aa30)(e, g, target): each group's own nearest enemy
+// (10000), else `target` when it is a live group of another empire.
+void set_unit_group_target(Game& game, int p, int e, int g, int target)
+{
+    for_ai_group(game, p, e, g, [&](int i, GroundUnit&) {
+        if (target == 10000) {
+            set_tank_target(game, p, i, find_enemy_in_range(game, p, i));
+            return;
+        }
+        if (target < 0)
+            throw std::logic_error("SetUnitGroupTarget: a building as the target (reads before the group table)");
+        if (!used_at(game, p, target))
+            return;
+        const GroundUnit& t = unit_at(game, p, target);
+        if (ai_alive(t, 0x40000000) && t.get<int32_t>(0x194) != e)
+            set_tank_target(game, p, i, target);
+    });
+}
+
+// SetUnitGroupPosition (0x43a460)(e, g, x, y, enemy x, enemy y, -): the group's
+// members in a line through (x, y) across the direction to the enemy, 2 cells apart,
+// alternating sides. A member within 4 cells of its place that has walked 10 steps
+// stops there (unless 0x20000000).
+void set_unit_group_position(Game& game, int p, int e, int g, float x, float y, float ex, float ey)
+{
+    const float a = -(ex - x);
+    float b = ey - y;
+    const int a1 = std::abs(ftol(a));
+    if (static_cast<double>(std::abs(ftol(b)) + a1) < 0.1)
+        b = 1.0f;
+    const int b1 = std::abs(ftol(b));
+    const float d = static_cast<float>(b1 < a1 ? a1 : b1);
+    const float px = (b + b) / d, py = (a + a) / d;
+    int n = 0;
+    for_ai_group(game, p, e, g, [&](int, GroundUnit& u) {
+        n++;
+        const double h = static_cast<float>(n / 2);
+        int tx, ty;
+        if (n % 2 == 0) {
+            tx = ftol(h * px + x);
+            ty = ftol(h * py + y);
+        } else {
+            tx = ftol(x - h * px);
+            ty = ftol(y - h * py);
+        }
+        if (std::abs(u.get<int32_t>(0x1a4) - ty) + std::abs(u.get<int32_t>(0x1a0) - tx) <= 4 &&
+            u.get<int32_t>(0x1b8) >= 10) {
+            const uint32_t f = u.get<uint32_t>(0x188);
+            if (!(f & 0x20000000)) {
+                u.set<uint32_t>(0x188, f & 0xfffff27fu);
+                u.set<int32_t>(0x1b8, 0);
+                u.set<int32_t>(0x1bc, -1);
+                u.set<int32_t>(0x23c, 10000);
+                u.set<int32_t>(0x1b0, u.get<int32_t>(0x1a0));
+                u.set<int32_t>(0x1b4, u.get<int32_t>(0x1a4));
+            }
+        } else
+            update_tank_position(u, tx, ty);
+    });
+}
+
+// GrWarAI_ReturnGroupToPost (0x43a940)(e, g): each member back to its post: the
+// post group's cell, or the post building's centre (+0xc, +0x10). The post group is
+// read whether or not its slot is in use.
+void return_group_to_post(Game& game, int p, int e, int g)
+{
+    for_ai_group(game, p, e, g, [&](int, GroundUnit& u) {
+        const int post = u.get<int32_t>(0x24c);
+        if (post > 0) {
+            const GroundUnit& t = unit_at(game, p, post);
+            update_tank_position(u, t.get<int32_t>(0x1a0), t.get<int32_t>(0x1a4));
+        } else {
+            const BuildingRecord& r = building_at(game, p, -post);
+            update_tank_position(u, ftol(r.get<float>(0xc)), ftol(r.get<float>(0x10)));
+        }
+    });
+}
+
+// The members of group g of empire e, turrets included (mask 0x40020000).
+template <class F> void for_ai_members(Game& game, int p, int e, int g, F f)
+{
+    for (int i = 0; i < game.mem.at<int32_t>(grwar_battle(p) + 0x180); i++) {
+        if (!used_at(game, p, i))
+            continue;
+        GroundUnit& u = unit_at(game, p, i);
+        if (ai_alive(u, 0x40020000) && u.get<int32_t>(0x194) == e && u.get<int32_t>(0x248) == g)
+            f(i, u);
+    }
+}
+
+// GrWarAI_GroupHitCounter (0x43ab60)(e, g, amount): the largest positive hit count
+// of the group's members (0: none); each count drops by `amount` (not below 0) and
+// the last attacker is forgotten.
+int group_hit_counter(Game& game, int p, int e, int g, int amount)
+{
+    int most = 0;
+    for_ai_members(game, p, e, g, [&](int, GroundUnit& u) {
+        const int c = u.get<int32_t>(0x25c);
+        if (c > 0 && most <= c)
+            most = c;
+        u.set<int32_t>(0x25c, std::max(c - amount, 0));
+        u.set<int32_t>(0x260, 10000);
+    });
+    return most;
+}
+
+// GrWarAI_TakeGroupAttacker (0x43ac40)(e, g, amount): like the hit counter, but
+// returns the last attacker of the last member whose count was exactly 10000 and
+// whose attacker is a live group of another empire (10000: none).
+int take_group_attacker(Game& game, int p, int e, int g, int amount)
+{
+    int result = 10000;
+    for_ai_members(game, p, e, g, [&](int, GroundUnit& u) {
+        const int a = u.get<int32_t>(0x260);
+        if (u.get<int32_t>(0x25c) == 10000 && a != 10000) {
+            if (a < 0)
+                throw std::logic_error("GrWarAI_TakeGroupAttacker: a building as the attacker (reads before the group table)");
+            if (used_at(game, p, a)) {
+                const GroundUnit& t = unit_at(game, p, a);
+                if (ai_alive(t, 0x40000000) && t.get<int32_t>(0x194) != e)
+                    result = a;
+            }
+        }
+        u.set<int32_t>(0x25c, std::max(u.get<int32_t>(0x25c) - amount, 0));
+        u.set<int32_t>(0x260, 10000);
+    });
+    return result;
+}
+
+// GrWar_AIGroupIsNearTarget (0x43ae80)(e, g, target, extra, turrets only): whether a
+// member (a turret, with `turrets`) is within the target's range (+0x148, truncated)
+// + extra of it. The target's slot is not checked.
+bool ai_group_near_target(Game& game, int p, int e, int g, int target, int extra, bool turrets)
+{
+    if (target == 10000)
+        return false;
+    const GroundUnit& t = unit_at(game, p, target);
+    const int tx = t.get<int32_t>(0x1a0), ty = t.get<int32_t>(0x1a4);
+    const float reach = static_cast<float>(ftol(t.get<float>(0x148)) + extra);
+    bool near = false;
+    for_ai_members(game, p, e, g, [&](int, GroundUnit& u) {
+        if (near || (turrets && !(u.get<uint32_t>(0x188) & 0x4000000)))
+            return;
+        const float dx = static_cast<float>(tx - u.get<int32_t>(0x1a0));
+        const float dy = static_cast<float>(ty - u.get<int32_t>(0x1a4));
+        if (static_cast<float>(std::sqrt(static_cast<double>(dx) * dx + static_cast<double>(dy) * dy)) <= reach)
+            near = true;
+    });
+    return near;
+}
+
+// AI_AssignUnitsToGroups (0x43b0a0), thiscall on the battle: the posts are the
+// first four finished (+8 word 0) defence buildings (types 0x20..0x23), the best one
+// the first of the highest type. Every computer player's ungrouped tank goes to an
+// AI group by its tactic and its class (from its design flags +0x1d0); the owner's
+// (tactic 6) go to the post with the fewest, or with 1 chance in 2 all to the best
+// post. Then the owner's turrets go to the group of their building's post (0 when
+// their building is not a post, whose post is then read from an unset stack word).
+void assign_units_to_groups(Game& game, int p)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(p);
+    const int n = m.at<int32_t>(b + 0x180);
+    int posts[5] = {0, 0, 0, 0, 0};
+    bool post0_unset = true; // posts[0] is never written
+    int count = 0, best_slot = 0, best = 0;
+    const int slots = m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4); // g_Planet_BuildingSlotsUsed
+    for (int s = 1; s <= slots; s++) {
+        const BuildingRecord& r = building_at(game, p, s);
+        const int type = r.type();
+        if (type <= 0 || r.get<int16_t>(8) != 0 || type < 0x20 || type > 0x23 || count >= 4)
+            continue;
+        posts[++count] = s;
+        if (best_slot == 0 || type > building_at(game, p, best_slot).type()) {
+            best_slot = s;
+            best = count;
+        }
+    }
+    const bool all_to_best = game.rng.draw(13, 0, 1) != 0 && best > 0;
+    const uint32_t owner_tactic = b + static_cast<uint32_t>(planet_owner(game, p)) * 0x40 + 0x33c;
+    if (count == 0 && m.at<int32_t>(owner_tactic) == 6)
+        m.at<int32_t>(owner_tactic) = 1;
+    int groups[19][5] = {};
+    int classes[19][8] = {};
+    auto post_of = [&](int k) {
+        if (k == 0 && post0_unset)
+            throw std::logic_error("AI_AssignUnitsToGroups: a post read from the unset stack word");
+        if (k > count)
+            throw std::logic_error("AI_AssignUnitsToGroups: a post read past the found ones (stale stack)");
+        return posts[k];
+    };
+    for (int i = 0; i < n; i++) {
+        if (!used_at(game, p, i))
+            continue;
+        GroundUnit& u = unit_at(game, p, i);
+        if (!ai_alive(u, 0x44028000) || u.get<int32_t>(0x248) != 0)
+            continue;
+        const int e = u.get<int32_t>(0x194);
+        if (m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(e)) == 1) // g_EmpireControllerType_Array: a player
+            continue;
+        if (e < 1 || e > 18)
+            throw std::logic_error("AI_AssignUnitsToGroups: a group of empire " + std::to_string(e));
+        const uint32_t c = u.get<uint32_t>(0x1d0);
+        const int cls = (c & 0x10) ? 6 : (c & 0x2001) ? 1 : (c & 0xf02) ? 2 : (c & 4) ? 3 : (c & 0x1000) ? 4
+                                                                                   : (c & 0xc0) ? 5 : 7;
+        classes[e][cls]++;
+        const int total = ++classes[e][0];
+        const int tactic = m.at<int32_t>(b + static_cast<uint32_t>(e) * 0x40 + 0x33c);
+        int g = 0;
+        const int* gr = groups[e];
+        if (tactic == 1 || tactic == 3)
+            g = cls == 1 ? 1 : cls == 2 ? 2 : 0;
+        else if (tactic == 2)
+            g = total == 1 ? 3 : (gr[2] <= gr[1]) + 1;
+        else if (tactic == 4 || tactic == 5) {
+            g = gr[2] < gr[1] ? 2 : 1;
+            if (gr[3] < gr[g])
+                g = 3;
+            if (gr[4] < gr[g])
+                g = 4;
+        } else if (tactic == 6) {
+            g = 1;
+            for (int k = 2; k <= count; k++)
+                if (gr[k] < gr[g])
+                    g = k;
+            if (all_to_best)
+                g = best;
+            u.set<int32_t>(0x24c, -post_of(g));
+        }
+        u.set<int32_t>(0x248, g);
+        groups[e][g]++;
+    }
+    for (int i = 0; i < n; i++) {
+        if (!used_at(game, p, i))
+            continue;
+        GroundUnit& u = unit_at(game, p, i);
+        if (!ai_alive(u, 0x40000000) || !(u.get<uint32_t>(0x188) & 0x4000000) || u.get<int32_t>(0x248) != 0)
+            continue;
+        const int e = u.get<int32_t>(0x194);
+        if (m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(e)) == 1 ||
+            m.at<int32_t>(b + static_cast<uint32_t>(e) * 0x40 + 0x33c) != 6)
+            continue;
+        int g = 0;
+        for (int k = 1; k <= 4; k++)
+            if (k <= count ? u.get<int32_t>(0x238) == posts[k] : false)
+                g = k;
+        // (the stack words past the posts found are stale: taken not to match)
+        u.set<int32_t>(0x248, g);
+        u.set<int32_t>(0x24c, -post_of(g));
+        groups[e][g]++;
+    }
+}
+
+// FireSpecialWeapon (0x430d30)(x, y, kind, e): not ported.
+void fire_special_weapon(Game&, int, int, int, int, int)
+{
+    throw std::logic_error("FireSpecialWeapon: a computer player's laser or air strike (not ported)");
+}
+
+// The angles of GrWarAI_Update's formations (the doubles as the code has them).
+double ai_angle(uint64_t bits)
+{
+    double v;
+    std::memcpy(&v, &bits, sizeof v);
+    return v;
+}
+const double kAiRight = ai_angle(0x3ff921cac083126full), kAiLeft = ai_angle(0xbff921cac083126full),
+             kAiBack = ai_angle(0x400921cac083126full), kAiWingR = ai_angle(0x3ff656ed1ce64946ull),
+             kAiWingL = ai_angle(0xbff656ed1ce64946ull);
+
+// One formation place of GrWarAI_Update (inlined 23 times): `dist` cells from
+// (px, py) towards the enemy's centre (ex, ey), turned by `angle`; group g goes there.
+void ai_place(Game& game, int p, int e, int g, float px, float py, double angle, float dist, float ex, float ey)
+{
+    float dx = ex - px, dy = ey - py;
+    float d = static_cast<float>(std::sqrt(static_cast<double>(dy) * dy + static_cast<double>(dx) * dx));
+    const float c = static_cast<float>(std::cos(angle)), s = static_cast<float>(std::sin(angle));
+    if (d < 0.05) {
+        dy = 0.0f;
+        dx = 1.0f;
+        d = 1.0f;
+    }
+    const float k = dist / d;
+    const float vx = k * dx, vy = k * dy;
+    const int y = ftol(static_cast<double>(c) * vy + static_cast<double>(s) * vx + py);
+    const int x = ftol(static_cast<double>(c) * vx + px - static_cast<double>(s) * vy);
+    set_unit_group_position(game, p, e, g, static_cast<float>(x), static_cast<float>(y), ex, ey);
+}
+
+// A formation angle of `deg` degrees (an int), as the code converts it.
+double ai_degrees(int deg)
+{
+    return static_cast<double>(static_cast<float>(deg)) * 3.1415 / 180.0;
+}
+
+// Moves a point `step` cells towards (ex, ey): along the longer axis by `step`, the
+// other in proportion (the axes' lengths truncated).
+void ai_step_point(Game& game, uint32_t px, uint32_t py, int step, float ex, float ey)
+{
+    auto& m = game.mem;
+    const float s = static_cast<float>(step);
+    const float dy = ey - m.at<float>(py);
+    float dx = ex - m.at<float>(px);
+    const int ay = std::abs(ftol(dy));
+    if (static_cast<double>(std::abs(ftol(dx)) + ay) < 0.1)
+        dx = 1.0f;
+    const int ax = std::abs(ftol(dx));
+    const float d = static_cast<float>(ax < ay ? ay : ax);
+    const float mx = s * dx / d, my = dy * s / d;
+    m.at<float>(px) = mx + m.at<float>(px);
+    m.at<float>(py) = my + m.at<float>(py);
+}
+
+// GrWarAI_Update (0x43b5a0), thiscall on the battle of the planet on the colony
+// screen: each computer player's ground tactic. See docs (ground battle AI).
+void grwar_ai_update(Game& game, int p)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(p);
+    const int n = m.at<int32_t>(b + 0x180);
+    // per empire 1..18 and AI group 0..4 (0: all): own and enemy counts (all, and
+    // without turrets) and centres
+    int cnt[19][5] = {}, cnt_nt[19][5] = {}, ecnt[19][5] = {}, ecnt_nt[19][5] = {};
+    float sx[19][5] = {}, sy[19][5] = {}, esx[19][5] = {}, esy[19][5] = {};
+    for (int i = 0; i < n; i++) {
+        if (!used_at(game, p, i))
+            continue;
+        const GroundUnit& u = unit_at(game, p, i);
+        if (!ai_alive(u, 0x40020000))
+            continue;
+        const int e = u.get<int32_t>(0x194), g = u.get<int32_t>(0x248);
+        if (e < 1 || e > 18 || g < 0 || g > 4)
+            throw std::logic_error("GrWarAI_Update: a group of empire " + std::to_string(e) + ", AI group " +
+                                   std::to_string(g));
+        const bool nt = !(u.get<uint32_t>(0x188) & 0x4000000);
+        const float x = static_cast<float>(u.get<int32_t>(0x1a0)), y = static_cast<float>(u.get<int32_t>(0x1a4));
+        auto add = [&](int gg) {
+            cnt[e][gg]++;
+            if (nt)
+                cnt_nt[e][gg]++;
+            sx[e][gg] += x;
+            sy[e][gg] += y;
+            for (int k = 1; k <= 18; k++) {
+                if (k == e)
+                    continue;
+                ecnt[k][gg]++;
+                if (nt)
+                    ecnt_nt[k][gg]++;
+                esx[k][gg] += x;
+                esy[k][gg] += y;
+            }
+        };
+        add(0);
+        if (g > 0)
+            add(g);
+    }
+    for (int e = 1; e <= 18; e++)
+        for (int g = 0; g < 5; g++) {
+            if (cnt[e][g] > 0) {
+                const float c = static_cast<float>(cnt[e][g]);
+                sx[e][g] = sx[e][g] / c;
+                sy[e][g] = sy[e][g] / c;
+            }
+            if (ecnt[e][g] > 0) {
+                const float c = static_cast<float>(ecnt[e][g]);
+                esx[e][g] = esx[e][g] / c;
+                esy[e][g] = esy[e][g] / c;
+            }
+        }
+    for (int e = 1; e <= 18; e++) {
+        const uint32_t r = b + static_cast<uint32_t>(e) * 0x40;
+        int32_t& tactic = m.at<int32_t>(r + 0x33c);
+        if (m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(e)) == 1 || cnt[e][0] < 1 || ecnt[e][0] < 1) {
+            tactic = 0; // a player's, or nobody to fight
+            continue;
+        }
+        const float ex = esx[e][0], ey = esy[e][0];
+        int32_t& timer = m.at<int32_t>(r + 0x360);
+        bool first = false;
+        int phase = m.at<int32_t>(r + 0x344);
+        if (tactic == 0) {
+            m.at<int32_t>(r + 0x340) = 1;
+            const int owner = planet_owner(game, p);
+            if (owner == e) {
+                tactic = 6;
+                if (cnt_nt[e][0] > ecnt_nt[e][0] || game.rng.draw(13, 1, 3) == 1)
+                    tactic = game.rng.draw(13, 1, 5);
+            } else {
+                tactic = game.rng.draw(13, 1, 5);
+                if (tactic == 2)
+                    tactic = 3;
+                if (owner < 1 || owner > 18)
+                    throw std::logic_error("GrWarAI_Update: a planet without an owner (reads below the counts)");
+                if (cnt_nt[owner][0] < 1) {
+                    tactic = 3;
+                    m.at<int32_t>(r + 0x340) = 3;
+                }
+            }
+            m.at<int32_t>(r + 0x344) = 1;
+            m.at<float>(r + 0x348) = sx[e][0];
+            m.at<float>(r + 0x34c) = sy[e][0];
+            m.at<float>(r + 0x350) = sx[e][0];
+            m.at<float>(r + 0x354) = sy[e][0];
+            m.at<float>(r + 0x358) = ex;
+            m.at<float>(r + 0x35c) = ey;
+            timer = -1;
+            m.at<int32_t>(r + 0x364) = 0;
+            for (uint32_t k = 0; k < 5; k++)
+                m.at<int32_t>(r + 0x368 + k * 4) = 10000;
+            for (int i = 0; i < n; i++) {
+                if (!used_at(game, p, i))
+                    continue;
+                GroundUnit& u = unit_at(game, p, i);
+                if (ai_alive(u, 0x40000000)) {
+                    u.set<int32_t>(0x248, 0);
+                    u.set<int32_t>(0x25c, 0);
+                    u.set<int32_t>(0x260, 10000);
+                }
+            }
+            assign_units_to_groups(game, p);
+            first = true;
+        }
+        // which of the empire's AI groups have a member that has just set off
+        bool moving[5] = {};
+        for (int i = 0; i < n; i++) {
+            if (!used_at(game, p, i))
+                continue;
+            const GroundUnit& u = unit_at(game, p, i);
+            if (!ai_alive(u, 0x44020000) || !(u.get<uint32_t>(0x188) & 0x500) || u.get<int32_t>(0x194) != e)
+                continue;
+            const int dx = u.get<int32_t>(0x1b0) - u.get<int32_t>(0x1a0), dy = u.get<int32_t>(0x1b4) - u.get<int32_t>(0x1a4);
+            const float d2 = static_cast<float>(static_cast<int32_t>(static_cast<uint32_t>(dy) * static_cast<uint32_t>(dy) +
+                                                                     static_cast<uint32_t>(dx) * static_cast<uint32_t>(dx)));
+            if (ftol(static_cast<float>(std::sqrt(static_cast<double>(d2)))) >= 1 && u.get<int32_t>(0x1b8) <= 1) {
+                moving[0] = true;
+                if (u.get<int32_t>(0x248) > 0)
+                    moving[u.get<int32_t>(0x248)] = true;
+            }
+        }
+        if (timer > 0) {
+            timer -= m.at<int32_t>(0x96e434); // g_BattleSpeedMultiplier
+            if (timer < 0)
+                timer = 0;
+        }
+        if (!first) {
+            const float fx = ex - m.at<float>(r + 0x348), fy = ey - m.at<float>(r + 0x34c);
+            const float d2 = static_cast<float>(static_cast<double>(fy) * fy + static_cast<double>(fx) * fx);
+            const int start = m.at<int32_t>(r + 0x340);
+            int step = 0, step2 = 0;
+            auto hits = [&](int g, int amount) { return group_hit_counter(game, p, e, g, amount); };
+            if (tactic == 1 || tactic == 3) {
+                bool hold = false, attack = false;
+                if (phase == 1) {
+                    if (!moving[0]) {
+                        if (d2 <= 225.0f) {
+                            phase = 2;
+                            timer = 0x8c;
+                            (start == 3 ? attack : hold) = true;
+                        } else {
+                            step = 3;
+                            if (d2 > 625.0f)
+                                step = 6;
+                            if (d2 > 1225.0f)
+                                step = 10;
+                        }
+                    }
+                } else if (phase == 2)
+                    hold = true;
+                if (hold) {
+                    if (d2 > 256.0f)
+                        phase = 1;
+                    if (start == 1 && timer <= 0)
+                        attack = true;
+                }
+                if (attack)
+                    phase = 3;
+                if (d2 <= 121.0f)
+                    phase = 3;
+                if (hits(1, 10000))
+                    phase = 3;
+                if (hits(2, 10000))
+                    phase = 3;
+            }
+            if (tactic == 2) {
+                bool on = false;
+                if (phase == 1) {
+                    if (!moving[0]) {
+                        if (d2 <= 484.0f)
+                            phase = 2;
+                        else {
+                            step = step2 = 3;
+                            if (d2 > 900.0f)
+                                step = step2 = 6;
+                            if (d2 > 1600.0f)
+                                step = step2 = 10;
+                            timer = 0;
+                        }
+                    }
+                    if (hits(1, 10000) || hits(2, 10000)) {
+                        phase = 3;
+                        on = true;
+                    }
+                }
+                if (!on)
+                    on = phase == 2 || phase == 3;
+                if (on) {
+                    if (!moving[3]) {
+                        const float gx = ex - m.at<float>(r + 0x350), gy = ey - m.at<float>(r + 0x354);
+                        const float e2 = static_cast<float>(static_cast<double>(gy) * gy + static_cast<double>(gx) * gx);
+                        const int h = hits(3, 100);
+                        if (e2 > 144.0f && h == 0)
+                            step2 = 1;
+                        if (e2 < 81.0f || h == 10000)
+                            step2 = -3;
+                    }
+                    if (phase == 2) {
+                        if (d2 <= 81.0f)
+                            phase = 3;
+                        if (cnt[e][3] == 0)
+                            phase = 3;
+                        if (hits(1, 10000) || hits(2, 10000))
+                            phase = 3;
+                    }
+                }
+            }
+            if (tactic == 3) {
+                bool hold = false;
+                if ((phase == 1 || phase == 2) && ecnt_nt[e][0] * 2 < cnt_nt[e][0])
+                    phase = 3;
+                else if (phase == 1) {
+                    if (!moving[0]) {
+                        if (d2 <= 225.0f) {
+                            timer = 0x8c;
+                            phase = 2;
+                            hold = true;
+                        } else {
+                            step = 5;
+                            if (d2 > 625.0f)
+                                step = 7;
+                            if (d2 > 1225.0f)
+                                step = 10;
+                        }
+                    }
+                } else if (phase == 2)
+                    hold = true;
+                if (hold) {
+                    if (d2 > 256.0f)
+                        phase = 1;
+                    if (start == 1 && timer <= 0)
+                        phase = 3;
+                }
+                if (d2 <= 121.0f)
+                    phase = 3;
+                if (hits(1, 10000))
+                    phase = 3;
+                if (hits(2, 10000))
+                    phase = 3;
+            }
+            if (tactic == 4 || tactic == 5) {
+                bool count = false;
+                if (phase == 1) {
+                    if (!moving[0]) {
+                        if (d2 <= 225.0f) {
+                            phase = 2;
+                            m.at<int32_t>(r + 0x364) = 0;
+                            count = true;
+                        } else {
+                            step = 3;
+                            if (d2 > 625.0f)
+                                step = 6;
+                            if (d2 > 1225.0f)
+                                step = 10;
+                        }
+                    }
+                } else if (phase == 2 && !moving[0])
+                    count = true;
+                if (count && ++m.at<int32_t>(r + 0x364) > 10)
+                    phase = 3;
+                if (d2 <= 64.0f)
+                    phase = 3;
+                for (int g = 1; g <= 4; g++)
+                    if (hits(g, 10000))
+                        phase = 3;
+            }
+            if (tactic == 6)
+                for (int g = 1; g <= 4; g++) {
+                    const int a = take_group_attacker(game, p, e, g, 10000);
+                    int32_t& slot = m.at<int32_t>(r + 0x368 + static_cast<uint32_t>(g) * 4);
+                    if (a != 10000 && slot == 10000)
+                        slot = a;
+                }
+            if (step != 0) {
+                if (timer == -1)
+                    timer = 0;
+                else if (timer == 0) {
+                    ai_step_point(game, r + 0x348, r + 0x34c, step, ex, ey);
+                    timer = -1;
+                }
+            }
+            if (step2 != 0)
+                ai_step_point(game, r + 0x350, r + 0x354, step2, ex, ey);
+            m.at<int32_t>(r + 0x344) = phase;
+        }
+        phase = m.at<int32_t>(r + 0x344);
+        const float fx = m.at<float>(r + 0x348), fy = m.at<float>(r + 0x34c);
+        auto place = [&](int g, double angle, float dist) { ai_place(game, p, e, g, fx, fy, angle, dist, ex, ey); };
+        auto attack = [&](int groups) {
+            for (int g = 0; g < groups; g++)
+                set_unit_group_target(game, p, e, g, 10000);
+        };
+        const int k = m.at<int32_t>(r + 0x364);
+        switch (tactic) {
+        case 1:
+            if (phase == 1 || phase == 2) {
+                place(1, kAiRight, 10.0f);
+                place(2, kAiLeft, 10.0f);
+            }
+            if (phase == 3)
+                attack(3);
+            break;
+        case 2:
+            if (phase == 1 || phase == 2) {
+                place(1, kAiRight, 10.0f);
+                place(2, kAiLeft, 10.0f);
+                ai_place(game, p, e, 3, m.at<float>(r + 0x350), m.at<float>(r + 0x354), kAiBack, 0.0f, ex, ey);
+            }
+            if (phase == 3)
+                attack(4);
+            break;
+        case 3:
+            if (phase == 1 || phase == 2) {
+                place(1, kAiBack, 3.0f);
+                place(2, kAiBack, 0.0f);
+            }
+            if (phase == 3)
+                attack(3);
+            break;
+        case 4:
+        case 5: {
+            const double side = tactic == 4 ? kAiRight : kAiBack, other = tactic == 4 ? kAiLeft : kAiBack;
+            const float near = tactic == 4 ? 10.0f : 3.0f, near2 = tactic == 4 ? 10.0f : 0.0f;
+            if (phase == 1) {
+                place(1, side, near);
+                place(2, other, near2);
+                place(3, kAiWingR, 18.0f);
+                place(4, kAiWingL, 18.0f);
+            } else if (phase == 2) {
+                place(1, side, near);
+                place(2, other, near2);
+                place(3, ai_degrees((16 - k) * 5), static_cast<float>(k + 18));
+                place(4, ai_degrees(k * 5 - 80), static_cast<float>(k + 18));
+            } else if (phase == 3)
+                attack(5);
+            break;
+        }
+        default:
+            break;
+        }
+        if (tactic == 6) {
+            for (int g = 1; g <= 4; g++) {
+                bool turret = false; // (0x43add0 inlined: buildings' groups count too)
+                for (int i = 0; i < n; i++)
+                    if (used_at(game, p, i)) {
+                        const GroundUnit& u = unit_at(game, p, i);
+                        if (ai_alive(u, 0x40000000) && u.get<int32_t>(0x194) == e && u.get<int32_t>(0x248) == g &&
+                            (u.get<uint32_t>(0x188) & 0x4000000))
+                            turret = true;
+                    }
+                if (!turret) {
+                    set_unit_group_target(game, p, e, g, 10000);
+                    continue;
+                }
+                int32_t& slot = m.at<int32_t>(r + 0x368 + static_cast<uint32_t>(g) * 4);
+                const int a = slot;
+                if (a < 1) {
+                    set_unit_group_target(game, p, e, g, a);
+                    continue;
+                }
+                if (a == 10000) {
+                    return_group_to_post(game, p, e, g);
+                    continue;
+                }
+                bool live = false;
+                if (used_at(game, p, a))
+                    live = ai_alive(unit_at(game, p, a), 0x40000000);
+                if (live && ai_group_near_target(game, p, e, g, a, 2, true))
+                    set_unit_group_target(game, p, e, g, a);
+                else {
+                    return_group_to_post(game, p, e, g);
+                    slot = 10000;
+                }
+            }
+            set_unit_group_target(game, p, e, 0, 10000);
+        }
+        // the laser (charge 200, kind 0) and air (300, kind 1) strikes of an attacker
+        // with the special units: the 200 x 200 cell with the most enemies within 8
+        // (5) cells, own groups counting thrice against
+        int kind = -1;
+        const int owner = planet_owner(game, p);
+        auto has = [&](uint32_t bit) {
+            for (int i = 0; i < n; i++) {
+                if (!used_at(game, p, i))
+                    continue;
+                const GroundUnit& u = unit_at(game, p, i);
+                if (!(u.get<uint32_t>(0x188) & 2) && (u.get<uint32_t>(0x1d0) & bit) && u.get<int32_t>(0x194) == e &&
+                    u.get<int32_t>(0x288) > 0)
+                    return true;
+            }
+            return false;
+        };
+        if (m.at<int32_t>(b + 0x7f4 + static_cast<uint32_t>(e) * 8) == 200 && owner != e && has(0x20))
+            kind = 0;
+        if (m.at<int32_t>(b + 0x7f8 + static_cast<uint32_t>(e) * 8) == 300 && owner != e && has(8))
+            kind = 1;
+        if (kind < 0)
+            continue;
+        const float radius = kind == 0 ? 8.0f : 5.0f;
+        int best = -1, bx = 0, by = 0;
+        for (int x = 0; x < 200; x++)
+            for (int y = 0; y < 200; y++) {
+                int score = 0;
+                for (int i = 0; i < n; i++) {
+                    if (!used_at(game, p, i))
+                        continue;
+                    const GroundUnit& u = unit_at(game, p, i);
+                    if (!ai_alive(u, 0x40020000))
+                        continue;
+                    const int dx = u.get<int32_t>(0x1a0) - x, dy = u.get<int32_t>(0x1a4) - y;
+                    const float d = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
+                    if (d > radius)
+                        continue;
+                    if (u.get<int32_t>(0x194) != e)
+                        score = ftol(static_cast<double>(radius - d) + static_cast<float>(score));
+                    else
+                        score = ftol(static_cast<float>(score) - static_cast<double>(radius - d) * 3.0);
+                }
+                if (score > best) {
+                    best = score;
+                    bx = x;
+                    by = y;
+                }
+            }
+        if (best > 0)
+            fire_special_weapon(game, p, bx, by, kind, e);
+    }
+}
+
+} // namespace
+
 void grwar_tick(Game& game)
 {
     auto& m = game.mem;
@@ -1990,7 +2853,7 @@ void grwar_tick(Game& game)
             for (uint32_t k = 0; k < 18; k++)
                 m.at<int32_t>(0x788cd0 + static_cast<uint32_t>(p) * 0x8ec + k * 0x40) = 0; // g_GrWarAI_Tactic_E1
         } else
-            throw std::logic_error("GrWar_Tick: the colony view's ground battle (GrWarAI_Update, not ported)");
+            grwar_ai_update(game, p);
         if (p != m.at<int32_t>(0xba42b8)) // g_GrWar_SkipUpdatePlanet
             throw std::logic_error("GrWar_Tick: GrWar_UpdateProjectiles for the planet on screen (not ported)");
     }
