@@ -94,6 +94,12 @@ README lists every first difference and its fix. In groups:
   after a handed-over message runs the frames the original did (`pass_frames`), and a
   message the original read just before a tick is handled after that tick. Messages the
   original read in one pass are handed over in one pass (`same_pass`, script v9).
+- **The colony selection preview.** Opening a colony screen a tick early can build
+  its scene while the planet's ground groups still carry the selection flag, with
+  model pointers into meshes not loaded yet; `Colony_UpdatePreviewObject` then passes
+  `FindResource`'s 0 on and crashes (slot 12 play, tick 35,226). During a replay
+  the recorder skips the preview in such frames (`replay_update_preview`); it is
+  drawn only.
 - **Screen switches.** No tick runs while a screen switch is being set up (its handlers
   run ticks, sometimes against a half-built colony scene), except ticks the recording
   ran during a screen animation (entering a colony for a ground battle waits for

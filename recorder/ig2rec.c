@@ -2434,6 +2434,28 @@ static int redirect_call(uint32_t site, uint32_t expected_target, const void *to
     return 1;
 }
 
+/* ---- replays: the colony selection preview ----
+   A replay opens a colony screen one tick ahead of the recording (replay.c), so its
+   scene can be built while the planet's ground groups still carry the selection
+   flag (+0x188 & 8) with model pointers into a scene whose meshes are not in the
+   resource list yet. Colony_UpdatePreviewObject then hands FindResource's 0 to
+   Object_CreateScaled, which reads through it (slot 12 play, 2026-12-13: tick 35,226,
+   planet 66; the original reached the preview a tick later, with its meshes loaded).
+   The preview is drawn only; during a replay it waits for a frame where its mesh is
+   loaded. */
+typedef uint32_t(__cdecl *GameFn0)(void);
+typedef uint32_t(__cdecl *GameFn1)(uint32_t);
+
+static void __cdecl replay_update_preview(void)
+{
+    if (U32(G_Colony_SelectionKind) != 0) {
+        uint32_t mesh = ((GameFn0)(uintptr_t)FN_Colony_GetPreviewModel)();
+        if (mesh && !((GameFn1)(uintptr_t)FN_FindResource)(mesh))
+            return;
+    }
+    ((GameFn0)(uintptr_t)FN_Colony_UpdatePreviewObject)();
+}
+
 /* ---- watchdog ----
    A diverged replay can loop for ever inside one tick (SimulateGroundBattle, slot 1
    play, 2026-12-11), where the pass-count stall check in replay.c never runs. With
@@ -2621,6 +2643,9 @@ static void start(void)
                 }
                 note(msg);
             }
+            if (!redirect_call(SITE_ColonyScene_UpdatePreview, FN_Colony_UpdatePreviewObject,
+                               (const void *)replay_update_preview))
+                note("replay: Colony_UpdateScene's preview call is not as expected; not changed");
             int flip = env_int("IG2REPLAY_FLIP_MS", 50);
             if (flip > 0) {
                 char *p = put_str(msg, "replay: ");

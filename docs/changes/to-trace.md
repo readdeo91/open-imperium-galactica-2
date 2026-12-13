@@ -272,6 +272,11 @@ Still open:
   the simulation (the new-game check of the same recording matches all 26,008 steps),
   but a new-game check of an `IG2REC_STATE` recording has smaller fleet tables than
   the original from the first state on.
+- The slot 12 play (2026-12-12, 76,151 ticks from a load of the Solarian campaign
+  start) was replayed with `IG2REC_STATE=1` and snapshots every 1,200 ticks
+  (`recordings/slot12-state.bin`); the replay matches the original in every tick. From
+  its tick-1200 snapshot the checker runs to tick 1,302, where the story scripts run
+  (19); the first command it meets is type 29.
 - Open: the port has no command processors yet (`net_step_commands` only counts
   spies), so a human session checks only up to its first command or screen action. Next:
   record a human session with `IG2REC_STATE=1` (or replay an old one's script with it),
