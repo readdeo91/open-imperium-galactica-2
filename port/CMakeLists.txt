@@ -45,6 +45,7 @@ add_library(ig2core
     src/core/economy.cpp
     src/core/espionage.cpp
     src/core/tick.cpp
+    src/core/save.cpp
     src/core/trade.cpp
     src/core/grwar.cpp
     src/core/starmap_sim.cpp

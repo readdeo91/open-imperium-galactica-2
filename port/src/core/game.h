@@ -64,6 +64,10 @@ struct Game {
     // recording's).
     std::function<uint32_t()> wall_clock = [] { return static_cast<uint32_t>(std::time(nullptr)); };
 
+    // Where the game writes its saves (the half-year autosave: save24.ig2save); with
+    // none (the checks) no file is written.
+    std::filesystem::path save_dir;
+
     // Steps of the original that the port skips for now (named once each).
     std::vector<std::string> missing;
     void not_ported(const std::string& what);

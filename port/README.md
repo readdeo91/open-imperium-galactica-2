@@ -147,7 +147,7 @@ this order (`core/tick.cpp`: `sim_tick`):
 | Step | When | Port |
 |---|---|---|
 | `Time_AdvanceClock` | every tick | ported |
-| `Game_HalfYearAutosave` | a new day; on the 1st of months 1 and 7 it autosaves | the day check, the save's resize of the fleet lists (count + 100, `ProcessSaveData`) and `CleanupGameResources` (every save and load ends with it: the fleet and planet unit totals are rebuilt); writing the file is Phase 4 |
+| `Game_HalfYearAutosave` | a new day; on the 1st of months 1 and 7 it autosaves | the day check, the save's resize of the fleet lists (count + 100, `ProcessSaveData`) and `CleanupGameResources` (every save and load ends with it: the fleet and planet unit totals are rebuilt), then the port's own save (below) |
 | `RecalculateEmpireEconomy` | a new day with day % 6 == 1 | ported (losing a colony throws) |
 | `Empire_DailyUpdate`, `AI_DailyUpdate`, `Espionage_Service`, `ProcessDiplomacyAI` | a new day | ported, with `HandleEmpireDefeat`; `ProcessDiplomacyAI` makes every check and draw of a computer empire's move, but sending the message (`Diplomacy_SendMessage`) or declaring war throws |
 | `UpdateTradeTimers`, `UpdateResearch`, `Diplomacy_DailyUpdate` | every tick | ported |
@@ -193,8 +193,9 @@ State on 2026-12-13:
   fleet records match at all 276 snapshots and the building lists at all 15
   autosaves. Computer empires roll their diplomatic moves here, but none sent a
   message.
-- `.data` matches at every snapshot except screen-side globals, story globals
-  (`UpdateStoryState` not ported) and heap pointers.
+- `.data` matches at every snapshot except screen-side globals (the spy screen's
+  order fields, frame counters, the save buffers' sizes) and heap pointers (compared
+  only for null).
 - Neither game had a battle or a diplomatic message.
 - **war** (`newgame-20261213-war.bin`, `IG2REC_WAR=1`, checked with
   `IG2_AUTOPLAY_WAR=1`): all 141,208 simulation steps match, with its automatic
@@ -210,6 +211,22 @@ State on 2026-12-13:
   with `GrWar_DamageTarget` and the damage chain).
 - **war4** (`newgame-20261213-war4.bin`, `IG2REC_WAR=2`): all 141,808 simulation
   steps match, with an accepted exchange between computer empires (tick 72,292).
+
+### Saves (`core/save.h`)
+
+The port's saves are its own format: the memory image (zero runs packed, about 1.9
+MB a file) and every heap object `Game` holds. They are exact: a loaded game goes on
+step for step as the saved one. `IG2_SAVE_AT=t1,t2,...` makes the checker save
+before those ticks' steps (to `IG2_SAVE_DIR`, default `run/`), throw the game away
+and load the save into a new one opened on the game folder; the rest of the run
+then checks the loaded game. war3 with five reloads (one on the tick of its ground
+battle) and war4 with six (one in its diplomatic exchange) match every step, and
+war4's snapshot comparisons are byte for byte the same as without reloads.
+
+The half-year autosave writes `save24.ig2save` with the original's title
+("Autosave 2329 7 1") into `Game::save_dir` (the checker: `IG2_AUTOSAVE_DIR`), after
+`CleanupGameResources`. What the original's own load changes beyond the saved data
+is not reproduced ([to-trace.md](../docs/changes/to-trace.md), 20).
 
 Checking against a recording that starts a new game:
 

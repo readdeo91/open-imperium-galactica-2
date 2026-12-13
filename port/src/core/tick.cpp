@@ -10,6 +10,7 @@
 #include "core/espionage.h"
 #include "core/game.h"
 #include "core/grwar.h"
+#include "core/save.h"
 #include "core/research.h"
 #include "core/starmap_sim.h"
 #include "core/trade.h"
@@ -45,8 +46,14 @@ bool game_day_began(Game& game)
         // truncated terms, so the rebuild can differ from the running total by one.
         game.resize_fleets(m.at<int32_t>(0x993a58) + 100);       // g_FleetCount
         game.resize_fleet_units(m.at<int32_t>(0x990004) + 100);  // g_FleetUnitCount
-        game.not_ported("the half-year autosave (writing the save file)");
         cleanup_game_resources(game);
+        // ProcessGameSaveLoad(0x18, "Autosave <year> <month> 1", 2): saves\save24.sav. The
+        // port writes its own save of the state the game goes on with, after the
+        // clean-up (the original's file is written before it; its load path is not
+        // the port's, see docs/changes/to-trace.md).
+        if (!game.save_dir.empty())
+            save_game(game, game.save_dir / "save24.ig2save",
+                      "Autosave " + std::to_string(m.at<int32_t>(0x990458)) + " " + std::to_string(m.at<int32_t>(0x993284)) + " 1");
     }
     return true;
 }

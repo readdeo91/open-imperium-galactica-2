@@ -12,6 +12,7 @@
 #include "core/galaxy.h"
 #include "core/game.h"
 #include "core/planets.h"
+#include "core/save.h"
 #include "core/session.h"
 #include "core/tick.h"
 
@@ -22,6 +23,7 @@
 #include <stdexcept>
 #include <fstream>
 #include <memory>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -104,7 +106,7 @@ template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
 // the memory at each snapshot. Draws of the screen frames and the commands step are
 // made as the recording has them (stepping the stream). Stops at the first
 // difference (IG2_TICKS_KEEP=1: sets the streams to the recording's and goes on).
-static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
+static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const char* game_dir)
 {
     struct RecDraw {
         int phase, kind, stream, lo, hi;
@@ -153,6 +155,9 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
         if (m.at<int32_t>(0x993a58) == 0)
             std::printf("autoplay with no fleets: fleet slot 1 not marked (not ported)\n");
     }
+    // IG2_AUTOSAVE_DIR=dir: the half-year autosaves are written there (save24.ig2save)
+    if (const char* d = std::getenv("IG2_AUTOSAVE_DIR"))
+        game.save_dir = d;
     while (std::fgets(line, sizeof line, f)) {
         if (line[0] == 'D') {
             RecDraw d{};
@@ -211,6 +216,28 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base)
                                 for (uint32_t k = 1; k <= used; k++)
                                     bl.write(reinterpret_cast<const char*>(game.buildings.at(p).at(k).raw.data()), 0x20);
                             }
+                        }
+                        q = *e ? e + 1 : e;
+                    }
+                // IG2_SAVE_AT=t1,t2,..: before tick t's step the game is saved (IG2_SAVE_DIR,
+                // default run/), thrown away, and a new game opened on the game folder
+                // loads the save and goes on: the rest of the run checks that a save
+                // keeps everything
+                if (const char* at = std::getenv("IG2_SAVE_AT"))
+                    for (const char* q = at; *q;) {
+                        char* e = nullptr;
+                        if (std::strtol(q, &e, 10) == tick) {
+                            const char* dir = std::getenv("IG2_SAVE_DIR");
+                            const std::string file = std::string(dir ? dir : "run") + "/check" + std::to_string(tick) + ".ig2save";
+                            ig2::save_game(game, file, "check " + std::to_string(tick));
+                            game.~Game();
+                            new (&game) ig2::Game(); // the same storage: game and m stay valid
+                            game.open_game_dir(game_dir);
+                            ig2::load_game(game, file);
+                            game.rng.log = &log;
+                            if (const char* d = std::getenv("IG2_AUTOSAVE_DIR"))
+                                game.save_dir = d;
+                            std::printf("tick %d: saved to %s and loaded into a new game\n", tick, file.c_str());
                         }
                         q = *e ? e + 1 : e;
                     }
@@ -427,7 +454,7 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
                   static_cast<std::streamsize>(snap.bytes.size()));
     }
     if (const char* ticks = std::getenv("IG2_TICKS"))
-        return run_ticks(*game, ticks, snap.base) || failures || bad ? 1 : 0;
+        return run_ticks(*game, ticks, snap.base, game_dir) || failures || bad ? 1 : 0;
     return failures || bad ? 1 : 0;
 }
 

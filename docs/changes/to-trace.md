@@ -200,3 +200,18 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 - `Story_TickTimers` forgets an earthquake 10,000 ms of wall clock
   (`g_CurrentTickCount`) after it began, which a recording cannot replay exactly; it
   throws for now.
+
+### 20. What the original's load changes
+
+- The port's saves restore the state exactly, so a loaded game goes on as if it had
+  not been saved. The original's load does more than read: `ProcessGameSaveLoad`
+  mode 1 runs `InitializeGameSession(0, 5, 0, 0)` first, `ProcessSaveData` rebuilds
+  some lists (every planet's ground battle lists are `malloc`ed again, so empty ones
+  get a block), and every load ends with `InitGameVariables` and
+  `CleanupGameResources`. A player who loads an original save can therefore see a
+  game that parts from the one that was saved. Which of these changes reach the
+  simulation needs a recording that loads a save the same run wrote (the recorder
+  supports load starts, `START_LOAD`).
+- The save's file-side globals (`g_CompressedData_Size`, `g_Save_BufferSize`,
+  `g_Save_BufferOffset`) depend on the original's zlib output; the port does not set
+  them.
