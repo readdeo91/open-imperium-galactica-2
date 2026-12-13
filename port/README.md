@@ -206,6 +206,8 @@ State on 2026-12-13:
   steps match, through a fortress destroyed in an invasion (tick 14,091) and an
   automatic ground battle against defenders (tick 14,776, `SimulateGroundBattle`
   with `GrWar_DamageTarget` and the damage chain).
+- **war4** (`newgame-20261213-war4.bin`, `IG2REC_WAR=2`): all 141,808 simulation
+  steps match, with an accepted exchange between computer empires (tick 72,292).
 
 Checking against a recording that starts a new game:
 

@@ -5,6 +5,9 @@
 #include "core/designs.h"
 #include "core/fleets.h"
 #include "core/game.h"
+#include "core/trade.h"
+#include "core/research.h"
+#include "core/planets.h"
 #include "core/globals.h"
 #include "core/memory.h"
 
@@ -727,14 +730,63 @@ void Diplo::process_reply(uint32_t (&w)[12])
     }
     if (m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198) || !((w[4] >> 16) & 0xff))
         return;
-    if (category != 0)
-        throw std::logic_error("Diplomacy_ProcessReceivedMessage: an accepted category " + std::to_string(category) +
-                               " (not ported)");
+    // What a giver hands the taker in an exchange (1: both ways), a request (2: the
+    // replier gives) or a gift (3: the sender gives). Money: the replier's account
+    // changes first. A promise of peace with value always makes the replier make
+    // peace, whoever gave it (a bug for the sender's side of an exchange and for
+    // gifts); a promise of war makes the giver declare it.
+    const auto give = [&](int giver, int taker, int kind, int value) {
+        switch (kind) {
+        case 0: // money
+            if (replier == giver) {
+                add_empire_money(game, giver, 0, static_cast<double>(-value));
+                add_empire_money(game, taker, 0, static_cast<double>(value));
+            } else {
+                add_empire_money(game, taker, 0, static_cast<double>(value));
+                add_empire_money(game, giver, 0, static_cast<double>(-value));
+            }
+            break;
+        case 2: // a planet
+            planet_change_owner(game, value, taker);
+            break;
+        case 3: // a technology; item +0x7b + giver * 9 + taker: who learnt it from whom
+            complete_research(game, taker, value);
+            m.at<uint8_t>(0x982df8 + static_cast<uint32_t>(value) * 0x114 + static_cast<uint32_t>(giver * 9 + taker)) = 1;
+            research_update_unlocks(game);
+            break;
+        case 6: // peace with value
+            make_peace(value, replier);
+            break;
+        case 5: // war on value
+            diplomacy_declare_war(game, giver, value, true, 0);
+            break;
+        case 4: // the taker's families held hostage are freed
+            m.at<int32_t>(0x9965c0 + static_cast<uint32_t>(taker) * 4) = 0; // g_Empire_HostageKind
+            m.at<int32_t>(0x9961f8 + static_cast<uint32_t>(taker) * 4) = 0; // g_Empire_HostageHolder
+            break;
+        case 1: // the planets of empire value the giver knows and the taker does not
+            for (int p = 1; p < m.at<int32_t>(0x6d2cf4); p++) // g_MaxPlanets_Global
+                if (g::Planet_Owner(m, p) == value && g::Planet_Knowledge(m, p, giver) > 0 &&
+                    g::Planet_Knowledge(m, p, taker) == 0)
+                    g::Planet_Knowledge(m, p, taker) = 1;
+            break;
+        default:
+            break;
+        }
+    };
+    if (category == 1) {
+        give(to, replier, kind1, value1);
+        give(replier, to, kind2, value2);
+    } else if (category == 2) {
+        give(replier, to, kind1, value1);
+    } else if (category == 3) {
+        give(to, replier, kind1, value1);
+    }
     const auto both = [&](uint32_t off, uint8_t x) {
         m.at<uint8_t>(rec(to, replier) + off) = x;
         m.at<uint8_t>(rec(replier, to) + off) = x;
     };
-    switch (kind1) {
+    switch (category == 0 ? kind1 : -1) {
     case 0: // cease fire: peace, then hold fire
         make_peace(to, replier);
         both(kRelation, 2);
