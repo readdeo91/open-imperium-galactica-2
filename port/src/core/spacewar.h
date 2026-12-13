@@ -34,4 +34,47 @@ int space_battle_add_ship(Game& game, uint32_t battle, int side, int design, int
 // with the weapon table's values and a first reload draw.
 void space_battle_add_weapon(Game& game, uint32_t object, int weapon, int count, int unit);
 
+// AddShipsToBattle (0x577a70)(battle, carrier, kind, empire, owner, design, count,
+// wings): `count` fighters of a kind (clamped 0..3) in `wings` wings (0xa8 bytes each
+// at +0xc24; their draw records, 0x4c bytes, in the kind's list at +0x15cc), each placed
+// at the side's centre plus three GetRandom(6, 200, 999) offsets and headed at the
+// battle's centre.
+void space_battle_add_fighters(Game& game, uint32_t battle, uint32_t carrier, int kind, int empire, uint32_t owner_ptr, int design,
+                               int count, int wings);
+
+// AddOrbitalStructureToBattle (0x577790)(kind, count, hits, owner), thiscall on the
+// battle: at most 50 (+0xc90, 0xa8 bytes each at +0xc94). The planetary guns 0x71..0x74
+// fire weapons 0x14..0x17 (first reload GetRandom(6, 0, reload - 1)); the position is
+// the planet's (+0x84c..) plus its radius (+0x858 << 10) along a normalised
+// (-100, GetRandom(6,0,99) - 80, GetRandom(6,0,99) - 180), parts swapped (z, y, x).
+// The shields 0x79..0x7b scale by 1.3, 1.5, 1.8.
+void space_battle_add_orbital(Game& game, uint32_t battle, int kind, int count, int hits, uint32_t owner_ptr);
+
+// ClearSpaceBattleSlot (0x5741c0)(battle): the record's start state: the relation
+// table, the grid (128 x 128 x 10 cells of 3.0), the object, scene and particle lists
+// (malloc'd), the shot effect lists, the asteroid field (GetRandom(6, 0, 1) for one at
+// all, then (6, 0, 2), (6, 0, 5), (6, 0, 7)) and the weapon damage tables.
+void space_battle_clear_slot(Game& game, uint32_t battle);
+
+// SpaceBattle_OrderMove (0x579870)(z, x, y, object), thiscall on the battle, outside the
+// editor: the object's destination (+0x64..) snapped to its cell (+0x74..), copied to
+// +0xb4..+0xd0; nothing for an object with +0x1c0 set.
+void space_battle_order_move(Game& game, uint32_t battle, float z, float x, float y, int object);
+
+// SpaceBattle_DeploySideFormation (0x574c10)(side), thiscall on the battle: the
+// formation turned to face away from the empires' centres, the slots near objects
+// already placed taken, the side's ships added, each facing the centre and sent to its
+// slot's first waypoint.
+void space_battle_deploy_side(Game& game, uint32_t battle, int side);
+
+// SpaceBattle_SetupForces (0x575310)(battle): each fleet's ships (sorted per side) and
+// fighter wings, the planet's guns, shields and orbit units, the formations
+// (SPACEWAR\felallas0 for at most five ships, else felallas1) and the sides' centres.
+void space_battle_setup_forces(Game& game, uint32_t battle);
+
+// InitSpaceBattle (0x569d30): a battle slot for the fleets in g_SpaceBattle_Fleet1..
+// (one already running that has one of them, else the first free one, cleared),
+// its forces, and the relations. Returns the slot, -1 when all ten are in use.
+int space_battle_init(Game& game);
+
 } // namespace ig2

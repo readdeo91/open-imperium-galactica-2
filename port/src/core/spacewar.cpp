@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace ig2 {
 
@@ -422,6 +424,1093 @@ int space_battle_add_ship(Game& game, uint32_t battle, int group, int design, in
     }
     add_ship_equipment(game, o, group, cls, design, empire, unit, m.at<int32_t>(o + 0x1c));
     return object;
+}
+
+namespace {
+
+// VectorNormalize (0x401c60)(v): in place; the length x*x + y*y + z*z (in that order)
+// to a float; a zero length leaves v as it is. Returns the length.
+float vector_normalize(float* v)
+{
+    const double sq = static_cast<double>(v[0]) * v[0] + static_cast<double>(v[1]) * v[1] + static_cast<double>(v[2]) * v[2];
+    const float len = f32(std::sqrt(sq));
+    if (len != 0.0f)
+        for (int k = 0; k < 3; k++)
+            v[k] = f32(static_cast<double>(v[k]) / len);
+    return len;
+}
+
+// Vector3_Normalize (0x591060)(v, out): the squares summed z, y, x into a float (below
+// zero: 0), its sqrt as a float, each part divided by it (no zero check).
+void vector3_normalize(const float* v, float* out)
+{
+    float sq = f32(static_cast<double>(v[2]) * v[2] + static_cast<double>(v[1]) * v[1] + static_cast<double>(v[0]) * v[0]);
+    if (sq < 0.0f)
+        sq = 0.0f;
+    const float len = f32(std::sqrt(static_cast<double>(sq)));
+    for (int k = 0; k < 3; k++)
+        out[k] = f32(static_cast<double>(v[k]) / len);
+}
+
+} // namespace
+
+void space_battle_add_fighters(Game& game, uint32_t battle, uint32_t carrier, int kind, int empire, uint32_t owner_ptr, int design,
+                               int count, int wings)
+{
+    auto& m = game.mem;
+    const int k = kind < 0 ? 0 : (kind > 3 ? 3 : kind);
+    m.at<uint32_t>(battle + 0xc24) = m.realloc(m.at<uint32_t>(battle + 0xc24), static_cast<uint32_t>(m.at<int32_t>(battle + 0xc2c) + count) * 0xa8);
+    const uint32_t kr = battle + static_cast<uint32_t>(k) * 0x38;
+    m.at<uint32_t>(battle + 0x15cc + static_cast<uint32_t>(k) * 4) =
+        m.realloc(m.at<uint32_t>(battle + 0x15cc + static_cast<uint32_t>(k) * 4), static_cast<uint32_t>(count + m.at<int32_t>(kr + 0x15ec)) * 0x4c);
+    const int per = wings == 0 ? 0 : count / wings;
+    if (wings > 0) {
+        const uint32_t side = battle + 0x1c + static_cast<uint32_t>(empire) * 0x6c;
+        int even = per * wings;
+        for (int w = wings; w != 0; w--) {
+            const uint32_t f = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(m.at<int32_t>(battle + 0xc2c)) * 0xa8;
+            const uint32_t g = m.at<uint32_t>(battle + 0x15cc + static_cast<uint32_t>(k) * 4) + static_cast<uint32_t>(m.at<int32_t>(kr + 0x15ec)) * 0x4c;
+            if (even < count) {
+                m.at<int32_t>(f + 0x80) = per + 1;
+                count -= per + 1;
+            } else {
+                m.at<int32_t>(f + 0x80) = per;
+                count -= per;
+            }
+            const float base[3] = {m.at<float>(side), m.at<float>(side + 4), m.at<float>(side + 8)};
+            for (uint32_t a = 0; a < 3; a++) {
+                const int r = game.rng.draw(6, 200, 999);
+                m.at<float>(f + 4 + a * 4) = f32(static_cast<double>(static_cast<float>(((r - 500) * 12) / 500)) + base[a]);
+            }
+            m.at<int32_t>(f + 0x84) = field<int32_t>(game.design(empire, design), 0x2c);
+            m.at<int32_t>(f + 0x6c) = design;
+            m.at<uint32_t>(f + 0x7c) = owner_ptr;
+            m.at<int32_t>(f + 0x70) = empire;
+            m.at<int32_t>(f + 0x78) = kind;
+            m.at<uint32_t>(f + 0x74) = carrier;
+            m.at<int32_t>(f + 0xa0) = k;
+            m.at<int32_t>(f + 0xa4) = m.at<int32_t>(kr + 0x15ec);
+            m.at<uint32_t>(f + 0x34) = m.at<uint32_t>(battle + 0xc20);
+            m.at<int32_t>(f + 0x38) = 0;
+            m.at<uint32_t>(f + 0x14) = m.at<uint32_t>(f + 4);
+            m.at<uint32_t>(f + 0x18) = m.at<uint32_t>(f + 8);
+            m.at<int32_t>(f + 0x60) = 0;
+            m.at<uint8_t>(f) = 1;
+            m.at<uint32_t>(f + 0x1c) = m.at<uint32_t>(f + 0xc);
+            m.at<int32_t>(f + 0x64) = 0;
+            m.at<int32_t>(f + 0x68) = 0;
+            m.at<int32_t>(f + 0x58) = 0;
+            m.at<int32_t>(f + 0x5c) = 0;
+            m.at<uint32_t>(f + 0x20) = m.at<uint32_t>(f + 0x10);
+            m.at<uint8_t>(f + 0x88) = 0;
+            m.at<uint8_t>(f + 0x89) = 0;
+            zero(game, f + 0x8c, 0xc);
+            m.at<int32_t>(f + 0x9c) = 0;
+            // the heading: toward the centre. Its fourth float is a stack word the
+            // normalisation never writes (kept 0 here).
+            const float to[3] = {-m.at<float>(f + 4), -m.at<float>(f + 8), -m.at<float>(f + 0xc)};
+            float d[4] = {0, 0, 0, 0};
+            vector3_normalize(to, d);
+            for (uint32_t a = 0; a < 4; a++)
+                m.at<float>(f + 0x40 + a * 4) = d[a];
+            for (uint32_t a = 0; a < 3; a++)
+                d[a] = f32(static_cast<double>(0.2f) * d[a]);
+            for (uint32_t a = 0; a < 4; a++) {
+                m.at<float>(f + 0x24 + a * 4) = d[a];
+                m.at<float>(g + 0x18 + a * 4) = d[a];
+            }
+            m.at<int32_t>(f + 0x54) = 0;
+            m.at<uint32_t>(g + 8) = m.at<uint32_t>(f + 0xc);
+            m.at<uint32_t>(g) = m.at<uint32_t>(f + 4);
+            m.at<uint32_t>(g + 4) = m.at<uint32_t>(f + 8);
+            for (uint32_t a : {5u, 4u, 0xcu, 0xeu, 0xfu})
+                m.at<float>(g + a * 4) = 1.0f;
+            m.at<uint32_t>(g + 0xc) = 0x2c2c2c;
+            m.at<float>(g + 0x2c) = -1.0f;
+            m.at<int32_t>(g + 0x40) = 0;
+            m.at<int32_t>(battle + 0xc2c)++;
+            even -= per;
+            m.at<int32_t>(battle + 0xc38)++;
+            m.at<int32_t>(kr + 0x15ec)++;
+        }
+    }
+    m.at<uint8_t>(kr + 0x15e8) = 1;
+    m.at<uint32_t>(kr + 0x15dc) = m.at<uint32_t>(battle + 0x15cc + static_cast<uint32_t>(k) * 4);
+}
+
+void space_battle_add_orbital(Game& game, uint32_t battle, int kind, int count, int hits, uint32_t owner_ptr)
+{
+    auto& m = game.mem;
+    if (m.at<int32_t>(battle + 0xc90) >= 0x32)
+        return;
+    const float scale = kind == 0x79 ? 1.3f : kind == 0x7a ? 1.5f : kind == 0x7b ? 1.8f : 1.0f;
+    const int weapon = kind >= 0x71 && kind <= 0x74 ? kind - 0x71 + 0x14 : -1;
+    const int n = m.at<int32_t>(battle + 0xc90);
+    const uint32_t list = m.realloc(m.at<uint32_t>(battle + 0xc94), static_cast<uint32_t>(n + 1) * 0xa8);
+    m.at<uint32_t>(battle + 0xc94) = list;
+    m.at<int32_t>(battle + 0xc90) = n + 1;
+    const uint32_t o = list + static_cast<uint32_t>(n) * 0xa8;
+    m.at<int32_t>(o + 0x14) = weapon;
+    if (weapon > 0) {
+        const uint32_t w = 0x7033a0 + static_cast<uint32_t>(weapon) * 0x5c;
+        m.at<int32_t>(o + 0x18) = m.at<int32_t>(w);
+        const int reload = m.at<int32_t>(w + 4);
+        m.at<int32_t>(o + 0x28) = reload;
+        m.at<int32_t>(o + 0x1c) = count;
+        const int first = game.rng.draw(6, 0, reload - 1);
+        m.at<int32_t>(o + 0x20) = first;
+        m.at<int32_t>(o + 0x24) = first;
+        std::memcpy(m.ptr(o + 0x2c, 0x30), m.ptr(w + 8, 0x30), 0x30);
+        std::memcpy(m.ptr(o + 0x5c, 0x20), m.ptr(w + 0x38, 0x20), 0x20);
+        std::memcpy(m.ptr(o + 0x7c, 3), m.ptr(w + 0x58, 3), 3);
+        m.at<int32_t>(o + 0x80) = hits;
+    }
+    const float r = static_cast<float>(m.at<int32_t>(battle + 0x858) << 10);
+    float v[3];
+    v[0] = -100.0f;
+    v[1] = static_cast<float>(game.rng.draw(6, 0, 99) - 0x50);
+    v[2] = static_cast<float>(game.rng.draw(6, 0, 99) - 0xb4);
+    vector_normalize(v);
+    m.at<float>(o) = f32(static_cast<double>(v[2]) * r + static_cast<float>(m.at<int32_t>(battle + 0x84c)));
+    m.at<float>(o + 4) = f32(static_cast<double>(v[1]) * r + static_cast<float>(m.at<int32_t>(battle + 0x850)));
+    m.at<float>(o + 8) = f32(static_cast<double>(v[0]) * r + static_cast<float>(m.at<int32_t>(battle + 0x854)));
+    m.at<uint32_t>(o + 0x84) = owner_ptr;
+    m.at<int32_t>(o + 0xa4) = n;
+    m.at<uint8_t>(o + 0x88) = 1;
+    m.at<uint8_t>(o + 0x89) = 0;
+    m.at<uint8_t>(o + 0x8a) = 0;
+    m.at<uint8_t>(o + 0x8b) = 0;
+    m.at<int32_t>(o + 0x8c) = 0;
+    m.at<int32_t>(o + 0x90) = 0;
+    m.at<int32_t>(o + 0x98) = -1;
+    m.at<int32_t>(o + 0x9c) = 0;
+    m.at<int32_t>(o + 0x10) = m.at<int32_t>(battle + 0xc8c) == m.at<int32_t>(battle + 0xc3c) ? 1000 : 1;
+    m.at<float>(o + 0xa0) = scale;
+}
+
+namespace {
+
+int32_t mul32(int32_t a, int32_t b) { return static_cast<int32_t>(static_cast<uint32_t>(a) * static_cast<uint32_t>(b)); }
+
+// SpaceBattle_InitWeaponDamage (0x574070): the damage tables (12 per weapon) from the
+// weapons' base values and the items' firepower (g_Item_Firepower 0x6a18b4).
+void init_weapon_damage(Game& game)
+{
+    auto& m = game.mem;
+    int idx = 0;
+    for (uint32_t c = 0x7020f4; c < 0x703b30; c += 0x5c, idx++) {
+        const int32_t fp = m.at<int32_t>(0x6a18b4 + static_cast<uint32_t>(idx) * 4);
+        if (idx >= 17 && idx <= 32) {
+            const int32_t v = mul32(m.at<int32_t>(c + 0xc94), fp);
+            for (uint32_t k = 0; k < 12; k++)
+                m.at<int32_t>(c + 0xc98 + k * 4) = (idx == 0x1c || idx == 0x1d) ? v / 3500 : v / 250;
+        }
+        if (c >= 0x703850 && c <= 0x703a78) {
+            const int32_t f = c >= 0x703964 ? mul32(fp, 25) : fp;
+            for (uint32_t k = 0; k < 12; k++)
+                m.at<int32_t>(c + 4 + k * 4) = mul32(m.at<int32_t>(c), f) / 250;
+        }
+    }
+    uint32_t d = 0x703ad8; // g_SpaceWeapon_Damage_Rec20, by g_PlanetGun_DamageBase
+    for (uint32_t e = 0x6a1a78; e <= 0x6a1a88; e += 4, d += 0x5c)
+        for (uint32_t k = 0; k < 12; k++)
+            m.at<int32_t>(d + k * 4) = mul32(m.at<int32_t>(e), m.at<int32_t>(d - 4)) / 250;
+}
+
+// SpaceBattle_AllocParticleLists (0x572a30)(battle): the five particle lists (sizes at
+// g_SpaceBattle_ParticleList0Size 0x707e1c, 0x4c bytes an item).
+void alloc_particle_lists(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    for (uint32_t k = 0; k < 5; k++) {
+        const uint32_t r = battle + 0x1438 + k * 0x38;
+        const int n = m.at<int32_t>(0x707e1c + k * 4);
+        const uint32_t list = m.alloc(static_cast<uint32_t>(n) * 0x4c);
+        m.at<uint32_t>(r - 0xc) = list;
+        m.at<int32_t>(r + 4) = n;
+        m.at<uint8_t>(r) = 0;
+        m.at<int32_t>(r - 8) = 0;
+        m.at<float>(r + 8) = 100.0f;
+        for (int i = 0; i < n; i++) {
+            const uint32_t q = list + static_cast<uint32_t>(i) * 0x4c;
+            zero(game, q, 0x18);
+            m.at<int32_t>(q + 0x2c) = 0;
+            m.at<float>(q + 0x30) = 1.0f;
+        }
+        m.at<int32_t>(battle + 0x1544 + k * 4) = 0;
+    }
+}
+
+// ShotEffects_AllocLists (0x5874c0): the shot effect kinds in use get their lists.
+void alloc_shot_effect_lists(Game& game)
+{
+    auto& m = game.mem;
+    for (uint32_t p = 0x70212c; p < 0x7033ec; p += 0x78) {
+        if (!m.at<uint8_t>(p - 0x4c))
+            continue;
+        const int n = m.at<int32_t>(p - 0x38);
+        const uint32_t a = m.alloc(static_cast<uint32_t>(n) * 0x4c);
+        m.at<uint32_t>(p - 0x10) = a;
+        const uint32_t b = m.alloc(static_cast<uint32_t>(n) * 0xa8);
+        m.at<uint32_t>(p + 0x28) = b;
+        m.at<int32_t>(p - 0xc) = 0;
+        m.at<int32_t>(p) = n;
+        m.at<uint8_t>(p - 4) = 1;
+        m.at<float>(p + 4) = 100.0f;
+        for (int i = 0; i < n; i++) {
+            const uint32_t q = a + static_cast<uint32_t>(i) * 0x4c;
+            zero(game, q, 0x18);
+            m.at<float>(q + 0x30) = 1.0f;
+            m.at<float>(q + 0x38) = 1.0f;
+            m.at<float>(q + 0x3c) = 1.0f;
+            m.at<int32_t>(q + 0x40) = 0;
+            m.at<int32_t>(q + 0x2c) = 0;
+            m.at<int32_t>(b + 0x14 + static_cast<uint32_t>(i) * 0xa8) = 0;
+        }
+    }
+}
+
+} // namespace
+
+void space_battle_clear_slot(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    const auto D = [&](uint32_t i) -> int32_t& { return m.at<int32_t>(battle + i * 4); };
+    const auto F = [&](uint32_t i) -> float& { return m.at<float>(battle + i * 4); };
+    const auto B = [&](uint32_t off) -> uint8_t& { return m.at<uint8_t>(battle + off); };
+    zero(game, battle, 0x201 * 4);
+    zero(game, battle + 0x16f4, 0xe4 * 4);
+    zero(game, battle + 0x88c, 0xe4 * 4);
+    // the 19 x 19 relations: 1 where the diplomacy matrix (0x26-byte cells) says 1, else
+    // 2; then the diagonal, column 0 and row 0 cleared
+    const uint32_t rel = battle + 0xca0;
+    for (uint32_t i = 0; i < 19; i++)
+        for (uint32_t j = 0; j < 19; j++)
+            B(0xca0 + i * 19 + j) = m.at<uint8_t>(0x9fc175 + (i * 19 + j) * 0x26) == 1 ? 1 : 2;
+    for (uint32_t k = 0; k < 19; k++)
+        m.at<uint8_t>(rel + k * 0x14) = 0;
+    for (uint32_t k = 0; k < 19; k++)
+        m.at<uint8_t>(rel + k * 0x13) = 0;
+    zero(game, rel, 0x13);
+    D(0x7e6) = 0;
+    m.at<uint32_t>(battle + 0x7e7 * 4) = 0xbf4ccccd;
+    F(0x7e8) = 200.0f;
+    D(0x7e9) = 0;
+    D(0x7ea) = 0;
+    m.at<int32_t>(kGridD) = 10;
+    D(0x7eb) = 0;
+    D(0x7ec) = 0;
+    D(0x317) = m.at<int32_t>(0xa96490); // g_View_PivotX..W
+    D(0x206) = 10;
+    D(0x318) = m.at<int32_t>(0xa96494);
+    F(0x20b) = -15.0f;
+    F(0x20c) = 15.0f;
+    D(0x319) = m.at<int32_t>(0xa96498);
+    D(0x321) = m.at<int32_t>(0xa2dc34); // g_View_AngleY
+    D(0x31a) = m.at<int32_t>(0xa9649c);
+    D(800) = m.at<int32_t>(0xa2dc30); // g_View_AngleX
+    F(0x208) = 192.0f;
+    F(0x20a) = 192.0f;
+    D(0x322) = m.at<int32_t>(0xa2dbf8); // g_View_OffsetZ
+    F(0x201) = 3.0f;
+    F(0x202) = 3.0f;
+    F(0x203) = 3.0f;
+    F(0x20d) = 384.0f;
+    F(0x20e) = 384.0f;
+    D(0x204) = 0x80;
+    D(0x205) = 0x80;
+    F(0x207) = -192.0f;
+    F(0x209) = -192.0f;
+    F(0x20f) = 30.0f;
+    D(0x212) = 0x301;
+    F(0x211) = 18.0f;
+    m.at<int32_t>(kGridW) = 0x80;
+    m.at<int32_t>(kGridH) = 0x80;
+    alloc_particle_lists(game, battle);
+    D(0x210) = 8;
+    for (uint32_t k = 0; k < 19; k++) {
+        const uint32_t b = 8 + k * 0x1b;
+        D(b - 1) = 0;
+        D(b) = 0;
+        D(b + 1) = 0;
+        m.at<uint32_t>(battle + (b + 3) * 4) = 0x3fc90e56;
+        D(b + 4) = 0;
+        m.at<uint32_t>(battle + (b + 5) * 4) = 0xbfc90e56;
+    }
+    D(8) = 0;
+    D(7) = 0;
+    D(0x22) = 0;
+    D(0x23) = 0;
+    D(0x56e) = 0;
+    D(0xf) = 0;
+    F(9) = f32(static_cast<double>(F(0x202)) * -20.0);
+    D(0x2a) = 0;
+    D(0x571) = 100;
+    D(0x324) = 0;
+    D(0x325) = 0;
+    D(0x30a) = 0;
+    D(0x30b) = 0;
+    F(0x24) = f32(static_cast<double>(F(0x202)) * 20.0);
+    for (uint32_t i : {0x30cu, 0x30du, 0x30eu, 0x309u, 0x573u, 0x574u, 0x575u, 0x576u})
+        D(i) = 0;
+    for (uint32_t k = 0; k < 19; k++) {
+        D(0x10 + k * 0x1b) = 0x32;
+        D(0x11 + k * 0x1b) = 0;
+        D(0x12 + k * 0x1b) = 0;
+    }
+    D(0x308) = static_cast<int32_t>(m.alloc(72000));
+    D(0x307) = static_cast<int32_t>(m.alloc(static_cast<uint32_t>(D(0x212) + 0x78) * 0x20));
+    D(0x729) = static_cast<int32_t>(m.alloc(0x1c200));
+    D(0x56b) = 0;
+    D(0x56c) = 0;
+    D(0x56d) = 0;
+    D(0x570) = 0;
+    for (int k = 0; k < D(0x212); k++)
+        zero(game, static_cast<uint32_t>(D(0x307)) + static_cast<uint32_t>(k) * 0x20, 0x20);
+    D(0x314) = 0;
+    D(0x315) = 0;
+    D(0x326) = 0;
+    D(0x327) = 0;
+    for (uint32_t k = 0; k < 19; k++)
+        D(0x13 + k * 0x1b) = 0;
+    B(0x1d2b) = m.at<uint8_t>(0xa03b6a); // g_Mouse_LeftButtonDown
+    B(0x1d29) = m.at<uint8_t>(0xa03b5d); // g_Mouse_RightButtonDown
+    D(0x753) = m.at<int32_t>(0xa03b7c);  // g_LastMouseX
+    D(0x755) = m.at<int32_t>(0xa03b78);  // g_LastMouseY
+    D(0x585) = D(0x574);
+    const float half_w = f32(static_cast<double>(static_cast<float>(m.at<int32_t>(0x6def6c) - 1)) * 320.0 / 639.0);
+    m.at<float>(0x6ea020) = half_w; // g_ScreenWidthHalf
+    D(0x5a1) = D(0x576);
+    D(0x748) = -1;
+    D(0x749) = 0;
+    B(0x1d8e) = 0;
+    B(0x1d8f) = 0;
+    B(0x1d8d) = 0;
+    B(0x763 * 4) = 1;
+    B(0x777 * 4) = 0;
+    B(0x74c * 4) = 0;
+    B(0x1d31) = 0;
+    B(0x1d32) = 0;
+    B(0x1d33) = 0;
+    D(0x77c) = 0;
+    D(0x77d) = 0;
+    D(0x77e) = 0;
+    D(0x578) = 0;
+    D(0x579) = 0;
+    D(0x57b) = 0;
+    B(0x57a * 4) = 1;
+    D(0x586) = 0;
+    D(0x587) = 0;
+    D(0x589) = 0;
+    B(0x588 * 4) = 1;
+    D(0x593) = D(0x575);
+    D(0x594) = 0;
+    D(0x595) = 0;
+    D(0x597) = 0;
+    B(0x596 * 4) = 1;
+    D(0x5a2) = 0;
+    D(0x5a3) = 0;
+    D(0x5a5) = 0;
+    B(0x5a4 * 4) = 1;
+    F(0x804) = half_w;
+    D(0x577) = D(0x573);
+    F(0x57c) = 100.0f;
+    F(0x58a) = 100.0f;
+    F(0x598) = 100.0f;
+    F(0x5a6) = 100.0f;
+    alloc_shot_effect_lists(game);
+    zero(game, battle + 0xe09, 0x13);
+    D(0x38c) = 0;
+    zero(game, battle + 0x3a0 * 4, 0x168 * 4);
+    D(0x508) = 0;
+    D(0x7de) = 0;
+    D(0x323) = -1;
+    B(0x7df * 4) = 0;
+    B(0x1f7d) = 0;
+    B(0x1f7e) = 0;
+    B(0x1f7f) = 0;
+    D(0x7e0) = 0;
+    D(0x7e1) = 0;
+    D(0x7dc) = 8;
+    D(0x7dd) = 0x10;
+    zero(game, battle + 0xabe * 4, 0x20 * 4);
+    D(0x7e2) = 0;
+    D(0x7e3) = -1;
+    D(0x7e4) = -1;
+    D(0x7e5) = 0;
+    D(0x7ed) = 0;
+    m.at<int32_t>(0xa9a510) = 0; // g_SpaceBattle_CursorMode
+    D(0x7ee) = 0;
+    D(0x7ef) = 0;
+    D(0x7f0) = 0;
+    D(0x7f5) = 1;
+    D(0x7f6) = 0;
+    D(0x7f7) = 0;
+    D(0x7f8) = 0;
+    D(0x7f9) = 0x28;
+    zero(game, battle + 0x76d * 4, 9 * 4);
+    zero(game, battle + 0x55e * 4, 9 * 4);
+    B(0x7fa * 4) = 1;
+    for (uint32_t i = 0x7fb; i <= 0x801; i++)
+        D(i) = 0;
+    zero(game, battle + 0x802 * 4, 4);
+    D(0x803) = 0;
+    D(0x805) = 1;
+    D(0x806) = 1;
+    D(0x807) = 0;
+    D(0x808) = 0;
+    D(0x809) = 0;
+    D(0x80a) = 1;
+    D(0x80b) = 0;
+    D(0x80c) = -1;
+    for (uint32_t i = 0x80d; i <= 0x811; i++)
+        D(i) = 0;
+    D(0x813) = 0;
+    D(0x814) = 0;
+    zero(game, battle + 0x816 * 4, 0x118 * 4);
+    zero(game, battle + 0x92e * 4, 0x172 * 4);
+    zero(game, battle + 0xaa0 * 4, 10 * 4);
+    zero(game, battle + 0xaaa * 4, 10 * 4);
+    zero(game, battle + 0xab4 * 4, 10 * 4);
+    zero(game, battle + 0xade * 4, 6 * 4);
+    zero(game, battle + 0xaf7 * 4, 0x78 * 4);
+    D(0xb6f) = 0;
+    zero(game, battle + 0xae4 * 4, 0x13 * 4);
+    B(0x2055) = 0;
+    F(0xb74) = 1.0f;
+    // asteroids: always in the debug mode, else on a GetRandom(6, 0, 1)
+    bool asteroids = true;
+    if (!m.at<uint8_t>(0xad2554) && game.rng.draw(6, 0, 1) == 0) { // g_Debug_AsteroidsEnabled
+        B(0xb70 * 4) = 0;
+        D(0xb71) = 0;
+        D(0xb72) = 0;
+        D(0xb73) = 0;
+        asteroids = false;
+    }
+    if (asteroids) {
+        B(0xb70 * 4) = 1;
+        D(0xb71) = game.rng.draw(6, 0, 2);
+        D(0xb72) = game.rng.draw(6, 0, 5);
+        D(0xb73) = game.rng.draw(6, 0, 7);
+    }
+    B(0xb75 * 4) = 1;
+    B(0x2dd5) = 0;
+    B(0x2dd6) = 0;
+    D(0xb76) = 0;
+    D(0xb77) = -1;
+    B(0xb78 * 4) = 0;
+    B(0x2de1) = 0;
+    D(0x313) = 0;
+    m.at<int32_t>(0xad2574) = 0; // g_LastCombatSpeechTick
+    init_weapon_damage(game);
+    B(0xb7a * 4) = 1;
+    m.at<int32_t>(0xabebb8) = 0; // g_SpaceBattle_CameraGlideProgress
+}
+
+namespace {
+
+// SpaceBattle_LoadFormation (0x590a70)(name, &g_Formation_SlotCount): SPACEWAR\<name>:
+// the slot count, then per slot 0x54 bytes (cell x, y, z, class, the waypoint count,
+// 4 waypoints of 4 ints) into a malloc'd array. A missing file leaves no slots.
+void load_formation(Game& game, const char* name)
+{
+    auto& m = game.mem;
+    const auto bytes = game.data.read(std::string("SPACEWAR\\") + name);
+    if (!bytes)
+        return;
+    if (bytes->size() < 4)
+        throw std::runtime_error("SpaceBattle_LoadFormation: a short formation file");
+    int32_t n;
+    std::memcpy(&n, bytes->data(), 4);
+    m.at<int32_t>(kFormationCount) = n;
+    const uint32_t slots = m.alloc(static_cast<uint32_t>(n) * 0x54);
+    m.at<uint32_t>(kFormationSlots) = slots;
+    if (bytes->size() < 4 + static_cast<std::size_t>(n) * 0x54)
+        throw std::runtime_error("SpaceBattle_LoadFormation: a short formation file");
+    std::memcpy(m.ptr(slots, static_cast<uint32_t>(n) * 0x54), bytes->data() + 4, static_cast<std::size_t>(n) * 0x54);
+}
+
+void free_formation(Game& game)
+{
+    auto& m = game.mem;
+    if (m.at<uint32_t>(kFormationSlots) != 0) {
+        m.free(m.at<uint32_t>(kFormationSlots));
+        m.at<uint32_t>(kFormationSlots) = 0;
+    }
+}
+
+// SpaceBattle_RotateFormation (0x572f70)(formation, dir): every slot's and waypoint's
+// cell (x, y) turned about the grid's centre by the normalised (dir.x, dir.y, 0).
+void rotate_formation(Game& game, const float* dir)
+{
+    auto& m = game.mem;
+    float n[3] = {dir[0], dir[1], 0.0f};
+    vector_normalize(n);
+    const int count = m.at<int32_t>(kFormationCount);
+    if (count <= 0)
+        return;
+    const uint32_t battle = space_battle_current(game);
+    const float hw = static_cast<float>(half(m.at<int32_t>(battle + 0x810)));
+    const float hh = static_cast<float>(half(m.at<int32_t>(battle + 0x814)));
+    const auto turn = [&](uint32_t at) {
+        const float a = f32(static_cast<double>(static_cast<float>(m.at<int32_t>(at + 4))) - hh);
+        const float b = f32(static_cast<double>(static_cast<float>(m.at<int32_t>(at))) - hw);
+        const int32_t x = ftol(static_cast<double>(a) * n[0] + static_cast<double>(b) * n[1] + hw);
+        const int32_t y = ftol(static_cast<double>(a) * n[1] - static_cast<double>(b) * n[0] + hh);
+        m.at<int32_t>(at) = x;
+        m.at<int32_t>(at + 4) = y;
+    };
+    for (int k = 0; k < count; k++) {
+        const uint32_t s = m.at<uint32_t>(kFormationSlots) + static_cast<uint32_t>(k) * 0x54;
+        turn(s);
+        for (int w = 0; w < m.at<int32_t>(s + 0x10); w++)
+            turn(s + 0x14 + static_cast<uint32_t>(w) * 16);
+    }
+}
+
+// SpaceBattle_GetGroupCentre (0x583830)(objects, n), thiscall on the battle: the mean
+// cell (+0x159c..+0x15a4, int divisions) and the mean +0x14c (+0x15a8).
+void group_centre(Game& game, uint32_t battle, const std::vector<uint32_t>& objs)
+{
+    auto& m = game.mem;
+    const int n = static_cast<int>(objs.size());
+    if (n == 0)
+        return;
+    int x = 0, y = 0, z = 0;
+    float a = 0.0f;
+    for (uint32_t o : objs) {
+        a = f32(static_cast<double>(a) + m.at<float>(o + 0x14c));
+        x += m.at<int32_t>(o + 0x54);
+        y += m.at<int32_t>(o + 0x58);
+        z += m.at<int32_t>(o + 0x5c);
+    }
+    m.at<int32_t>(battle + 0x159c) = x / n;
+    m.at<int32_t>(battle + 0x15a0) = y / n;
+    m.at<int32_t>(battle + 0x15a4) = z / n;
+    m.at<float>(battle + 0x15a8) = f32(static_cast<double>(a) / static_cast<float>(n));
+}
+
+} // namespace
+
+void space_battle_order_move(Game& game, uint32_t battle, float z, float x, float y, int object)
+{
+    auto& m = game.mem;
+    if (m.at<uint8_t>(0xad2564))
+        throw std::logic_error("SpaceBattle_OrderMove: the battle editor's path is not ported");
+    const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(object) * 600;
+    if (m.at<int32_t>(o + 0x1c0) != 0)
+        return;
+    m.at<float>(o + 0x68) = x;
+    m.at<float>(o + 0x6c) = y;
+    m.at<float>(o + 0x64) = z;
+    const float sx = m.at<float>(battle + 0x804), sy = m.at<float>(battle + 0x808), sz = m.at<float>(battle + 0x80c);
+    m.at<int32_t>(o + 0x74) = pos_to_cell(game, x, sx, kGridW);
+    m.at<int32_t>(o + 0x78) = pos_to_cell(game, y, sy, kGridH);
+    m.at<int32_t>(o + 0x7c) = pos_to_cell(game, z, sz, kGridD);
+    m.at<float>(o + 0x68) = cell_to_pos(game, m.at<int32_t>(o + 0x74), kGridW, sx);
+    m.at<float>(o + 0x6c) = cell_to_pos(game, m.at<int32_t>(o + 0x78), kGridH, sy);
+    m.at<float>(o + 0x64) = cell_to_pos(game, m.at<int32_t>(o + 0x7c), kGridD, sz);
+    m.at<float>(o + 0x174) = -1.0f;
+    m.at<int32_t>(o + 0x140) = -1000;
+    std::memcpy(m.ptr(o + 0xb4, 0x20), m.ptr(o + 0x64, 0x20), 0x20);
+    m.at<int32_t>(o + 0x15c) = 1;
+    m.at<uint8_t>(o + 0x180) = 1;
+    zero(game, o + 0x130, 0xc);
+    m.at<int32_t>(o + 0x254) = 0;
+}
+
+void space_battle_deploy_side(Game& game, uint32_t battle, int side)
+{
+    auto& m = game.mem;
+    const uint32_t sr = battle + static_cast<uint32_t>(side) * 0x6c;
+    const int n = m.at<int32_t>(sr + 0x60);
+    const uint32_t list = m.at<uint32_t>(sr + 0x5c);
+    for (int k = 0; k < n; k++) {
+        const int obj = m.at<int32_t>(list + static_cast<uint32_t>(k) * 0x1c + 0x14);
+        if (obj == -1)
+            continue;
+        const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(obj) * 600;
+        m.at<uint8_t>(o) = 0;
+        if (m.at<uint32_t>(o + 0x34) != 0)
+            throw std::logic_error("SpaceBattle_DeploySideFormation: a redeployed ship with a model (UnregisterObject) is not ported");
+    }
+    // every empire's objects, and the direction to the others' centres
+    std::vector<uint32_t> by_empire[19];
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(k) * 600;
+        const int e = m.at<int32_t>(o + 0x14);
+        if (m.at<uint8_t>(o) && e != 0)
+            by_empire[e].push_back(o);
+    }
+    float v[19][4] = {};
+    int nv = 0;
+    for (int e = 0; e < 19; e++) {
+        if (by_empire[e].empty())
+            continue;
+        group_centre(game, battle, by_empire[e]);
+        v[nv][0] = static_cast<float>(m.at<int32_t>(battle + 0x159c) - half(m.at<int32_t>(battle + 0x810)));
+        v[nv][1] = static_cast<float>(m.at<int32_t>(battle + 0x15a0) - half(m.at<int32_t>(battle + 0x814)));
+        v[nv][2] = 0.0f;
+        nv++;
+    }
+    for (int k = 0; k < nv; k++)
+        vector_normalize(v[k]);
+    float d[3];
+    if (nv == 0) {
+        d[0] = 0.0f;
+        d[1] = -1.0f;
+        d[2] = 0.0f;
+    } else if (nv == 1) {
+        d[0] = -v[0][0];
+        d[1] = -v[0][1];
+        d[2] = -v[0][2];
+    } else if (nv == 2) {
+        float mid[3];
+        for (int a = 0; a < 3; a++)
+            mid[a] = f32((static_cast<double>(v[1][a]) + v[0][a]) / 2.0);
+        if (mid[0] == 0.0f && mid[1] == 0.0f && mid[2] == 0.0f) { // Vector3_Magnitude == 0
+            d[0] = v[0][1];
+            d[1] = -v[0][0];
+            d[2] = v[0][2];
+        } else {
+            d[0] = -mid[0];
+            d[1] = -mid[1];
+            d[2] = -mid[2];
+        }
+    } else {
+        throw std::logic_error("SpaceBattle_DeploySideFormation: three or more empires leave the direction unset (stack garbage)");
+    }
+    vector_normalize(d);
+    d[0] = f32(static_cast<double>(d[0]) * -1.0f);
+    d[1] = f32(static_cast<double>(d[1]) * -1.0f);
+    rotate_formation(game, d);
+    // slots too near the objects already placed are taken
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(k) * 600;
+        if (!m.at<uint8_t>(o))
+            continue;
+        for (int i = 0; i < m.at<int32_t>(kFormationCount); i++) {
+            const uint32_t s = m.at<uint32_t>(kFormationSlots) + static_cast<uint32_t>(i) * 0x54;
+            const int sc = m.at<int32_t>(s + 0xc);
+            if (sc < 0)
+                continue;
+            const uint32_t g = static_cast<uint32_t>(m.at<int32_t>(o + 4)) * 12;
+            const float mine = f32(static_cast<double>(m.at<float>(kTemplateScale + (static_cast<uint32_t>(m.at<int32_t>(o + 8)) + g) * 0x30)) *
+                                   1024.0f);
+            const float reach = f32(static_cast<double>(m.at<float>(kTemplateScale + (static_cast<uint32_t>(sc) + g) * 0x30)) *
+                                        1024.0f + mine);
+            const float p[3] = {m.at<float>(o + 0x44), m.at<float>(o + 0x48), m.at<float>(o + 0x4c)};
+            const float q[3] = {cell_to_pos(game, m.at<int32_t>(s + 8), kGridD, m.at<float>(battle + 0x80c)),
+                                cell_to_pos(game, m.at<int32_t>(s), kGridW, m.at<float>(battle + 0x804)),
+                                cell_to_pos(game, m.at<int32_t>(s + 4), kGridH, m.at<float>(battle + 0x808))};
+            if (vec3_distance(p, q) < reach)
+                m.at<int32_t>(s + 0xc) = -1;
+        }
+    }
+    for (int k = 0; k < n; k++) {
+        const uint32_t e = list + static_cast<uint32_t>(k) * 0x1c;
+        m.at<int32_t>(e + 0x14) = space_battle_add_ship(game, battle, m.at<int32_t>(e), m.at<int32_t>(e + 4), m.at<int32_t>(e + 8),
+                                                        m.at<int32_t>(e + 0xc), m.at<uint32_t>(e + 0x10), -1, m.at<int32_t>(e + 0x18));
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(k) * 600;
+        if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x14) == side) {
+            // facing the centre (straight down when at the centre)
+            float* f = &m.at<float>(o + 0x110);
+            f[0] = -m.at<float>(o + 0x44);
+            f[1] = -m.at<float>(o + 0x48);
+            f[2] = -m.at<float>(o + 0x4c);
+            if (f[0] == 0.0f && f[1] == 0.0f && f[2] == 0.0f)
+                f[2] = -1.0f;
+            vector_normalize(f);
+            if (m.at<int32_t>(o + 0x2c) > 1) {
+                // off to the first waypoint. The original passes the waypoint's x for its y.
+                const float x = cell_to_pos(game, m.at<int32_t>(o + 0x74), kGridW, m.at<float>(battle + 0x804));
+                const float z = cell_to_pos(game, m.at<int32_t>(o + 0x7c), kGridD, m.at<float>(battle + 0x80c));
+                space_battle_order_move(game, battle, z, x, x, k);
+                for (int w = 0; w < m.at<int32_t>(o + 0x2c) - 1; w++)
+                    std::memcpy(m.ptr(o + 0x74 + static_cast<uint32_t>(w) * 16, 16), m.ptr(o + 0x84 + static_cast<uint32_t>(w) * 16, 16), 16);
+                m.at<int32_t>(o + 0x2c)--;
+            }
+        }
+        if (m.at<uint8_t>(battle + 0x1f7c) && m.at<uint8_t>(o))
+            throw std::logic_error("SpaceBattle_CreateObjectModel is not ported");
+    }
+    if (m.at<uint8_t>(battle + 0x1f7c))
+        throw std::logic_error("SpaceBattle_SelectAllOwn / SpaceBattle_AddObjectLines are not ported");
+}
+
+namespace {
+
+// ResetSpaceBattleState (0x590bb0)(battle): the list of empires present (+0xe09, count
+// +0xe30) rebuilt with what each has (+0xe1c: 1 ships, 2 fighters, 4 orbital structures).
+void reset_battle_state(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    m.at<int32_t>(battle + 0xe30) = 0;
+    zero(game, battle + 0xe1c, 0x13);
+    const auto mark = [&](uint32_t empire, uint8_t bit) {
+        bool found = false;
+        for (int k = 0; k < m.at<int32_t>(battle + 0xe30); k++)
+            if (m.at<uint8_t>(battle + 0xe09 + static_cast<uint32_t>(k)) == empire) {
+                found = true;
+                m.at<uint8_t>(battle + 0xe1c + static_cast<uint32_t>(k)) |= bit;
+            }
+        if (found)
+            return;
+        const int n = m.at<int32_t>(battle + 0xe30);
+        m.at<uint8_t>(battle + 0xe09 + static_cast<uint32_t>(n)) = static_cast<uint8_t>(empire);
+        m.at<int32_t>(battle + 0xe30) = n + 1;
+        m.at<uint8_t>(battle + 0xe1c + static_cast<uint32_t>(n)) |= bit;
+    };
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(k) * 600;
+        if (m.at<uint8_t>(o) && m.at<uint32_t>(o + 0x14) != 0)
+            mark(m.at<uint32_t>(o + 0x14), 1);
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t f = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<uint8_t>(f) && m.at<uint32_t>(f + 0x70) != 0)
+            mark(m.at<uint32_t>(f + 0x70), 2);
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc90); k++)
+        if (m.at<uint32_t>(m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(k) * 0xa8 + 0x84) != 0)
+            mark(m.at<uint32_t>(battle + 0xc8c), 4);
+}
+
+// Design_GetStoryColour (0x4b3240): a story design's colour (Story_GetDesignColor), else 0
+uint32_t design_story_colour(Game& game, const uint8_t* design)
+{
+    auto& m = game.mem;
+    const int32_t id = field<int32_t>(const_cast<uint8_t*>(design), 0x80);
+    if (id == 0)
+        return 0;
+    const int n = m.at<int32_t>(0xba42cc);
+    for (int k = 0; k < n; k++) {
+        const uint32_t r = 0xb97a48 + static_cast<uint32_t>(k) * 0x10;
+        if (m.at<int32_t>(r) == id)
+            return m.at<uint32_t>(r + 4) << 16 | m.at<uint32_t>(r + 8) << 8 | m.at<uint32_t>(r + 0xc);
+    }
+    return 0;
+}
+
+int capped_class(Game& game, uint32_t entry)
+{
+    const int c = ship_class_index(game, game.mem.at<int32_t>(entry + 8), game.mem.at<int32_t>(entry + 4));
+    return c < 8 ? (c > 3 ? 3 : c) : 0xb;
+}
+
+void swap_entries(Game& game, uint32_t a, uint32_t b)
+{
+    uint8_t t[0x1c];
+    std::memcpy(t, game.mem.ptr(a, 0x1c), 0x1c);
+    std::memcpy(game.mem.ptr(a, 0x1c), game.mem.ptr(b, 0x1c), 0x1c);
+    std::memcpy(game.mem.ptr(b, 0x1c), t, 0x1c);
+}
+
+// a side's ship list sorted: by capped class, largest first (a selection sort), then
+// within each class by design +0x48 + race group * 1000, smallest first, each pick
+// the smallest above the last pick (so of equal keys only the first moves up).
+void sort_side(Game& game, uint32_t list, int n)
+{
+    auto& m = game.mem;
+    const auto E = [&](int k) { return list + static_cast<uint32_t>(k) * 0x1c; };
+    for (int i = 0; i < n; i++) {
+        int best = capped_class(game, E(i)), at = i;
+        for (int j = i + 1; j < n; j++) {
+            const int c = capped_class(game, E(j));
+            if (best < c) {
+                at = j;
+                best = c;
+            }
+        }
+        if (at != i && at < n)
+            swap_entries(game, E(at), E(i));
+    }
+    for (int i = 0; i < n;) {
+        const int cls = capped_class(game, E(i));
+        int end = i;
+        while (end < n && capped_class(game, E(end)) == cls)
+            end++;
+        int prev = 0;
+        bool done = false;
+        for (int k = i; k < end && !done; k++) {
+            int low = 100000000, at = -1;
+            for (int j = k; j < end; j++) {
+                const uint32_t e = E(j);
+                const int key = field<int32_t>(game.design(m.at<int32_t>(e + 8), m.at<int32_t>(e + 4)), 0x48) + m.at<int32_t>(e) * 1000;
+                if (key < low && prev < key) {
+                    low = key;
+                    at = j;
+                }
+            }
+            done = at == -1;
+            if (!done && at != k && at < n)
+                swap_entries(game, E(at), E(k));
+            prev = low;
+        }
+        i = end;
+    }
+}
+
+struct Wing {
+    int design, empire, group, kind, fleet, count;
+};
+
+} // namespace
+
+void space_battle_setup_forces(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    m.at<uint8_t>(battle + 0x1f7e) = 1;
+    for (uint32_t e = 0; e < 19; e++) {
+        const uint32_t p = battle + 0x5c + e * 0x6c;
+        if (m.at<uint32_t>(p) != 0)
+            m.free(m.at<uint32_t>(p));
+        zero(game, p, 0xc);
+        m.at<uint8_t>(battle + e * 0x6c) = 0;
+        zero(game, battle + 0x1c + e * 0x6c, 0xc);
+    }
+    const int fleets_before = m.at<int32_t>(battle + 0x1420);
+    m.at<int32_t>(battle + 0x1f78) = m.at<int32_t>(0x999f64); // g_Battle_TargetPlanetID
+    m.at<int32_t>(battle + 0xc3c) = m.at<int32_t>(0x6d2c68);  // g_Player_EmpireID
+    m.at<uint8_t>(battle + 0x2054) = m.at<uint8_t>(0x990ab0); // g_SpaceBattle_AttackOnPlanet
+    const auto add_present = [&](uint8_t empire) {
+        const int n = m.at<int32_t>(battle + 0xe30);
+        int k = 0;
+        while (k < n && m.at<uint8_t>(battle + 0xe09 + static_cast<uint32_t>(k)) != empire)
+            k++;
+        if (k == n) {
+            m.at<uint8_t>(battle + 0xe09 + static_cast<uint32_t>(n)) = empire;
+            m.at<int32_t>(battle + 0xe30) = n + 1;
+        }
+    };
+    const int nfleets = m.at<int32_t>(0x98fd58);
+    const auto fleet_id = [&](int k) { return static_cast<int>(m.at<int16_t>(0x98296e + static_cast<uint32_t>(k) * 6)); };
+    std::vector<Wing> wings;
+    for (int k = 0; k < m.at<int32_t>(0x98fd58); k++) {
+        const int f = fleet_id(k);
+        if (f == -1)
+            continue;
+        uint8_t* F = game.fleet(f);
+        const uint8_t owner = F[0x15];
+        add_present(owner);
+        m.at<uint8_t>(battle + 0x50 + owner * 0x6cu) = m.at<uint8_t>(0x992d34 + owner) == 1 ? 0 : 1; // g_EmpireControllerType_Array
+        const uint32_t rec = battle + 0xe80 + static_cast<uint32_t>(m.at<int32_t>(battle + 0x1420)) * 0x30;
+        m.at<int32_t>(battle + 0x1420)++;
+        uint32_t c = 0;
+        do
+            m.at<uint8_t>(rec + c) = F[c];
+        while (F[c++] != 0);
+        m.at<int32_t>(rec + 0x24) = field<int16_t>(F, 0x16);
+        m.at<int32_t>(rec + 0x20) = f;
+        m.at<int32_t>(rec + 0x1c) = 3;
+        m.at<int32_t>(rec + 0x28) = field<int32_t>(F, 0x6c) + field<int32_t>(F, 0x70);
+        m.at<int32_t>(rec + 0x2c) = field<int32_t>(F, 0x6c) + field<int32_t>(F, 0x70);
+        m.at<int32_t>(rec + 0x18) = owner;
+        for (int st = 1; st <= m.at<int32_t>(0x96df60); st++) { // the fleet's fighter (tank stack) designs
+            const uint32_t S = 0x999fa0 + static_cast<uint32_t>(st) * 8;
+            const int16_t d = m.at<int16_t>(S + 2);
+            if (d == 0x7fff)
+                continue;
+            const uint8_t* D = game.design(owner, d);
+            if (m.at<int16_t>(S) != f || !D[0x36])
+                continue;
+            std::size_t w = 0;
+            while (w < wings.size() && !(m.at<int16_t>(S) == wings[w].fleet && d == wings[w].design))
+                w++;
+            if (w == wings.size())
+                wings.push_back({d, owner, field<int16_t>(const_cast<uint8_t*>(D), 0x40), field<int32_t>(const_cast<uint8_t*>(D), 0x44),
+                                 m.at<int16_t>(S), m.at<int32_t>(S + 4)});
+            else
+                wings[w].count += m.at<int32_t>(S + 4);
+        }
+    }
+    (void)nfleets;
+    const int P = m.at<int32_t>(battle + 0x1f78);
+    if (P == 0) {
+        m.at<int32_t>(battle + 0xc8c) = -1;
+    } else {
+        m.at<int32_t>(battle + 0xc8c) = g::Planet_Owner(m, P);
+        if (g::Planet_BuildingSlotsUsed(m, P) > 0) {
+            for (int i = 1; i <= g::Planet_BuildingSlotsUsed(m, m.at<int32_t>(battle + 0x1f78)); i++) {
+                const auto& b = game.buildings[static_cast<std::size_t>(m.at<int32_t>(battle + 0x1f78))].at(static_cast<std::size_t>(i));
+                const uint8_t kind = m.at<uint8_t>(0x6a2288 + b.type() * 0x24u); // g_BuildingTypeData
+                if (((kind > 0x70 && kind < 0x75) || (kind > 0x78 && kind < 0x7c)) && b.get<int16_t>(8) == 0 && (b.raw[0x19] & 1))
+                    space_battle_add_orbital(game, battle, kind, 1, 0, static_cast<uint32_t>(i));
+            }
+        }
+        int orbit = g::Planet_OrbitCount(m, m.at<int32_t>(battle + 0x1f78));
+        if (orbit > 8)
+            orbit = 8;
+        for (int k = 1; k < orbit + 1; k++) { // the satellites and stations in orbit
+            const uint32_t sr = battle + static_cast<uint32_t>(m.at<int32_t>(battle + 0xc8c)) * 0x6c;
+            const uint32_t list = m.realloc(m.at<uint32_t>(sr + 0x5c), static_cast<uint32_t>(m.at<int32_t>(sr + 0x60) + 1) * 0x1c);
+            m.at<uint32_t>(sr + 0x5c) = list;
+            const uint32_t e = list + static_cast<uint32_t>(m.at<int32_t>(sr + 0x60)) * 0x1c;
+            const int owner = m.at<int32_t>(battle + 0xc8c);
+            m.at<int32_t>(e + 0x18) = -1;
+            m.at<int32_t>(e) = owner;
+            m.at<int32_t>(e + 8) = owner;
+            m.at<int32_t>(e + 0xc) = -k;
+            m.at<int32_t>(e + 0x10) = 0;
+            m.at<int32_t>(e + 4) = m.at<int16_t>(g::kPlanetRecords + static_cast<uint32_t>(m.at<int32_t>(battle + 0x1f78)) * g::kPlanetRecordSize + 0xfe +
+                                                 static_cast<uint32_t>(k) * 2); // g_Planet_OrbitUnits
+            m.at<int32_t>(e + 0x14) = -1;
+            m.at<int32_t>(sr + 0x60)++;
+        }
+        add_present(static_cast<uint8_t>(m.at<int32_t>(battle + 0xc8c)));
+    }
+    for (int k = 0; k < m.at<int32_t>(0x98fd58); k++) {
+        const int f = fleet_id(k);
+        if (f == -1)
+            continue;
+        const uint8_t owner = game.fleet(f)[0x15];
+        const uint32_t sr = battle + owner * 0x6cu;
+        for (int u = 1; u <= m.at<int32_t>(0x990004); u++) { // g_FleetUnitCount
+            uint8_t* U = game.fleet_unit(u);
+            if (field<int16_t>(U, 0) != f || field<int16_t>(U, 2) == 0x7fff)
+                continue;
+            const int d = field<int16_t>(U, 2);
+            const uint32_t colour = design_story_colour(game, game.design(owner, d));
+            const uint32_t list = m.realloc(m.at<uint32_t>(sr + 0x5c), static_cast<uint32_t>(m.at<int32_t>(sr + 0x60) + 1) * 0x1c);
+            m.at<uint32_t>(sr + 0x5c) = list;
+            const uint32_t e = list + static_cast<uint32_t>(m.at<int32_t>(sr + 0x60)) * 0x1c;
+            m.at<int32_t>(e + 0x18) = U[4];
+            m.at<int32_t>(e + 8) = owner;
+            m.at<int32_t>(e + 4) = d;
+            m.at<int32_t>(e) = field<int16_t>(game.design(owner, d), 0x40);
+            m.at<int32_t>(e + 0xc) = u;
+            m.at<uint32_t>(e + 0x10) = colour;
+            m.at<int32_t>(e + 0x14) = -1;
+            m.at<int32_t>(sr + 0x60)++;
+        }
+        if (m.at<int32_t>(sr + 0x60) != 0)
+            sort_side(game, m.at<uint32_t>(sr + 0x5c), m.at<int32_t>(sr + 0x60));
+    }
+    if (fleets_before == 0) {
+        const int f = fleet_id(0);
+        m.at<int32_t>(battle + 0x1fc4) = 0;
+        m.at<uint32_t>(battle + 0x1fc8) = field<uint32_t>(game.fleet(f), 0x30);
+        m.at<uint32_t>(battle + 0x1fcc) = field<uint32_t>(game.fleet(f), 0x34);
+        if (m.at<uint8_t>(0xad2554) && m.at<uint8_t>(battle + 0x2dc0))
+            throw std::logic_error("SpaceBattle_SetupForces: the debug asteroid field (SpaceBattle_SetObjectCell) is not ported");
+    }
+    int sides = 0;
+    for (int e = 0; e < 19; e++) {
+        const uint32_t sr = battle + static_cast<uint32_t>(e) * 0x6c;
+        if (m.at<int32_t>(sr + 0x60) == 0)
+            continue;
+        m.at<int32_t>(kFormationCount) = 0;
+        m.at<uint32_t>(kFormationSlots) = 0;
+        const bool small = m.at<int32_t>(sr + 0x60) <= 5;
+        load_formation(game, small ? "felallas0" : "felallas1");
+        if (e == m.at<int32_t>(battle + 0xc3c)) {
+            m.at<int32_t>(battle + 0x2dd8) = small ? -1 : 0;
+            m.at<int32_t>(battle + 0x2ddc) = small ? -1 : 0;
+        }
+        space_battle_deploy_side(game, battle, e);
+        free_formation(game);
+        if (m.at<int32_t>(sr + 0x64) == 0)
+            sides++;
+    }
+    for (const Wing& w : wings)
+        m.at<int32_t>(battle + 0x64 + static_cast<uint32_t>(w.empire) * 0x6c) += w.count;
+    for (int e = 0; e < 19; e++) { // the sides' centres
+        const uint32_t c = battle + 0x1c + static_cast<uint32_t>(e) * 0x6c;
+        if (m.at<int32_t>(c + 0x44) == 0 && m.at<int32_t>(c + 0x48) == 0)
+            continue;
+        static const float at[4][3] = {{0, 0, -50}, {0, 0, 50}, {0, -50, 0}, {0, 50, 0}};
+        if (sides >= 0 && sides <= 3)
+            for (uint32_t a = 0; a < 3; a++)
+                m.at<float>(c + a * 4) = at[sides][a];
+        sides++;
+    }
+    float share = 1.0f;
+    int total = 0;
+    for (const Wing& w : wings)
+        total += w.count;
+    if (!wings.empty() && total != 0) {
+        share = f32(60.0 / static_cast<float>(total));
+        if (share > 1.0f)
+            share = 1.0f;
+    }
+    for (const Wing& w : wings) {
+        int n = ftol(static_cast<double>(static_cast<float>(w.count)) * share);
+        if (n == 0)
+            n = 1;
+        if (w.count != 0)
+            space_battle_add_fighters(game, battle, static_cast<uint32_t>(w.group), w.kind - 1, w.empire, static_cast<uint32_t>(w.fleet),
+                                      w.design, w.count, n);
+    }
+    const int player_ships = m.at<int32_t>(battle + 0x60 + static_cast<uint32_t>(m.at<int32_t>(battle + 0xc3c)) * 0x6c);
+    m.at<uint8_t>(battle + 0x2dd5) = player_ships > 5 && !m.at<uint8_t>(0x99c582) ? 1 : 0;
+    m.at<uint8_t>(battle + 0x2dd6) = 0;
+    if (!m.at<uint8_t>(battle + 0x1f7c)) {
+        zero(game, battle + 0x1568, 0xc);
+        reset_battle_state(game, battle);
+        return;
+    }
+    throw std::logic_error("SpaceBattle_FreeScene / SpaceBattle_SetupScene are not ported");
+}
+
+int space_battle_init(Game& game)
+{
+    auto& m = game.mem;
+    // a battle already running with one of these fleets takes them in
+    int slot = 10;
+    for (int b = 0; b < 10; b++) {
+        const uint32_t r = 0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec;
+        if (!m.at<uint8_t>(r + 0x1f7e) || slot != 10)
+            continue;
+        for (int i = 0; i < m.at<int32_t>(r + 0x1420); i++) {
+            const int f = m.at<int32_t>(r + 0xea0 + static_cast<uint32_t>(i) * 0x30);
+            for (int k = 0; k < m.at<int32_t>(0x98fd58); k++)
+                if (m.at<int16_t>(0x98296e + static_cast<uint32_t>(k) * 6) == f) {
+                    m.at<int16_t>(0x98296e + static_cast<uint32_t>(k) * 6) = -1;
+                    slot = b;
+                }
+        }
+    }
+    int result = slot;
+    if (slot == 10) {
+        int b = 0;
+        while (b < 10 && m.at<uint8_t>(0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec + 0x1f7e))
+            b++;
+        if (b == 10)
+            return -1;
+        m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec;
+        m.at<int32_t>(0xabb210) = b;
+        space_battle_clear_slot(game, m.at<uint32_t>(0x6f1490));
+        result = b;
+    } else {
+        m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(slot) * 0x2dec;
+        m.at<int32_t>(0xabb210) = slot;
+    }
+    const uint32_t battle = m.at<uint32_t>(0x6f1490);
+    space_battle_setup_forces(game, battle);
+    // the relations: everybody against everybody, except the player and the empires on
+    // the player's side. Each row is refilled in turn, so the player's own row loses
+    // the zeros it got from the lower-numbered empires.
+    for (uint32_t e = 1; e <= 18; e++) {
+        for (uint32_t j = 1; j <= 18; j++)
+            m.at<uint8_t>(battle + 0xca0 + e * 19 + j) = 1;
+        m.at<uint8_t>(battle + 0xca0 + e * 20) = 0;
+        if (!m.at<uint8_t>(0x99c582)) {
+            const uint32_t player = static_cast<uint32_t>(m.at<int32_t>(0x6d2c68));
+            if (m.at<int32_t>(0xba42dc + (e - 1) * 4) == 1) { // g_IsSpaceBattlePlayerInvolved
+                m.at<uint8_t>(battle + 0xca0 + player * 19 + e) = 0;
+                m.at<uint8_t>(battle + 0xca0 + e * 19 + player) = 0;
+            }
+            const int t = m.at<int32_t>(0xba4370); // g_IsTutorialSpaceBattle
+            if (t != 0) {
+                m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(t) * 19 + 9) = 0;
+                m.at<uint8_t>(battle + 0xca0 + 9 * 19 + static_cast<uint32_t>(t)) = 0;
+            }
+        }
+        m.at<int32_t>(battle + 0xe38 + (e - 1) * 4) = m.at<int32_t>(0xba4328 + (e - 1) * 4); // g_IsSpaceBattleEmpireInvolved
+    }
+    return result;
 }
 
 } // namespace ig2

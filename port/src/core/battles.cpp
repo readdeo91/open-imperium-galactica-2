@@ -1,4 +1,5 @@
 #include "core/battles.h"
+#include "core/spacewar.h"
 #include "core/story.h"
 
 #include "core/ai_daily.h"
@@ -9,6 +10,7 @@
 #include "core/globals.h"
 #include "core/grwar.h"
 #include "core/planets.h"
+#include "core/session.h"
 
 #include <cmath>
 #include <cstring>
@@ -636,8 +638,22 @@ void start_fleet_battle(Game& game, int attacker, int defender, int planet)
     bool played = fleets > 2 || (((m.at<int32_t>(0x9a3008) == 0 && !lopsided) || m.at<int32_t>(0xba4274) != 0) && human);
     if (net)
         played = (manual == 0 || manual == 1) && human && human_sides == 2;
-    if (played)
-        throw std::logic_error("StartFleetBattle: a played space battle (InitSpaceBattle, the battle screen) is not ported");
+    if (played) {
+        for (int k = 0; k < m.at<int32_t>(0x98fd58); k++)
+            fleet_stop(game, m.at<int16_t>(0x98296e + static_cast<uint32_t>(k) * 6));
+        const int slot = space_battle_init(game);
+        if (slot != -1 && (has_player || manual == 0 || manual == 1)) {
+            m.at<int32_t>(0x98fd50) = 0xb; // g_RequestedViewMode: the battle screen
+            if (!net) {
+                set_game_speed(game, 1, false);
+                set_game_paused(game, true, false);
+            }
+            m.at<int32_t>(0x99ec48) = 1; // g_Net_SpaceBattleActive
+            for (uint32_t k = 0; k < 8; k++)
+                m.at<int32_t>(0x99ec50 + k * 4) = 0; // g_Net_SpaceBattleDone_E1..
+        }
+        return;
+    }
     const int winner = simulate_space_battle(game, attacker, defender, target);
     m.at<int32_t>(0x962080 + static_cast<uint32_t>(winner) * 4)++; // g_Empire_BattlesWon (from empire 1)
     if (has_player)
