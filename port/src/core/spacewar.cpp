@@ -289,7 +289,9 @@ int space_battle_add_ship(Game& game, uint32_t battle, int group, int design, in
                     fleet_of(m.at<int32_t>(m.at<uint32_t>(q + 0x28))) == fleet_of(unit))
                     seen = k;
             }
-            if (seen != -1) {
+            if (seen == -1)
+                throw std::logic_error("AddShipToSpaceBattle: a ship with neither a slot nor a group gets its position from the stack");
+            {
                 int join = -1, fewest = 10000;
                 for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
                     const uint32_t q = obj(k);

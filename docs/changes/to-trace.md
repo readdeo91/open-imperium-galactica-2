@@ -304,11 +304,18 @@ Still open:
   `JudgeOffer` and `ValueItem`, 0x34 (scrap or sell a design's units, with
   `Design_DeleteUnits`), the budget commands 0x5b and 0x5c, and the colony view's
   wreck and dirt markers (`g_Colony_EffectObjectList`, see below).
-- From the tick-1200 snapshot of the skirmish the checker runs to tick 98,251 (54,889
+- From the tick-1200 snapshot of the skirmish the checker runs to tick 98,353 (54,890
   steps). At 98,185 the player invades a planet; the played ground battle is decided at
   once (`GrWar_StartBattle` -> `EndColonyGroundBattle` with the played branches, now
-  ported). At 98,251 a played space battle starts (`StartFleetBattle` ->
-  `InitSpaceBattle`, not ported). The recording ends at 195,149. After 98,185 it is
+  ported). At 98,251 a played space battle starts: `StartFleetBattle` ->
+  `InitSpaceBattle` is ported (port/src/core/spacewar.cpp) and its set-up draws all
+  match (the asteroid field, one planetary gun, 13 ships with their weapons' first
+  reloads, 30 fighter wings). At 98,353 the player unpauses and the first
+  `SpaceBattle_RunStep` comes (not ported). While a battle is played no day runs
+  (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
+  the same holds on the colony screen of a planet the player has taken
+  (`IsPlanetOccupiedByPlayer`); the port's step now has that branch and reads the
+  screen from the T line. The recording ends at 195,149. After 98,185 it is
   mostly played battles: 54,000 ticks on the colony screen and 21,000 on the battle
   screen.
 - The two played battle engines are what is left for this recording:
@@ -321,7 +328,12 @@ Still open:
     path finding, `SpaceBattle_CheckEnd`). About 10,000 decompiled lines without the
     drawing. The first battle (98,251 to 101,925) makes about 580,000 stream-6 draws,
     85% of them `FighterGroup_Update`. The battle objects (600 bytes each) and the
-    shot lists live on the heap.
+    shot lists live on the heap (the port's heap arena, so the offsets carry over).
+    Still to see: what the battle screen's set-up (`SpaceBattle_SetupScene`, from the
+    view switch to 0xb, with `rand()` only) leaves that the steps read; it sets
+    +0x1f7c, which turns on `UpdateParticles` and the end's invasion in `RunStep`.
+    The set-up's `SpaceBattle_DeploySideFormation` leaves the direction unset with
+    three or more empires (stack garbage; the port throws).
   - Ground (src/grwar.c): the colony screen's part of `GrWar_Tick`, `GrWarAI_Update`
     (1,228 lines) and `GrWar_UpdateProjectiles` (1,631), with `GrWar_UpdateUnitGroup`
     (1,048) and their helpers, plus the ground battle commands (0x22..).
