@@ -2301,9 +2301,158 @@ void update_particles(Game&, uint32_t, uint32_t) { unported_step("UpdateParticle
 
 } // namespace
 
-void process_ship_weaponry(Game&, uint32_t, int, uint32_t, int, uint32_t, uint32_t, int, int)
+// ProcessShipWeaponry (0x57a080)(empire, position, kind, source, target, weapon, level),
+// thiscall on the battle: a shot of the weapon's shot type (g_SpaceWeapon_EffectIndex,
+// the weapon record's +0x54) into its first free slot (+0x14 source zero; the last
+// slot is never used), kind 0 a ship at a ship, 1 a wing at a ship, 2 a planet's gun
+// at a ship, 3 a ship at a structure, 4 a ship at a wing, 5 a wing at a wing. A jammed
+// ship fires no missiles (9..12). The damage factor (+0xc) grows for the weapons 5
+// and 6 when close, with the ship's experience (+0x1a4 / +0x1b0) and with the bonus
+// flag (x1.3); the player's story bonuses raise the hit chance (the weapon's +0x38)
+// and the damage. A weapon that flies (+0x58) starts at the position (a ship's
+// scattered by its size), aims at the target (a wing where it will be by the time
+// the shot arrives) with the weapon's spread, and hits by the chance (a shot at a
+// wing always). Others (beams) start along the ship's heading.
+// Bug: the story bonuses go by the empire the slot's previous shot was fired by: the
+// slot's +4 is read before this shot's empire is written to it.
+void process_ship_weaponry(Game& game, uint32_t battle, int empire, uint32_t pos, int kind, uint32_t source, uint32_t target,
+                           int weapon, int level)
 {
-    unported_step("ProcessShipWeaponry");
+    auto& m = game.mem;
+    if (weapon == -1)
+        return;
+    if (weapon >= 9 && kind == 0 && m.at<uint8_t>(source + 0x1d5) && weapon <= 12)
+        return;
+    const uint32_t rec = 0x7033a0 + static_cast<uint32_t>(weapon) * 0x5c;
+    const uint32_t type = 0x7020e0 + static_cast<uint32_t>(m.at<int32_t>(rec + 0x54)) * 0x78;
+    if (!m.at<uint8_t>(type))
+        return;
+    const uint32_t shots = m.at<uint32_t>(type + 0x74);
+    const int count = m.at<int32_t>(type + 0x14);
+    int i = 0;
+    if (m.at<int32_t>(shots + 0x14) != 0)
+        while (i < count - 1) {
+            i++;
+            if (m.at<int32_t>(shots + static_cast<uint32_t>(i) * 0xa8 + 0x14) == 0)
+                break;
+        }
+    if (i == count - 1)
+        return;
+    const uint32_t s = shots + static_cast<uint32_t>(i) * 0xa8;
+    m.at<int32_t>(s + 0x1c) = kind;
+    m.at<int32_t>(s + 8) = level;
+    m.at<int32_t>(s) = weapon;
+    m.at<int32_t>(s + 0x74) = -1;
+    m.at<int32_t>(s + 0x78) = -1;
+    m.at<int32_t>(s + 0x7c) = -1;
+    m.at<uint32_t>(s + 0x6c) = rec;
+    m.at<float>(s + 0xc) = 1.0f;
+    m.at<uint8_t>(s + 0x65) = 0;
+    m.at<uint8_t>(s + 0x66) = 0;
+    m.at<uint8_t>(s + 0x67) = 1;
+    m.at<uint8_t>(s + 0x70) = 0;
+    zero(game, s + 0x8c, 0x1c);
+    int chance = m.at<int32_t>(rec + 0x38);
+    if (kind == 0 || kind == 4 || kind == 3)
+        m.at<int32_t>(source + 0x1d8) = game.rng.draw(6, 0, 0x14) + 0x28;
+    float& damage = m.at<float>(s + 0xc);
+    if (kind == 0) {
+        if (weapon == 5 || weapon == 6) {
+            const float d2 = f32(vec3_distance_sq(&m.at<float>(source + 0x44), &m.at<float>(target + 0x44)));
+            damage = f32(1.0f / (d(d2) / 1000.0f) + 1.0f);
+        }
+        if (m.at<int32_t>(source + 0x1a4) > 0) {
+            const float a = static_cast<float>(m.at<int32_t>(source + 0x1a4)), b = static_cast<float>(m.at<int32_t>(source + 0x1b0));
+            damage = f32((d(a) / b / 200.0 + 1.0) * damage);
+        }
+    }
+    if (!m.at<uint8_t>(0x99c582) && m.at<int32_t>(s + 4) == m.at<int32_t>(battle + 0xc3c)) {
+        const float f = f32(d(static_cast<float>(m.at<int32_t>(0xba1414) + m.at<int32_t>(0xba1410))) / 100.0 + 1.0);
+        chance = ftol(100.0f - d(static_cast<float>(100 - chance)) / f);
+        const float g = f32(d(static_cast<float>(m.at<int32_t>(0xba141c) + m.at<int32_t>(0xba1418))) / 100.0 + 1.0);
+        damage = f32(d(g) * damage);
+    }
+    if (kind == 0 && (m.at<uint8_t>(source + 0x1a8) & 0x20))
+        damage = f32(d(damage) * 1.3);
+    auto scatter = [&](uint32_t at) {
+        const int r = game.rng.draw(6, 0, 99) - 0x32;
+        m.at<float>(at) = f32(d(static_cast<float>(r)) / 100.0f * m.at<float>(m.at<uint32_t>(source + 0x214) + 0x10) * 1024.0f + m.at<float>(at));
+    };
+    auto jitter = [&](float* v, float spread) {
+        for (int k = 0; k < 3; k++) {
+            const float r = static_cast<float>(game.rng.draw(6, 0, 99));
+            v[k] = f32((d(r) - 50.0f) * spread + v[k]);
+        }
+    };
+    const float speed = m.at<float>(rec + 0x44);
+    if (m.at<uint8_t>(rec + 0x58)) {
+        std::memcpy(m.ptr(s + 0x2c, 0x10), m.ptr(pos, 0x10), 0x10);
+        float l[3] = {};
+        if (kind == 0) {
+            scatter(s + 0x2c);
+            scatter(s + 0x30);
+            scatter(s + 0x34);
+            if (m.at<float>(target + 0x108) != 0.0f && game.rng.draw(6, 0, 99) < 0x28)
+                m.at<uint8_t>(s + 0x70) = 1;
+        }
+        if (kind <= 2) {
+            subtract(&m.at<float>(s + 0x2c), &m.at<float>(target + 0x44), l);
+        } else if (kind == 3) {
+            subtract(&m.at<float>(s + 0x2c), &m.at<float>(target), l);
+            m.at<uint8_t>(s + 0x70) = 1;
+        } else if (kind == 4 || kind == 5) {
+            if (kind == 4)
+                subtract(&m.at<float>(s + 0x2c), &m.at<float>(target + 4), l);
+            float t3[3];
+            subtract(&m.at<float>(s + 0x2c), &m.at<float>(target + 4), t3);
+            const float t = f32(d(magnitude(t3)) / speed);
+            float p[3];
+            for (uint32_t k = 0; k < 3; k++)
+                p[k] = f32(d(t) * m.at<float>(target + 0x24 + k * 4) + m.at<float>(target + 4 + k * 4));
+            subtract(&m.at<float>(s + 0x2c), p, l);
+        } else {
+            unported_step("ProcessShipWeaponry (a shot of kind 6 or more)");
+        }
+        float n[3];
+        vector3_normalize(l, n);
+        const float spread = kind == 4 ? 0.0f : f32(d(m.at<float>(rec + 0x3c)) / 1000.0f);
+        jitter(n, spread);
+        vector_normalize(n);
+        m.at<float>(s + 0x4c) = n[0];
+        m.at<float>(s + 0x50) = n[1];
+        m.at<float>(s + 0x54) = n[2]; // +0x58 from a stack word never set; left
+        m.at<uint32_t>(s + 0x14) = source;
+        m.at<uint32_t>(s + 0x18) = target;
+        m.at<float>(s + 0x3c) = f32(d(n[0]) * speed);
+        m.at<float>(s + 0x40) = f32(d(n[1]) * speed);
+        m.at<float>(s + 0x44) = f32(d(n[2]) * speed);
+        m.at<uint8_t>(s + 0x64) = game.rng.draw(6, 0, 99) < chance;
+        m.at<float>(s + 0x60) = speed;
+        m.at<int32_t>(s + 4) = empire;
+        m.at<int32_t>(s + 0x10) = 0;
+    } else if (kind == 0) {
+        float h[4] = {m.at<float>(source + 0x110), m.at<float>(source + 0x114), m.at<float>(source + 0x118), m.at<float>(source + 0x11c)};
+        vector_normalize(h);
+        jitter(h, f32(d(m.at<float>(rec + 0x3c)) / 1000.0f));
+        std::memcpy(m.ptr(s + 0x4c, 0x10), h, 0x10);
+        for (int k = 0; k < 3; k++)
+            h[k] = f32(d(0.2f) * h[k]);
+        std::memcpy(m.ptr(s + 0x3c, 0x10), h, 0x10);
+        std::memcpy(m.ptr(s + 0x2c, 0x10), m.ptr(source + 0x44, 0x10), 0x10);
+        scatter(s + 0x2c);
+        scatter(s + 0x30);
+        scatter(s + 0x34);
+        m.at<uint32_t>(s + 0x14) = source;
+        m.at<uint32_t>(s + 0x18) = target;
+        m.at<uint8_t>(s + 0x64) = game.rng.draw(6, 0, 99) < chance;
+        m.at<int32_t>(s + 0x10) = 0;
+        m.at<int32_t>(s + 4) = m.at<int32_t>(source + 0x14);
+        m.at<float>(s + 0x60) = m.at<float>(source + 0x108);
+    }
+    if (m.at<int32_t>(0x7033f4 + static_cast<uint32_t>(m.at<int32_t>(s)) * 0x5c) == 0x15 && kind == 0)
+        unported_step("ProcessShipWeaponry (a beam's combat effects)");
+    if (kind == 4)
+        m.at<uint8_t>(s + 0x64) = 1;
 }
 
 // SpaceBattle_FindNearestAttackers (0x5821e0)(battle): each group's leader (+0x198 of a
