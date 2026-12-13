@@ -173,6 +173,12 @@ void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated
 // (DestroyColonyBuildings: not ported); every 300th tick each planet's object
 // lists are trimmed (GrWar_TrimObjectLists). The colony view's ground battle (AI,
 // projectiles) is not ported.
+// The colony screen's landing clicks (single player, no command): GrWar_SetCameraTarget
+// (0x42d7c0, left click: one waiting unit) and UpdatePlanetViewPosition (0x42d950,
+// right click: every waiting unit, or every unit with all).
+void grwar_land_unit(Game& game, int planet, int x, int y, int empire);
+void grwar_land_troops(Game& game, int planet, int x, int y, int empire, bool all);
+
 void grwar_tick(Game& game);
 
 // A wreck or dirt marker of the colony view (0x24 bytes, vtable 0x67e3c0; its

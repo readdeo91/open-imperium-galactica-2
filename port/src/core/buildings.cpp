@@ -107,7 +107,10 @@ static bool area_blocked(Game& game, int x, int y, int w, int h)
     return false;
 }
 
-bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int w, int h)
+// ColonyGrid_FindNearestFree (0x441370)(blocked, x, y, &out_x, &out_y, w, h): the
+// square rings around (x, y), each cell tested with blocked(x, y, w, h).
+template <class Blocked>
+static bool find_nearest_free(Blocked blocked, int x, int y, int& out_x, int& out_y, int w, int h)
 {
     if (!(9 < x && 9 < y && y < 190 && x < 190))
         return false;
@@ -123,7 +126,7 @@ bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int
     if (rings < down)
         rings = down;
     auto found = [&](int cx, int cy) {
-        if (area_blocked(game, cx, cy, w, h))
+        if (blocked(cx, cy, w, h))
             return false;
         out_x = cx;
         out_y = cy;
@@ -157,6 +160,20 @@ bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int
             }
         }
     return false;
+}
+
+bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int w, int h)
+{
+    return find_nearest_free([&](int cx, int cy, int ww, int hh) { return area_blocked(game, cx, cy, ww, hh); }, x, y,
+                             out_x, out_y, w, h);
+}
+
+bool colony_find_cell_off_buildings(Game& game, int planet, int x, int y, int& out_x, int& out_y)
+{
+    const auto& grid = game.proximity_grids.at(static_cast<std::size_t>(planet));
+    return find_nearest_free(
+        [&](int cx, int cy, int, int) { return grid.at(static_cast<std::size_t>(cy * 200 + cx)) != 0; }, x, y,
+        out_x, out_y, 1, 1);
 }
 
 bool colony_find_building_spot(Game& game, int planet, int type, int& x, int& y)

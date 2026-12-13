@@ -60,6 +60,11 @@ void colony_grid_mark_footprint(Game& game, int x, int y, int w, int h, bool mar
 // within 10 cells of the edge or nothing is free.
 bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int w, int h);
 
+// ColonyGrid_FindNearestFree with GrWar's proximity test (0x420050, the planet's
+// proximity grid byte, g_ColonyGrid_ProximityRecord): the nearest cell around (x, y)
+// outside every building's rings. The grid must be built.
+bool colony_find_cell_off_buildings(Game& game, int planet, int x, int y, int& out_x, int& out_y);
+
 // Colony_FindBuildingSpot (0x441950): builds the planet's grid, marks its buildings
 // (and ground units: not ported), then searches from the average position of the
 // buildings (or the surface's AI start point, or the given x, y when x >= 0).

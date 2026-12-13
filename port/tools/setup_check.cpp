@@ -16,6 +16,7 @@
 #include "core/save.h"
 #include "core/session.h"
 #include "core/commands.h"
+#include "core/grwar.h"
 #include "core/spacewar.h"
 #include "core/tick.h"
 
@@ -236,6 +237,18 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             }
             if (!step_commands.add(d.data(), d.size()))
                 std::printf("tick %d: the commands of step %d (sender %d) do not parse\n", last_tick, step, sender);
+            continue;
+        }
+        if (line[0] == 'L') {
+            // the colony screen's landing click (tick-vectors, from the recorder's notes):
+            // 0 a left click (one waiting unit), 1 a right click (the waiting units), 2 a
+            // right click with every unit
+            int kind = 0, planet = 0, x = 0, y = 0, empire = 0;
+            std::sscanf(line, "L %d %d %d %d %d", &kind, &planet, &x, &y, &empire);
+            if (kind == 0)
+                ig2::grwar_land_unit(game, planet, x, y, empire);
+            else
+                ig2::grwar_land_troops(game, planet, x, y, empire, kind == 2);
             continue;
         }
         if (line[0] == 'W') {

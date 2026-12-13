@@ -978,6 +978,10 @@ COLONY_MOUSE_CELL = ((0x6aea98, "<i"), (0x6aea9c, "<i"))
 LANDING_NOTE = re.compile(r"colony (?:right-)?click lands (?:troops|a unit): planet \d+ cell (\d+),(\d+) .* in tick (\d+)(?:.* scene point (-?\d+),(-?\d+))?(?:.* rand ([0-9a-f]{8}))?")
 
 
+LANDING_LINE = re.compile(r"colony (?:right-)?click lands (troops|a unit): planet (\d+) cell (\d+),(\d+) empire (\d+)"
+                          r"(?: \((waiting units|all units)\))?")
+
+
 def landing_cells(rec):
     """{tick record: (x, y, rand or None, (point x, y) or None)}: the cell, rand() state
     and scene point each landing used
@@ -1655,6 +1659,14 @@ def cmd_tick_vectors(args):
                         if a < z:
                             out.write("W %x %s\n" % (a, p[pos + a - lo:pos + z - lo].hex()))
                     pos += ln
+            elif rtype == REC_NOTE and ticks:
+                # `L kind planet x y empire`: the colony screen's landing clicks (no
+                # command): 0 a left click lands one waiting unit, 1 a right click the
+                # waiting units, 2 a right click every unit
+                n = LANDING_LINE.search(bytes(p).split(b"\0")[0].decode("latin1", "replace"))
+                if n:
+                    kind = 0 if n.group(1) == "a unit" else 2 if n.group(6) == "all units" else 1
+                    out.write("L %d %s %s %s %s\n" % (kind, n.group(2), n.group(3), n.group(4), n.group(5)))
             elif rtype == REC_COMMANDS and ticks:
                 h = COMMANDS.unpack_from(p)
                 if h[3]:  # one machine's commands for a step: sender, then the bytes

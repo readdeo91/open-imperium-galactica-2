@@ -1,4 +1,5 @@
 #include "core/grwar.h"
+#include "core/x87vec.h"
 #include "core/starmap_sim.h"
 #include "core/battles.h"
 #include "core/session.h"
@@ -323,6 +324,8 @@ void unit_group_drop_last(GroundUnit& u)
     u.raw[0x125] = 0;
 }
 
+void update_unit_position(Game& game, GroundUnit& u); // grwar_engine.inc
+
 // GrWar_CheckGroupCollision (0x413aa0), thiscall on the unit: puts it on colony grid
 // cell (gx, gy): its position from the cell's centre; then GrWar_UpdateUnitPosition
 // for units without flags 0x4020000.
@@ -353,15 +356,7 @@ void check_group_collision(Game& game, GroundUnit& u, int gx, int gy)
     u.set<int32_t>(0x1ac, gy);
     if (flags & 0x4020000u)
         return;
-    // GrWar_UpdateUnitPosition (0x41a360): the height from the terrain of the
-    // planet shown (g_CurrentPlanetID - 1), not the unit's.
-    if (!(u.get<uint32_t>(0x188) & 0x4000000u)) {
-        const float fx = static_cast<float>(49.0 - (w / 2.0 + x) / w * 50.0 * 49.0 / 50.0);
-        const float fy = static_cast<float>((h / 2.0 + y) / h * 50.0 * 49.0 / 50.0);
-        u.set<float>(0x1dc, colony_get_terrain_height(game, fx, fy, m.at<int32_t>(0x982960) - 1));
-        game.not_ported("GrWar_UpdateUnitPosition: the unit's orientation matrices");
-    }
-    u.raw[0x284] = 0;
+    update_unit_position(game, u);
 }
 
 // UpdatePlanetObjectProperties (0x42c820), thiscall on the battle: the group's
@@ -2826,6 +2821,8 @@ void grwar_ai_update(Game& game, int p)
     }
 }
 
+#include "core/grwar_engine.inc"
+
 } // namespace
 
 void grwar_tick(Game& game)
@@ -2855,9 +2852,70 @@ void grwar_tick(Game& game)
         } else
             grwar_ai_update(game, p);
         if (p != m.at<int32_t>(0xba42b8)) // g_GrWar_SkipUpdatePlanet
-            throw std::logic_error("GrWar_Tick: GrWar_UpdateProjectiles for the planet on screen (not ported)");
+            grwar_update_projectiles(game, p);
     }
     m.at<int32_t>(0xba42b8) = 0; // g_GrWar_SkipUpdatePlanet
+}
+
+// GrWar_SetCameraTarget (0x42d7c0)(x, y, empire), thiscall on the battle: the colony
+// screen's left click (single player) lands the empire's first unit waiting in orbit
+// (0x8000000, +0x278 bit 1) at cell (x, y), only when that cell is free: it is put
+// there, then lands when the nearest cell outside the buildings' rings is the same.
+void grwar_land_unit(Game& game, int planet, int x, int y, int empire)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        GroundUnit& u = unit_at(game, planet, i);
+        if (!(u.get<uint32_t>(0x188) & 0x8000000) || u.get<int32_t>(0x194) != empire || !(u.raw[0x278] & 1))
+            continue;
+        int ox = empire, oy = x; // (the outputs are the argument slots: unchanged when none is found)
+        colony_find_tank_spot(game, m.at<int32_t>(b + 0x18c), ox, oy, x, y);
+        if (ox != x || oy != y)
+            return;
+        check_group_collision(game, u, x, y);
+        const int p = u.get<int32_t>(0x280);
+        if (!m.at<uint8_t>(0x76cb78 + static_cast<uint32_t>(p) * 0xc0))
+            colony_build_proximity_map(game, p);
+        int fx = ox, fy = oy;
+        if (!colony_find_cell_off_buildings(game, p, u.get<int32_t>(0x1a0), u.get<int32_t>(0x1a4), fx, fy))
+            throw std::logic_error("GrWar_SetCameraTarget: no free cell (the original asserts)");
+        if (fx != x || fy != y)
+            return;
+        u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) & ~2u);
+        u.set<uint32_t>(0x278, (u.get<uint32_t>(0x278) & 0xffffffdau) | 0x1a);
+        u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) & 0xf7ffffffu);
+        return;
+    }
+}
+
+// UpdatePlanetViewPosition (0x42d950)(x, y, empire, all), thiscall on the battle: the
+// colony screen's right click lands every waiting unit of the empire (all: every unit)
+// at the nearest free spot to (x, y) (clamped to 11..189), or anywhere.
+void grwar_land_troops(Game& game, int planet, int x, int y, int empire, bool all)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    x = std::clamp(x, 11, 189);
+    y = std::clamp(y, 11, 189);
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        GroundUnit& u = unit_at(game, planet, i);
+        const uint32_t f = u.get<uint32_t>(0x188);
+        if (u.get<int32_t>(0x194) != empire || (f & 0x4020000) || !(u.raw[0x278] & 1) || (!all && !(f & 0x8000000)))
+            continue;
+        int lx = 0, ly = 0;
+        if (!colony_find_tank_spot(game, m.at<int32_t>(b + 0x18c), lx, ly, x, y) &&
+            !colony_find_tank_spot(game, m.at<int32_t>(b + 0x18c), lx, ly, -1, -1))
+            throw std::logic_error("UpdatePlanetViewPosition: no free spot (the original uses stack garbage)");
+        check_group_collision(game, u, lx, ly);
+        u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) & ~2u);
+        u.set<uint32_t>(0x278, (u.get<uint32_t>(0x278) & 0xffffffdau) | 0x1a);
+        u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) & 0xf7ffffffu);
+    }
 }
 
 void grwar_start_battle(Game& game, int planet)
