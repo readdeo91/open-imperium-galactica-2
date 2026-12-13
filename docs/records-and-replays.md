@@ -81,7 +81,9 @@ README lists every first difference and its fix. In groups:
   (`ui_frame`, script v5).
 - **Clicks that act without a command.** Invading troops wait in orbit until the
   player right-clicks the colony map, and land on the clicked cell; the space battle's
-  set-up panel changes the battle directly. On those screens the replay hands the game
+  set-up panel changes the battle directly; a story message's answer on the messages
+  screen goes straight to the story scripts (slot 12 play: without it the replay
+  missed two accepted missions and drew differently at tick 18,784). On those screens the replay hands the game
   the recorded mouse messages at the frame they were read (`RplInput`, script v6 and v7;
   `INJECT_MOUSE_VIEWS`). The 3D pick under the same mouse position can land on a
   neighbouring cell, so the recording's cell goes with each message and landings use it

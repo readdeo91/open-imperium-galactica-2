@@ -904,6 +904,11 @@ INJECT_MOUSE_VIEWS = {
     3: (1, "colony screen: right-click lands waiting troops"),
     # the paused set-up's side panel buttons change the battle without a command
     11: (2, "space battle: set-up panel"),
+    # a story message's answer (MessagesUI_ChooseAnswer) goes straight to the story
+    # scripts (g_StoryTrig_MessageAnswered), no command: accepting a mission adds its
+    # end actions (slot 12 play, 2026-12-12: the replay opened and closed the messages
+    # and missed story 6's and 10's missions, first seen as a draw at tick 18,784)
+    10: (1, "messages screen: story message answers"),
 }
 
 
