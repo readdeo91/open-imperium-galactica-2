@@ -6,8 +6,11 @@
 #include "core/buildings.h"
 #include "core/colony.h"
 #include "core/designs.h"
+#include "core/espionage.h"
 #include "core/fleets.h"
 #include "core/planets.h"
+
+#include <string>
 
 #include <algorithm>
 #include <cmath>
@@ -901,6 +904,117 @@ void grwar_forget_group_as_target(Game& game, int planet, int i)
     }
     if (m.at<int32_t>(b + 0xe0) > 0 || m.at<int32_t>(b + 0xe4) > 0)
         throw std::logic_error("GrWar_ForgetGroupAsTarget: the battle's shots (+0xd4, +0xdc) are not ported");
+}
+
+void grwar_remove_unit_group(Game& game, int planet, int i)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    if (i < 0 || i == 10000)
+        return;
+    m.at<uint8_t>(b + 0x8cc) = 0;
+    if (!used_at(game, planet, i))
+        return; // LogError: removing a group that does not exist
+    const auto colony_view = [&] { return m.at<int32_t>(0x99c008) == 3 && m.at<int32_t>(0x982960) == planet; };
+    const auto ui_free = [&] { return !m.at<uint8_t>(0x96e40c) && !m.at<uint8_t>(0x990a61); }; // no animation, no view switch
+    GroundUnit& u = unit_at(game, planet, i);
+    const uint32_t flags = u.get<uint32_t>(0x188);
+    if ((flags & 0x4000000) && !m.at<uint8_t>(0x83045c)) { // a turret, not during GrWar_RemoveBuildingTurrets
+        u.set<uint32_t>(0x188, flags | 2);
+        const int slot = u.get<int32_t>(0x238);
+        u.list154.at(0) = 0;
+        int alive = 0;
+        for (int k = 0; k < m.at<int32_t>(b + 0x180); k++)
+            if (used_at(game, planet, k)) {
+                const GroundUnit& t = unit_at(game, planet, k);
+                const uint32_t f = t.get<uint32_t>(0x188);
+                if ((f & 0x4000000) && t.get<int32_t>(0x238) == slot && !(f & 2))
+                    alive++;
+            }
+        if (alive)
+            return;
+        if (game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot)).type() == 0)
+            return;
+        remove_building_from_planet(game, planet, slot);
+        if (slot == m.at<int32_t>(0x992ccc) && colony_view()) // g_SelectedUnit_Index
+            m.at<int32_t>(0x992ccc) = 0;
+        grwar_forget_group_as_target(game, planet, -slot);
+        return;
+    }
+    const float x = u.get<float>(0x1d4), y = u.get<float>(0x1d8);
+    if (flags & 0x10) {
+        game.not_ported("RemoveUnitGroup: UnregisterObject (the colony view)");
+        u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) & ~0x10u);
+    }
+    int alive_members;
+    if (!u.raw[0x125]) {
+        alive_members = 0;
+        for (int k = 0; k < u.get<int32_t>(0x190); k++)
+            if (u.list154.at(static_cast<std::size_t>(k)) > 0)
+                alive_members++;
+        u.raw[0x125] = 1;
+        u.set<int32_t>(0x128, alive_members);
+    } else
+        alive_members = u.get<int32_t>(0x128);
+    if (alive_members == 0 && colony_view() && !m.at<uint8_t>(0x830464) && ui_free() && !m.at<uint8_t>(b + 0x88c))
+        game.not_ported("RemoveUnitGroup: PlayRaceSpeech (a group lost)");
+    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+    g.used[static_cast<std::size_t>(i)] = 0;
+    if (u.get<uint32_t>(0x188) & 0x20000) { // it explodes
+        for (int k = 0; k < m.at<int32_t>(b + 0x180); k++)
+            if (used_at(game, planet, k)) {
+                GroundUnit& t = unit_at(game, planet, k);
+                if (t.get<int32_t>(0x254) == u.get<int32_t>(0x1a0) && t.get<int32_t>(0x258) == u.get<int32_t>(0x1a4)) {
+                    t.set<int32_t>(0x254, 0);
+                    t.set<int32_t>(0x258, 0);
+                }
+            }
+        if (colony_view() && ui_free())
+            throw std::logic_error("RemoveUnitGroup: an explosion in the colony view (its effects draw rand(): not ported)");
+        game.crt.rand(); // the explosion sound, one of five
+        for (int k = 0; k < m.at<int32_t>(b + 0x180); k++) {
+            if (!used_at(game, planet, k) || k == i)
+                continue;
+            const GroundUnit& t = unit_at(game, planet, k);
+            const uint32_t f = t.get<uint32_t>(0x188);
+            if ((f & 2) || (f & 0x40000000) || (t.raw[0x18c] & 4))
+                continue;
+            const float dy = t.get<float>(0x1d8) - y, dx = t.get<float>(0x1d4) - x;
+            const float d2 = static_cast<float>(static_cast<double>(dx) * dx + static_cast<double>(dy) * dy);
+            if (!(d2 < 10000.0f))
+                continue;
+            const float near = static_cast<float>(100.0 - std::sqrt(static_cast<double>(d2)));
+            const int damage = static_cast<int32_t>(static_cast<double>(near) * 500.0);
+            if (grwar_damage_target(game, planet, k, damage, 10000)) {
+                grwar_remove_unit_group(game, planet, k);
+                grwar_forget_group_as_target(game, planet, k);
+            }
+        }
+    }
+    g.units[static_cast<std::size_t>(i)].reset();
+}
+
+void grwar_remove_building_turrets(Game& game, int planet, int slot)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    m.at<uint8_t>(0x83045c) = 1; // g_GrWar_RemovingBuildingTurrets
+    m.at<uint8_t>(b + 0x8cc) = 0;
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+        if (used_at(game, planet, i)) {
+            const GroundUnit& u = unit_at(game, planet, i);
+            if ((u.get<uint32_t>(0x188) & 0x4000000) && u.get<int32_t>(0x238) == slot) {
+                grwar_remove_unit_group(game, planet, i);
+                grwar_forget_group_as_target(game, planet, i);
+            }
+        }
+    m.at<uint8_t>(0x83045c) = 0;
+}
+
+bool grwar_damage_target(Game&, int, int target, int damage, int attacker)
+{
+    throw std::logic_error("GrWar_DamageTarget (not ported): target " + std::to_string(target) + " damage " +
+                           std::to_string(damage) + " attacker " + std::to_string(attacker));
 }
 
 bool grwar_remove_one_tank(Game& game, int planet, int design, int owner)

@@ -91,6 +91,27 @@ void rearrange_tank_groups(Game& game, int planet, int owner);
 // shots (+0xd4 / +0xdc lists): not ported.
 void grwar_forget_group_as_target(Game& game, int planet, int i);
 
+// RemoveUnitGroup (0x40d870)(group), thiscall on the planet's battle. A building's
+// turret (flag 0x4000000; not while GrWar_RemoveBuildingTurrets runs) is marked dead
+// (flag 2, first member 0 hit points); when it was the building's last live turret
+// the building goes (RemoveBuildingFromPlanet, then ForgetGroupAsTarget(-slot)) and
+// the turret stays in the list. Any other group leaves the list: its live member
+// count is noted (+0x125/+0x128); a group with flag 0x20000 explodes: units parked
+// on its grid cell (+0x254/+0x258) are released, the C runtime's rand() picks a
+// sound, and every other placed, live unit (not flag 0x40000000) within 100 takes
+// ftol((float)(100 - distance) * 500) damage (GrWar_DamageTarget), which may remove
+// it in turn. Colony-view effects, speech and sound are not ported.
+void grwar_remove_unit_group(Game& game, int planet, int i);
+
+// GrWar_RemoveBuildingTurrets (0x40cf70)(slot), thiscall on the planet's battle:
+// every turret of the building slot leaves (RemoveUnitGroup, ForgetGroupAsTarget),
+// with g_GrWar_RemovingBuildingTurrets set meanwhile.
+void grwar_remove_building_turrets(Game& game, int planet, int slot);
+
+// GrWar_DamageTarget (0x40fb40)(target, damage, attacker), thiscall on the planet's
+// battle: not ported yet (throws). True when the target is destroyed.
+bool grwar_damage_target(Game& game, int planet, int target, int damage, int attacker);
+
 // GrWar_RemoveOneTank (0x40eb20)(design, owner), thiscall on the planet's battle:
 // the owner's last group of the design (not flag 0x8000) loses a member; a group
 // of one is removed. False when there is none.

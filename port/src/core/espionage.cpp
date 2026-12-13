@@ -5,6 +5,7 @@
 #include "core/diplomacy.h"
 #include "core/game.h"
 #include "core/globals.h"
+#include "core/grwar.h"
 #include "core/research.h"
 #include "core/spies.h"
 #include "core/trade.h"
@@ -736,17 +737,10 @@ void remove_building_from_planet(Game& game, int planet, int slot)
         game.not_ported("ColonyView_RemoveBuilding");
         m.at<int32_t>(0x992ccc) = 0; // g_SelectedUnit_Index
     }
-    // GrWar_RemoveBuildingTurrets and GrWar_ForgetGroupAsTarget(-slot) only touch the
-    // planet's ground battle groups and shots.
-    for (int i = 0; i < g::GrBattle_GroupCount(m, planet - 1); i++) {
-        const GroundUnit* u = grwar_unit(game, planet, i);
-        if (u && (u->get<uint32_t>(0x188) & 0x4000000) && u->get<int32_t>(0x238) == slot)
-            throw std::logic_error("GrWar_RemoveBuildingTurrets: RemoveUnitGroup is not ported yet");
-    }
-    m.at<uint8_t>(0x83045c) = 0; // g_GrWar_RemovingBuildingTurrets (set and cleared)
-    m.at<uint8_t>(fx + 0x8cc) = 0;
+    grwar_remove_building_turrets(game, planet, slot);
     b.raw[0] = 0;
     g::Planet_BuildingCount(m, planet)--;
+    grwar_forget_group_as_target(game, planet, -slot);
 }
 
 void espionage_service(Game& game)
