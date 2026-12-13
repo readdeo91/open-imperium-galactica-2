@@ -32,4 +32,7 @@ void starmap_update_simulation(Game& game);
 void on_unit_built(Game& game, int planet, int fleet, int design, int count, int redirect, bool to_fleet, int kind,
                    bool pack, bool orbital, bool whole);
 
+// ShowCombatStartedMessage (0x5dd356): the story after a ground battle.
+void show_combat_started_message(Game& game);
+
 } // namespace ig2

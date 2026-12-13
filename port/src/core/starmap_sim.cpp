@@ -636,18 +636,14 @@ void story_on_fleet_arrived(Game& game, int f)
     m.at<uint8_t>(0xba24a8) = 1;                       // g_StoryTrig_FleetArrived
 }
 
-// The story hooks after each moving fleet: ShowFleetArrivalMessage (0x5dceea),
-// Story_RunIfFleetArrived (0x5dc58f), ShowCombatStartedMessage (0x5dd356); each runs
-// UpdateStoryState (0x63c1c0) when its trigger is set.
-void story_after_fleet_moved(Game& game)
+} // namespace
+
+// ShowCombatStartedMessage (0x5dd356): after a ground battle (g_StoryTrig_GroundBattle-
+// Ended) the story runs, unless the attacker had won and still holds the planet; a
+// planet left without buildings counts as the attacker's win and the start owner's.
+void show_combat_started_message(Game& game)
 {
     auto& m = game.mem;
-    if (m.at<uint8_t>(0xba24ab)) { // g_StoryTrig_SpaceBattleEnded
-        m.at<int32_t>(0xba1420) = 0;
-        update_story_state(game, true);
-    }
-    if (m.at<uint8_t>(0xba24a8)) // g_StoryTrig_FleetArrived
-        update_story_state(game, true);
     if (m.at<uint8_t>(0xba24ac)) { // g_StoryTrig_GroundBattleEnded
         const int p = m.at<int32_t>(0xb84f90);
         if (m.at<int32_t>(0x99dfac + static_cast<uint32_t>(p) * 4) == 0) { // g_Planet_BuildingCount
@@ -661,6 +657,23 @@ void story_after_fleet_moved(Game& game)
         }
         update_story_state(game, true);
     }
+}
+
+namespace {
+
+// The story hooks after each moving fleet: ShowFleetArrivalMessage (0x5dceea),
+// Story_RunIfFleetArrived (0x5dc58f), ShowCombatStartedMessage (0x5dd356); each runs
+// UpdateStoryState (0x63c1c0) when its trigger is set.
+void story_after_fleet_moved(Game& game)
+{
+    auto& m = game.mem;
+    if (m.at<uint8_t>(0xba24ab)) { // g_StoryTrig_SpaceBattleEnded
+        m.at<int32_t>(0xba1420) = 0;
+        update_story_state(game, true);
+    }
+    if (m.at<uint8_t>(0xba24a8)) // g_StoryTrig_FleetArrived
+        update_story_state(game, true);
+    show_combat_started_message(game);
 }
 
 void Sim::fleets_pass()

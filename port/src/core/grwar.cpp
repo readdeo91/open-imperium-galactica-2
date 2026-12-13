@@ -1,4 +1,7 @@
 #include "core/grwar.h"
+#include "core/starmap_sim.h"
+#include "core/battles.h"
+#include "core/session.h"
 
 #include "core/game.h"
 #include "core/globals.h"
@@ -1437,11 +1440,22 @@ void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated
     if (winner == -10)
         winner = m.at<uint8_t>(rec + 0x20);
     if (!simulated)
-        throw std::logic_error("EndColonyGroundBattle after a played battle: not ported");
+        story_on_ground_battle_end(game, invader, planet, winner != m.at<uint8_t>(rec + 0x20));
     if (winner == m.at<int32_t>(0x6d2c68) && m.at<int32_t>(0xbca2b8) == 0x21) { // Tutorial_SignalEvent(0x21)
         m.at<int32_t>(0xbca2b8) = 0;
         if (m.at<uint8_t>(0xbc8198))
             throw std::logic_error("Tutorial_SignalEvent: the tutorial's click wait (not ported)");
+    }
+    if (!simulated) { // the screen the battle came from comes back
+        int& previous = m.at<int32_t>(0x76a46c); // g_PreviousViewMode
+        if (previous == 0xb)
+            previous = 2;
+        if (m.at<int32_t>(0x99c008) == 3 && m.at<int32_t>(0x982960) == planet && previous > 0) {
+            set_game_paused(game, m.at<uint8_t>(0x827f10) != 0, false); // g_GamePausedState
+            m.at<int32_t>(0x98fd50) = previous;                       // g_RequestedViewMode
+            m.at<int32_t>(0x96df64) = m.at<int32_t>(0x803088);        // g_Starmap_TargetPlanetID
+            previous = 0;
+        }
     }
     if (m.at<uint8_t>(0x750800) && m.at<int32_t>(0x99c008) == 3 && !m.at<uint8_t>(0x990a61) && !m.at<uint8_t>(0x96e40c) &&
         m.at<int32_t>(0x982960) == planet) {
@@ -1497,9 +1511,19 @@ void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated
             grwar_forget_group_as_target(game, planet, i);
             grwar_remove_unit_group(game, planet, i);
         }
-    // (after a played battle the winner takes the planet here)
+    if (!simulated && m.at<uint8_t>(rec + 0x20) != winner) { // after a played battle the winner takes it
+        const int player = m.at<int32_t>(0x6d2c68);
+        if (m.at<uint8_t>(rec + 0x20) == player)
+            game.not_ported("AddGameMessage 0xb (a planet lost)");
+        if (winner == player && planet != m.at<int32_t>(0xba13d8)) // g_Temp_SelectedID_or_InvalidID
+            game.not_ported("AddGameMessage 0xc (a planet taken)");
+        planet_change_owner(game, planet, winner);
+        m.at<int32_t>(0x962080 + static_cast<uint32_t>(winner) * 4)++; // g_Empire_BattlesWon (from empire 1)
+    }
     if (g::Planet_BuildingCount(m, planet) == 0)
         planet_change_owner(game, planet, 0);
+    if (!simulated)
+        show_combat_started_message(game);
     // the colony view's terrain grid and object lists are freed
     const uint32_t c = 0x76cac0 + static_cast<uint32_t>(planet) * 0xc0; // g_ColonyGround_Records
     colony_free_proximity_map(game, planet);
@@ -1943,10 +1967,70 @@ void grwar_tick(Game& game)
         if (ticks % 300 == 0)
             trim_object_lists(game, p);
     }
-    if (m.at<uint8_t>(0x99c582) ? m.at<int32_t>(0x99ec70) != 0 // g_Net_GroundBattleActive
-                                : m.at<int32_t>(0x99c008) == 3) // the colony view
-        throw std::logic_error("GrWar_Tick: the colony view's ground battle (not ported)");
+    if (m.at<uint8_t>(0x99c582)) { // g_IsNetworkGame
+        if (m.at<int32_t>(0x99ec70) != 0) // g_Net_GroundBattleActive
+            throw std::logic_error("GrWar_Tick: a network ground battle (GrWarAI_Update, not ported)");
+    } else if (m.at<int32_t>(0x99c008) == 3) { // the colony view
+        const int p = m.at<int32_t>(0x982960); // g_CurrentPlanetID
+        const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(p) * g::kPlanetRecordSize;
+        if (m.at<uint8_t>(rec + 0x64) == 0) { // g_Planet_GroundWarOn: the AI tactics are cleared
+            for (uint32_t k = 0; k < 18; k++)
+                m.at<int32_t>(0x788cd0 + static_cast<uint32_t>(p) * 0x8ec + k * 0x40) = 0; // g_GrWarAI_Tactic_E1
+        } else
+            throw std::logic_error("GrWar_Tick: the colony view's ground battle (GrWarAI_Update, not ported)");
+        if (p != m.at<int32_t>(0xba42b8)) // g_GrWar_SkipUpdatePlanet
+            throw std::logic_error("GrWar_Tick: GrWar_UpdateProjectiles for the planet on screen (not ported)");
+    }
     m.at<int32_t>(0xba42b8) = 0; // g_GrWar_SkipUpdatePlanet
+}
+
+void grwar_start_battle(Game& game, int planet)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    m.at<uint8_t>(0xbca328) = 0; // g_Tutorial_WaitBattle
+    grwar_reset_mines_and_pods(game, planet);
+    for (uint32_t k = 0; k < 18; k++) { // g_GrWar_LaserStrikeCharge_E1.. (and the word before each)
+        m.at<int32_t>(b + 0x7fc + k * 8) = 0x8c;
+        m.at<int32_t>(b + 0x800 + k * 8) = 0xf0;
+    }
+    // (a search for the first group not the owner's, whose result is not used)
+    m.at<uint8_t>(b + 0x190) = 0; // g_GrWar_BattleDecided
+    const int winner = grwar_get_winner(game, planet);
+    const int player = m.at<int32_t>(0x6d2c68); // g_Player_EmpireID
+    if (winner == -1 || winner == -10 || m.at<uint8_t>(b + 0x190)) {
+        for (uint32_t k = 0; k < 4; k++)
+            m.at<int32_t>(b + 0x88d + k * 4) = 0; // g_GrWar_EmpireAway (never read)
+        m.at<int16_t>(b + 0x89d) = 0;
+        m.at<int32_t>(0x830450) = 900; // g_GrWar_BannerTimer
+        bool mine = planet_owner(game, planet) == player;
+        for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+            if (used_at(game, planet, i) && unit_at(game, planet, i).get<int32_t>(0x194) == player)
+                mine = true;
+        if (m.at<int32_t>(0x99ec70) != 0 || mine) { // g_Net_GroundBattleActive
+            m.at<uint8_t>(0x827f10) = m.at<uint8_t>(0x990cf9);    // g_GamePausedState = g_Game_Paused
+            m.at<int32_t>(0x76a46c) = m.at<int32_t>(0x99c008);    // g_PreviousViewMode
+            m.at<int32_t>(0x803088) = m.at<int32_t>(0x982960);    // g_DefaultStarmapTargetPlanetID
+            m.at<int32_t>(0x98fd50) = 3;                          // g_RequestedViewMode: the colony screen
+            m.at<int32_t>(0x96df64) = planet;                     // g_Starmap_TargetPlanetID
+            if (!m.at<uint8_t>(0x99c582)) {                       // g_IsNetworkGame
+                set_game_speed(game, 1, false);
+                set_game_paused(game, true, false);
+            }
+            if (m.at<int32_t>(0x99c008) == 3 && m.at<uint8_t>(0x750800) && planet == m.at<int32_t>(0x982960) &&
+                !m.at<uint8_t>(0x990a61) && !m.at<uint8_t>(0x96e40c)) {
+                m.at<int32_t>(0x824a60) = 1; // g_Colony_PlacementModelRemove
+                m.at<uint8_t>(0x750800) = 0; // g_Colony_Placing
+            }
+        }
+    } else {
+        m.at<int32_t>(0x76a46c) = 0; // g_PreviousViewMode
+        end_colony_ground_battle(game, planet, winner, false);
+        m.at<uint8_t>(b + 0x190) = 1;
+    }
+    for (uint32_t k = 0; k < 4; k++)
+        m.at<int32_t>(b + 0x89f + k * 4) = 0; // g_GrWar_RetreatE1..
+    m.at<int16_t>(b + 0x8af) = 0;
 }
 
 bool colony_screen_of(Game& game, int planet)

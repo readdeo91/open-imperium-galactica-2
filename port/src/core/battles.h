@@ -26,4 +26,8 @@ int simulate_space_battle(Game& game, int f1, int f2, int planet);
 // the invaders survive, the planet is theirs and counts as a battle won.
 void start_planet_invasion(Game& game, int fleet, int planet);
 
+// Story_OnGroundBattleEnd (0x5dd260)(fleet, planet, attacker won): the story's ground
+// battle end trigger.
+void story_on_ground_battle_end(Game& game, int fleet, int planet, bool attacker_won);
+
 } // namespace ig2

@@ -21,4 +21,8 @@ void cleanup_planet_data(Game& game, int index);
 // speed. In a network game the host's g_NetGame_SpeedSetting rules unless forced.
 void set_game_speed(Game& game, int speed, bool force);
 
+// SetGamePaused (0x525fe0)(paused, force): in a network game only forced, and never
+// unless the host's speed setting is 4 (then always unpaused).
+void set_game_paused(Game& game, bool paused, bool force);
+
 } // namespace ig2

@@ -214,6 +214,8 @@ void story_on_ground_battle_start(Game& game, int fleet, int planet)
     update_story_state(game, true);
 }
 
+} // namespace
+
 void story_on_ground_battle_end(Game& game, int fleet, int planet, bool attacker_won)
 {
     auto& m = game.mem;
@@ -226,8 +228,6 @@ void story_on_ground_battle_end(Game& game, int fleet, int planet, bool attacker
     m.at<uint8_t>(0xb835f8) = !attacker_won;
     m.at<int32_t>(0xba1420) = 0; // g_StoryBattle_NoWarDeclaration
 }
-
-} // namespace
 
 void start_planet_invasion(Game& game, int fleet, int planet)
 {
@@ -259,8 +259,14 @@ void start_planet_invasion(Game& game, int fleet, int planet)
     if (m.at<int32_t>(0xba1420) == 0 || net)
         diplomacy_declare_war(game, attacker, planet_owner(game, planet), false, 0); // then Battle_NoOp
     m.at<int32_t>(0xba1420) = 0;
-    if (!simulated)
-        throw std::logic_error("StartPlanetInvasion: a played ground battle (GrWar_StartBattle) is not ported");
+    if (!simulated) {
+        if (net)
+            m.at<int32_t>(0x99ec70) = 1; // g_Net_GroundBattleActive
+        m.at<int32_t>(0x99ec74) = planet; // g_Empire_TargetPlanetID
+        grwar_start_battle(game, planet);
+        update_global_combat_status(game);
+        return;
+    }
     simulate_ground_battle(game, planet);
     const bool won = field<int32_t>(game.fleet(fleet), 0x5c) > 0;
     story_on_ground_battle_end(game, fleet, planet, won);

@@ -180,6 +180,13 @@ void grwar_tick(Game& game);
 // g_Colony_EffectObjectList: ApplyDamageToUnit for a destroyed group,
 // BuildingBlast_Construct for a removed building.
 void colony_add_wreck_marker(Game& game, int planet);
+
+// GrWar_StartBattle (0x42d4c0)(planet): a played ground battle starts. Mines and pods
+// are reset, the laser strike charges set; a battle already decided ends at once
+// (EndColonyGroundBattle), otherwise, when the player (or a network battle) takes
+// part, the colony screen of the planet is requested and the game is slowed to speed
+// 1 and paused.
+void grwar_start_battle(Game& game, int planet);
 // The colony screen of `planet` is showing (Game::screen_view or g_CurrentViewMode 3,
 // g_CurrentPlanetID): the screen's own state, for the markers only.
 bool colony_screen_of(Game& game, int planet);
