@@ -567,37 +567,6 @@ bool is_tank_of(Game& game, int planet, int i, int owner)
     return u.get<int32_t>(0x194) == owner && !(u.get<uint32_t>(0x188) & 0x4020000u);
 }
 
-// RemoveUnitGroup (0x40d970) for a tank group (not a turret, no flag 0x20000 or
-// 0x10): the slot is freed. (Its speech in the colony view is not played while
-// g_UI_InteractionLocked.)
-void remove_unit_group(Game& game, int planet, int i)
-{
-    auto& m = game.mem;
-    const uint32_t b = grwar_battle(planet);
-    if (i < 0 || i == 10000)
-        return;
-    m.at<uint8_t>(b + 0x8cc) = 0;
-    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
-    if (!g.used[static_cast<std::size_t>(i)])
-        return;
-    GroundUnit& u = *g.units[static_cast<std::size_t>(i)];
-    if (u.get<uint32_t>(0x188) & (0x4000000u | 0x20000u | 0x10u))
-        throw std::logic_error("RemoveUnitGroup for a turret, a mine or a shown unit: not ported");
-    if (u.raw[0x125] == 0) {
-        int alive = 0;
-        for (int32_t hp : u.list154)
-            if (hp > 0)
-                alive++;
-        u.raw[0x125] = 1;
-        u.set<int32_t>(0x128, alive);
-    }
-    if (u.get<int32_t>(0x128) == 0 && m.at<int32_t>(0x99c008) == 3 && m.at<int32_t>(0x982960) == planet &&
-        !m.at<uint8_t>(0x830464))
-        game.not_ported("RemoveUnitGroup: PlayRaceSpeech");
-    g.used[static_cast<std::size_t>(i)] = 0;
-    g.units[static_cast<std::size_t>(i)].reset();
-}
-
 // GrWar_MergeSmallestUnitGroup (0x4360f0): the owner's smallest tank group that has
 // another group of its type (scanning from the end) moves its members into that
 // group (the partner with the highest slot) and is removed.
@@ -634,7 +603,7 @@ bool merge_smallest_unit_group(Game& game, int planet, int owner)
     }
     t.raw[0x125] = 0;
     s.raw[0x125] = 0;
-    remove_unit_group(game, planet, src);
+    grwar_remove_unit_group(game, planet, src);
     return true;
 }
 
@@ -991,7 +960,7 @@ void grwar_remove_unit_group(Game& game, int planet, int i)
             }
         }
     }
-    g.units[static_cast<std::size_t>(i)].reset();
+    // (the group is deleted; its pointer stays and is read again by some callers)
 }
 
 void grwar_remove_building_turrets(Game& game, int planet, int slot)
@@ -1011,10 +980,291 @@ void grwar_remove_building_turrets(Game& game, int planet, int slot)
     m.at<uint8_t>(0x83045c) = 0;
 }
 
-bool grwar_damage_target(Game&, int, int target, int damage, int attacker)
+namespace {
+
+// __ftol on the x87: values out of the int range give 0x80000000.
+int32_t ftol_x87(double v)
 {
-    throw std::logic_error("GrWar_DamageTarget (not ported): target " + std::to_string(target) + " damage " +
-                           std::to_string(damage) + " attacker " + std::to_string(attacker));
+    if (!(v > -2147483649.0 && v < 2147483648.0))
+        return INT32_MIN;
+    return static_cast<int32_t>(v);
+}
+
+// The colony view shows this planet, with no animation or view switch going on.
+bool colony_view_of(Game& game, int planet)
+{
+    auto& m = game.mem;
+    return m.at<int32_t>(0x982960) == planet && m.at<int32_t>(0x99c008) == 3 && !m.at<uint8_t>(0x96e40c) &&
+           !m.at<uint8_t>(0x990a61);
+}
+
+int planet_owner(Game& game, int planet)
+{
+    return game.mem.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(planet) * g::kPlanetRecordSize + 0x20);
+}
+
+BuildingRecord& building_at(Game& game, int planet, int slot)
+{
+    return game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot));
+}
+
+// GrBattle_CountLoss (0x466040), thiscall on the battle's loss list (+0x8c4).
+void count_loss(Game& game, int planet, int kind, int owner, int type)
+{
+    auto& losses = game.ground_units.at(static_cast<std::size_t>(planet - 1)).losses;
+    for (auto& n : losses)
+        if (n[0] == kind && n[1] == owner && n[2] == type) {
+            n[3]++;
+            return;
+        }
+    losses.insert(losses.begin(), {kind, owner, type, 1});
+    game.heap_pointer(grwar_battle(planet) + 0x8c4, true);
+}
+
+// GrWar_RemoveUnitFromGroup (0x412120), thiscall on the group: member k leaves (the
+// lists close up and shrink), unless it is the only one. +0x120 (mines) loses 3,
+// not below 0, and +0x288 (strike charges) 1.
+void remove_unit_from_group(GroundUnit& u, int k)
+{
+    const int n = u.get<int32_t>(0x190);
+    if (n == 1)
+        return;
+    for (int j = k; j < n - 1; j++) {
+        u.list154[static_cast<std::size_t>(j)] = u.list154[static_cast<std::size_t>(j + 1)];
+        u.list19c[static_cast<std::size_t>(j)] = u.list19c[static_cast<std::size_t>(j + 1)];
+    }
+    set_members(u, n - 1);
+    u.set<int32_t>(0x120, std::max(0, u.get<int32_t>(0x120) - 3));
+    if (u.get<int32_t>(0x288) > 0)
+        u.set<int32_t>(0x288, u.get<int32_t>(0x288) - 1);
+}
+
+// ApplyDamageToUnit (0x4121f0)(damage, attacker), thiscall on group i: the first
+// living member takes the damage, and what is left over goes to the next one. Each
+// round draws a member from stream 2 that is never used. A member that dies
+// releases the group it carries (+0x1e4, which takes 1 damage) and leaves the
+// group; the tanks it stood for are taken from their stack (Tanks_Remove), but the
+// stack is read after the member left: the next member's (a bug). True when no
+// member lives: the carrier (+0x1e0) of a carried group forgets it, and a hit by an
+// attacker other than 10000 counts as a loss.
+bool apply_damage_to_unit(Game& game, int planet, int i, int damage, int attacker)
+{
+    GroundUnit& u = unit_at(game, planet, i);
+    for (;;) {
+        const int n = u.get<int32_t>(0x190);
+        game.rng.draw(2, 0, n - 1);
+        if (n < 1)
+            return true;
+        int k = -1;
+        for (int j = 0; j < n; j++)
+            if (u.list154[static_cast<std::size_t>(j)] > 0) {
+                k = j;
+                break;
+            }
+        if (k < 0)
+            return true;
+        const int32_t left = static_cast<int32_t>(static_cast<uint32_t>(u.list154[static_cast<std::size_t>(k)]) -
+                                                  static_cast<uint32_t>(damage));
+        u.list154[static_cast<std::size_t>(k)] = left;
+        int32_t overflow = static_cast<int32_t>(0u - static_cast<uint32_t>(left));
+        if (overflow < 0)
+            overflow = 0;
+        if (damage > 0) {
+            u.set<int32_t>(0x25c, 10000);
+            u.set<int32_t>(0x260, attacker);
+        }
+        if (left <= 0) {
+            const int carried = u.get<int32_t>(0x1e4);
+            if (carried != -1 && grwar_damage_target(game, planet, carried, 1, 10000)) {
+                grwar_remove_unit_group(game, planet, carried);
+                grwar_forget_group_as_target(game, planet, carried);
+            }
+            const int members = u.get<int32_t>(0x190);
+            const int source = u.list19c.at(static_cast<std::size_t>(k + 1 < members ? k + 1 : k));
+            remove_unit_from_group(u, k);
+            if (!(u.get<uint32_t>(0x188) & 0x4008000u) && source < 0)
+                tanks_remove(game, source, u.get<int32_t>(0x15c), 1);
+        }
+        bool all_dead = true;
+        for (int j = 0; j < u.get<int32_t>(0x190); j++)
+            if (u.list154[static_cast<std::size_t>(j)] > 0)
+                all_dead = false;
+        if (all_dead) {
+            const uint32_t f = u.get<uint32_t>(0x188);
+            if (f & 0x8000u)
+                unit_at(game, planet, u.get<int32_t>(0x1e0)).set<int32_t>(0x1e4, -1);
+            else if (colony_view_of(game, planet))
+                throw std::logic_error("ApplyDamageToUnit: a group destroyed in the colony view (its effects draw rand())");
+            if (attacker != 10000)
+                count_loss(game, planet, 0, u.get<int32_t>(0x194), u.get<int32_t>(0x15c));
+            u.raw[0x125] = 0;
+            if (colony_view_of(game, planet) && !(f & 0x4000000u))
+                game.not_ported("ApplyDamageToUnit: the colony view's wreck");
+            return true;
+        }
+        if (overflow == 0)
+            return false;
+        damage = overflow;
+    }
+}
+
+// DistributeDamageToGroup (0x40f7f0)(planet, slot, damage, attacker), thiscall on
+// the planet's battle: only fortresses (building types 0x1c-0x23). Damage is shared
+// out among the building's living turrets (each takes what is left / the turrets
+// left); a building without one is removed. Healing (damage < 0) is shared among
+// the turrets below full hit points, or revives the last dead one. Then the
+// building's damage is its hit points less its turrets' first members' hit points.
+void distribute_damage_to_group(Game& game, int planet, int slot, int damage, int attacker)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    const int type = building_at(game, planet, slot).type();
+    if (type <= 0x1b || type >= 0x24)
+        return;
+    std::vector<int> turrets;
+    if (damage < 0) {
+        const int heal = -damage;
+        int dead = -1;
+        for (int k = 0; k < m.at<int32_t>(b + 0x180); k++) {
+            if (!used_at(game, planet, k))
+                continue;
+            const GroundUnit& t = unit_at(game, planet, k);
+            const uint32_t f = t.get<uint32_t>(0x188);
+            if (f & 2) {
+                if (t.get<int32_t>(0x238) == slot)
+                    dead = k;
+            } else if ((f & 0x4000000) && t.get<int32_t>(0x238) == slot && t.list154.at(0) != t.get<int32_t>(0x158))
+                turrets.push_back(k);
+        }
+        if (turrets.size() > 10)
+            throw std::logic_error("DistributeDamageToGroup: more than 10 turrets (the original's list overflows)");
+        if (turrets.empty()) {
+            if (dead != -1) {
+                GroundUnit& t = unit_at(game, planet, dead);
+                const int hp = t.get<int32_t>(0x158);
+                t.list154.at(0) = heal;
+                if (hp != heal && hp <= heal)
+                    t.list154.at(0) = hp;
+                t.set<uint32_t>(0x188, t.get<uint32_t>(0x188) & ~2u);
+            }
+        } else {
+            int left = heal, n = static_cast<int>(turrets.size());
+            for (int k : turrets) {
+                GroundUnit& t = unit_at(game, planet, k);
+                t.list154.at(0) += left / n;
+                t.set<int32_t>(0x25c, 10000);
+                t.set<int32_t>(0x260, attacker);
+                if (t.get<int32_t>(0x158) < t.list154.at(0))
+                    t.list154.at(0) = t.get<int32_t>(0x158);
+                left -= left / n;
+                n--;
+            }
+        }
+    } else {
+        for (int k = 0; k < m.at<int32_t>(b + 0x180); k++) {
+            if (!used_at(game, planet, k))
+                continue;
+            const GroundUnit& t = unit_at(game, planet, k);
+            const uint32_t f = t.get<uint32_t>(0x188);
+            if (!(f & 2) && (f & 0x4000000) && t.get<int32_t>(0x238) == slot)
+                turrets.push_back(k);
+        }
+        if (turrets.size() > 10)
+            throw std::logic_error("DistributeDamageToGroup: more than 10 turrets (the original's list overflows)");
+        if (turrets.empty()) {
+            remove_building_from_planet(game, planet, slot);
+            if (slot == m.at<int32_t>(0x992ccc) && planet == m.at<int32_t>(0x982960) && m.at<int32_t>(0x99c008) == 3)
+                m.at<int32_t>(0x992ccc) = 0; // g_SelectedUnit_Index
+            grwar_forget_group_as_target(game, planet, -slot);
+            return;
+        }
+        int left = damage, n = static_cast<int>(turrets.size());
+        for (int k : turrets) {
+            if (apply_damage_to_unit(game, planet, k, left / n, attacker)) {
+                grwar_remove_unit_group(game, planet, k);
+                grwar_forget_group_as_target(game, planet, k);
+            }
+            left -= left / n;
+            n--;
+        }
+    }
+    int alive = 0;
+    for (int k = 0; k < m.at<int32_t>(b + 0x180); k++) {
+        if (!used_at(game, planet, k))
+            continue;
+        const GroundUnit& t = unit_at(game, planet, k);
+        const uint32_t f = t.get<uint32_t>(0x188);
+        if (!(f & 2) && (f & 0x4000000) && t.get<int32_t>(0x238) == slot)
+            alive += t.list154.at(0);
+    }
+    building_at(game, planet, slot).set<int32_t>(4, g::BuildingType_HitPoints(m, static_cast<uint32_t>(type)) - alive);
+}
+
+// AdjustUnitHealth (0x521010)(planet, slot, damage, skip, attacker): the building's
+// damage (+4) changes by `damage`, not below 0; without skip the turrets share it.
+void adjust_unit_health(Game& game, int planet, int slot, int damage, bool skip, int attacker)
+{
+    BuildingRecord& r = building_at(game, planet, slot);
+    int32_t v = static_cast<int32_t>(static_cast<uint32_t>(r.get<int32_t>(4)) + static_cast<uint32_t>(damage));
+    r.set<int32_t>(4, v < 0 ? 0 : v);
+    if (!skip)
+        distribute_damage_to_group(game, planet, slot, damage, attacker);
+}
+
+bool building_wrecked(Game& game, int planet, int slot)
+{
+    const BuildingRecord& r = building_at(game, planet, slot);
+    return r.get<int32_t>(4) >= g::BuildingType_HitPoints(game.mem, r.type());
+}
+
+} // namespace
+
+bool grwar_damage_target(Game& game, int planet, int target, int damage, int attacker)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    m.at<uint8_t>(b + 0x8cc) = 0;
+    if (target == 10000)
+        return false;
+    if (target >= 0 && !used_at(game, planet, target))
+        return false;
+    if (attacker != 10000 && used_at(game, planet, attacker) &&
+        unit_at(game, planet, attacker).get<int32_t>(0x194) == m.at<int32_t>(0x6d2c68) && !m.at<uint8_t>(0x99c582)) {
+        const int32_t bonus = m.at<int32_t>(0xba140c) + m.at<int32_t>(0xba1408) + 100; // g_StoryBonus_GroundDamage2, GroundDamage
+        damage = ftol_x87(static_cast<double>(static_cast<int32_t>(static_cast<uint32_t>(bonus) * static_cast<uint32_t>(damage))) / 100.0);
+    }
+    if (target >= 0 && game.crt.rand() % 15 == 0 && colony_view_of(game, planet) && !m.at<uint8_t>(b + 0x88c))
+        game.not_ported("GrWar_DamageTarget: PlayRaceSpeech (a hit)");
+    if (target < 0) {
+        const int slot = -target;
+        adjust_unit_health(game, planet, slot, damage, false, attacker);
+        if (!building_wrecked(game, planet, slot))
+            return false;
+        count_loss(game, planet, 0, planet_owner(game, planet), -static_cast<int>(building_at(game, planet, slot).type()));
+        if (colony_view_of(game, planet))
+            throw std::logic_error("GrWar_DamageTarget: a building destroyed in the colony view (its effects draw rand())");
+        remove_building_from_planet(game, planet, slot);
+        if (slot == m.at<int32_t>(0x992ccc) && planet == m.at<int32_t>(0x982960) && m.at<int32_t>(0x99c008) == 3)
+            m.at<int32_t>(0x992ccc) = 0; // g_SelectedUnit_Index
+        grwar_forget_group_as_target(game, planet, target);
+        return true;
+    }
+    GroundUnit& u = unit_at(game, planet, target);
+    if (!(u.get<uint32_t>(0x188) & 0x4000000))
+        return apply_damage_to_unit(game, planet, target, damage, attacker);
+    // a fortress turret: the building takes the damage first
+    const int slot = u.get<int32_t>(0x238);
+    adjust_unit_health(game, planet, slot, damage, true, attacker);
+    if (!building_wrecked(game, planet, slot))
+        return apply_damage_to_unit(game, planet, target, damage, attacker);
+    if (colony_view_of(game, planet))
+        throw std::logic_error("GrWar_DamageTarget: a fortress destroyed in the colony view (its effects draw rand())");
+    count_loss(game, planet, 1, planet_owner(game, planet), -static_cast<int>(building_at(game, planet, slot).type()));
+    if (slot == m.at<int32_t>(0x992ccc) && planet == m.at<int32_t>(0x982960) && m.at<int32_t>(0x99c008) == 3)
+        m.at<int32_t>(0x992ccc) = 0;
+    remove_building_from_planet(game, planet, slot);
+    grwar_forget_group_as_target(game, planet, slot); // a bug: the slot, not -slot
+    return true;
 }
 
 bool grwar_remove_one_tank(Game& game, int planet, int design, int owner)
@@ -1114,9 +1364,11 @@ void grwar_reset_mines_and_pods(Game& game, int planet)
     for (int i = 0; i < m.at<int32_t>(grwar_battle(planet) + 0x180); i++) {
         if (!used_at(game, planet, i))
             continue;
-        GroundUnit& u = unit_at(game, planet, i);
-        if (u.get<uint32_t>(0x188) & 0x20000u)
-            throw std::logic_error("GrWar_ResetMinesAndPods: a mine (RemoveUnitGroup, then the freed unit is read)");
+        if (unit_at(game, planet, i).get<uint32_t>(0x188) & 0x20000u) { // a mine
+            grwar_remove_unit_group(game, planet, i);
+            grwar_forget_group_as_target(game, planet, i);
+        }
+        GroundUnit& u = unit_at(game, planet, i); // (a removed mine is read after it is deleted)
         const int members = u.get<int32_t>(0x190);
         if (u.raw[0x1d0] & 0x10)
             u.set<int32_t>(0x120, members * 3);
@@ -1204,16 +1456,16 @@ void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated
             add_unit_to_fleet(game, f, design, members);
         const int partner = unit_at(game, planet, i).get<int32_t>(0x1e4);
         if (partner != -1) {
-            remove_unit_group(game, planet, partner);
+            grwar_remove_unit_group(game, planet, partner);
             grwar_forget_group_as_target(game, planet, partner);
         }
-        remove_unit_group(game, planet, i);
+        grwar_remove_unit_group(game, planet, i);
         grwar_forget_group_as_target(game, planet, i);
     }
     for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
         if (used_at(game, planet, i) && (unit_at(game, planet, i).get<uint32_t>(0x188) & 0x8000u)) {
             grwar_forget_group_as_target(game, planet, i);
-            remove_unit_group(game, planet, i);
+            grwar_remove_unit_group(game, planet, i);
         }
     // (after a played battle the winner takes the planet here)
     if (g::Planet_BuildingCount(m, planet) == 0)
@@ -1241,6 +1493,296 @@ void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated
     m.at<int32_t>(0x99ec70) = 0; // g_Net_GroundBattleActive
 }
 
+namespace {
+
+// GrWar_FindEnemyUnit_Preferred (0x42f170)(owner), thiscall on the planet's battle:
+// the first group of another owner that is not paralysed (0x10000), not a dead
+// turret, not a turret of a building that is off (+0x19 bit 1 clear or bit 0x20
+// set) and has no Missile jammer (0x40000). 10000: none.
+int find_enemy_unit_preferred(Game& game, int planet, int owner)
+{
+    const uint32_t b = grwar_battle(planet);
+    for (int k = 0; k < game.mem.at<int32_t>(b + 0x180); k++) {
+        if (!used_at(game, planet, k))
+            continue;
+        const GroundUnit& u = unit_at(game, planet, k);
+        const uint32_t f = u.get<uint32_t>(0x188);
+        if ((f & 0x10000) || ((f & 2) && (f & 0x4000000)))
+            continue;
+        if (f & 0x4000000) {
+            const uint8_t on = building_at(game, game.mem.at<int32_t>(b + 0x18c), u.get<int32_t>(0x238)).raw[0x19];
+            if (!(on & 1) || (on & 0x20))
+                continue;
+        }
+        if (u.get<int32_t>(0x194) != owner && !(f & 0x40000))
+            return k;
+    }
+    return 10000;
+}
+
+// GrWar_FindEnemyUnit (0x42f0c0)(owner): the preferred target, else the first group
+// of another owner that is not paralysed and not a dead turret, else the first that
+// is not a dead turret. 10000: none.
+int find_enemy_unit(Game& game, int planet, int owner)
+{
+    const int preferred = find_enemy_unit_preferred(game, planet, owner);
+    if (preferred != 10000)
+        return preferred;
+    const int n = game.mem.at<int32_t>(grwar_battle(planet) + 0x180);
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = 0; k < n; k++) {
+            if (!used_at(game, planet, k))
+                continue;
+            const GroundUnit& u = unit_at(game, planet, k);
+            const uint32_t f = u.get<uint32_t>(0x188);
+            if ((pass == 0 && (f & 0x10000)) || ((f & 2) && (f & 0x4000000)))
+                continue;
+            if (u.get<int32_t>(0x194) != owner)
+                return k;
+        }
+    return 10000;
+}
+
+// The next group after `from` of another owner (inlined in SimulateGroundBattle).
+int next_enemy(Game& game, int planet, int from, int owner)
+{
+    const int n = game.mem.at<int32_t>(grwar_battle(planet) + 0x180);
+    for (int k = from + 1; k < n; k++)
+        if (used_at(game, planet, k) && unit_at(game, planet, k).get<int32_t>(0x194) != owner)
+            return k;
+    return 10000;
+}
+
+// GrWar_SetTankTarget (0x41fe90)(target), thiscall on group i: not its own slot
+// (+0x244), not its own building, not with flags 0xa0000000, not 10000. A new
+// target resets the attack state; flag 0x100 is set. For a building the attack
+// distance (+0x14c) is the range plus half the building's width; a group of the
+// same owner that was taken over (+0x194 != +0x198) has its paralysis count cleared.
+void set_tank_target(Game& game, int planet, int i, int target)
+{
+    auto& m = game.mem;
+    GroundUnit& u = unit_at(game, planet, i);
+    const uint32_t f = u.get<uint32_t>(0x188);
+    if (target == u.get<int32_t>(0x244) || ((f & 0x4000000) && u.get<int32_t>(0x238) == -target) ||
+        (f & 0xa0000000u) || target == 10000)
+        return;
+    if (u.get<int32_t>(0x23c) != target) {
+        u.set<int32_t>(0x1b8, 0);
+        u.set<int32_t>(0x1bc, -1);
+        u.set<float>(0xf8, 300.0f);
+        u.set<int32_t>(0x100, -1);
+        u.set<int32_t>(0xfc, 0);
+    }
+    u.set<int32_t>(0x23c, target);
+    u.set<uint32_t>(0x188, f | 0x100);
+    const int p = u.get<int32_t>(0x280);
+    if (target < 0) {
+        const float half = static_cast<float>(g::BuildingModel_CellsX(m, building_at(game, p, -target).type()) / 2);
+        u.set<float>(0x14c, static_cast<float>(static_cast<double>(half) + u.get<float>(0x148)));
+    } else {
+        GroundUnit& t = unit_at(game, p, target);
+        if (t.get<int32_t>(0x194) != t.get<int32_t>(0x198) && t.get<int32_t>(0x194) == u.get<int32_t>(0x194))
+            t.set<int32_t>(0x1e8, 0);
+    }
+}
+
+// One hit; a destroyed group leaves. True when it was destroyed.
+bool hit(Game& game, int planet, int target, int damage, int attacker)
+{
+    if (!grwar_damage_target(game, planet, target, damage, attacker))
+        return false;
+    grwar_remove_unit_group(game, planet, target);
+    grwar_forget_group_as_target(game, planet, target);
+    return true;
+}
+
+// The automatic battle's weapon table (16 bytes a weapon: min, max, every step, -).
+namespace sim {
+constexpr uint32_t kRocket = 0x6acbe8, kRocket2 = 0x6acbf8, kMine = 0x6acc08, kParalyser = 0x6acc18,
+                   kMachineGun = 0x6acc28, kLight = 0x6acc38, kHeavy = 0x6acc48, kMega = 0x6acc58,
+                   kLaser = 0x6acc68, kManipulator = 0x6acc78, kDetonator = 0x6acc88, kDevastator = 0x6acc98,
+                   kBigStrike = 0x6acca8, kFighters = 0x6accb8;
+}
+
+// A pod strike of empire e (Air strike pod 0x20, Laser strike pod 8): when one of
+// its groups has the pod and charges left (+0x288, never used up here), every
+// `every` steps the first enemy group, the next and the one after it take
+// rand(min, max) x (1 + 0.2 x the target's unit flag bit 0). The attacker passed
+// is group 0 (a bug: its owner decides the player's story bonus).
+bool pod_strikes(Game& game, int planet, int e, uint8_t pod, uint32_t weapon)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    bool armed = false;
+    for (int k = 0; k < m.at<int32_t>(b + 0x180) && !armed; k++) {
+        if (!used_at(game, planet, k))
+            continue;
+        const GroundUnit& u = unit_at(game, planet, k);
+        armed = !(u.get<uint32_t>(0x188) & 2) && (u.raw[0x1d0] & pod) && u.get<int32_t>(0x194) == e &&
+                u.get<int32_t>(0x288) > 0;
+    }
+    if (!armed || m.at<int32_t>(0x830460) % m.at<int32_t>(weapon + 8) != 0)
+        return false;
+    bool killed = false;
+    const auto strike = [&](int t) {
+        if (t == 10000)
+            return;
+        const int r = game.rng.draw(2, m.at<int32_t>(weapon), m.at<int32_t>(weapon + 4));
+        const double bit = static_cast<double>(unit_at(game, planet, t).get<uint32_t>(0x188) & 1);
+        killed |= hit(game, planet, t, ftol_x87((bit * 0.2 + 1.0) * static_cast<double>(r)), 0);
+    };
+    strike(find_enemy_unit(game, planet, e));
+    strike(next_enemy(game, planet, find_enemy_unit(game, planet, e), e));
+    strike(next_enemy(game, planet, next_enemy(game, planet, find_enemy_unit(game, planet, e), e), e));
+    return killed;
+}
+
+// One step of group i (see simulate_ground_battle). Returns false when the group
+// died of the step's 10 damage (the step's other groups then wait).
+bool group_step(Game& game, int planet, int i, bool& changed)
+{
+    auto& m = game.mem;
+    const int step = m.at<int32_t>(0x830460); // g_GrWarSim_Step
+    const auto every = [&](uint32_t weapon) { return step % m.at<int32_t>(weapon + 8) == 0; };
+    if (used_at(game, planet, i)) {
+        const uint32_t f = unit_at(game, planet, i).get<uint32_t>(0x188);
+        if (!((f & 2) && (f & 0x4000000))) {
+            changed = true;
+            if (hit(game, planet, i, 10, 10000))
+                return false;
+        }
+    }
+    if (!used_at(game, planet, i))
+        return true;
+    {
+        GroundUnit& a = unit_at(game, planet, i);
+        const uint32_t f = a.get<uint32_t>(0x188);
+        if ((f & 2) && (f & 0x4000000))
+            return true;
+        if (f & 0x4000000) {
+            const uint8_t on = building_at(game, planet, a.get<int32_t>(0x238)).raw[0x19];
+            if (!(on & 1) || (on & 0x20))
+                return true;
+        }
+        if (f & 0x10000) { // paralysed
+            a.set<int32_t>(0x1e8, a.get<int32_t>(0x1e8) - 1);
+            if (a.get<int32_t>(0x1e8) == 0)
+                a.set<uint32_t>(0x188, a.get<uint32_t>(0x188) & ~0x10000u);
+            return true;
+        }
+        if (f & 0x1000000) { // taken over
+            a.set<int32_t>(0x1ec, a.get<int32_t>(0x1ec) - 1);
+            if (a.get<int32_t>(0x1ec) == 0) {
+                a.set<uint32_t>(0x188, a.get<uint32_t>(0x188) & ~0x1000000u);
+                grwar_forget_group_as_target(game, planet, i);
+                a.set<int32_t>(0x194, a.get<int32_t>(0x198));
+            }
+        }
+    }
+    {
+        GroundUnit& a = unit_at(game, planet, i);
+        const uint32_t f = a.get<uint32_t>(0x188);
+        const int target = a.get<int32_t>(0x23c);
+        if (!(f & 0x100) || target == 10000 || (unit_at(game, planet, target).get<uint32_t>(0x188) & 0x10000))
+            set_tank_target(game, planet, i, find_enemy_unit(game, planet, a.get<int32_t>(0x194)));
+    }
+    GroundUnit& a = unit_at(game, planet, i);
+    if (!(a.get<uint32_t>(0x188) & 0x1000000)) { // repair, up to half the hit points
+        const int half = a.get<int32_t>(0x158) / 2;
+        for (int j = 0; j < a.get<int32_t>(0x190); j++) {
+            int32_t& hp = a.list154.at(static_cast<std::size_t>(j));
+            if (hp < half) {
+                hp += a.get<int32_t>(0x1cc);
+                if (hp > half)
+                    hp = half;
+            }
+        }
+    }
+    if (!(a.get<uint32_t>(0x188) & 0x100) || a.get<int32_t>(0x23c) == 10000 || (a.get<uint32_t>(0x188) & 0x8000))
+        return true;
+    const int t = a.get<int32_t>(0x23c);
+    const uint32_t w = a.get<uint32_t>(0x1d0);
+    // rand(min, max) x 1.2 (unit flag bit 0) x the group's members x its most copies of one weapon
+    const auto fire = [&](uint32_t weapon, bool per_member, bool per_copy) {
+        const int r = game.rng.draw(2, m.at<int32_t>(weapon), m.at<int32_t>(weapon + 4));
+        const GroundUnit& g = unit_at(game, planet, i);
+        double d = (static_cast<double>(g.get<uint32_t>(0x188) & 1) * 0.2 + 1.0) * static_cast<double>(r);
+        if (per_member)
+            d *= static_cast<double>(g.get<int32_t>(0x190));
+        if (per_copy)
+            d *= static_cast<double>(g.get<int32_t>(0x11c));
+        changed |= hit(game, planet, t, ftol_x87(d), 0);
+    };
+    if ((w & 0x100) && every(sim::kMachineGun))
+        fire(sim::kMachineGun, true, true);
+    if ((w & 0x200) && every(sim::kLight))
+        fire(sim::kLight, true, true);
+    if ((w & 2) && every(sim::kLaser))
+        fire(sim::kLaser, true, true);
+    if ((w & 0x800) && every(sim::kMega))
+        fire(sim::kMega, true, true);
+    if ((w & 0x400) && every(sim::kHeavy))
+        fire(sim::kHeavy, true, true);
+    if ((w & 0x10) && every(sim::kMine))
+        fire(sim::kMine, false, false);
+    // Paralyser and Tank manipulator: 1,000 per member, then (if the target lived) a
+    // chance of members x 40 / the target's members percent.
+    const auto special = [&](uint32_t weapon) {
+        if (!every(weapon))
+            return false;
+        if (hit(game, planet, t, unit_at(game, planet, i).get<int32_t>(0x190) * 1000, 10000))
+            return false;
+        const int chance = ftol_x87(static_cast<double>(unit_at(game, planet, i).get<int32_t>(0x190)) * 40.0 /
+                                    static_cast<double>(unit_at(game, planet, t).get<int32_t>(0x190)));
+        return chance >= game.rng.draw(2, 0, 100);
+    };
+    if ((w & 4) && special(sim::kParalyser)) {
+        GroundUnit& g = unit_at(game, planet, t);
+        g.set<uint32_t>(0x188, g.get<uint32_t>(0x188) | 0x10000);
+        g.set<int32_t>(0x1e8, 2);
+    }
+    if ((w & 0x1000) && special(sim::kManipulator)) {
+        GroundUnit& g = unit_at(game, planet, t);
+        g.set<uint32_t>(0x188, g.get<uint32_t>(0x188) | 0x1000000);
+        g.set<int32_t>(0x1ec, 2);
+        grwar_forget_group_as_target(game, planet, t);
+        unit_at(game, planet, t).set<int32_t>(0x194, unit_at(game, planet, i).get<int32_t>(0x194));
+    }
+    // Rocket turret: a target with a Missile jammer (0x40000) dodges when rand(0, 1) is 1.
+    if ((w & 1) && every(sim::kRocket) &&
+        !(unit_at(game, planet, t).get<uint32_t>(0x188) & (static_cast<uint32_t>(game.rng.draw(2, 0, 1)) << 18)))
+        fire(sim::kRocket, true, false);
+    if ((w & 0x2000) && every(sim::kRocket2))
+        fire(sim::kRocket2, true, false);
+    // Detonator and Devastator: a 0.5 % chance each step to blow up, hitting the
+    // target with rand(min, max), the next enemies with half and a third of it. When
+    // a later hit destroys its group, the first target is removed instead (a bug).
+    const auto blow_up = [&](uint32_t weapon, int extra) {
+        hit(game, planet, t, game.rng.draw(2, m.at<int32_t>(weapon), m.at<int32_t>(weapon + 4)), 0);
+        for (int x = 1; x <= extra; x++) {
+            const int e = unit_at(game, planet, i).get<int32_t>(0x194);
+            int k = find_enemy_unit(game, planet, e);
+            for (int s = 0; s < x; s++)
+                k = next_enemy(game, planet, k, e);
+            const int d = game.rng.draw(2, m.at<int32_t>(weapon) / (x + 1), m.at<int32_t>(weapon + 4) / (x + 1));
+            if (grwar_damage_target(game, planet, k, d, 0)) {
+                grwar_remove_unit_group(game, planet, t);
+                grwar_forget_group_as_target(game, planet, t);
+            }
+        }
+        grwar_remove_unit_group(game, planet, i);
+        grwar_forget_group_as_target(game, planet, i);
+        changed = true;
+    };
+    if ((w & 0x40) && game.rng.draw(2, 0, 10000) < 50)
+        blow_up(sim::kDetonator, 1);
+    if (used_at(game, planet, i) && (w & 0x80) && game.rng.draw(2, 0, 10000) < 50)
+        blow_up(sim::kDevastator, 2);
+    return true;
+}
+
+} // namespace
+
 void simulate_ground_battle(Game& game, int planet)
 {
     auto& m = game.mem;
@@ -1262,8 +1804,28 @@ void simulate_ground_battle(Game& game, int planet)
             u.set<int32_t>(0x1b4, u.get<int32_t>(0x1a4));
         }
     }
-    if (grwar_get_winner(game, planet) == -1)
-        throw std::logic_error("SimulateGroundBattle: the fight itself is not ported yet");
+    while (grwar_get_winner(game, planet) == -1) {
+        for (;;) {
+            bool changed = false;
+            // (GameYield(1): the sound)
+            for (int e = 1; e <= g::EmpireCount(m); e++) {
+                if (planet_owner(game, planet) == e)
+                    continue;
+                changed |= pod_strikes(game, planet, e, 0x20, sim::kFighters);
+                changed |= pod_strikes(game, planet, e, 0x08, sim::kBigStrike);
+            }
+            for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+                if (!group_step(game, planet, i, changed))
+                    break;
+            const int step = ++m.at<int32_t>(0x830460);
+            if (step % 10 == 0) {
+                m.at<uint8_t>(b + 0x8cc) = 0;
+                break;
+            }
+            if (changed)
+                break;
+        }
+    }
     // (the battle report goes to the game log)
     end_colony_ground_battle(game, planet, grwar_get_winner(game, planet), true);
     m.at<uint8_t>(b + 0x88c) = 0;

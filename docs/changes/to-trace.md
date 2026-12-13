@@ -177,3 +177,15 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 
 - Every `text.dat` entry stores CRC 0, so each compressed read logs a "CRC error"
   to `crc.!` and carries on. The file only names the last file read; it is harmless.
+
+### 18. Automatic ground battle paths no recording has run yet
+
+- war3's one automatic ground battle with defenders (tick 14,776) matches, but it
+  cannot have used every weapon. Paralyser, Manipulator, Detonator, Devastator, pod
+  strikes, mines (explosions), fortress turrets and building damage
+  (`DistributeDamageToGroup`, its healing branch) were ported from the machine code
+  and are not yet confirmed by a recording. A battle in the colony view throws
+  (its effects draw `rand()`).
+- The float steps assume the x87 runs at double precision (53 bits). Every damage so
+  far has matched; a recording with the Paralyser's `members × 40 / members` chance
+  would test a division.

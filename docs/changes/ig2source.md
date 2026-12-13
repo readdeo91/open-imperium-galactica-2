@@ -10,6 +10,7 @@ something about the game. Only documentation and names; no code.
 | 3a8e399 | 2026-12-12 | `docs/bugs.md`: move order for a space battle without objects crashes (Space battles); saves contain leftover memory (Code-level bugs) |
 | bb56f99 | 2026-12-13 | `docs/battles.md`: what `EndColonyGroundBattle` does after an automatic battle; `docs/bugs.md` (Ground battles): returning tanks measured from fleet 0, the regroup for the wrong empire |
 | 5a19939 | 2026-12-13 | `docs/diplomacy.md`: how a computer empire answers a treaty; `docs/bugs.md` (Diplomacy): a computer empire never accepts an alliance; renamed `g_Diplomacy_TemporaryValue` (0x993ed0) to `g_RandomTable_Stream9`: `GetDiplomaticRelationship` saves and restores random stream 9 around its coin flips (found by the war2 recording) |
+| f8e72b8 | 2026-12-13 | `docs/battles.md`: the automatic ground battle step by step (10 damage a step to every group, three pod strikes, the damage scaling, how damage lands on groups, turrets and buildings); `docs/bugs.md` (Ground battles): every attacker is group 0, a Detonator's second blast removes the first target, a dying tank takes the next tank's stack, a destroyed fortress forgotten under its slot number; the Rocket, Rocket 2, Detonator and Devastator entries of the weapon table named `g_GrWarSim_*` |
 
 Found but not changed there yet:
 

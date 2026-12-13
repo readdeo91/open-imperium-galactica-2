@@ -42,9 +42,15 @@ struct GroundUnit {
 
 // A planet's units: g_PlanetData +0x330 (pointers) and +0x188 (used flags); the
 // slot count (+0x180) is in the image.
+// A removed group keeps its object until the slot is reused: the original deletes
+// it but leaves the pointer, and some code reads the freed group afterwards.
 struct PlanetGroundUnits {
     std::vector<std::unique_ptr<GroundUnit>> units;
     std::vector<uint8_t> used;
+    // The battle's losses (+0x8c4, a heap list, newest first; GrBattle_CountLoss):
+    // kind (0 a group or a building, 1 a fortress), owner, type (a design, or
+    // -building type), count. Only the colony screen frees it.
+    std::vector<std::array<int32_t, 4>> losses;
 };
 
 inline uint32_t grwar_battle(int planet) { return 0x789240 + static_cast<uint32_t>(planet - 1) * 0x8ec; }
@@ -109,7 +115,13 @@ void grwar_remove_unit_group(Game& game, int planet, int i);
 void grwar_remove_building_turrets(Game& game, int planet, int slot);
 
 // GrWar_DamageTarget (0x40fb40)(target, damage, attacker), thiscall on the planet's
-// battle: not ported yet (throws). True when the target is destroyed.
+// battle. True when the target is destroyed (the caller then removes it). When the
+// attacker is the player's (single player) the damage is x (100 + the story's
+// ground damage bonuses) / 100. A group (target >= 0) draws a C runtime rand() for a
+// 1-in-15 speech. A building (target -slot) takes the damage on its record and its
+// turrets (AdjustUnitHealth); it is destroyed when its damage reaches its hit
+// points. A turret's damage goes to its building too: the building and its turrets
+// go when it is full, else the turret group takes it (ApplyDamageToUnit).
 bool grwar_damage_target(Game& game, int planet, int target, int damage, int attacker);
 
 // GrWar_RemoveOneTank (0x40eb20)(design, owner), thiscall on the planet's battle:

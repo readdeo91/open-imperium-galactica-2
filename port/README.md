@@ -202,6 +202,10 @@ State on 2026-12-13:
   invasions of undefended planets, captured buildings' research, an empire's
   defeat and a computer empire's cease-fire offer (the diplomatic message chain).
   The original's recording stops in tick 17,241.
+- **war3** (`newgame-20261213-war3.bin`, `IG2REC_WAR=2`): all 111,008 simulation
+  steps match, through a fortress destroyed in an invasion (tick 14,091) and an
+  automatic ground battle against defenders (tick 14,776, `SimulateGroundBattle`
+  with `GrWar_DamageTarget` and the damage chain).
 
 Checking against a recording that starts a new game:
 
