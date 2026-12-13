@@ -3,6 +3,7 @@
 #include "core/game.h"
 #include "core/globals.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -2290,9 +2291,12 @@ namespace {
     throw std::logic_error(std::string(name) + " (a played space battle's step) is not ported");
 }
 
-void move_ships(Game&, uint32_t) { unported_step("SpaceBattle_MoveShips"); }
-void emit_exhaust(Game&, uint32_t) { unported_step("SpaceBattle_EmitExhaust"); }
-void ship_update_and_explosions(Game&, uint32_t) { unported_step("Ship_UpdateAndExplosions"); }
+// SpaceBattle_EmitExhaust (0x586ce0): the engines' particles, only with a scene
+void emit_exhaust(Game& game, uint32_t battle)
+{
+    if (game.mem.at<uint8_t>(battle + 0x1f7c))
+        unported_step("SpaceBattle_EmitExhaust (a scene)");
+}
 void update_particles(Game&, uint32_t, uint32_t) { unported_step("UpdateParticles"); }
 
 } // namespace
@@ -2985,6 +2989,700 @@ void update_ship_fire(Game& game, uint32_t battle)
     }
     if (m.at<int32_t>(battle + 0xc44) < 0)
         m.at<int32_t>(battle + 0xc44) = 0;
+}
+
+// ---- the ships' path finder (SpaceBattle_FindPath and its helpers). Every global
+// stays at its own address: the back trace reads cost words beyond the grid's edges,
+// which land in the open list and the other globals in front of the cost grid.
+namespace bpath {
+constexpr uint32_t kY = 0xbcbad4, kX = 0xbcbad8, kZ = 0xbcbadc, kBest = 0xbcbae0, kEst = 0xbcbae4, kOneStep = 0xbcbae8,
+                   kHeap = 0xbcbaf0, kSwapLo = 0xbcda38, kSwapHi = 0xbcda3c, kGrown = 0xbcda40, kOpen = 0xbcda44,
+                   kLastX = 0xbcda48, kLastY = 0xbcda4c, kSteps = 0xbcda50, kLastZCopy = 0xbcda54, kCostLimit = 0xbcda58,
+                   kNoMove = 0xbcda5c, kLastZ = 0xbcda60, kTemp = 0xbcda64, kReached = 0xbcda6c, kGoalX = 0xbcda70,
+                   kGoalY = 0xbcda74, kGoalZ = 0xbcda78, kCost = 0xbcda7c, kPopped = 0xc0da84, kStepZero = 0xc0da88,
+                   kUnder = 0xc0da8c, kStepX = 0xbca358, kStepY = 0xbcab2c, kStepZ = 0xbcb300, kTraceDone = 0xbcbad2;
+
+uint16_t& cost(Game& game, int idx) { return game.mem.at<uint16_t>(kCost + static_cast<uint32_t>(idx) * 2); }
+int32_t& g(Game& game, uint32_t a) { return game.mem.at<int32_t>(a); }
+uint16_t& heap(Game& game, uint32_t i, int field) { return game.mem.at<uint16_t>(kHeap + i * 8 + static_cast<uint32_t>(field) * 2); }
+int cell(int x, int y, int z) { return z + (x * 0x80 + y) * 8; }
+
+// the estimate to the goal: 7 per step of the larger of the x, y distances, 2 per the
+// smaller and the z one, and 5 more per z step beyond the larger
+int estimate(Game& game, int x, int y, int z)
+{
+    const int ax = std::abs(x - g(game, kGoalX)), ay = std::abs(y - g(game, kGoalY)), az = std::abs(z - g(game, kGoalZ));
+    const int mn = ax < ay ? ax : ay, mx = ax > ay ? ax : ay;
+    const int t = az - mx;
+    return (t > 0 ? t : 0) * 5 + (mn + az) * 2 + mx * 7;
+}
+
+void set_best(Game& game, int score, int x, int y, int z)
+{
+    g(game, kBest) = score;
+    g(game, kY) = y;
+    g(game, kX) = x;
+    g(game, kZ) = z;
+}
+
+// BattlePath_VisitCell (0x655cf0)(x, y, z, cost, step)
+void visit(Game& game, int xa, int ya, int za, uint32_t base, int step)
+{
+    auto& m = game.mem;
+    const int x = xa & 0xffff, y = ya & 0xffff, z = za & 0xffff;
+    if (x > m.at<int32_t>(kGridW) - 1 || y > m.at<int32_t>(kGridH) - 1 || z > m.at<int32_t>(kGridD) - 1)
+        return;
+    const uint32_t c = base + static_cast<uint32_t>(step);
+    const uint16_t c16 = static_cast<uint16_t>(c);
+    const int idx = cell(x, y, z);
+    const uint16_t cur = cost(game, idx);
+    if (cur == 0) { // the goal area
+        const int score = estimate(game, x, y, z) * 5 + c16 * 2;
+        if (g(game, kBest) > score || (!m.at<uint8_t>(kReached) && !m.at<uint8_t>(kGrown)))
+            set_best(game, score, x, y, z);
+        m.at<uint8_t>(kReached) = 1;
+        return;
+    }
+    if (m.at<uint8_t>(kReached) || c16 >= cur || cur > 65000)
+        return;
+    const int h = estimate(game, x, y, z);
+    const uint16_t pr = static_cast<uint16_t>(static_cast<uint32_t>(h) + c);
+    if (static_cast<int>(pr) > g(game, kCostLimit) || h > g(game, kEst))
+        return;
+    int est = g(game, kEst);
+    if (est >= h * 2 + 0x23) {
+        est = h * 2 + 0x23;
+        g(game, kEst) = est;
+    }
+    if (est <= 0x8c)
+        g(game, kEst) = 0x8c;
+    const int score = h * 5 + c16 * 2;
+    if (g(game, kBest) > score)
+        set_best(game, score, x, y, z);
+    uint32_t pos = 0;
+    bool found = false;
+    if (cost(game, idx) < 65000) {
+        const uint32_t n = static_cast<uint32_t>(g(game, kOpen));
+        for (uint32_t i = 1; i <= n; i++)
+            if (heap(game, i, 0) == x && heap(game, i, 1) == y && heap(game, i, 2) == z) {
+                pos = i;
+                found = true;
+                break;
+            }
+    }
+    if (!found) {
+        int n = g(game, kOpen);
+        if (n >= 1000)
+            n--;
+        n++;
+        g(game, kOpen) = n;
+        pos = static_cast<uint32_t>(n);
+        while (pos > 1) {
+            const uint32_t par = pos >> 1;
+            if (heap(game, par, 3) <= pr)
+                break;
+            std::memcpy(m.ptr(kHeap + pos * 8, 8), m.ptr(kHeap + par * 8, 8), 8);
+            pos = par;
+        }
+    }
+    heap(game, pos, 0) = static_cast<uint16_t>(x);
+    heap(game, pos, 1) = static_cast<uint16_t>(y);
+    heap(game, pos, 2) = static_cast<uint16_t>(z);
+    heap(game, pos, 3) = pr;
+    cost(game, idx) = c16;
+}
+
+// BattlePath_ExpandNext (0x656020): pops the open list's best cell and visits its 26
+// neighbours. An empty list ends the search.
+void expand_next(Game& game)
+{
+    auto& m = game.mem;
+    int n = g(game, kOpen);
+    if (n <= 0) {
+        m.at<uint8_t>(kReached) = 1;
+        return;
+    }
+    if (m.at<uint8_t>(kReached))
+        return;
+    const int x = heap(game, 1, 0), y = heap(game, 1, 1), z = heap(game, 1, 2);
+    g(game, kLastY) = y;
+    g(game, kLastX) = x;
+    g(game, kLastZCopy) = z;
+    std::memcpy(m.ptr(kHeap + 8, 8), m.ptr(kHeap + static_cast<uint32_t>(n) * 8, 8), 8);
+    const uint32_t c = cost(game, cell(x, y, z));
+    m.at<uint8_t>(kPopped) = 1;
+    g(game, kOpen) = --n;
+    for (int i = 1;;) {
+        const int l = i * 2, r = l + 1;
+        int s = i;
+        if (l <= n && heap(game, static_cast<uint32_t>(l), 3) < heap(game, static_cast<uint32_t>(i), 3))
+            s = l;
+        if (r <= n && heap(game, static_cast<uint32_t>(r), 3) < heap(game, static_cast<uint32_t>(s), 3))
+            s = r;
+        if (s == i)
+            break;
+        g(game, kSwapLo) = m.at<int32_t>(kHeap + static_cast<uint32_t>(i) * 8);
+        g(game, kSwapHi) = m.at<int32_t>(kHeap + static_cast<uint32_t>(i) * 8 + 4);
+        std::memcpy(m.ptr(kHeap + static_cast<uint32_t>(i) * 8, 8), m.ptr(kHeap + static_cast<uint32_t>(s) * 8, 8), 8);
+        m.at<int32_t>(kHeap + static_cast<uint32_t>(s) * 8) = g(game, kSwapLo);
+        m.at<int32_t>(kHeap + static_cast<uint32_t>(s) * 8 + 4) = g(game, kSwapHi);
+        i = s;
+    }
+    g(game, kLastZ) = z;
+    for (int dz : {-1, 0, 1}) {
+        const int diag = dz == 0 ? 6 : 8, side = dz == 0 ? 5 : 7;
+        visit(game, x - 1, y - 1, z + dz, c, diag);
+        visit(game, x, y - 1, z + dz, c, side);
+        visit(game, x + 1, y - 1, z + dz, c, diag);
+        visit(game, x - 1, y, z + dz, c, side);
+        visit(game, x + 1, y, z + dz, c, side);
+        visit(game, x - 1, y + 1, z + dz, c, diag);
+        visit(game, x, y + 1, z + dz, c, side);
+        visit(game, x + 1, y + 1, z + dz, c, diag);
+    }
+    visit(game, x, y, z - 1, c, 5);
+    visit(game, x, y, z + 1, c, 5);
+}
+
+int clamp_cell(int v, int hi) { return v >= hi + 1 ? hi : (v < 0 ? 0 : v); }
+
+// BattlePath_BlockBox (0x656380)(x0, y0, z0, x1, y1, z1): the box's cells to 65001
+void block_box(Game& game, int x0, int y0, int z0, int x1, int y1, int z1)
+{
+    x0 = clamp_cell(x0, 0x7f);
+    x1 = clamp_cell(x1, 0x7f);
+    y0 = clamp_cell(y0, 0x7f);
+    y1 = clamp_cell(y1, 0x7f);
+    z0 = clamp_cell(z0, 7);
+    z1 = clamp_cell(z1, 7);
+    for (int x = x0; x <= x1; x++)
+        for (int y = y0; y <= y1; y++)
+            for (int z = z0; z <= z1; z++)
+                cost(game, cell(x, y, z)) = 0xfde9;
+}
+
+// BattlePath_HasLineOfSight (0x6566b0)(from, to): no blocked cell on the steps of
+// 1 / (the longest axis distance + 1) along the line (up to 1.001, rounded half up)
+bool line_of_sight(Game& game, int sx, int sy, int sz, int ex, int ey, int ez)
+{
+    const int ax = std::abs(sx - ex), ay = std::abs(sy - ey), az = std::abs(sz - ez);
+    int n = ax > ay ? ax : ay;
+    if (n <= az)
+        n = az;
+    const float step = f32(1.0 / static_cast<float>(n + 1));
+    const float fx = static_cast<float>(ex - sx), fy = static_cast<float>(ey - sy), fz = static_cast<float>(ez - sz);
+    const float bx = static_cast<float>(sx), by = static_cast<float>(sy), bz = static_cast<float>(sz);
+    for (float t = step; d(t) <= 1.001; t = f32(d(t) + step)) {
+        const int x = ftol(d(fx) * t + bx + 0.5), y = ftol(d(fy) * t + by + 0.5), z = ftol(d(fz) * t + bz + 0.5);
+        if (cost(game, cell(x, y, z)) == 0xfde9)
+            return false;
+    }
+    return true;
+}
+
+// SpaceBattle_FindPath (0x656930)(from, goal, radius, object, objects, count): an A*
+// over the 128 x 128 x 8 grid from the object's cell to any free cell within the radius
+// of the goal (the radius grows until one is free), the other ships' boxes blocked
+// (hidden enemies' not). The result (X, Y, Z) is the farthest cell along the found path
+// in a straight free line from the start; OneStep and NoMove tell a path of one step
+// or none.
+void find_path(Game& game, int sx, int sy, int sz, int gx, int gy, int gz, int r, int self, uint32_t objects, int count)
+{
+    auto& m = game.mem;
+    sx = clamp_cell(sx, 0x7f);
+    sy = clamp_cell(sy, 0x7f);
+    sz = clamp_cell(sz, 7);
+    gx = clamp_cell(gx, 0x7f);
+    gy = clamp_cell(gy, 0x7f);
+    gz = clamp_cell(gz, 7);
+    g(game, kGoalX) = gx;
+    g(game, kGoalY) = gy;
+    g(game, kGoalZ) = gz;
+    if (r < 1)
+        r = 1;
+    g(game, kBest) = 500000;
+    g(game, kX) = sx;
+    g(game, kY) = sy;
+    g(game, kZ) = sz;
+    auto done = [&] {
+        if (g(game, kX) == sx && g(game, kY) == sy && g(game, kZ) == sz)
+            g(game, kNoMove) = 1;
+    };
+    if ((gz - sz) * (gz - sz) + (gy - sy) * (gy - sy) + (gx - sx) * (gx - sx) < r * r) {
+        g(game, kNoMove) = 1;
+        return;
+    }
+    g(game, kOpen) = 0;
+    for (uint32_t k = 0; k < 0x10000; k++)
+        m.at<uint32_t>(kCost + k * 4) = 0xfde8fde8;
+    heap(game, 1, 0) = static_cast<uint16_t>(sx);
+    heap(game, 1, 1) = static_cast<uint16_t>(sy);
+    g(game, kOpen) = 1;
+    heap(game, 1, 2) = static_cast<uint16_t>(sz);
+    const int goal = cell(gx, gy, gz), start = cell(sx, sy, sz);
+    cost(game, goal) = 0;
+    heap(game, 1, 3) = 50000;
+    cost(game, start) = 1;
+    if (cost(game, goal) == 1) {
+        g(game, kNoMove) = 1;
+        return;
+    }
+    m.at<uint8_t>(kUnder) = g(game, kStepZero) != 500;
+    const int h0 = estimate(game, sx, sy, sz);
+    g(game, kCostLimit) = h0 * 2 + 0x46;
+    if (g(game, kCostLimit) <= 0x70)
+        g(game, kCostLimit) = 0x70;
+    g(game, kEst) = h0 * 2 + 0x23;
+    if (g(game, kEst) <= 0x8c)
+        g(game, kEst) = 0x8c;
+    g(game, kBest) = h0 * 5 + 2;
+    // the other ships' boxes; one around the start is opened toward the start on its
+    // farthest axis
+    const uint32_t mine = objects + static_cast<uint32_t>(self) * 600;
+    const int a = m.at<int32_t>(m.at<uint32_t>(mine + 0x214) + 0x28) - 1, b = m.at<int32_t>(m.at<uint32_t>(mine + 0x214) + 0x2c) - 1;
+    for (int j = 0; j < count; j++) {
+        const uint32_t q = objects + static_cast<uint32_t>(j) * 600;
+        if (!m.at<uint8_t>(q) || j == self)
+            continue;
+        if (m.at<int32_t>(q + 0x14) != m.at<int32_t>(mine + 0x14) && m.at<uint8_t>(q + 0x1d7))
+            continue;
+        const uint32_t t = m.at<uint32_t>(q + 0x214);
+        const int size = m.at<int32_t>(t + 0x28);
+        const int ex = size + a - 1, ez = m.at<int32_t>(t + 0x2c) + b - 1;
+        const uint32_t at = size <= 1 ? q + 0xc4 : q + 0x54;
+        const int cx = m.at<int32_t>(at), cy = m.at<int32_t>(at + 4), cz = m.at<int32_t>(at + 8);
+        int x0 = cx - ex, x1 = cx + ex, y0 = cy - ex, y1 = cy + ex, z0 = cz - ez, z1 = cz + ez;
+        if (x0 <= sx && sx <= x1 && y0 <= sy && sy <= y1 && z0 <= sz && sz <= z1) {
+            const int ax = std::abs(cx - sx), ay = std::abs(cy - sy), az = std::abs(cz - sz);
+            int mx = ay > az ? ay : az;
+            if (ax > mx)
+                mx = ax;
+            if (mx == cx - sx)
+                x0 = sx + 1;
+            if (mx == sx - cx)
+                x1 = sx - 1;
+            if (mx == cy - sy)
+                y0 = sy + 1;
+            if (mx == sy - cy)
+                y1 = sy - 1;
+            if (mx == cz - sz)
+                z0 = sz + 1;
+            if (mx == sz - cz)
+                z1 = sz - 1;
+        }
+        block_box(game, x0, y0, z0, x1, y1, z1);
+    }
+    if (cost(game, goal) == 0xfde8)
+        cost(game, goal) = 0;
+    cost(game, start) = 1;
+    m.at<uint8_t>(kGrown) = 0;
+    // the goal area: the free cells within the radius, grown until there is one; the
+    // start inside it ends the search
+    for (;;) {
+        int found = cost(game, goal) == 0;
+        for (int x = std::max(gx - r, 0); x <= std::min(gx + r, m.at<int32_t>(kGridW) - 1); x++)
+            for (int y = std::max(gy - r, 0); y <= std::min(gy + r, m.at<int32_t>(kGridH) - 1); y++)
+                for (int z = std::max(gz - r, 0); z <= std::min(gz + r, m.at<int32_t>(kGridD) - 1); z++) {
+                    if ((gx - x) * (gx - x) + (gy - y) * (gy - y) + (gz - z) * (gz - z) >= r * r)
+                        continue;
+                    uint16_t& c = cost(game, cell(x, y, z));
+                    if (c == 1) {
+                        g(game, kNoMove) = 1;
+                        return;
+                    }
+                    if (c == 0xfde8) {
+                        c = 0;
+                        found++;
+                    }
+                }
+        if (found)
+            break;
+        r++;
+        m.at<uint8_t>(kGrown) = 1;
+    }
+    m.at<uint8_t>(kReached) = 0;
+    do
+        expand_next(game);
+    while (!m.at<uint8_t>(kReached));
+    auto dist = [](int x, int y, int z) {
+        const float fx = static_cast<float>(x), fy = static_cast<float>(y), fz = static_cast<float>(z);
+        return f32(std::sqrt(d(fz) * fz + d(fy) * fy + d(fx) * fx));
+    };
+    if (!(dist(g(game, kX) - gx, g(game, kY) - gy, g(game, kZ) - gz) < dist(sx - gx, sy - gy, sz - gz))) {
+        g(game, kX) = sx;
+        g(game, kY) = sy;
+        g(game, kZ) = sz;
+    }
+    // the back trace from the reached cell down the costs to the start
+    static constexpr int kNeighbours[26][3] = {
+        {-1, -1, 0}, {0, -1, 0}, {1, -1, 0}, {-1, 0, 0}, {1, 0, 0}, {-1, 1, 0}, {0, 1, 0}, {1, 1, 0}, {-1, -1, -1},
+        {0, -1, -1}, {1, -1, -1}, {-1, 0, -1}, {1, 0, -1}, {-1, 1, -1}, {0, 1, -1}, {1, 1, -1}, {-1, -1, 1}, {0, -1, 1},
+        {1, -1, 1}, {-1, 0, 1}, {1, 0, 1}, {-1, 1, 1}, {0, 1, 1}, {1, 1, 1}, {0, 0, -1}, {0, 0, 1}};
+    int cx = g(game, kX), cy = g(game, kY), cz = g(game, kZ), moves = 0, steps = 0;
+    for (;;) {
+        steps++;
+        g(game, kSteps) = steps;
+        m.at<uint16_t>(kStepZ + static_cast<uint32_t>(steps) * 2) = static_cast<uint16_t>(cz);
+        m.at<uint16_t>(kStepY + static_cast<uint32_t>(steps) * 2) = static_cast<uint16_t>(cy);
+        m.at<uint16_t>(kStepX + static_cast<uint32_t>(steps) * 2) = static_cast<uint16_t>(cx);
+        const int idx = cell(cx, cy, cz);
+        uint32_t best = cost(game, idx);
+        if (best == 0)
+            best = 64000;
+        int nx = cx, ny = cy, nz = cz;
+        for (int j = 0; j < 26; j++) {
+            const int* n = kNeighbours[j];
+            const uint32_t v = cost(game, idx + n[0] * 0x400 + n[1] * 8 + n[2]);
+            if (j == 25)
+                g(game, kTemp) = static_cast<int32_t>(v);
+            if (v < best && v != 0) {
+                best = v;
+                nx = cx + n[0];
+                ny = cy + n[1];
+                nz = cz + n[2];
+            }
+        }
+        const bool moved = nx != cx || ny != cy || nz != cz;
+        if (moved)
+            moves++;
+        if (best == 1 || !moved)
+            break;
+        g(game, kX) = nx;
+        cx = nx;
+        cy = ny;
+        cz = nz;
+    }
+    g(game, kOneStep) = moves == 1;
+    g(game, kNoMove) = moves == 0;
+    g(game, kZ) = cz;
+    g(game, kY) = cy;
+    m.at<uint8_t>(kTraceDone) = 1;
+    int lx = 0, ly = 0, lz = 0;
+    for (int i = steps; i >= 1; i--) {
+        const int x = m.at<uint16_t>(kStepX + static_cast<uint32_t>(i) * 2), y = m.at<uint16_t>(kStepY + static_cast<uint32_t>(i) * 2),
+                  z = m.at<uint16_t>(kStepZ + static_cast<uint32_t>(i) * 2);
+        if (line_of_sight(game, sx, sy, sz, x, y, z)) {
+            lx = x;
+            ly = y;
+            lz = z;
+        }
+    }
+    if (lx > 0) {
+        g(game, kX) = lx;
+        g(game, kY) = ly;
+        g(game, kZ) = lz;
+    }
+    done();
+}
+
+} // namespace bpath
+
+// Ship_Steer (0x578030)(object, retreating): turns the heading (+0x110) toward the
+// target point (+0xb4) by at most the turn rate (a quarter of the angle at most),
+// speeds up while the angle is small (an object on its last step, +0x180, brakes to
+// arrive) and slows down otherwise; the velocity (+0xd4) is the heading times the
+// speed. A retreating object has ten times the top speed and the full acceleration and
+// turn rate, others two fifths of them. Returns true when an object on its last step is
+// within 0.1 of the point.
+bool ship_steer(Game& game, uint32_t o, bool retreat)
+{
+    auto& m = game.mem;
+    const uint32_t tpl = m.at<uint32_t>(o + 0x214);
+    float top, acc, turn;
+    if (retreat) {
+        top = f32(d(m.at<float>(tpl + 0x14)) * 10.0f);
+        acc = m.at<float>(tpl + 0x1c);
+        turn = m.at<float>(tpl + 0x24);
+    } else {
+        top = f32(d(m.at<float>(tpl + 0x14)) / 2.5);
+        acc = f32(d(m.at<float>(tpl + 0x1c)) / 2.5);
+        turn = f32(d(m.at<float>(tpl + 0x24)) / 2.5);
+    }
+    if (d(top) < 0.01)
+        return false;
+    const bool last = m.at<uint8_t>(o + 0x180) != 0;
+    bool no_turn = false;
+    float h[3] = {m.at<float>(o + 0x110), m.at<float>(o + 0x114), m.at<float>(o + 0x118)};
+    float dv[3];
+    subtract(&m.at<float>(o + 0x44), &m.at<float>(o + 0xb4), dv);
+    const float dist = magnitude(dv);
+    if (d(dist) < 0.1) {
+        if (last)
+            return true;
+        std::memcpy(dv, h, sizeof h);
+        no_turn = true;
+    }
+    vector_normalize(dv);
+    vector_normalize(h);
+    float half_way[3] = {f32((d(h[0]) + dv[0]) / 2.0), f32((d(h[1]) + dv[1]) / 2.0), f32((d(h[2]) + dv[2]) / 2.0)};
+    vector_normalize(half_way);
+    m.at<float>(o + 0x120) = half_way[0];
+    m.at<float>(o + 0x124) = half_way[1];
+    m.at<float>(o + 0x128) = half_way[2]; // +0x12c from a stack word never set; left
+    const float angle = vector_angle(dv, h);
+    float rot = 0.0f;
+    if (!(d(angle) <= 0.01) && !no_turn) {
+        float axis[3];
+        cross(h, dv, axis);
+        if (d(axis[2]) * axis[2] + d(axis[1]) * axis[1] + d(axis[0]) * axis[0] <= 0.0)
+            axis[0] = 1.0f;
+        if (angle > 3.0f && d(h[0]) < 0.1) {
+            axis[0] = 1.0f;
+            axis[1] = 0.0f;
+            axis[2] = 0.0f;
+        }
+        vector_normalize(axis);
+        const float q = f32(d(angle) / 4.0);
+        const float lim = q < turn ? q : turn;
+        rot = angle <= lim ? angle : lim;
+        float r[9];
+        rotation_matrix(axis, rot, r);
+        float out[3];
+        transform(h, out, r);
+        m.at<float>(o + 0x110) = out[0];
+        m.at<float>(o + 0x114) = out[1];
+        m.at<float>(o + 0x118) = out[2];
+    }
+    m.at<float>(o + 0x160) = rot;
+    const float thr = f32(d(f32(d(dist) / 3.0f)) / 2.5);
+    float& speed = m.at<float>(o + 0x108);
+    if (angle < thr) {
+        float inc = acc;
+        if (last) {
+            bool check = true;
+            if (dist == 0.0f) {
+                inc = 0.0f;
+                check = false;
+            } else if (speed == 0.0f) {
+                inc = f32(d(acc) / 2.0f);
+            } else {
+                const float t = f32((d(dist) + dist) / speed);
+                inc = f32(d(speed) / t);
+            }
+            if (check && inc != 0.0f)
+                inc = inc < acc ? acc : -inc;
+        }
+        speed = f32(d(inc) + speed);
+        if (speed > top)
+            speed = top;
+    } else {
+        speed = f32(d(speed) - acc);
+        if (speed < 0.0f)
+            speed = 0.0f;
+    }
+    const float v[3] = {m.at<float>(o + 0x110), m.at<float>(o + 0x114), m.at<float>(o + 0x118)};
+    m.at<float>(o + 0xd4) = f32(d(v[0]) * speed);
+    m.at<float>(o + 0xd8) = f32(d(v[1]) * speed);
+    m.at<float>(o + 0xdc) = f32(d(v[2]) * speed);
+    return false;
+}
+
+// the object's cells from its position (+0x48 x, +0x4c y, +0x44 z)
+void position_cells(Game& game, uint32_t battle, uint32_t o)
+{
+    auto& m = game.mem;
+    m.at<int32_t>(o + 0x54) = pos_to_cell(game, m.at<float>(o + 0x48), m.at<float>(battle + 0x804), kGridW);
+    m.at<int32_t>(o + 0x58) = pos_to_cell(game, m.at<float>(o + 0x4c), m.at<float>(battle + 0x808), kGridH);
+    m.at<int32_t>(o + 0x5c) = pos_to_cell(game, m.at<float>(o + 0x44), m.at<float>(battle + 0x80c), kGridD);
+}
+
+void add_velocity(Game& game, uint32_t o)
+{
+    auto& m = game.mem;
+    for (uint32_t k = 0; k < 3; k++)
+        m.at<float>(o + 0x44 + k * 4) = f32(d(m.at<float>(o + 0xd4 + k * 4)) + m.at<float>(o + 0x44 + k * 4));
+}
+
+void clamp_goal_cell(Game& game, uint32_t o)
+{
+    auto& m = game.mem;
+    for (uint32_t k = 0; k < 3; k++) {
+        int32_t& v = m.at<int32_t>(o + 0x74 + k * 4);
+        const int hi = k == 2 ? 7 : 0x7f;
+        if (v > hi)
+            v = hi;
+        if (v < 1)
+            v = 1;
+    }
+}
+
+// SpaceBattle_MoveShips (0x5788b0)(battle): a retreating object heads 300 away from the
+// battle's centre at retreat speed. Another live one with an order replans its path
+// once it has left 1.6 (compared with a squared distance) of where it last planned or
+// after 50 steps: an attacker's goal is its target's cell kept two cells inside the
+// field, its radius its range in cells (1 for a move); one on its last step toward its
+// target replans from the next cell. The path's next cell becomes the target point it
+// steers to. On arrival it takes that cell; a move's waypoint list (+0x2c, +0x74 0x10
+// each) moves on to the next waypoint. A stuck mover (no path six times) drops its
+// order; an attacker drops a target that has turned hidden. The player's ships drift
+// (+0x148), idle ones bob on x, and every object's model is placed.
+void move_ships(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    const bool editor = m.at<uint8_t>(0xad2564) != 0;
+    const float cw = m.at<float>(battle + 0x804), ch = m.at<float>(battle + 0x808), cd = m.at<float>(battle + 0x80c);
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o + 0x1d4)) {
+            float dv[3];
+            subtract(&m.at<float>(battle + 0x1fb4), &m.at<float>(o + 0x44), dv);
+            if (magnitude(dv) == 0.0f) {
+                dv[0] = 1.0f;
+                dv[1] = 0.0f;
+                dv[2] = 0.0f;
+            }
+            vector_normalize(dv);
+            for (uint32_t i = 0; i < 3; i++)
+                m.at<float>(o + 0xb4 + i * 4) = f32(d(dv[i]) * 300.0f + m.at<float>(o + 0x44 + i * 4));
+            ship_steer(game, o, true);
+            add_velocity(game, o);
+            position_cells(game, battle, o);
+        } else if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x15c) != 0) {
+            const double moved = vec3_distance_sq(&m.at<float>(o + 0x44), &m.at<float>(o + 0x130));
+            if (d(cw) * 1.6 < moved || m.at<int32_t>(battle + 0xc4c) - m.at<int32_t>(o + 0x140) > 0x32) {
+                const int order = m.at<int32_t>(o + 0x15c);
+                m.at<uint8_t>(o + 0x180) = 0;
+                const bool chase = order == 3 && m.at<int32_t>(o + 0x158) == 1;
+                if (chase) {
+                    std::memcpy(m.ptr(o + 0x74, 0x10), m.ptr(m.at<uint32_t>(o + 0x154) + 0x54, 0x10), 0x10);
+                    m.at<float>(o + 0x68) = cell_to_pos(game, m.at<int32_t>(o + 0x74), kGridW, cw);
+                    m.at<float>(o + 0x6c) = cell_to_pos(game, m.at<int32_t>(o + 0x78), kGridH, ch);
+                    m.at<float>(o + 0x64) = cell_to_pos(game, m.at<int32_t>(o + 0x7c), kGridD, cd);
+                    const struct { uint32_t at, lo; float size; } axes[3] = {{0x68, 0x81c, cw}, {0x6c, 0x824, ch}, {0x64, 0x82c, cd}};
+                    for (const auto& ax : axes) {
+                        const float two = f32(d(ax.size) + ax.size);
+                        const float lo = f32(d(two) + m.at<float>(battle + ax.lo));
+                        float& v = m.at<float>(o + ax.at);
+                        if (v < lo)
+                            v = lo;
+                        const float hi = f32(d(m.at<float>(battle + ax.lo + 4)) - two);
+                        if (v > hi)
+                            v = hi;
+                    }
+                    m.at<int32_t>(o + 0x74) = pos_to_cell(game, m.at<float>(o + 0x68), cw, kGridW);
+                    m.at<int32_t>(o + 0x78) = pos_to_cell(game, m.at<float>(o + 0x6c), ch, kGridH);
+                    m.at<int32_t>(o + 0x7c) = pos_to_cell(game, m.at<float>(o + 0x64), cd, kGridD);
+                }
+                const int radius = order == 1 ? 1 : ftol(d(m.at<float>(o + 0x168)) / cw);
+                bool close = false;
+                if (chase) {
+                    const float dx = static_cast<float>(m.at<int32_t>(o + 0x54) - m.at<int32_t>(o + 0xc4));
+                    const float dy = static_cast<float>(m.at<int32_t>(o + 0x58) - m.at<int32_t>(o + 0xc8));
+                    const float dz = static_cast<float>(m.at<int32_t>(o + 0x5c) - m.at<int32_t>(o + 0xcc));
+                    close = d(f32(std::sqrt(d(dz) * dz + d(dy) * dy + d(dx) * dx))) < 1.5;
+                }
+                const uint32_t objects = m.at<uint32_t>(battle + 0xc20);
+                const int count = m.at<int32_t>(battle + 0xc28);
+                if (close) {
+                    clamp_goal_cell(game, o);
+                    bpath::find_path(game, m.at<int32_t>(o + 0xc4), m.at<int32_t>(o + 0xc8), m.at<int32_t>(o + 0xcc), m.at<int32_t>(o + 0x74),
+                                     m.at<int32_t>(o + 0x78), m.at<int32_t>(o + 0x7c), radius, k, objects, count);
+                } else if (!m.at<uint8_t>(o + 0x180)) {
+                    clamp_goal_cell(game, o);
+                    bpath::find_path(game, m.at<int32_t>(o + 0x54), m.at<int32_t>(o + 0x58), m.at<int32_t>(o + 0x5c), m.at<int32_t>(o + 0x74),
+                                     m.at<int32_t>(o + 0x78), m.at<int32_t>(o + 0x7c), radius, k, objects, count);
+                    if ((m.at<int32_t>(bpath::kOneStep) != 0 || m.at<int32_t>(bpath::kNoMove) != 0) && m.at<int32_t>(o + 0x15c) < 3) {
+                        if (++m.at<int32_t>(o + 0x254) > 6)
+                            m.at<int32_t>(o + 0x15c) = 0;
+                    } else {
+                        m.at<int32_t>(o + 0x254) = 0;
+                    }
+                }
+                m.at<uint8_t>(o + 0x180) = m.at<int32_t>(bpath::kOneStep) != 0 || m.at<int32_t>(bpath::kNoMove) != 0;
+                m.at<int32_t>(o + 0xc4) = m.at<int32_t>(bpath::kX);
+                m.at<int32_t>(o + 0xc8) = m.at<int32_t>(bpath::kY);
+                m.at<int32_t>(o + 0xcc) = m.at<int32_t>(bpath::kZ);
+                m.at<float>(o + 0xb8) = cell_to_pos(game, m.at<int32_t>(o + 0xc4), kGridW, cw);
+                m.at<float>(o + 0xbc) = cell_to_pos(game, m.at<int32_t>(o + 0xc8), kGridH, ch);
+                std::memcpy(m.ptr(o + 0x130, 0x10), m.ptr(o + 0x44, 0x10), 0x10);
+                m.at<int32_t>(o + 0x140) = m.at<int32_t>(battle + 0xc4c);
+                m.at<float>(o + 0xb4) = cell_to_pos(game, m.at<int32_t>(o + 0xcc), kGridD, cd);
+            }
+            if (ship_steer(game, o, false)) {
+                std::memcpy(m.ptr(o + 0x44, 0x10), m.ptr(o + 0xb4, 0x10), 0x10);
+                std::memcpy(m.ptr(o + 0x54, 0x10), m.ptr(o + 0xc4, 0x10), 0x10);
+                m.at<float>(o + 0x108) = 0.0f;
+                m.at<int32_t>(o + 0x144) = 0;
+                zero(game, o + 0xd4, 0xc);
+                if (m.at<int32_t>(o + 0x15c) == 1 && m.at<int32_t>(o + 0xc4) == m.at<int32_t>(o + 0x74) &&
+                    m.at<int32_t>(o + 0xc8) == m.at<int32_t>(o + 0x78) && m.at<int32_t>(o + 0xcc) == m.at<int32_t>(o + 0x7c)) {
+                    if (m.at<int32_t>(o + 0x2c) > 1) {
+                        // the next waypoint: the move is ordered with the x for the
+                        // height too
+                        const float x = cell_to_pos(game, m.at<int32_t>(o + 0x74), kGridW, cw);
+                        const float z = cell_to_pos(game, m.at<int32_t>(o + 0x7c), kGridD, cd);
+                        space_battle_order_move(game, battle, z, x, x, k);
+                        for (int i = 0; i < m.at<int32_t>(o + 0x2c) - 1; i++)
+                            std::memmove(m.ptr(o + 0x74 + static_cast<uint32_t>(i) * 0x10, 0x10),
+                                         m.ptr(o + 0x84 + static_cast<uint32_t>(i) * 0x10, 0x10), 0x10);
+                        m.at<int32_t>(o + 0x2c)--;
+                    } else {
+                        m.at<int32_t>(o + 0x15c) = 0;
+                    }
+                }
+            }
+            add_velocity(game, o);
+            position_cells(game, battle, o);
+            const uint32_t target = m.at<uint32_t>(o + 0x154);
+            if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x15c) == 3 && target != 0 && m.at<int32_t>(o + 0x158) == 1 &&
+                m.at<uint8_t>(target + 0x1d7)) {
+                m.at<int32_t>(o + 0x15c) = 0;
+                m.at<uint32_t>(o + 0x154) = 0;
+                m.at<int32_t>(o + 0x158) = 0;
+            }
+        }
+        if (m.at<int32_t>(o + 0x14) == 0 && !editor) {
+            const uint32_t uk = static_cast<uint32_t>(k);
+            const float r1 = f32(d(static_cast<float>(static_cast<int32_t>(uk * 0xc4845fu) % 0x2b)) / 1500.0f);
+            const float r2 = f32(d(static_cast<float>(static_cast<int32_t>(uk * 0xbc6e0fu) % 0x2b)) / 1500.0f);
+            const float r3 = f32(d(static_cast<float>(static_cast<int32_t>(uk * 0xc47f50u) % 0x2b)) / 1500.0f);
+            m.at<float>(o + 0x148) = f32(d(r1) + m.at<float>(o + 0x148));
+            m.at<float>(o + 0x14c) = f32(d(r2) + m.at<float>(o + 0x14c));
+            m.at<float>(o + 0x150) = f32(d(r3) + m.at<float>(o + 0x150));
+        }
+        if (d(m.at<float>(o + 0x108)) > 0.01)
+            m.at<int32_t>(o + 0x220) = 0;
+        else
+            m.at<int32_t>(o + 0x220)++;
+        if (!editor) {
+            const float r = static_cast<float>(static_cast<int32_t>(static_cast<uint32_t>(k) * 0x16df2bu) % 0x2a);
+            const float den = f32(d(r) / 4.0f + 5.0f);
+            const double q = d(static_cast<float>(m.at<int32_t>(o + 0x220))) / den;
+            m.at<float>(o + 0x44) = f32(std::sin(q) * 0.01 + m.at<float>(o + 0x44));
+        }
+        place_object_model(game, battle, k);
+        if (m.at<uint32_t>(o + 0x244) != 0 && m.at<uint32_t>(o + 0x248) != 0)
+            unported_step("SpaceBattle_MoveShips (a ship's beam effect)");
+    }
+}
+
+// Ship_UpdateAndExplosions (0x5807f0)(battle): the player's live ships turn a little
+// more (+0x148 by the fraction of k * 1.23 / 0.015, times 0.015, plus 0.005) and are
+// placed again; a retreating ship counts its steps (+0x1cc) and leaves the battle once
+// it may jump (+0x1d0) faster than 3, or once it is farther from the centre than
+// +0x834. A destroyed ship's explosion (+0x17c counting up) sounds and throws debris.
+void ship_update_and_explosions(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o)) {
+            if (m.at<int32_t>(o + 0x14) == 0 && !m.at<uint8_t>(0xad2564)) {
+                const double v = d(static_cast<float>(k)) * 1.23 / 0.015;
+                m.at<float>(o + 0x148) = f32((v - std::floor(v)) * 0.015 + m.at<float>(o + 0x148) + 0.005);
+                place_object_model(game, battle, k);
+            }
+            if (m.at<uint8_t>(o) && m.at<uint8_t>(o + 0x1d4)) {
+                m.at<int32_t>(o + 0x1cc)++;
+                if (m.at<int32_t>(o + 0x1d0) != 0 && m.at<float>(o + 0x108) > 3.0f)
+                    unported_step("RemoveShipFromSpaceBattle (a ship jumping away)");
+                if (vec3_distance(&m.at<float>(o + 0x44), &m.at<float>(battle + 0x1fb4)) > m.at<float>(battle + 0x834))
+                    unported_step("RemoveShipFromSpaceBattle (a ship leaving the field)");
+            }
+        }
+        if (!m.at<uint8_t>(o) && m.at<int32_t>(o + 0x17c) > 0)
+            unported_step("Ship_UpdateAndExplosions (a ship's explosion)");
+    }
 }
 
 void space_battle_run_step(Game& game, uint32_t battle)

@@ -340,7 +340,12 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 // the player's speed buttons (SetGameSpeed from the screen, not a command):
                 // the speed the step ran at is how far the clock moved (the T line's speed
                 // is the one after the step, which the step itself may have changed)
-                const int step_speed = clock - m.at<int32_t>(0x993a14); // g_Game_Clock
+                int step_speed = clock - m.at<int32_t>(0x993a14); // g_Game_Clock
+                // a played battle's steps leave the clock where it is: the speed buttons
+                // pressed on its screen show only in the T line's speed (the battle runs
+                // g_BattleSpeedMultiplier steps a tick by it)
+                if (step_speed == 0)
+                    step_speed = speed;
                 // (0: no day ran, a battle being played or the colony screen of a taken planet)
                 if (step_speed != 0 && step_speed != m.at<int32_t>(0x98ffc4) && !m.at<uint8_t>(0x99c582)) { // g_IsNetworkGame
                     const int setting = step_speed == 1 ? 1 : step_speed == 4 ? 2 : step_speed == 16 ? 3 : 0;
