@@ -287,8 +287,16 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             // no step (paused, or g_UI_AnimInProgress in single player): the colony
             // screen's recalculation timer (16 unpaused such ticks in the freegame
             // recording count too: the timer ran 4 ahead by tick 12,000 without them)
-            if (sim_ticks == m.at<int32_t>(0x993f0c))
+            if (sim_ticks == m.at<int32_t>(0x993f0c)) {
                 ig2::paused_tick(game, view);
+                // no step ran, so a new speed is the screen's (e.g. a screen that pauses
+                // and slows the game down when it opens)
+                if (speed != m.at<int32_t>(0x98ffc4) && !m.at<uint8_t>(0x99c582)) { // g_IsNetworkGame
+                    const int setting = speed == 1 ? 1 : speed == 4 ? 2 : speed == 16 ? 3 : 0;
+                    if (setting)
+                        ig2::set_game_speed(game, setting, false);
+                }
+            }
             if (sim_ticks != m.at<int32_t>(0x993f0c)) {
                 // IG2_BUILDINGS_AT=t1,t2,..: the building lists as the half-year autosave
                 // at the start of tick t writes them (planet, used, used * 0x20 bytes)
