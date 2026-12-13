@@ -2290,22 +2290,702 @@ namespace {
     throw std::logic_error(std::string(name) + " (a played space battle's step) is not ported");
 }
 
-void find_nearest_attackers(Game&, uint32_t) { unported_step("SpaceBattle_FindNearestAttackers"); }
-void fire_planet_defences(Game&, uint32_t) { unported_step("SpaceBattle_FirePlanetDefences"); }
-void add_object_lines(Game&, uint32_t) { unported_step("SpaceBattle_AddObjectLines"); }
-void move_type_shots(Game&, uint32_t, uint32_t, const std::vector<uint32_t>&) { unported_step("ShotEffects_MoveTypeShots"); }
-void update_type_sprites(Game&, uint32_t, uint32_t, int) { unported_step("ShotEffects_UpdateTypeSprites"); }
-void fighter_group_update(Game&, uint32_t) { unported_step("FighterGroup_Update"); }
-void update_shot_sprites(Game&, uint32_t) { unported_step("SpaceBattle_UpdateShotSprites"); }
-void update_ship_fire(Game&, uint32_t) { unported_step("SpaceBattle_UpdateShipFire"); }
 void move_ships(Game&, uint32_t) { unported_step("SpaceBattle_MoveShips"); }
 void emit_exhaust(Game&, uint32_t) { unported_step("SpaceBattle_EmitExhaust"); }
-void animate_debris(Game&, uint32_t) { unported_step("SpaceBattle_AnimateDebris"); }
 void ship_update_and_explosions(Game&, uint32_t) { unported_step("Ship_UpdateAndExplosions"); }
-void fighter_group_service(Game&, uint32_t) { unported_step("FighterGroup_Service"); }
 void update_particles(Game&, uint32_t, uint32_t) { unported_step("UpdateParticles"); }
 
 } // namespace
+
+void process_ship_weaponry(Game&, uint32_t, int, uint32_t, int, uint32_t, uint32_t, int, int)
+{
+    unported_step("ProcessShipWeaponry");
+}
+
+// SpaceBattle_FindNearestAttackers (0x5821e0)(battle): each group's leader (+0x198 of a
+// member) gets in +0x190 the member nearest to it, by +0x194 the squared distance. The
+// first member found sets +0x190 but not +0x194, which stays 0 and makes every later
+// member replace it: the leader gets the last member (see bugs.md). A ship escorting
+// another (+0x158 == 2) is written into its charge's +0x9c.
+void find_nearest_attackers(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    const int n = m.at<int32_t>(battle + 0xc28);
+    for (int k = 0; k < n; k++) {
+        const uint32_t o = object_at(game, battle, k);
+        m.at<uint32_t>(o + 0x190) = 0;
+        m.at<uint32_t>(o + 0x194) = 0;
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        const int lead = m.at<int32_t>(o + 0x198);
+        if (lead != -1) {
+            const uint32_t l = object_at(game, battle, lead);
+            if (m.at<float>(l + 0x194) == 0.0f) {
+                m.at<uint32_t>(l + 0x190) = o;
+            } else {
+                const float d2 = f32(vec3_distance_sq(&m.at<float>(o + 0x44), &m.at<float>(l + 0x44)));
+                if (d2 < m.at<float>(l + 0x194)) {
+                    m.at<uint32_t>(l + 0x190) = o;
+                    m.at<float>(l + 0x194) = d2;
+                }
+            }
+        }
+        if (m.at<int32_t>(o + 0x158) == 2)
+            m.at<uint32_t>(m.at<uint32_t>(o + 0x154) + 0x9c) = o;
+    }
+}
+
+// SpaceBattle_FirePlanetDefences (0x581100)(battle): each armed orbital structure (+0x14
+// its weapon) counts down +0x20; at the end it reloads to its period (+0x28) plus a
+// random third, and fires at its target (+0x98, dropped when dead) or else at the first
+// visible hostile ship.
+void fire_planet_defences(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc90); k++) {
+        const uint32_t s = m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<int32_t>(s + 0x14) == -1 || --m.at<int32_t>(s + 0x20) >= 0)
+            continue;
+        if (m.at<int32_t>(s + 0x98) != -1 && !m.at<uint8_t>(object_at(game, battle, m.at<int32_t>(s + 0x98))))
+            m.at<int32_t>(s + 0x98) = -1;
+        const int r = game.rng.draw(6, 0, m.at<int32_t>(s + 0x28) / 3 - 1) + m.at<int32_t>(s + 0x28);
+        m.at<int32_t>(s + 0x20) = r;
+        m.at<int32_t>(s + 0x24) = r;
+        uint32_t target;
+        if (m.at<int32_t>(s + 0x98) == -1) {
+            int first = -1;
+            const int owner = m.at<int32_t>(battle + 0xc8c);
+            for (int j = 0; j < m.at<int32_t>(battle + 0xc28) && first < 0; j++) {
+                const uint32_t q = object_at(game, battle, j);
+                const int e = m.at<int32_t>(q + 0x14);
+                if (m.at<uint8_t>(q) && !m.at<uint8_t>(q + 0x1d7) && m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(owner * 19 + e)) == 1 &&
+                    e != 0)
+                    first = j;
+            }
+            if (first < 0)
+                continue;
+            target = object_at(game, battle, first);
+        } else {
+            target = object_at(game, battle, m.at<int32_t>(s + 0x98));
+        }
+        process_ship_weaponry(game, battle, m.at<int32_t>(battle + 0xc8c), s, 2, s, target, m.at<int32_t>(s + 0x14), 1);
+    }
+}
+
+// SpaceBattle_AddObjectLines (0x57ec30)(battle): the battle map's lines (+0xc1c, 0x20
+// bytes each from entry +0x848 on, the count in +0x1a84): for each visible ship, from
+// its position to the bottom of the box, coloured by the player's relation to it, alpha
+// 200 (a retreating ship: 200 + 57 * speed, at most 255). For the screen only.
+void add_object_lines(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    m.at<int32_t>(battle + 0x1a84) = m.at<int32_t>(battle + 0x848);
+    const float scale = m.at<float>(battle + 0x1fd8);
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        const int e = m.at<int32_t>(o + 0x14);
+        if (!m.at<uint8_t>(o) || (e == 0 && !m.at<uint8_t>(0xad2564)) ||
+            (e != m.at<int32_t>(battle + 0xc3c) && m.at<uint8_t>(o + 0x1d7)))
+            continue;
+        int alpha = 200;
+        if (m.at<uint8_t>(o + 0x1d4)) {
+            alpha = ftol(d(m.at<float>(o + 0x108)) * 57.0 + 200.0);
+            if (alpha > 0xff)
+                alpha = 0xff;
+        }
+        const uint32_t a = static_cast<uint32_t>(alpha) << 24;
+        const uint32_t l = m.at<uint32_t>(battle + 0xc1c) + static_cast<uint32_t>(m.at<int32_t>(battle + 0x1a84)) * 0x20;
+        m.at<float>(l + 4) = f32(d(scale) * m.at<float>(o + 0x48) + m.at<float>(battle + 0x1fb8));
+        m.at<float>(l + 8) = f32(d(scale) * m.at<float>(o + 0x4c) + m.at<float>(battle + 0x1fbc));
+        const float half_cells = static_cast<float>(m.at<int32_t>(battle + 0x818));
+        m.at<float>(l) = f32((d(half_cells) / 2.0 + 1.0) * m.at<float>(battle + 0x80c) * scale + m.at<float>(battle + 0x1fb4));
+        const uint8_t rel = m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(m.at<int32_t>(battle + 0xc3c) * 19 + e));
+        if (rel == 0)
+            m.at<uint32_t>(l + 0xc) = a | 0xc000;
+        if (rel == 1)
+            m.at<uint32_t>(l + 0xc) = a | 0xe00000;
+        if (rel == 2)
+            m.at<uint32_t>(l + 0xc) = a | 0xe0c000;
+        m.at<float>(l + 0x14) = f32(d(scale) * m.at<float>(o + 0x48) + m.at<float>(battle + 0x1fb8));
+        m.at<float>(l + 0x18) = f32(d(scale) * m.at<float>(o + 0x4c) + m.at<float>(battle + 0x1fbc));
+        m.at<float>(l + 0x10) = f32(d(m.at<float>(o + 0x44)) * scale + m.at<float>(battle + 0x1fb4));
+        m.at<uint32_t>(l + 0x1c) = m.at<uint32_t>(l + 0xc);
+        m.at<int32_t>(battle + 0x1a84)++;
+    }
+}
+
+// ShotEffects_MoveTypeShots (0x57da20)(type, asteroids, n): for an active shot type
+// (byte +0) each shot in flight (+0x74 list, +0x14 count, 0xa8 each; +0x14 the
+// source) moves, steers and hits. Only the walk over idle slots is ported.
+void move_type_shots(Game& game, uint32_t battle, uint32_t type, const std::vector<uint32_t>& asteroids)
+{
+    (void)battle;
+    (void)asteroids;
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(type))
+        return;
+    for (int k = 0; k < m.at<int32_t>(type + 0x14); k++)
+        if (m.at<uint32_t>(m.at<uint32_t>(type + 0x74) + static_cast<uint32_t>(k) * 0xa8 + 0x14) != 0)
+            unported_step("ShotEffects_MoveTypeShots (a shot in flight)");
+}
+
+// ShotEffects_UpdateTypeSprites (0x57e5b0)(type, index): each idle shot's sprite (+0x3c
+// list, 0x4c each) gets +0x14 = 0; a shot in flight places its sprite and trail.
+void update_type_sprites(Game& game, uint32_t battle, uint32_t type, int index)
+{
+    (void)battle;
+    (void)index;
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(type))
+        return;
+    for (int k = 0; k < m.at<int32_t>(type + 0x14); k++) {
+        if (m.at<uint32_t>(m.at<uint32_t>(type + 0x74) + static_cast<uint32_t>(k) * 0xa8 + 0x14) != 0)
+            unported_step("ShotEffects_UpdateTypeSprites (a shot in flight)");
+        m.at<uint32_t>(m.at<uint32_t>(type + 0x3c) + static_cast<uint32_t>(k) * 0x4c + 0x14) = 0;
+    }
+}
+
+// the last present empire (+0xe09 list) hostile to side and with ships or wings there
+// (+0xe1c & 3), -1 for none
+int last_hostile_with_ships(Game& game, uint32_t battle, int side)
+{
+    auto& m = game.mem;
+    int found = -1;
+    for (int i = 0; i < m.at<int32_t>(battle + 0xe30); i++) {
+        const int e = m.at<uint8_t>(battle + 0xe09 + static_cast<uint32_t>(i));
+        if (m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(side * 19 + e)) == 1 && (m.at<uint8_t>(battle + 0xe1c + static_cast<uint32_t>(i)) & 3))
+            found = e;
+    }
+    return found;
+}
+
+// Fighter_PickNearestShip (0x57f1e0)(empire, wing): of the empire's live visible ships
+// the one with the smallest ftol(distance + 100 * damage / hull), 40 less when the
+// ship's escort (+0x190) is on the wing's side; 0 for none.
+uint32_t fighter_pick_nearest_ship(Game& game, uint32_t battle, int empire, uint32_t wing)
+{
+    auto& m = game.mem;
+    int best = 0;
+    uint32_t pick = 0;
+    bool any = false;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (!m.at<uint8_t>(o) || m.at<int32_t>(o + 0x14) != empire || m.at<uint8_t>(o + 0x1d7))
+            continue;
+        int w = m.at<int32_t>(o + 0x1c) != 0 ? mul32(m.at<int32_t>(o + 0x18), 100) / m.at<int32_t>(o + 0x1c) : 1;
+        const uint32_t esc = m.at<uint32_t>(o + 0x190);
+        if (esc != 0 && m.at<int32_t>(esc + 0x14) == m.at<int32_t>(wing + 0x70))
+            w -= 40;
+        const int score = ftol(d(vec3_distance(&m.at<float>(o + 0x44), &m.at<float>(wing + 4))) + d(static_cast<float>(w)));
+        if (!any || score < best) {
+            best = score;
+            pick = o;
+            any = true;
+        }
+    }
+    return pick;
+}
+
+// Fighter_PickRandomGroup (0x57f340)(empire): one of the empire's live wings at random
+// (a draw only when there is one); 0 for none.
+uint32_t fighter_pick_random_group(Game& game, uint32_t battle, int empire)
+{
+    auto& m = game.mem;
+    std::vector<int> list;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<uint8_t>(w) && m.at<int32_t>(w + 0x70) == empire)
+            list.push_back(k);
+    }
+    if (list.empty())
+        return 0;
+    const int r = game.rng.draw(6, 0, static_cast<int>(list.size()) - 1);
+    return m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(list[static_cast<std::size_t>(r)]) * 0xa8;
+}
+
+void fighter_target_ship(Game& game, uint32_t wing, uint32_t ship)
+{
+    auto& m = game.mem;
+    m.at<uint32_t>(wing + 0x34) = ship;
+    std::memcpy(m.ptr(wing + 0x14, 12), m.ptr(ship + 0x44, 12), 12);
+    m.at<int32_t>(wing + 0x60) = 1;
+    m.at<int32_t>(wing + 0x38) = 1;
+}
+
+void fighter_target_wing(Game& game, uint32_t wing, uint32_t other)
+{
+    auto& m = game.mem;
+    m.at<uint32_t>(wing + 0x34) = other;
+    std::memcpy(m.ptr(wing + 0x14, 12), m.ptr(other + 4, 12), 12);
+    m.at<int32_t>(wing + 0x60) = 1;
+    m.at<int32_t>(wing + 0x38) = 2;
+}
+
+// Fighter_AI_Update (0x57f5d0)(wing): a wing (+0x60 its state, +0x34 its target, +0x38
+// the target's kind: 1 a ship, 2 a wing) that is idle and not closing in (+0x58 its
+// distance, +0x5c the last one) draws 0..99 against its side's attack share (+0x40):
+// below, the nearest ship of the last hostile empire, else one of its wings; at or
+// above, the other way round. Closing in on its target within its size + 20 (a wing:
+// 8), it flies on past it by as much again, with up to 1 of noise (state 2); in state 2
+// within 7 it turns idle. A target ship that retreats, dies or hides is dropped.
+void fighter_ai_update(Game& game, uint32_t battle, uint32_t wing)
+{
+    auto& m = game.mem;
+    const bool closing = m.at<float>(wing + 0x58) < m.at<float>(wing + 0x5c);
+    const int state = m.at<int32_t>(wing + 0x60);
+    if (state == 0) {
+        if (!closing) {
+            const int side = m.at<int32_t>(wing + 0x70);
+            const int r = game.rng.draw(6, 0, 99);
+            if (r < m.at<int32_t>(battle + 0x40 + static_cast<uint32_t>(side) * 0x6c)) {
+                const uint32_t ship = fighter_pick_nearest_ship(game, battle, last_hostile_with_ships(game, battle, side), wing);
+                if (ship != 0) {
+                    fighter_target_ship(game, wing, ship);
+                } else {
+                    const uint32_t other = fighter_pick_random_group(game, battle, last_hostile_with_ships(game, battle, side));
+                    if (other != 0)
+                        fighter_target_wing(game, wing, other);
+                }
+            } else {
+                const uint32_t other = fighter_pick_random_group(game, battle, last_hostile_with_ships(game, battle, side));
+                if (other != 0) {
+                    fighter_target_wing(game, wing, other);
+                } else {
+                    const uint32_t ship = fighter_pick_nearest_ship(game, battle, last_hostile_with_ships(game, battle, side), wing);
+                    if (ship != 0)
+                        fighter_target_ship(game, wing, ship);
+                }
+            }
+        }
+    } else if (state == 1) {
+        if (closing) {
+            const int kind = m.at<int32_t>(wing + 0x38);
+            const uint32_t t = m.at<uint32_t>(wing + 0x34);
+            float reach;
+            if (kind == 1)
+                reach = f32(d(m.at<float>(m.at<uint32_t>(t + 0x214) + 0x10)) * 1024.0 + 20.0);
+            else if (kind == 2)
+                reach = 8.0f;
+            else
+                throw std::logic_error("Fighter_AI_Update: a wing closing in without a target kind (the reach is the wing's pointer as a float)");
+            if (m.at<float>(wing + 0x58) < reach) {
+                float target[3];
+                std::memcpy(target, m.ptr(kind == 1 ? t + 0x44 : t + 4, 12), 12);
+                const float pos[3] = {m.at<float>(wing + 4), m.at<float>(wing + 8), m.at<float>(wing + 0xc)};
+                float off[3];
+                subtract(target, pos, off);
+                for (int a = 0; a < 3; a++) {
+                    const int q = game.rng.draw(6, -100, 100) / 60;
+                    off[a] = f32(d(static_cast<float>(q)) + off[a]);
+                }
+                m.at<float>(wing + 0x14) = f32(d(pos[0]) + off[0]);
+                m.at<int32_t>(wing + 0x60) = 2;
+                m.at<float>(wing + 0x18) = f32(d(pos[1]) + off[1]);
+                m.at<float>(wing + 0x1c) = f32(d(pos[2]) + off[2]);
+            }
+        }
+    } else if (state == 2 && m.at<float>(wing + 0x58) < 7.0f) {
+        m.at<int32_t>(wing + 0x60) = 0;
+        m.at<int32_t>(wing + 0x38) = 0;
+        m.at<uint32_t>(wing + 0x34) = 0;
+    }
+    const uint32_t t = m.at<uint32_t>(wing + 0x34);
+    if (t != 0 && m.at<int32_t>(wing + 0x38) == 1 && (m.at<uint8_t>(t + 0x1d4) || !m.at<uint8_t>(t) || m.at<uint8_t>(t + 0x1d7))) {
+        m.at<int32_t>(wing + 0x60) = 0;
+        m.at<int32_t>(wing + 0x38) = 0;
+        m.at<uint32_t>(wing + 0x34) = 0;
+    }
+}
+
+// Fighter_Steer (0x57ef30)(wing): toward its target (state 1) or its destination
+// (+0x14); +0x58 the distance (the last in +0x5c); the heading (+0x40) turns toward the
+// direction by the squared difference, at most 0.08 (+0x50).
+void fighter_steer(Game& game, uint32_t wing)
+{
+    auto& m = game.mem;
+    float dv[3];
+    const uint32_t t = m.at<uint32_t>(wing + 0x34);
+    const int kind = m.at<int32_t>(wing + 0x38);
+    const float* pos = &m.at<float>(wing + 4);
+    if (m.at<int32_t>(wing + 0x60) == 1 && t != 0 && kind != 0) {
+        if (kind == 1)
+            for (int a = 0; a < 3; a++)
+                dv[a] = m.at<float>(t + 0x44 + static_cast<uint32_t>(a) * 4) - pos[a];
+        else if (kind == 2)
+            for (int a = 0; a < 3; a++)
+                dv[a] = m.at<float>(t + 4 + static_cast<uint32_t>(a) * 4) - pos[a];
+        else
+            throw std::logic_error("Fighter_Steer: a target of an unknown kind (the direction is stack garbage)");
+    } else {
+        for (int a = 0; a < 3; a++)
+            dv[a] = m.at<float>(wing + 0x14 + static_cast<uint32_t>(a) * 4) - pos[a];
+    }
+    m.at<float>(wing + 0x5c) = m.at<float>(wing + 0x58);
+    m.at<float>(wing + 0x58) = magnitude(dv);
+    float n[3];
+    vector3_normalize(dv, n);
+    float* dir = &m.at<float>(wing + 0x40);
+    float e[3];
+    for (int a = 0; a < 3; a++)
+        e[a] = n[a] - dir[a];
+    const float sq = f32(d(e[2]) * e[2] + d(e[1]) * e[1] + d(e[0]) * e[0]);
+    float k = sq;
+    if (sq > 0.08)
+        k = 0.08f;
+    if (sq != 0.0f)
+        for (int a = 0; a < 3; a++)
+            dir[a] = f32(d(k) * e[a] + dir[a]);
+    m.at<float>(wing + 0x50) = sq;
+}
+
+// FighterGroup_TryFire (0x57fbe0)(wing): a wing whose target (a ship of another side,
+// or a wing) is nearer than 35 and ahead of it (heading within 0.6 of the direction)
+// fires when its reload (+0x68) is out and reloads to the weapon's period plus a
+// random third.
+void fighter_try_fire(Game& game, uint32_t battle, uint32_t wing)
+{
+    auto& m = game.mem;
+    for (int kind = 1; kind <= 2; kind++) {
+        if (m.at<int32_t>(wing + 0x38) != kind)
+            continue;
+        const uint32_t t = m.at<uint32_t>(wing + 0x34);
+        if (!m.at<uint8_t>(t) || m.at<int32_t>(t + (kind == 1 ? 0x14 : 0x70)) == m.at<int32_t>(wing + 0x70))
+            continue;
+        float dv[3];
+        subtract(&m.at<float>(wing + 4), &m.at<float>(t + (kind == 1 ? 0x44 : 4)), dv);
+        if (!(magnitude(dv) < 35.0f))
+            continue;
+        vector_normalize(dv);
+        for (int a = 0; a < 3; a++)
+            dv[a] = dv[a] - m.at<float>(wing + 0x40 + static_cast<uint32_t>(a) * 4);
+        if (!(magnitude(dv) < 0.6) || m.at<int32_t>(wing + 0x68) > 0)
+            continue;
+        const int weapon = m.at<int32_t>(wing + 0x78) + 0x1e;
+        process_ship_weaponry(game, battle, m.at<int32_t>(wing + 0x70), wing + 4, kind == 1 ? 1 : 5, wing, t, weapon,
+                              kind == 1 ? 1 : m.at<int32_t>(wing + 0x80));
+        const int reload = m.at<int32_t>(0x703e6c + static_cast<uint32_t>(m.at<int32_t>(wing + 0x78)) * 0x5c);
+        m.at<int32_t>(wing + 0x68) = game.rng.draw(6, 0, reload / 3 - 1) + reload;
+    }
+}
+
+// FighterGroup_Update (0x57ff40)(battle): each live wing thinks, steers, eases its speed
+// (+0x54) toward 0.5 + 0.025 * (its index % 5) (seven times that when retreating) by at
+// most 0.1, moves along its heading, and fires when its reload is out; +0x64 = 3..5.
+void fighter_group_update(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<uint8_t>(w)) {
+            fighter_ai_update(game, battle, w);
+            fighter_steer(game, w);
+            float t = f32(d(static_cast<float>(k % 5)) * 0.025f + 0.5f);
+            if (m.at<uint8_t>(w + 0x88))
+                t = f32(d(t) * 7.0);
+            float dv = f32(d(t) - m.at<float>(w + 0x54));
+            if (dv > 0.1)
+                dv = 0.1f;
+            if (dv < -0.1)
+                dv = -0.1f;
+            m.at<float>(w + 0x54) = f32(d(dv) + m.at<float>(w + 0x54));
+            vector_normalize(&m.at<float>(w + 0x40));
+            const float sp = m.at<float>(w + 0x54);
+            m.at<float>(w + 0x24) = f32(d(sp) * m.at<float>(w + 0x40));
+            m.at<float>(w + 0x28) = f32(d(m.at<float>(w + 0x44)) * sp);
+            m.at<float>(w + 0x2c) = f32(d(m.at<float>(w + 0x48)) * sp);
+            m.at<int32_t>(w + 0x64) = game.rng.draw(6, 0, 2) + 3;
+            if (m.at<int32_t>(w + 0x68) <= 0)
+                fighter_try_fire(game, battle, w);
+            m.at<int32_t>(w + 0x68)--;
+            m.at<int32_t>(w + 0x64)--;
+            m.at<float>(w + 4) = f32(d(m.at<float>(w + 0x24)) + m.at<float>(w + 4));
+            m.at<float>(w + 8) = f32(d(m.at<float>(w + 8)) + m.at<float>(w + 0x28));
+            m.at<float>(w + 0xc) = f32(d(m.at<float>(w + 0x2c)) + m.at<float>(w + 0xc));
+        }
+        if (m.at<uint32_t>(w + 0x90) != 0 && m.at<uint32_t>(w + 0x94) != 0)
+            unported_step("FighterGroup_Update (a wing's beam effect)");
+    }
+}
+
+// SpaceBattle_UpdateShotSprites (0x5801f0)(battle): each wing's sprite (+0x15cc list of
+// its kind +0xa0, entry +0xa4, 0x4c each) follows it, scaled by +0x1fd8; a dead wing's
+// (or the one g_SpaceBattle_ShotCamHidden names) gets +0x14 = 0. For the screen.
+void update_shot_sprites(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        const uint32_t sp = m.at<uint32_t>(battle + 0x15cc + m.at<uint32_t>(w + 0xa0) * 4) + m.at<uint32_t>(w + 0xa4) * 0x4c;
+        if (!m.at<uint8_t>(w) || k == m.at<int32_t>(0x707e3c)) {
+            m.at<uint32_t>(sp + 0x14) = 0;
+            continue;
+        }
+        const float sc = m.at<float>(battle + 0x1fd8);
+        m.at<float>(sp) = f32(d(m.at<float>(w + 4)) * sc);
+        m.at<float>(sp + 4) = f32(d(m.at<float>(w + 8)) * sc);
+        std::memcpy(m.ptr(sp + 0x18, 16), m.ptr(w + 0x40, 16), 16);
+        m.at<float>(sp + 8) = f32(d(m.at<float>(w + 0xc)) * sc);
+        m.at<uint32_t>(sp + 0x28) = 0;
+        m.at<float>(sp + 0x14) = f32(d(m.at<float>(sp + 0x10)) * sc);
+    }
+}
+
+// SpaceBattle_AnimateDebris (0x57b840): the 40 debris pieces of the scene, only with one
+void animate_debris(Game& game, uint32_t battle)
+{
+    if (game.mem.at<uint8_t>(battle + 0x1f7c))
+        throw std::logic_error("SpaceBattle_AnimateDebris with a scene is not ported");
+}
+
+void remove_ship_group(Game&, uint32_t, uint32_t, int, int, int) { unported_step("RemoveShipGroupFromSpaceBattle"); }
+
+// FighterGroup_Service (0x580fe0)(battle): a retreating wing (+0x88) counts its time
+// (+0x8c); one that may jump (+0x89) leaves when a 20..260 draw is below its time and a
+// 0..5 draw is 0; one farther from the centre (+0x1fb4) than +0x834 leaves the field.
+void fighter_group_service(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (!m.at<uint8_t>(w) || !m.at<uint8_t>(w + 0x88))
+            continue;
+        m.at<int32_t>(w + 0x8c)++;
+        if (m.at<uint8_t>(w + 0x89) && game.rng.draw(6, 0x14, 0x104) < m.at<int32_t>(w + 0x8c) && game.rng.draw(6, 0, 5) < 1)
+            remove_ship_group(game, battle, w, m.at<int32_t>(w + 0x80), 1, 1);
+        if (m.at<float>(battle + 0x834) < vec3_distance(&m.at<float>(w + 4), &m.at<float>(battle + 0x1fb4)))
+            remove_ship_group(game, battle, w, m.at<int32_t>(w + 0x80), 0, 0);
+    }
+}
+
+// a ship's weapon (+0x21c list, 0x70 each: +0 kind, +4 class (2: bombs), +8 level, +0xc
+// reload, +0x14 period, +0x60 range) ready to fire: reloaded and allowed by the fire
+// mask +0x1bc
+bool weapon_ready(Game& game, uint32_t ship, uint32_t w)
+{
+    auto& m = game.mem;
+    return m.at<int32_t>(w + 0xc) < 0 && ((m.at<uint32_t>(ship + 0x1bc) >> (m.at<uint32_t>(w) & 0x1f)) & 1) != 0;
+}
+
+void weapon_reload(Game& game, uint32_t w)
+{
+    auto& m = game.mem;
+    const int period = m.at<int32_t>(w + 0x14);
+    const int r = game.rng.draw(6, mul32(period, 2) / 3, period - 1);
+    m.at<int32_t>(w + 0xc) = r;
+    m.at<int32_t>(w + 0x10) = r;
+}
+
+// the orbital structures still standing (+0x84) and selectable (+0x88)
+std::vector<int> standing_structures(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    std::vector<int> list;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc90); k++) {
+        const uint32_t s = m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<uint8_t>(s + 0x88) && m.at<int32_t>(s + 0x84) != 0)
+            list.push_back(k);
+    }
+    return list;
+}
+
+// Ship_DropBombsOnPlanet (0x57b0b0)(ship): against a hostile planet, each ready bomb
+// bay drops on a random standing structure.
+void ship_drop_bombs(Game& game, uint32_t battle, uint32_t ship)
+{
+    auto& m = game.mem;
+    if (m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(m.at<int32_t>(battle + 0xc8c) + m.at<int32_t>(ship + 0x14) * 19)) != 1)
+        return;
+    for (int k = 0; k < m.at<int32_t>(ship + 0x218); k++) {
+        const uint32_t w = m.at<uint32_t>(ship + 0x21c) + static_cast<uint32_t>(k) * 0x70;
+        if (!(m.at<int32_t>(w + 0xc) < 0 && m.at<int32_t>(w + 4) == 2 && weapon_ready(game, ship, w)))
+            continue;
+        const std::vector<int> list = standing_structures(game, battle);
+        if (list.empty())
+            continue;
+        weapon_reload(game, w);
+        const int r = game.rng.draw(6, 0, static_cast<int>(list.size()) - 1);
+        process_ship_weaponry(game, battle, m.at<int32_t>(ship + 0x14), ship + 0x44, 3, ship,
+                              m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(list[static_cast<std::size_t>(r)]) * 0xa8,
+                              m.at<int32_t>(w), m.at<int32_t>(w + 8));
+    }
+}
+
+// Ship_FireAtShip (0x57afd0)(ship, target, distance): each ready weapon but the bombs
+// whose range reaches
+void ship_fire_at_ship(Game& game, uint32_t battle, uint32_t ship, uint32_t target, float dist)
+{
+    auto& m = game.mem;
+    for (int k = 0; k < m.at<int32_t>(ship + 0x218); k++) {
+        const uint32_t w = m.at<uint32_t>(ship + 0x21c) + static_cast<uint32_t>(k) * 0x70;
+        if (!(weapon_ready(game, ship, w) && m.at<int32_t>(w + 4) != 2 && dist < static_cast<float>(m.at<int32_t>(w + 0x60))))
+            continue;
+        weapon_reload(game, w);
+        process_ship_weaponry(game, battle, m.at<int32_t>(ship + 0x14), ship + 0x44, 0, ship, target, m.at<int32_t>(w), m.at<int32_t>(w + 8));
+    }
+}
+
+// Ship_FireAtFighters (0x57b380)(ship, wing): each ready weapon of the kinds 0..4
+void ship_fire_at_fighters(Game& game, uint32_t battle, uint32_t ship, uint32_t wing)
+{
+    auto& m = game.mem;
+    for (int k = 0; k < m.at<int32_t>(ship + 0x218); k++) {
+        const uint32_t w = m.at<uint32_t>(ship + 0x21c) + static_cast<uint32_t>(k) * 0x70;
+        if (!(m.at<int32_t>(w + 0xc) < 0 && m.at<int32_t>(w) < 5 && weapon_ready(game, ship, w)))
+            continue;
+        weapon_reload(game, w);
+        process_ship_weaponry(game, battle, m.at<int32_t>(ship + 0x14), ship + 0x44, 4, ship, wing, m.at<int32_t>(w), m.at<int32_t>(w + 8));
+    }
+}
+
+// Ship_FireAtPlanetDefence (0x57b230)(ship, structure): against a hostile planet, each
+// ready weapon (bombs too, at any range) while any structure stands
+void ship_fire_at_planet_defence(Game& game, uint32_t battle, uint32_t ship, uint32_t structure)
+{
+    auto& m = game.mem;
+    if (m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(m.at<int32_t>(battle + 0xc8c) + m.at<int32_t>(ship + 0x14) * 19)) != 1)
+        return;
+    for (int k = 0; k < m.at<int32_t>(ship + 0x218); k++) {
+        const uint32_t w = m.at<uint32_t>(ship + 0x21c) + static_cast<uint32_t>(k) * 0x70;
+        if (!weapon_ready(game, ship, w) || standing_structures(game, battle).empty())
+            continue;
+        weapon_reload(game, w);
+        process_ship_weaponry(game, battle, m.at<int32_t>(ship + 0x14), ship + 0x44, 3, ship, structure, m.at<int32_t>(w), m.at<int32_t>(w + 8));
+    }
+}
+
+// SpaceBattle_ToggleShipSelection (0x588f60)(object)
+void toggle_ship_selection(Game& game, uint32_t battle, int k)
+{
+    auto& m = game.mem;
+    if (k < 0)
+        return;
+    const int player = m.at<int32_t>(battle + 0xc3c);
+    if (m.at<int32_t>(battle + 0x15ac) == 0) {
+        for (int j = 0; j < m.at<int32_t>(battle + 0xc28); j++)
+            m.at<uint8_t>(object_at(game, battle, j) + 0x181) = 0;
+        for (int j = 0; j < m.at<int32_t>(battle + 0xc90); j++)
+            m.at<uint8_t>(m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(j) * 0xa8 + 0x89) = 0;
+        for (uint32_t f : {0x15ac, 0x15b0, 0x15b4, 0x15c0, 0x15bc})
+            m.at<int32_t>(battle + f) = 0;
+        m.at<int32_t>(battle + 0x15b8) = k;
+        m.at<int32_t>(battle + 0x15bc) = m.at<int32_t>(battle + 0x1d24);
+        m.at<int32_t>(battle + 0x15ac) = 1;
+        m.at<int32_t>(battle + 0x15b0) = 1;
+        const uint32_t o = object_at(game, battle, k);
+        m.at<uint8_t>(o + 0x181) = 1;
+        if (m.at<int32_t>(o + 0x14) == player)
+            m.at<int32_t>(battle + 0x15c0) = 1;
+        return;
+    }
+    const uint32_t o = object_at(game, battle, k);
+    if (m.at<int32_t>(o + 0x14) != player)
+        return;
+    const int step = m.at<uint8_t>(o + 0x181) ? -1 : 1;
+    m.at<uint8_t>(o + 0x181) = step > 0;
+    m.at<int32_t>(battle + 0x15ac) += step;
+    m.at<int32_t>(battle + 0x15b0) += step;
+    m.at<int32_t>(battle + 0x15c0) += step;
+}
+
+// SpaceBattle_UpdateShipFire (0x57b440)(battle): each live ship forgets its target
+// index (+0x198), drops bombs (unless escorting), counts down +0x1c0 and its borrowed
+// side (+0x1c4: back to +0x1c8 at the end), fires at its ordered target (+0x154 when
+// attacking, +0x15c == 3) within range or at the structure it attacks; one without an
+// ordered target in reach, when +0xc44 has run below 0 (each step), fires at the
+// nearest hostile wing and the nearest visible hostile ship within its range
+// (+0x16c), and at the last standing structure of a hostile planet.
+void update_ship_fire(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    m.at<int32_t>(battle + 0xc44)--;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        uint32_t o = object_at(game, battle, k);
+        if (!m.at<uint8_t>(o))
+            continue;
+        const uint32_t target = m.at<uint32_t>(o + 0x154);
+        bool out_of_reach = false;
+        m.at<int32_t>(o + 0x198) = -1;
+        if (m.at<int32_t>(o + 0x158) != 2)
+            ship_drop_bombs(game, battle, o);
+        if (m.at<int32_t>(o + 0x1c0) != 0)
+            m.at<int32_t>(o + 0x1c0)--;
+        if (m.at<int32_t>(o + 0x1c4) != 0 && --m.at<int32_t>(o + 0x1c4) == 0) {
+            if (m.at<uint8_t>(o + 0x181))
+                toggle_ship_selection(game, battle, k);
+            m.at<int32_t>(o + 0x14) = m.at<int32_t>(o + 0x1c8);
+        }
+        if (m.at<int32_t>(o + 0x15c) == 3) {
+            if (m.at<uint32_t>(o + 0x154) != 0 && m.at<int32_t>(o + 0x158) == 1) {
+                if (!m.at<uint8_t>(target)) {
+                    m.at<int32_t>(o + 0x15c) = 0;
+                    m.at<uint32_t>(o + 0x154) = 0;
+                    m.at<int32_t>(o + 0x158) = 0;
+                } else {
+                    const float dist = vec3_distance(&m.at<float>(o + 0x44), &m.at<float>(target + 0x44));
+                    if (dist >= m.at<float>(o + 0x16c)) {
+                        out_of_reach = true;
+                    } else {
+                        ship_fire_at_ship(game, battle, o, target, dist);
+                        m.at<int32_t>(o + 0x198) = m.at<int32_t>(target + 0x19c);
+                    }
+                }
+            }
+            if (m.at<int32_t>(o + 0x15c) == 3 && m.at<uint32_t>(o + 0x154) != 0 && m.at<int32_t>(o + 0x158) == 2) {
+                const uint32_t s = m.at<uint32_t>(object_at(game, battle, k) + 0x154);
+                if (m.at<int32_t>(s + 0x84) != 0)
+                    ship_fire_at_planet_defence(game, battle, o, s);
+            }
+        }
+        o = object_at(game, battle, k);
+        if ((m.at<int32_t>(o + 0x15c) == 3 && m.at<uint32_t>(o + 0x154) != 0 && !out_of_reach) || m.at<int32_t>(battle + 0xc44) >= 0)
+            continue;
+        const float range = m.at<float>(o + 0x16c);
+        float lim = f32(d(range) * range);
+        int best = -1;
+        for (int j = 0; j < m.at<int32_t>(battle + 0xc2c); j++) {
+            const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(j) * 0xa8;
+            if (!m.at<uint8_t>(w) ||
+                m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(m.at<int32_t>(o + 0x14) * 19 + m.at<int32_t>(w + 0x70))) != 1)
+                continue;
+            const float d2 = f32(vec3_distance_sq(&m.at<float>(o + 0x44), &m.at<float>(w + 4)));
+            if (d2 <= lim) {
+                lim = d2;
+                best = j;
+            }
+        }
+        if (best != -1)
+            ship_fire_at_fighters(game, battle, o, m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(best) * 0xa8);
+        lim = m.at<float>(o + 0x16c);
+        best = -1;
+        for (int j = 0; j < m.at<int32_t>(battle + 0xc28); j++) {
+            const uint32_t q = object_at(game, battle, j);
+            const int e = m.at<int32_t>(q + 0x14);
+            if (!m.at<uint8_t>(q) || m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(m.at<int32_t>(o + 0x14) * 19 + e)) != 1 || e == 0 ||
+                m.at<uint8_t>(q + 0x1d7))
+                continue;
+            const float dist = vec3_distance(&m.at<float>(o + 0x44), &m.at<float>(q + 0x44));
+            if (dist <= lim) {
+                lim = dist;
+                best = j;
+            }
+        }
+        if (best != -1) {
+            m.at<int32_t>(o + 0x198) = best;
+            ship_fire_at_ship(game, battle, o, object_at(game, battle, best), lim);
+        }
+        if (m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(m.at<int32_t>(battle + 0xc8c) * 19 + m.at<int32_t>(o + 0x14))) == 1) {
+            int last = -1;
+            for (int j = 0; j < m.at<int32_t>(battle + 0xc90); j++)
+                if (m.at<int32_t>(m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(j) * 0xa8 + 0x84) != 0)
+                    last = j;
+            if (last != -1)
+                ship_fire_at_planet_defence(game, battle, o, m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(last) * 0xa8);
+        }
+    }
+    if (m.at<int32_t>(battle + 0xc44) < 0)
+        m.at<int32_t>(battle + 0xc44) = 0;
+}
 
 void space_battle_run_step(Game& game, uint32_t battle)
 {
