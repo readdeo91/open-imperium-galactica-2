@@ -300,9 +300,14 @@ Still open:
   `FinalizeDesignProcess` and the queues' work rescaled to the new price), the
   purchase 0x51 (`HandleTradeBuyMessage`) and a bought design's arrival
   (`ProcessTradeCompletion`, `UnitDesign_IsSame`).
-- From the tick-1200 snapshot of the skirmish the checker runs to tick 43,716 (24,171
-  steps), where the computer declares war (`Diplomacy_SendWarDeclaration`, not
-  ported). Still taken as not ported before it: 0x5b at 28,982 (budget).
+- Then also: the war declaration (`Diplomacy_SendWarDeclaration`), the full
+  `JudgeOffer` and `ValueItem`, 0x34 (scrap or sell a design's units, with
+  `Design_DeleteUnits`), the budget commands 0x5b and 0x5c, and the colony view's
+  wreck and dirt markers (`g_Colony_EffectObjectList`, see below).
+- From the tick-1200 snapshot of the skirmish the checker runs to tick 98,185 (54,823
+  steps), where the player invades a planet and plays the ground battle
+  (`StartPlanetInvasion` -> `GrWar_StartBattle`, not ported). The recording ends at
+  195,149.
 - What it took (2026-12-13), each found by a stop:
   - Tick 2,714: the population growth range came out 30..90 against 45..135 because
     the planet a terraformer reached kept its surface type.
@@ -327,6 +332,28 @@ Still open:
   - Tick 29,461: a market draw the port did not make; the player's purchase (0x51)
     was missing. Tick 29,604: the market's design range was 2 short; the two bought
     designs had not arrived (`ProcessTradeCompletion`).
+  - Tick 63,900: a market draw (110..130) the port did not make: the player sold a
+    design's units (0x34).
+  - Tick 70,719: the speed stayed 1: the money limit and budget commands (0x5c, 0x5b)
+    were taken but not applied.
+  - Tick 75,521: four stream-0 draws from 0x439fb0. That is the tick of a 0x24-byte
+    colony view marker (vtable 0x67e3c0) on `g_Colony_EffectObjectList`, made when
+    a building is removed on the colony screen being shown (`RemoveBuildingFromPlanet`
+    -> `ColonyView_RemoveBuilding` -> `BuildingBlast_Construct`) or a ground group
+    dies there (`ApplyDamageToUnit`). `Colony_TickBattleEffects` ticks each marker
+    `g_BattleSpeedMultiplier` times per step; each tick draws 0..99 and fades it a
+    step on < 10, and at 255 it goes. So a demolish draws the simulation's stream 0
+    for about 2,550 ticks only when the player watches the planet. The port keeps the
+    fade counters (`Game::colony_wrecks`). The screen frees them on entering or
+    leaving a colony; the port clears them when the planet on screen changes.
+    Because the checker keeps `g_CurrentViewMode` at the start state, it now hands
+    the port the T line's view (`Game::screen_view`), and only the markers read it.
+  - Tick 95,006: stream 9 three draws ahead. `GetDiplomaticRelationship` (the
+    diplomacy screen's tone of an answer) saves stream 9 and puts it back. The
+    checker now restores it after that function's screen-frame draws.
+  - Tick 95,126: the speed 16 against 1, on a tick without a step. A screen paused
+    the game and set speed 1. On ticks without a step the checker now takes the T
+    line's speed.
 - Still open on the way:
   - The colony screen's part of `GrWar_Tick` (`GrWarAI_Update`,
     `GrWar_UpdateProjectiles` for the shown planet, about 1,600 lines; without a
