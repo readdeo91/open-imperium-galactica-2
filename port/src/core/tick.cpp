@@ -479,6 +479,31 @@ void starmap_commands(Game& game, StepCommands& cmds)
     unported_range(game, cmds, 0x7d0, 0x7d0);
 }
 
+// Net_ReceiveBudgetCommands (0x5b..0x63): 0x5b (three doubles) sets the empire's
+// budget percents 1-3 (0x96df80 + empire*0x30, 8 apart), clears 4 and 5 and
+// recomputes its shares and pools (InitializeEmpireResources(0, empire)); 0x5c (a
+// double) sets its money limit (g_Empire_MoneyLimits 0x9932e0 + empire*0x30). The
+// other types of the range are never taken (the original would loop on one).
+void budget_commands(Game& game, StepCommands& cmds)
+{
+    auto& m = game.mem;
+    for (int t; (t = cmds.next_in_range(0x5b, 0x63)) > 0;) {
+        Command& c = *cmds.take(t);
+        const uint32_t E = static_cast<uint32_t>(c.empire) * 0x30;
+        if (t == 0x5b) {
+            for (uint32_t k = 0; k < 3; k++)
+                m.at<double>(0x96df80 + E + k * 8) = c.arg<double>(k);
+            m.at<double>(0x96df98 + E) = 0.0;
+            m.at<double>(0x96dfa0 + E) = 0.0;
+            initialize_empire_resources(game, false, c.empire);
+        } else if (t == 0x5c) {
+            m.at<double>(0x9932e0 + E) = c.arg<double>(0);
+        } else {
+            unported(game, c);
+        }
+    }
+}
+
 } // namespace
 
 void net_step_commands(Game& game, StepCommands& cmds)
@@ -489,7 +514,7 @@ void net_step_commands(Game& game, StepCommands& cmds)
     design_commands(game, cmds);
     diplomacy_commands(game, cmds);
     spy_commands(game, cmds);               // Net_ReceiveSpyCommands
-    unported_range(game, cmds, 0x5b, 0x63); // Net_ReceiveBudgetCommands
+    budget_commands(game, cmds);            // Net_ReceiveBudgetCommands
     unported_range(game, cmds, 0x65, 0x6d); // Net_ProcessStoryCommands
     trade_buy_commands(game, cmds);
     unported_range(game, cmds, 0x6e, 0x77); // Net_ProcessSpaceBattleCommands
