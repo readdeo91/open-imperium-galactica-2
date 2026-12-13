@@ -1,4 +1,5 @@
 #include "core/espionage.h"
+#include "core/story.h"
 
 #include "core/ai_daily.h"
 #include "core/designs.h"
@@ -264,7 +265,7 @@ void Spies::encounter(int e, int s)
             uint8_t& met = m.at<uint8_t>(kDiscovery + static_cast<uint32_t>(tgt * 19 + e));
             if (!met) {
                 if (tgt == player()) {
-                    game.not_ported("Story_TriggerSpecialEvent 0xb (a caught spy's empire is met)");
+                    story_trigger_special(game, 0xb, tgt, e);
                     diplomacy_on_empire_met(game, e, true);
                 }
                 met = 1;
@@ -699,7 +700,7 @@ void espionage_add_log_message(Game& game, int what, int spy, int code, int succ
     if (!m.at<uint8_t>(0x99c582)) {
         m.at<uint8_t>(0xba24b7) = 1;  // g_StoryTrig_SpyEvent
         m.at<int32_t>(0xb85920) = 3; // g_StoryDesignCategory
-        game.not_ported("UpdateStoryState (a spy event)");
+        update_story_state(game, true);
     }
     int32_t& count = m.at<int32_t>(kReportCount);
     if (count >= 50) {

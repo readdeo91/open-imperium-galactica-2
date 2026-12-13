@@ -189,3 +189,14 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 - The float steps assume the x87 runs at double precision (53 bits). Every damage so
   far has matched; a recording with the Paralyser's `members × 40 / members` chance
   would test a division.
+
+### 19. The story scripts
+
+- No recording has started a story yet (demo-mode games run none: the mission table,
+  the end and start queues and the story messages stay empty in all six). The port
+  runs the story pass only in that state (`update_story_state`), where it clears the
+  trigger flags; a running story throws. The scripts themselves (0x5dd000–0x642000)
+  are not ported. A campaign recording is needed before porting them.
+- `Story_TickTimers` forgets an earthquake 10,000 ms of wall clock
+  (`g_CurrentTickCount`) after it began, which a recording cannot replay exactly; it
+  throws for now.

@@ -1,4 +1,5 @@
 #include "core/diplomacy.h"
+#include "core/story.h"
 #include "core/tick.h"
 
 #include "core/ai.h"
@@ -66,9 +67,8 @@ void sim_tick(Game& game)
     update_trade_timers(game);
     info_sample_charts_monthly(game);
     update_research(game);
-    for (const char* step : {"Story_TickTimers",
-                             "StoryMsg_RemoveExpired"})
-        game.not_ported(step);
+    story_tick_timers(game);
+    story_msg_remove_expired(game);
     diplomacy_daily_update(game);
     game.not_ported("Planets_RepairBuildings");
     starmap_update_simulation(game);

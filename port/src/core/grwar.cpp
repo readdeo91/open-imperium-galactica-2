@@ -1834,9 +1834,10 @@ void simulate_ground_battle(Game& game, int planet)
 namespace {
 
 // GrWar_TrimObjectLists (0x438980), thiscall on a planet's battle struct: each
-// list shrinks to its last used entry + 1 (CRT_realloc; an empty list's pointer
-// becomes 0). The unit list's last used slot is by the used flags (+0x188), not
-// the pointers. The lists at +0 (+4/+8 counts), +0xd4 (+0xe0) and +0xd8 (+0xe8)
+// list shrinks to its last used entry + 1 with CRT_realloc. Shrinking to 0 bytes
+// frees a block (the pointer becomes 0) but allocates one when the pointer is 0, so
+// an empty list's pointer flips at every trim. The unit list's last used slot is by
+// the used flags (+0x188), not the pointers. The lists at +0 (+4/+8 counts), +0xd4 (+0xe0) and +0xd8 (+0xe8)
 // are only filled by the colony view's battle, which the port does not run.
 void trim_object_lists(Game& game, int planet)
 {
@@ -1850,13 +1851,16 @@ void trim_object_lists(Game& game, int planet)
         if (g.used.at(static_cast<std::size_t>(i)))
             last = i;
     const int count = last + 1;
+    // CRT_realloc(p, n): with n = 0 a block is freed (0), and 0 gets a new block
+    const auto realloc_ptr = [&](uint32_t at, int n) { game.heap_pointer(b + at, n > 0 || m.at<uint32_t>(b + at) == 0); };
+    realloc_ptr(0xd8, 0);
     g.units.resize(static_cast<std::size_t>(count));
     g.used.resize(static_cast<std::size_t>(count));
-    game.heap_pointer(b + 0x330, count > 0);
-    game.heap_pointer(b + 0x188, count > 0);
+    realloc_ptr(0x330, count);
+    realloc_ptr(0x188, count);
     m.at<int32_t>(b + 0x180) = count;
-    for (const uint32_t off : {0xd4u, 0xd8u, 0x0u})
-        m.at<uint32_t>(b + off) = 0;
+    realloc_ptr(0xd4, 0);
+    realloc_ptr(0x0, 0);
     m.at<int32_t>(b + 0xe0) = 0;
     m.at<int32_t>(b + 0xe8) = 0;
     m.at<int32_t>(b + 4) = 0;

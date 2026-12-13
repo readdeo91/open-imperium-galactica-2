@@ -2,6 +2,7 @@
 // it lives in the game's memory image (core/globals.h).
 #pragma once
 
+#include "core/game_fwd.h"
 #include "core/memory.h"
 
 #include <cstdint>
@@ -34,5 +35,36 @@ void reset_story_state(Memory& m);
 // The rest (mode 0 only: story pick, scenario file, mirrored map, campaign
 // buildings) is not ported.
 void initialize_campaign_clear(Memory& m);
+
+} // namespace ig2
+
+namespace ig2 {
+
+// UpdateStoryState (0x63c1c0)(again): one pass of the story scripts. Returns at once
+// while g_Story_UpdateLock is set. Then every story module runs its scripts (each
+// starts with "is story N running"), and UpdateStoryState_Tail clears the 17 story
+// trigger flags (g_StoryTrig_*, 0xba24a8..0xba24b8) and, with `again`, works off the
+// end queue, the pending starts and the research queue, each with a pass of its own.
+// Only the pass with no story running and those queues empty is ported (no
+// recording has a story yet); anything else throws.
+void update_story_state(Game& game, bool again);
+
+// Story_TriggerSpecialEvent (0x5dd7b7)(type, data 1..7): sets g_StoryTrig_Special,
+// g_StorySpecial_Type and the seven data words, then runs a pass. The call sites
+// push 0 for the data they do not use.
+void story_trigger_special(Game& game, int type, int32_t d1 = 0, int32_t d2 = 0, int32_t d3 = 0, int32_t d4 = 0,
+                           int32_t d5 = 0, int32_t d6 = 0, int32_t d7 = 0);
+
+// Story_TickTimers (0x5dddb1), each simulated tick: the story timers run down by the
+// simulation speed and each that ends sets g_StoryTrig_TimerExpired and runs a pass;
+// an earthquake is forgotten 10,000 ms after it began; and when the clock has moved
+// more than 50 ticks from the last daily pass (or gone back), g_StoryTrig_DailyTick
+// and a pass.
+void story_tick_timers(Game& game);
+
+// StoryMsg_RemoveExpired (0x4d5dd0): the first story message past its expiry tick
+// (and not answered) is removed after Story_OnMessageExpired. With no story
+// messages: nothing.
+void story_msg_remove_expired(Game& game);
 
 } // namespace ig2

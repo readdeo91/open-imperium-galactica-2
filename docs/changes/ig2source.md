@@ -13,6 +13,7 @@ something about the game. Only documentation and names; no code.
 | f8e72b8 | 2026-12-13 | `docs/battles.md`: the automatic ground battle step by step (10 damage a step to every group, three pod strikes, the damage scaling, how damage lands on groups, turrets and buildings); `docs/bugs.md` (Ground battles): every attacker is group 0, a Detonator's second blast removes the first target, a dying tank takes the next tank's stack, a destroyed fortress forgotten under its slot number; the Rocket, Rocket 2, Detonator and Devastator entries of the weapon table named `g_GrWarSim_*` |
 | 972c53a | 2026-12-13 | `docs/diplomacy.md`: what an accepted exchange, request or gift hands over (and in what order); the war and peace items corrected; `docs/bugs.md` (Diplomacy): a promise of peace is kept by the empire that answered |
 | 11f5caf | 2026-12-13 | `docs/ground-battles.md`: `GrWar_TrimObjectLists` goes by the used flags, so a planet's unit count drops when its last groups are removed |
+| 9598e66 | 2026-12-13 | `docs/ground-battles.md`: the trim's `CRT_realloc` to 0 bytes flips an empty list's pointer between null and a fresh block |
 
 Found but not changed there yet:
 

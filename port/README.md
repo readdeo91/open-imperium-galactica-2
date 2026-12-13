@@ -152,10 +152,12 @@ this order (`core/tick.cpp`: `sim_tick`):
 | `Empire_DailyUpdate`, `AI_DailyUpdate`, `Espionage_Service`, `ProcessDiplomacyAI` | a new day | ported, with `HandleEmpireDefeat`; `ProcessDiplomacyAI` makes every check and draw of a computer empire's move, but sending the message (`Diplomacy_SendMessage`) or declaring war throws |
 | `UpdateTradeTimers`, `UpdateResearch`, `Diplomacy_DailyUpdate` | every tick | ported |
 | `InfoUI_SampleChartsMonthly` | every tick | ported |
-| `Story_TickTimers`, `StoryMsg_RemoveExpired`, `Planets_RepairBuildings` | every tick | not yet |
-| `Starmap_UpdateSimulation` | every tick | ported: movement, radar, production (`OnUnitBuilt`, tanks and their 20 ground groups), traders, colonization, merges, automatic space battles (`StartFleetBattle`, `SimulateSpaceBattle`) and invasions (`StartPlanetInvasion`, `EndColonyGroundBattle`; `core/battles.cpp`, `core/grwar.cpp`); story events not yet. Played battles throw, and so does an automatic ground battle with defenders (`SimulateGroundBattle`'s fight) |
+| `Story_TickTimers`, `StoryMsg_RemoveExpired` | every tick | ported (`core/story.cpp`) with the story pass (`UpdateStoryState`) when no story runs: it clears the 17 trigger flags. A running story, a story queue, timer or message throws |
+| `Planets_RepairBuildings` | every tick | not yet |
+| `Starmap_UpdateSimulation` | every tick | ported: movement, radar, production (`OnUnitBuilt`, tanks and their 20 ground groups), traders, colonization, merges, automatic space battles (`StartFleetBattle`, `SimulateSpaceBattle`) and invasions (`StartPlanetInvasion`, `EndColonyGroundBattle`; `core/battles.cpp`, `core/grwar.cpp`); story events (`Story_TriggerSpecialEvent`, `Story_OnSpaceBattleEnd`) run the story pass. Played battles throw |
 | `Game_CheckVictory` | every tick | ported (`Game_Win` and the campaign's last-rival story throw) |
-| `GrWar_Tick`, `Colony_TickBattleEffects`, `SpaceBattles_UpdateAll` | every tick | not yet |
+| `GrWar_Tick`, `Colony_TickBattleEffects` | every tick, unless a space battle is shown | ported: the self-destruct countdowns and the trim of every planet's object lists each 300 ticks (`CRT_realloc` to 0 bytes flips an empty list's pointer, which the port keeps); the colony view's battle, its effects and projectiles throw |
+| `SpaceBattles_UpdateAll` | every tick | not yet |
 
 While the player watches a space battle (view 0xb) or their occupied planet (view 3)
 only `UpdateGlobalCombatStatus` runs (view 3 also repairs buildings).

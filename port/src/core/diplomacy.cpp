@@ -1,4 +1,5 @@
 #include "core/diplomacy.h"
+#include "core/story.h"
 
 #include "core/ai_daily.h"
 #include "core/campaign.h"
@@ -812,17 +813,7 @@ void Diplo::process_reply(uint32_t (&w)[12])
     default:
         break;
     }
-    // Story_TriggerSpecialEvent (0x5dd7b7)(0xc, category, to, replier, kind1, value1, kind2, value2)
-    m.at<uint8_t>(0xba24b6) = 1;          // g_StoryTrig_Special
-    m.at<int32_t>(0xba33f8) = 0xc;        // g_StorySpecial_Type
-    m.at<int32_t>(0xba4234) = category;   // _Data1
-    m.at<int32_t>(0xba4238) = to;         // _Data2
-    m.at<int32_t>(0xba422c) = replier;    // _Data3
-    m.at<int32_t>(0xba4230) = kind1;      // _Data4_Unused
-    m.at<int32_t>(0xba4240) = value1;     // _Data5_Unused
-    m.at<int32_t>(0xba4244) = kind2;      // _Data6_Unused
-    m.at<int32_t>(0xba423c) = value2;     // _Data7_Unused
-    game.not_ported("UpdateStoryState (a diplomatic answer)");
+    story_trigger_special(game, 0xc, category, to, replier, kind1, value1, kind2, value2);
 }
 
 // One computer empire a's diplomatic move towards b (the body of ProcessDiplomacyAI's

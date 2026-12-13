@@ -1,4 +1,5 @@
 #include "core/battles.h"
+#include "core/story.h"
 
 #include "core/ai_daily.h"
 #include "core/diplomacy.h"
@@ -66,7 +67,7 @@ void story_on_space_battle_start(Game& game)
     if (ids != 0)
         throw std::logic_error("Story_OnSpaceBattleStart: a mission lookup table (not ported)");
     m.at<uint8_t>(0xba24a9) = 1; // g_StoryTrig_SpaceBattleStarted
-    game.not_ported("UpdateStoryState (space battle started)");
+    update_story_state(game, true);
 }
 
 // SpaceBattle_RevealFleetTech (0x5be6c0): each major empire in the battle learns the
@@ -210,7 +211,7 @@ void story_on_ground_battle_start(Game& game, int fleet, int planet)
     m.at<int32_t>(0xba1380) = 0;
     m.at<int32_t>(0xb84fac) = 0;
     m.at<uint8_t>(0xba24aa) = 1; // g_StoryTrig_GroundBattleStarted
-    game.not_ported("UpdateStoryState (ground battle started)");
+    update_story_state(game, true);
 }
 
 void story_on_ground_battle_end(Game& game, int fleet, int planet, bool attacker_won)
@@ -521,7 +522,15 @@ int simulate_space_battle(Game& game, int f1, int f2, int planet)
         report(0, 0x1c) = 1;
         report(1, 0x1c) = 3;
     }
-    game.not_ported("Story_OnSpaceBattleEnd");
+    // Story_OnSpaceBattleEnd (0x5dc871)(&g_SpaceBattle_Report0, 2 sides, no pass)
+    m.at<uint8_t>(0xba137c) = 0; // g_StoryTrig_SpaceBattlePlayerSide_Unused
+    for (int i = 0; i < 2; i++)
+        if (report(i, 0x18) == player)
+            m.at<uint8_t>(0xba137c) = 1;
+    m.at<uint32_t>(0xba426c) = 0xb800a8; // g_StoryActiveObjectPtr
+    m.at<int32_t>(0xba1378) = 2;         // g_StoryActiveObjectType
+    m.at<uint8_t>(0xba24ab) = 1;         // g_StoryTrig_SpaceBattleEnded
+    m.at<int32_t>(0xba1420) = 0;         // g_StoryBattle_NoWarDeclaration
     // the loser's fleet (fleet 0's record for a planet) is pushed 6 units towards home
     uint8_t* L = game.fleet(report(2 - winner, 0x20));
     if (L[0x15] != 0xff) {

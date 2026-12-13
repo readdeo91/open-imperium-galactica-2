@@ -1,4 +1,5 @@
 #include "core/research.h"
+#include "core/story.h"
 
 #include "core/ai.h"
 #include "core/ai_daily.h"
@@ -172,9 +173,10 @@ void update_research(Game& game)
                 if (active == 6)
                     tutorial_signal_event(game, 10);
             }
-            complete_research(game, e, active);
+            const int item = active;
+            complete_research(game, e, item);
             active = 0;
-            game.not_ported("Story_TriggerSpecialEvent 0xd (research finished)");
+            story_trigger_special(game, 0xd, e, item);
             ai_pick_research(game, e);
             process_ai_agents(game, e, false);
         }

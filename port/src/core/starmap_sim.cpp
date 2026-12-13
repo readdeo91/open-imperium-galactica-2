@@ -1,4 +1,5 @@
 #include "core/starmap_sim.h"
+#include "core/story.h"
 
 #include "core/ai_daily.h"
 #include "core/battles.h"
@@ -68,7 +69,7 @@ struct Sim {
         if (discovered(e, other))
             return;
         if (e == player()) {
-            game.not_ported("Story_TriggerSpecialEvent 0xb (first sight of an empire)");
+            story_trigger_special(game, 0xb, e, other);
             if (e == player())
                 diplomacy_on_empire_met(game, other, true);
         }
@@ -377,7 +378,7 @@ void Sim::radar_pass()
             if (story_radar_fleet() == f) {
                 knowledge(p1, player()) = 1;
                 if (owner(p1) > 0 && !discovered(player(), owner(p1))) {
-                    game.not_ported("Story_TriggerSpecialEvent 0xb (first sight of an empire)");
+                    story_trigger_special(game, 0xb, player(), owner(p1));
                     diplomacy_on_empire_met(game, owner(p1), true);
                     discovered(player(), owner(p1)) = 1;
                 }
@@ -640,10 +641,10 @@ void story_after_fleet_moved(Game& game)
     auto& m = game.mem;
     if (m.at<uint8_t>(0xba24ab)) { // g_StoryTrig_SpaceBattleEnded
         m.at<int32_t>(0xba1420) = 0;
-        game.not_ported("UpdateStoryState (space battle ended)");
+        update_story_state(game, true);
     }
-    if (m.at<uint8_t>(0xba24a8))
-        game.not_ported("UpdateStoryState (fleet arrived)");
+    if (m.at<uint8_t>(0xba24a8)) // g_StoryTrig_FleetArrived
+        update_story_state(game, true);
     if (m.at<uint8_t>(0xba24ac)) { // g_StoryTrig_GroundBattleEnded
         const int p = m.at<int32_t>(0xb84f90);
         if (m.at<int32_t>(0x99dfac + static_cast<uint32_t>(p) * 4) == 0) { // g_Planet_BuildingCount
@@ -655,7 +656,7 @@ void story_after_fleet_moved(Game& game)
             m.at<uint8_t>(0xba24ac) = 0;
             return;
         }
-        game.not_ported("UpdateStoryState (ground battle ended)");
+        update_story_state(game, true);
     }
 }
 
@@ -819,7 +820,7 @@ bool Sim::move_fleet(int f)
                 if (owner(p) == 0) {
                     planet_change_owner(game, p, fo);
                     planet_colonize(game, p, fo, m.at<uint8_t>(0x96e438 + fo), 0, false, 0, 0); // g_Empire_Race
-                    game.not_ported("Story_TriggerSpecialEvent 0xa (a planet colonized)");
+                    story_trigger_special(game, 0xa, fo, p);
                     fleet_delete(game, f);
                 }
             }
