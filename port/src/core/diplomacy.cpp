@@ -1163,6 +1163,22 @@ void diplomacy_daily_update(Game& game)
 // 0x41 (each type drained before the next). The event record of an empire is the
 // last one with its id; with none the index is -1 and the write lands 0xc4 bytes
 // before the first record, as in the original.
+// Diplomacy_SendWarDeclaration (0x482940)(a, b): with the diplomacy screens on
+// (g_Feature_DiplomacyEnabled, or a network game) and neither empire of race 5, a
+// declaration of war goes as a message (category 0, kind 2, in the tone of
+// GetDiplomaticRelationship mode 2); otherwise the war starts at once.
+void diplomacy_send_war_declaration(Game& game, int a, int b)
+{
+    auto& m = game.mem;
+    const auto race = [&](int e) { return m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(e)); }; // g_Empire_Race
+    if (race(a) != 5 && race(b) != 5 && (m.at<uint8_t>(0x9965b3) || m.at<uint8_t>(0x99c582))) {
+        Diplo d(game);
+        d.send_message(a, b, 1, 0, 2, -1, -1, -1, -1, d.relationship(a, b, 2, 0, false));
+        return;
+    }
+    diplomacy_declare_war(game, a, b, true, 0);
+}
+
 void diplomacy_commands(Game& game, StepCommands& cmds)
 {
     auto& m = game.mem;

@@ -2,6 +2,7 @@
 #include "core/ai.h"
 #include "core/ai_daily.h"
 #include "core/fleets.h"
+#include "core/diplomacy.h"
 #include "core/game.h"
 
 #include <algorithm>
@@ -605,7 +606,7 @@ void Strategy::update(int e)
                 if (!declare && difficulty() == 4 && controller(t) == 1)
                     declare = game.rng.draw(10, 1, 720) == 1;
                 if (declare)
-                    throw std::logic_error("Diplomacy_SendWarDeclaration: not ported yet");
+                    diplomacy_send_war_declaration(game, e, t);
             }
         }
     }

@@ -57,6 +57,10 @@ void diplomacy_on_empire_met(Game& game, int e, bool notify);
 // the war message is not ported.
 void diplomacy_declare_war(Game& game, int a, int b, bool declared, int skip);
 
+// Diplomacy_SendWarDeclaration (0x482940)(a, b): a declares war on b, by message when
+// the diplomacy screens are on.
+void diplomacy_send_war_declaration(Game& game, int a, int b);
+
 // Diplomacy_DailyUpdate (0x48f540), every tick: once a day (g_Diplomacy_LastUpdateDay),
 // on 1 January the emperors grow a year older and their birthday flags clear;
 // with the message system up, pending diplomatic offers whose terms no longer hold
