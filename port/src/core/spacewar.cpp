@@ -2221,8 +2221,20 @@ void update_jammers_and_cloaks(Game& game, uint32_t battle)
 // jammers and cloaks.
 void animate_scene(Game& game, uint32_t battle)
 {
-    if (game.mem.at<uint8_t>(battle + 0x1f7c))
-        throw std::logic_error("SpaceBattle_AnimateScene with a scene is not ported");
+    auto& m = game.mem;
+    if (m.at<uint8_t>(battle + 0x1f7c)) {
+        // SpaceBattle_AnimatePlanetHitRings and the planet's two rotations
+        // (SetObjectRotation on +0x16dc, +0x16e4) are the scene's
+        for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+            const uint32_t o = object_at(game, battle, k);
+            if (!m.at<uint8_t>(o))
+                continue;
+            const int kind = m.at<int32_t>(o + 8);
+            const double spin = kind == 8 ? 0.006999999999999999 : kind == 9 ? 0.005 : kind == 10 ? 0.01 : 0.0;
+            if (spin != 0.0)
+                m.at<float>(o + 0x238) = f32(d(m.at<float>(o + 0x238)) + spin);
+        }
+    }
     update_jammers_and_cloaks(game, battle);
 }
 
@@ -2299,13 +2311,13 @@ namespace {
     throw std::logic_error(std::string(name) + " (a played space battle's step) is not ported");
 }
 
-// SpaceBattle_EmitExhaust (0x586ce0): the engines' particles, only with a scene
-void emit_exhaust(Game& game, uint32_t battle)
-{
-    if (game.mem.at<uint8_t>(battle + 0x1f7c))
-        unported_step("SpaceBattle_EmitExhaust (a scene)");
-}
-void update_particles(Game&, uint32_t, uint32_t) { unported_step("UpdateParticles"); }
+// SpaceBattle_EmitExhaust (0x586ce0): the engines' particles, only with a scene. The
+// screen's: the particles (+0x14d4 list) and their rand() calls (the C runtime's
+// state, which the simulation never decides by; the checker takes it from each tick's
+// C line).
+void emit_exhaust(Game&, uint32_t) {}
+// UpdateParticles (the scene's particle lists): the screen's
+void update_particles(Game&, uint32_t, uint32_t) {}
 
 } // namespace
 
@@ -2968,9 +2980,6 @@ void fighter_ai_update(Game& game, uint32_t battle, uint32_t wing)
             }
         }
     } else if (state == 1) {
-        if (std::getenv("IG2_DBGW") && m.at<int32_t>(battle + 0xc4c) >= std::atoi(std::getenv("IG2_DBGW")) && m.at<int32_t>(wing + 0x38) == 1)
-            std::fprintf(stderr, "bt %d wing %x t %x d %.9g last %.9g reach %.9g\n", m.at<int32_t>(battle + 0xc4c), wing, m.at<uint32_t>(wing + 0x34),
-                         d(m.at<float>(wing + 0x58)), d(m.at<float>(wing + 0x5c)), d(m.at<float>(m.at<uint32_t>(m.at<uint32_t>(wing + 0x34) + 0x214) + 0x10)) * 1024.0 + 20.0);
         if (closing) {
             const int kind = m.at<int32_t>(wing + 0x38);
             const uint32_t t = m.at<uint32_t>(wing + 0x34);
@@ -3090,11 +3099,6 @@ void fighter_group_update(Game& game, uint32_t battle)
     for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
         const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
         if (m.at<uint8_t>(w)) {
-            if (std::getenv("IG2_DBGF") && k == 0)
-                std::fprintf(stderr, "F bt %d st %d pos %g %g %g head %g %g %g sp %g dest %g %g %g d %g t %x/%d\n", m.at<int32_t>(battle + 0xc4c), m.at<int32_t>(w + 0x60),
-                             d(m.at<float>(w + 4)), d(m.at<float>(w + 8)), d(m.at<float>(w + 0xc)), d(m.at<float>(w + 0x40)), d(m.at<float>(w + 0x44)),
-                             d(m.at<float>(w + 0x48)), d(m.at<float>(w + 0x54)), 
-                             d(m.at<float>(w + 0x14)), d(m.at<float>(w + 0x18)), d(m.at<float>(w + 0x1c)), d(m.at<float>(w + 0x58)), m.at<uint32_t>(w + 0x34), m.at<int32_t>(w + 0x38));
             fighter_ai_update(game, battle, w);
             fighter_steer(game, w);
             float t = f32(d(static_cast<float>(k % 5)) * 0.025f + 0.5f);
@@ -3151,8 +3155,8 @@ void update_shot_sprites(Game& game, uint32_t battle)
 // SpaceBattle_AnimateDebris (0x57b840): the 40 debris pieces of the scene, only with one
 void animate_debris(Game& game, uint32_t battle)
 {
-    if (game.mem.at<uint8_t>(battle + 0x1f7c))
-        throw std::logic_error("SpaceBattle_AnimateDebris with a scene is not ported");
+    (void)game;
+    (void)battle; // the screen's
 }
 
 // RemoveShipGroupFromSpaceBattle (0x57c7b0)(wing, n, sound, remove_units), thiscall on
@@ -4219,6 +4223,39 @@ void space_battles_update_all(Game& game)
     }
     m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(current) * 0x2dec;
     m.at<int32_t>(0xabb210) = current;
+}
+
+// SpaceBattle_EnterView (0x569f30, on the view request 0xb): the screen frame that
+// opens the battle screen sets up the current battle's scene (SpaceBattle_SetupScene,
+// 0x5764c0) once (+0x1f7e running, +0x1f7c not yet set). Its simulation state: the
+// scene flag, the end flag +0x2008 cleared, the scene scale +0x1fd8 = 0.0004, the
+// centre +0x1fb4 zeroed, one SpaceBattle_AnimateScene (asteroid spins, and the jammers'
+// countdown: one more step of it than the battle's own steps), the wings' sprites,
+// SpaceBattle_AddObjectLines, +0x1fe8 = 1 and +0x200c, +0x200b, +0x1d31 cleared. The
+// camera glide that follows ends in SpaceBattle_ScaleScene(2500) (0x58a67c): the scale
+// becomes 1. The models, sprites, stars (with their own srand and rand), camera and
+// panel are the screen's. The port runs the glide's end at once: the original's frames
+// finish it while the battle waits paused.
+void space_battle_enter_view(Game& game)
+{
+    auto& m = game.mem;
+    const uint32_t battle = 0xa9e6c8 + static_cast<uint32_t>(m.at<int32_t>(0xabb210)) * 0x2dec;
+    if (!m.at<uint8_t>(battle + 0x1f7e) || m.at<uint8_t>(battle + 0x1f7c))
+        return;
+    m.at<uint32_t>(0x6f1490) = battle;
+    m.at<uint8_t>(battle + 0x1f7c) = 1;
+    m.at<uint8_t>(battle + 0x2008) = 0;
+    m.at<uint32_t>(battle + 0x1fd8) = 0x39d1b717;
+    zero(game, battle + 0x1fb4, 0xc);
+    animate_scene(game, battle);
+    update_shot_sprites(game, battle);
+    add_object_lines(game, battle);
+    m.at<uint8_t>(battle + 0x1fe8) = 1;
+    m.at<int32_t>(battle + 0x200c) = 0;
+    m.at<uint8_t>(battle + 0x200b) = 0;
+    m.at<uint8_t>(battle + 0x1d31) = 0;
+    // SpaceBattle_ScaleScene(2500)
+    m.at<float>(battle + 0x1fd8) = f32(2500.0 * d(m.at<float>(battle + 0x1fd8)));
 }
 
 } // namespace ig2

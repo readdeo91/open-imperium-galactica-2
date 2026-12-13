@@ -16,6 +16,7 @@
 #include "core/save.h"
 #include "core/session.h"
 #include "core/commands.h"
+#include "core/spacewar.h"
 #include "core/tick.h"
 
 #include <algorithm>
@@ -282,7 +283,9 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             // with the colony screen open GrWar_Tick runs GrWarAI_Update and
             // GrWar_UpdateProjectiles for the shown planet (not ported), so the port's
             // view stays as the start state left it. Only the paused tick takes it.
-            game.screen_view = view; // for the colony screen's markers only
+            game.screen_view = view; // the colony screen's markers; the battle screen's scene
+            if (view == 0xb)
+                ig2::space_battle_enter_view(game);
             ig2::tick_pass(game);
             // no step (paused, or g_UI_AnimInProgress in single player): the colony
             // screen's recalculation timer (16 unpaused such ticks in the freegame
@@ -484,8 +487,17 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     // slots past the port's count are spare records: only a used one counts
                     const bool used = std::any_of(fw.begin() + static_cast<std::ptrdiff_t>(o + 4), fw.begin() + static_cast<std::ptrdiff_t>(o + 0x84),
                                                   [](uint8_t c) { return c != 0; });
-                    if (have ? std::memcmp(game.fleet(static_cast<int>(slot)), &fw[o + 4], 0x80) != 0 : used)
+                    if (have ? std::memcmp(game.fleet(static_cast<int>(slot)), &fw[o + 4], 0x80) != 0 : used) {
                         fleets_bad++;
+                        if (std::getenv("IG2_FLEETDIFF") && have)
+                            for (int b = 0; b < 0x80; b += 4) {
+                                uint32_t x = 0, y = 0;
+                                std::memcpy(&x, game.fleet(static_cast<int>(slot)) + b, 4);
+                                std::memcpy(&y, &fw[o + 4 + static_cast<std::size_t>(b)], 4);
+                                if (x != y)
+                                    std::printf("  fleet %u +%#x port %08x want %08x\n", slot, b, x, y);
+                            }
+                    }
                 }
                 if (fleets_bad)
                     std::printf("snapshot at tick %d: %d fleet records differ\n", tick, fleets_bad);

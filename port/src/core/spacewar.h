@@ -60,6 +60,8 @@ void space_battle_clear_slot(Game& game, uint32_t battle);
 // editor: the object's destination (+0x64..) snapped to its cell (+0x74..), copied to
 // +0xb4..+0xd0; nothing for an object with +0x1c0 set.
 void space_battle_order_move(Game& game, uint32_t battle, float z, float x, float y, int object);
+// the battle screen opening on the current battle (SpaceBattle_EnterView's scene set-up)
+void space_battle_enter_view(Game& game);
 
 // SpaceBattle_DeploySideFormation (0x574c10)(side), thiscall on the battle: the
 // formation turned to face away from the empires' centres, the slots near objects
