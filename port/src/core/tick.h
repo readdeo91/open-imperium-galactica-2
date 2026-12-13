@@ -31,6 +31,9 @@ void paused_tick(Game& game, int view); // view: g_CurrentViewMode
 // screen, as MainGameLoop_Update runs it (see port/README.md). Steps not ported
 // are listed in game.missing.
 void sim_tick(Game& game);
+// The day's part of a step (Time_AdvanceClock .. Game_CheckVictory), which sim_tick
+// skips while a battle is being played.
+void sim_day(Game& game);
 
 // The command processors at the end of Net_AdvanceStep (0x4e5b10), every step, in
 // the original's order, over the step's commands (core/commands.h):

@@ -1513,4 +1513,30 @@ int space_battle_init(Game& game)
     return result;
 }
 
+void space_battle_run_step(Game& game, uint32_t battle)
+{
+    (void)game;
+    (void)battle;
+    throw std::logic_error("SpaceBattle_RunStep is not ported");
+}
+
+void space_battles_update_all(Game& game)
+{
+    auto& m = game.mem;
+    const int current = m.at<int32_t>(0xabb210);
+    for (int b = 0; b < 10; b++) {
+        const uint32_t battle = 0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec;
+        m.at<uint32_t>(0x6f1490) = battle;
+        m.at<int32_t>(0xabb210) = b;
+        if (!m.at<uint8_t>(battle + 0x1f7e))
+            continue;
+        if (m.at<uint32_t>(battle + 0x2de4) != 0)
+            throw std::logic_error("SpaceBattle_Update: the battle's script objects (+0x2de4) are not ported");
+        for (int k = 0; k < m.at<int32_t>(0x96e434); k++) // g_BattleSpeedMultiplier
+            space_battle_run_step(game, battle);
+    }
+    m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(current) * 0x2dec;
+    m.at<int32_t>(0xabb210) = current;
+}
+
 } // namespace ig2

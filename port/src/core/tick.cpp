@@ -1,4 +1,5 @@
 #include "core/tick.h"
+#include "core/spacewar.h"
 
 #include "core/ai.h"
 #include "core/ai_daily.h"
@@ -91,6 +92,34 @@ void paused_tick(Game& game, int view)
 void sim_tick(Game& game)
 {
     auto& m = game.mem;
+    // the screen showing: the checker's T line when it gives one (see Game::screen_view)
+    const int view = game.screen_view >= 0 ? game.screen_view : m.at<int32_t>(0x99c008);
+    const bool net = m.at<uint8_t>(0x99c582) != 0;
+    if (m.at<int32_t>(0x99ec48) != 0 || m.at<int32_t>(0x99ec70) != 0) { // g_Net_SpaceBattleActive, _GroundBattleActive
+        if (net)
+            throw std::logic_error("Desync_HostBattleCheck (a network game's battle) is not ported");
+        update_global_combat_status(game); // no clock while a battle is being played
+    } else if (!net && (view == 0xb || (view == 3 && grwar_get_winner(game, m.at<int32_t>(0x982960)) == -1))) {
+        // the battle screen, or the colony screen of a planet the player has taken
+        // (IsPlanetOccupiedByPlayer): the clock stands
+        if (view == 3)
+            planets_repair_buildings(game);
+        update_global_combat_status(game);
+    } else
+        sim_day(game);
+    m.at<int32_t>(0x993f0c)++; // g_GameTotalMonths (the simulated tick count)
+    if (m.at<int32_t>(0x99ec48) == 0 && (view != 0xb || net)) {
+        grwar_tick(game); // not while a space battle is shown (single player)
+        colony_tick_battle_effects(game);
+    }
+    if (view == 0xb || net)
+        space_battles_update_all(game);
+    m.at<uint8_t>(0x999f58) = 0; // g_IsGameSimulationPaused
+}
+
+void sim_day(Game& game)
+{
+    auto& m = game.mem;
     time_advance_clock(game);
     if (game_day_began(game)) {
         if (m.at<int32_t>(0x993f08) % 6 == 1)
@@ -110,16 +139,6 @@ void sim_tick(Game& game)
     planets_repair_buildings(game);
     starmap_update_simulation(game);
     game_check_victory(game);
-    m.at<int32_t>(0x993f0c)++; // g_GameTotalMonths (the simulated tick count)
-    if (m.at<int32_t>(0x99ec48) == 0 && (m.at<int32_t>(0x99c008) != 0xb || m.at<uint8_t>(0x99c582))) {
-        grwar_tick(game); // not while a space battle is shown (single player)
-        colony_tick_battle_effects(game);
-    }
-    // SpaceBattles_UpdateAll (0x56a360): the ten battles' SpaceBattle_Update, only on
-    // the battle screen (view 0xb) or in a network game
-    if (m.at<int32_t>(0x99c008) == 0xb || m.at<uint8_t>(0x99c582))
-        throw std::logic_error("SpaceBattles_UpdateAll: a played space battle (not ported)");
-    m.at<uint8_t>(0x999f58) = 0; // g_IsGameSimulationPaused
 }
 
 namespace {

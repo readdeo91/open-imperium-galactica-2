@@ -77,4 +77,12 @@ void space_battle_setup_forces(Game& game, uint32_t battle);
 // its forces, and the relations. Returns the slot, -1 when all ten are in use.
 int space_battle_init(Game& game);
 
+// SpaceBattle_RunStep (0x5822d0)(battle): one step of a played battle.
+void space_battle_run_step(Game& game, uint32_t battle);
+
+// SpaceBattles_UpdateAll (0x56a360), called on the battle screen (or in a network
+// game): each running battle's SpaceBattle_Update (0x582680), g_BattleSpeedMultiplier
+// steps of SpaceBattle_RunStep.
+void space_battles_update_all(Game& game);
+
 } // namespace ig2
