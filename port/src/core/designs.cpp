@@ -1,6 +1,9 @@
 #include "core/designs.h"
 
 #include "core/game.h"
+#include "core/story.h"
+#include "core/fleets.h"
+#include "core/ai_daily.h"
 #include "core/ai.h"
 #include "core/commands.h"
 #include "core/grwar.h"
@@ -379,6 +382,158 @@ void finalize_design_process(Game& game, int empire, int holder, int design)
     cleanup_game_resources(game);
 }
 
+void design_delete_units(Game& game, int e, int design, int holder, bool mark)
+{
+    auto& m = game.mem;
+    if (design <= 0)
+        return;
+    const auto replaced = [&](int d) { return d == design || design_i32(game, e, d, 0x1c) == design; };
+    for (int i = 1; i <= m.at<int32_t>(0x990004); i++) { // g_FleetUnitCount
+        int16_t fleet, d;
+        std::memcpy(&fleet, game.fleet_unit(i), 2);
+        std::memcpy(&d, game.fleet_unit(i) + 2, 2);
+        if (d != 0x7fff && replaced(d) && game.fleet(fleet)[0x15] == e && (holder == 0 || fleet == holder))
+            fleet_remove_unit(game, i);
+    }
+    for (int s = 1; s <= m.at<int32_t>(0x96df60); s++) { // g_TankStackCount
+        const uint32_t S = 0x999fa0 + static_cast<uint32_t>(s) * 8;
+        const int d = m.at<int16_t>(S + 2);
+        if (d == 0x7fff || !replaced(d))
+            continue;
+        const int h = m.at<int16_t>(S);
+        const int owner = stack_owner(game, h);
+        if (owner != e || (holder != 0 && h != holder))
+            continue;
+        const int n = m.at<int32_t>(S + 4);
+        tanks_remove(game, h, d, n);
+        if (h < 0 && n > 0)
+            game.not_ported("Design_DeleteUnits: GrWar_DeleteUnitEntry (a planet's tanks of a sold design)");
+    }
+    if (holder == 0)
+        for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) { // g_MaxPlanets_Global
+            const uint32_t R = 0x96f520 + static_cast<uint32_t>(p) * 0x188;
+            if (m.at<uint8_t>(R + 0x20) != e)
+                continue;
+            int32_t& n = m.at<int32_t>(R + 0x114); // g_Planet_OrbitCount; units at +0x100
+            const auto unit = [&](int k) -> int16_t& { return m.at<int16_t>(R + 0x100 + static_cast<uint32_t>(k) * 2); };
+            for (int k = 0; k < n; k++)
+                if (replaced(unit(k)))
+                    unit(k) = 0;
+            for (int k = 0; k < n;) {
+                if (unit(k) != 0) {
+                    k++;
+                    continue;
+                }
+                n--;
+                for (int j = k; j < n; j++)
+                    unit(j) = unit(j + 1);
+            }
+        }
+    for (int f = 1; f <= m.at<int32_t>(0x993a58); f++) { // g_FleetCount
+        uint8_t* F = game.fleet(f);
+        int32_t ships, tanks;
+        std::memcpy(&ships, F + 0x54, 4);
+        std::memcpy(&tanks, F + 0x5c, 4);
+        if (F[0x15] != 0xff && tanks + ships < 1 && (F[0x53] & 0x44) == 0)
+            fleet_delete(game, f);
+    }
+    if (holder != 0)
+        return;
+    for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) {
+        const uint32_t R = 0x96f520 + static_cast<uint32_t>(p) * 0x188;
+        if (m.at<uint8_t>(R + 0x20) != e)
+            continue;
+        for (uint32_t q = 0; q < 2; q++) {
+            const auto qd = [&](int k) -> int16_t& { return m.at<int16_t>(R + 0x78 + q * 8 + static_cast<uint32_t>(k) * 2); };
+            const auto qb = [&](uint32_t off, int k) -> uint8_t& { return m.at<uint8_t>(R + off + q * 4 + static_cast<uint32_t>(k)); };
+            for (;;) {
+                int k = 0;
+                while (k < 4 && qd(k) != design)
+                    k++;
+                if (k > 3)
+                    break;
+                for (int a = k; a < 3; a++) { // counts, repeat and load flags move up; the entry ids stay
+                    qd(a) = qd(a + 1);
+                    qb(0x88, a) = qb(0x88, a + 1);
+                    qb(0x90, a) = qb(0x90, a + 1);
+                    qb(0xad, a) = qb(0xad, a + 1);
+                }
+                qd(3) = 0;
+                if (k == 0) {
+                    m.at<int32_t>(R + 0xa0 + q * 4) = design_i32(game, e, qd(0), 0x20); // g_Planet_ProductionWorkLeft
+                    m.at<uint8_t>(R + 0xa8 + q) = 0;
+                }
+            }
+        }
+    }
+    if (mark) {
+        const int16_t gone = -1;
+        std::memcpy(game.design(e, design) + 0x16, &gone, 2);
+        if (e == m.at<int32_t>(0x6d2c68) && m.at<int32_t>(0x99c008) == 5 && m.at<int32_t>(0x833a38) == 0 &&
+            !m.at<uint8_t>(0x833a20))
+            game.not_ported("DesignUI_BuildDesignList (the design screen's list)");
+    }
+}
+
+// Command 0x34 (slot, mode, holder): units of a design are scrapped (in `holder`, a
+// fleet or -planet, or all with 0). Mode 2 sells them: the empire gets their
+// designs' prices / 2 (/ 10 for a pack design, x 2 for the story's destroyer when
+// its price is doubled; nothing for story designs 0x6a5..0xbb7 other than 0x8fc,
+// 0x8fd, 0x906 and 0x924..0x937), and unless it is that destroyer the design goes on
+// the market with the count sold (+0x6c), today's date and a price of 110-130 %,
+// and story event 0x17 (empire, slot, count). Then Design_DeleteUnits, which with
+// holder 0 also retires the design.
+void design_scrap(Game& game, int e, int slot, int mode, int holder)
+{
+    auto& m = game.mem;
+    if (mode == 2) {
+        const int count = design_count_units(game, e, holder, slot);
+        const uint8_t* d = game.design(e, slot);
+        float factor = d[0x36] ? 10.0f : 2.0f;
+        const bool destroyer = m.at<int32_t>(0xba1444) != 0 && design_i32(game, e, slot, 0x44) == 5; // g_Story_DestroyerDoublePrice
+        int16_t race;
+        std::memcpy(&race, d + 0x40, 2);
+        if (destroyer && race == m.at<int32_t>(0x6d2c68))
+            factor = 0.5f;
+        const int id = design_i32(game, e, slot, 0x80);
+        const bool story = id > 0x6a4 && id < 0xbb8 && id != 0x8fc && id != 0x8fd && id != 0x906 && (id < 0x924 || id >= 0x938);
+        int refund = 0;
+        if (!story && !(factor < 0.0f))
+            refund = static_cast<int32_t>(static_cast<double>(static_cast<float>(design_sum_unit_value(game, e, holder, slot))) / factor);
+        if (count > 0) {
+            add_empire_money(game, e, 0, static_cast<double>(refund)); // AddEmpireMoney_Logged
+            if (!destroyer) {
+                uint8_t* w = game.design(e, slot);
+                std::memcpy(w + 0x6c, &count, 4);
+                w[0x70] = 0;
+                std::memcpy(w + 0x74, &m.at<int32_t>(0x990458), 4); // year
+                std::memcpy(w + 0x78, &m.at<int32_t>(0x993284), 4); // month
+                std::memcpy(w + 0x7c, &m.at<int32_t>(0x993f08), 4); // day
+                w[0x1a] = 1;
+                int32_t& slots = m.at<int32_t>(0xba4978); // g_Market_SlotCount
+                int i = 0;
+                while (i < slots && m.at<int16_t>(0x99ca88 + static_cast<uint32_t>(i) * 0x84 + 0x16) > 0)
+                    i++;
+                bool place = i < slots;
+                if (!place && slots < 40) {
+                    i = slots++;
+                    place = true;
+                }
+                if (place) {
+                    const uint32_t S = 0x99ca88 + static_cast<uint32_t>(i) * 0x84; // g_MarketSlots
+                    std::memcpy(m.ptr(S, 0x84), w, 0x84);
+                    const int r = game.rng.draw(11, 110, 130); // design.cpp line 0x9e1
+                    m.at<int32_t>(S + 0x24) = r * m.at<int32_t>(S + 0x24) / 100;
+                    if (m.at<int32_t>(0xba13f8) != 0) // Market_ApplyStoryDiscount
+                        m.at<int32_t>(S + 0x24) = static_cast<int32_t>(static_cast<double>(m.at<int32_t>(S + 0x24)) * m.at<double>(0x67e548));
+                }
+                story_trigger_special(game, 0x17, e, slot, count);
+            }
+        }
+    }
+    design_delete_units(game, e, slot, holder, true); // the design list follows there
+}
+
 // Command 0x33 (mode, slot, the 0x84-byte design, replace): the design screen's
 // design arrives.
 // - Mode 3 without `replace`: the design is rewritten in place. The empire pays
@@ -405,6 +560,10 @@ void design_commands(Game& game, StepCommands& cmds)
     };
     for (int t; (t = cmds.next_in_range(0x33, 0x3b)) > 0;) {
         Command& c = *cmds.take(t);
+        if (t == 0x34) {
+            design_scrap(game, c.empire, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2));
+            continue;
+        }
         if (t != 0x33) {
             char w[64];
             std::snprintf(w, sizeof w, "command 0x%x from empire %d", t, c.empire);

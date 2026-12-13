@@ -64,6 +64,12 @@ int design_sum_unit_value(Game& game, int empire, int holder, int design);
 // replaced by `design` (+0x1c) take it; then CleanupGameResources.
 void finalize_design_process(Game& game, int empire, int holder, int design);
 
+// Design_DeleteUnits (0x51f710)(empire, design, holder, mark): the empire's ships and
+// tanks of the design (or one it replaced) go (in `holder` only when not 0), then
+// fleets left empty. With holder 0 also its orbit units and the design's production
+// queue entries, and with `mark` the design itself (+0x16 = -1).
+void design_delete_units(Game& game, int empire, int design, int holder, bool mark);
+
 // ProcessDesignMessages (0x47c7e0): the step's design commands 0x33..0x3b.
 struct StepCommands;
 void design_commands(Game& game, StepCommands& cmds);
