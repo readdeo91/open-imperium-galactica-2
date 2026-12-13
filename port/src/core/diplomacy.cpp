@@ -223,7 +223,8 @@ struct Diplo {
     void deliver(const uint32_t (&msg)[13]);
     void apply_one_sided(int from, int to, int category, int kind);
     int update_matrix(int from, int to, int category, int kind, int value1);
-    bool judge_offer(int from, int to, int category, int kind, int value1);
+    int value_item(int e, int kind, int value, bool giving, bool checked, int relation);
+    bool judge_offer(int from, int to, int category, int kind1, int value1, int kind2, int value2);
     void show_reply(int replier, int to, bool counter, bool accepted, bool answers_counter, int category, int kind1,
                     int value1, int kind2, int value2, int param5, int variant);
     void process_reply(uint32_t (&w)[12]);
@@ -420,7 +421,8 @@ void Diplo::send_message(int from, int to, uint8_t flag, int category, int kind1
 void Diplo::deliver(const uint32_t (&msg)[13])
 {
     const auto word = [&](int i) { return static_cast<int32_t>(msg[i]); };
-    const int from = word(2), to = word(3), category = word(4), kind1 = word(5), value1 = word(6);
+    const int from = word(2), to = word(3), category = word(4), kind1 = word(5), value1 = word(6), kind2 = word(7),
+              value2 = word(8);
     const int player = m.at<int32_t>(0x6d2c68);
     if (to == player && event_index(from) < 0)
         on_empire_met(from, true);
@@ -441,7 +443,7 @@ void Diplo::deliver(const uint32_t (&msg)[13])
     if (m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(to)) == 1) // a human receiver answers on screen
         return;
     const int forced = m.at<int32_t>(0x9a3024); // g_Debug_ForcedDipAnswer
-    const bool answer = forced == 0 ? judge_offer(from, to, category, kind1, value1) : forced - 1 != 0;
+    const bool answer = forced == 0 ? judge_offer(from, to, category, kind1, value1, kind2, value2) : forced - 1 != 0;
     m.at<uint8_t>(0x8ab59d) = answer; // g_DiplomaticAction_Flag
     if (variant < 0)
         variant = relationship(from, to, 3, category, answer);
@@ -604,54 +606,330 @@ int Diplo::update_matrix(int from, int to, int category, int kind, int value1)
     }
 }
 
-// DiplomacyAI_JudgeOffer (0x4914e0): whether a computer receiver accepts. The tutorial
-// accepts everything, so do one-sided acts and talk (but not talk kinds 5 and 7).
-// Treaties: cease fire and peace by CanProposeCeaseFire / CanMakePeace from the
-// receiver's side; pact and alliance alike need peace (status 3: an alliance offer,
-// made only with a pact, is always refused), trust above 4,899, spy grievance below
-// 1,000, attitude + bias above 6,000 and the sender not the receiver's war target;
-// war together needs no war and the same target; trade a pact or more, no trade yet,
-// treaty affinity above 5,360 or gift balance above 5,100, and attitude + bias +
-// (gifts - 5000) / 2 above 7,000. Race 7 senders get a bias of 1,000, network games
-// 1,000 more. Exchanges, requests and gifts (categories 1-4) are not ported.
-bool Diplo::judge_offer(int from, int to, int category, int kind, int value1)
+// DiplomacyAI_ValueItem (0x490660)(e, kind, value, giving, checked, relation): what an
+// item of a deal is worth to e. Money (0): its amount; 0 when `checked`, not `giving`
+// and e has less. An empire (1): 8,000, 0 for e itself. A planet (2): +0x44 x 24
+// (at most 100,000); when e gives it, 10,000,000 with 3 planets or fewer, else
+// doubled with 4, doubled again with 5, then x 1.2; when e receives it, x 0.6, then
+// x (1 + (production % - 100 + growth - 100) / 100 / 3), growth from the table row
+// of the owner's race (+0x21), or of e's empire number for a free planet. A planet
+// that cannot change hands is worth 10,000,000 to give and 0 to receive; a received
+// one is worth 0 with target morale below 300, without a building of type 1, without
+// one of 2 or 3, or without one of 4 or 5, and 0 when `checked` in a war (relation
+// 1). A technology (3): the item's +0x58 + e*4 x race factor x +0x34, over (+0x38 x
+// another race factor + 1); x 1.3 when e has it at status 1, 0 when researched.
+// A treaty (4): 50,000 cease fire, 25,000 peace, 0 for 3, 1,000 for 4 and 5. War on
+// another empire (5): 30,000 when at war or hold fire with it, 10,000 at peace, 0
+// with a pact or alliance.
+int Diplo::value_item(int e, int kind, int value, bool giving, bool checked, int relation)
+{
+    const uint32_t ue = static_cast<uint32_t>(e);
+    switch (kind) {
+    case 0:
+        if (m.at<double>(0x99c010 + ue * 8) < static_cast<double>(value) && checked && !giving) // g_Empire_Money
+            return 0;
+        return value;
+    case 1:
+        return value == e ? 0 : 8000;
+    case 2: {
+        const uint32_t P = 0x96f520 + static_cast<uint32_t>(value) * 0x188;
+        int v = std::min(m.at<int32_t>(P + 0x44) * 24, 100000);
+        const int planets = m.at<int32_t>(0x99c5d4 + ue * 4); // g_EmpirePlanetCount
+        if (planets <= 3 && giving)
+            v = 10000000;
+        if (planets <= 4 && giving)
+            v *= 2;
+        if (planets <= 5 && giving)
+            v *= 2;
+        v = static_cast<int32_t>(static_cast<double>(v) * (giving ? 1.2 : 0.6));
+        const int race = m.at<uint8_t>(P + 0x20) ? m.at<uint8_t>(P + 0x21) : e;
+        const float f1 = static_cast<float>(static_cast<double>(planet_get_production_percent(game, value) - 100) / 100.0);
+        const int growth = m.at<int32_t>(0x6d3c50 + static_cast<uint32_t>(m.at<uint8_t>(P + 0x22) + race * 9) * 4) - 100;
+        const float f2 = static_cast<float>(static_cast<double>(growth) / 100.0 + f1);
+        v = static_cast<int32_t>((static_cast<double>(f2) / 3.0 + 1.0) * static_cast<float>(v));
+        const bool can_change = m.at<uint8_t>(P + 0x20) < 9 && m.at<uint8_t>(P + 0x187) == 0; // Planet_CanChangeOwner
+        if (!can_change && giving)
+            v = 10000000;
+        if (!can_change) {
+            if (giving)
+                return v;
+            v = 0;
+        } else if (giving) {
+            return v;
+        }
+        if (m.at<int32_t>(0x99621c + static_cast<uint32_t>(value) * 4) < 300) // g_Planet_TargetMorale
+            v = 0;
+        if (count_units_of_type_on_planet(game, value, 1, false) == 0)
+            v = 0;
+        if (count_units_of_type_on_planet(game, value, 3, false) + count_units_of_type_on_planet(game, value, 2, false) == 0)
+            v = 0;
+        if (count_units_of_type_on_planet(game, value, 5, false) + count_units_of_type_on_planet(game, value, 4, false) == 0)
+            v = 0;
+        if (checked && relation == 1)
+            return 0;
+        return v;
+    }
+    case 3: {
+        const uint32_t I = 0x982d38 + static_cast<uint32_t>(value) * 0x114; // the research item
+        const uint32_t race = m.at<uint8_t>(0x96e438 + ue) * 4;              // g_Empire_Race
+        const double num = static_cast<double>(static_cast<float>(m.at<int32_t>(I + 0x58 + ue * 4))) *
+                           m.at<float>(0x6bd060 + race) * static_cast<float>(m.at<int32_t>(I + 0x34));
+        const double den = static_cast<double>(static_cast<float>(m.at<int32_t>(I + 0x38))) * m.at<float>(0x6bd09c + race) + 1.0;
+        int v = static_cast<int32_t>(num / den);
+        const uint8_t status = m.at<uint8_t>(I + 0x45 + ue);
+        if (status == 1)
+            v = static_cast<int32_t>(static_cast<double>(v) * 1.3); // 0x67e708
+        return status == 5 ? 0 : v;
+    }
+    case 4:
+        switch (value) {
+        case 1:
+            return 50000;
+        case 2:
+            return 25000;
+        case 3:
+            return 0;
+        case 4:
+        case 5:
+            return 1000;
+        default:
+            return value;
+        }
+    case 5: {
+        const uint8_t r = rel(e, value);
+        int v = (r == 1 || r == 2) ? 30000 : value;
+        if (r == 3)
+            v = 10000;
+        return (r == 4 || r == 5) ? 0 : v;
+    }
+    default:
+        return value;
+    }
+}
+
+// DiplomacyAI_JudgeOffer (0x4914e0)(-, -, from, to, category, kind1, value1, kind2,
+// value2): whether the computer receiver `to` accepts. The tutorial accepts
+// everything, so do one-sided acts (0: 2, 4, 6) and talk (6: 0-4, 6, 8, 9).
+// - Treaties (0): cease fire and peace by CanProposeCeaseFire / CanMakePeace from the
+//   receiver's side; pact and alliance alike need peace (status 3: an alliance offer,
+//   made only with a pact, is always refused), trust above 4,899, spy grievance below
+//   1,000, attitude + bias above 6,000 and the sender not the receiver's war target;
+//   war together needs no war and the same target; trade a pact or more, no trade
+//   yet, treaty affinity above 5,360 or gift balance above 5,100, and attitude + bias
+//   + (gifts - 5000) / 2 above 7,000. Race 7 senders get a bias of 1,000, network
+//   games 1,000 more.
+// - An exchange (1: the sender gives kind1/value1 for kind2/value2): accepted when
+//   the receiver's mood (5,000; 10,000 with trust above 5,500; -10,000 below 4,500;
+//   -30,000 at war, -20,000 hold fire, +10,000 pact, +20,000 alliance (+40,000 for a
+//   technology); -10,000 with gifts below 4,500) + bias + the value of what it gets
+//   is above the value of what it gives (DiplomacyAI_ValueItem). Money for money:
+//   accepted when the sender gives more, else refused (-1,000,000). An empire that is
+//   the receiver itself, a technology it has not researched, and the war/peace items
+//   (5, 6) have their own checks and values.
+// - A request (2: give kind1/value1): needs gifts of 4,500 and not difficulty 4; a
+//   goodwill sum from gifts, trust, the treaty, fear and grudge must reach the
+//   item's value (money, technology, treaty) and the gift balance pays for it, fear
+//   -2,000; an empire (kind 1) is given with a pact or when the receiver is not at
+//   peace or better with it.
+// - A gift (3) is taken (a planet that can change hands, a technology not yet
+//   researched); a tenth of its value moves into the gift balances.
+// - Category 4 (a story offer) tells the story and is refused.
+bool Diplo::judge_offer(int from, int to, int category, int kind1, int value1, int kind2, int value2)
 {
     if (m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198))
         return true;
-    if (category == 0 && (kind == 2 || kind == 4 || kind == 6))
+    const auto status = [&](int item, int e) { return m.at<uint8_t>(0x982d7d + static_cast<uint32_t>(item) * 0x114 + static_cast<uint32_t>(e)); };
+    if (category == 0 && (kind1 == 2 || kind1 == 4 || kind1 == 6))
         return true;
-    if (category == 6)
-        return kind != 5 && kind != 7;
-    if (category != 0)
-        throw std::logic_error("DiplomacyAI_JudgeOffer: category " + std::to_string(category) + " (not ported)");
-    int bias = m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(from)) == 7 ? 1000 : 0;
-    const int wars = count_wars(to);
-    const uint32_t R = rec(to, from);
-    const auto get = [&](uint32_t off) { return static_cast<int>(m.at<int16_t>(R + off)); };
-    switch (kind) {
-    case 0:
-        return can_settle(to, from, bias, false);
-    case 1:
-        return can_settle(to, from, bias, true);
-    case 3:
-    case 5:
-        if (net())
-            bias += 1000;
-        return rel(to, from) == 3 && get(kTrust) >= 0x1324 && get(kSpyGrievance) < 1000 && get(kAttitude) + bias > 6000 &&
-               ai_pick_war_target(game, to) != from;
-    case 7:
-        return wars == 0 && ai_pick_war_target(game, to) == value1;
-    case 8:
-        if (net())
-            bias += 1000;
-        if (rel(to, from) < 4 || m.at<uint8_t>(R + kTradeAgreement) != 0 || get(kTrust) < 0x1324 || get(kSpyGrievance) > 999)
+    if (category == 6) {
+        if (kind1 <= 4 || kind1 == 6 || kind1 == 8 || kind1 == 9)
+            return true;
+    } else if (category == 4) {
+        m.at<uint8_t>(0x8ab59d) = 1; // g_DiplomaticAction_Flag
+        game.not_ported("Story_OnDiplomacyAnswer (a story offer answered)");
+    } else if (category == 2) {
+        if (kind1 == 3 && status(value1, to) != 5)
             return false;
-        if (get(kTreatyHistory) < 0x14f1 && get(kGiftBalance) < 0x13ed)
-            return false;
-        return get(kAttitude) + bias + (get(kGiftBalance) - 5000) / 2 > 7000 && ai_pick_war_target(game, to) != from;
-    default:
+    } else if (category == 1 && kind2 == 3 && status(value2, to) != 5) {
         return false;
     }
+    int bias = m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(from)) == 7 ? 1000 : 0;
+    int got = 0, given = 0; // [esp+0x14], [esp+0x10]
+    if (category == 2) {
+        got = value_item(from, kind1, value1, true, false, rel(to, from));
+    } else if (category == 1 || category == 3) {
+        got = value_item(from, kind1, value1, false, category == 1, rel(to, from));
+        if (category == 1) {
+            given = value_item(to, kind2, value2, true, true, rel(to, from));
+            if (kind1 == 1 && kind2 != 1)
+                return false;
+        }
+    }
+    const uint32_t R = rec(to, from), S = rec(from, to);
+    const auto get = [&](uint32_t off) { return static_cast<int>(m.at<int16_t>(R + off)); };
+    constexpr uint32_t kFear = 0x0e;
+    const int wars = count_wars(to);
+    const auto planets = [&](int e) { return m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(e) * 4); }; // g_EmpirePlanetCount
+    if (category == 0) {
+        switch (kind1) {
+        case 0:
+            return can_settle(to, from, bias, false);
+        case 1:
+            return can_settle(to, from, bias, true);
+        case 3:
+        case 5:
+            if (net())
+                bias += 1000;
+            return rel(to, from) == 3 && get(kTrust) >= 0x1324 && get(kSpyGrievance) < 1000 &&
+                   get(kAttitude) + bias > 6000 && ai_pick_war_target(game, to) != from;
+        case 7:
+            return wars == 0 && ai_pick_war_target(game, to) == value1;
+        case 8:
+            if (net())
+                bias += 1000;
+            if (rel(to, from) < 4 || m.at<uint8_t>(R + kTradeAgreement) != 0 || get(kTrust) < 0x1324 ||
+                get(kSpyGrievance) > 999)
+                return false;
+            if (get(kTreatyHistory) < 0x14f1 && get(kGiftBalance) < 0x13ed)
+                return false;
+            return get(kAttitude) + bias + (get(kGiftBalance) - 5000) / 2 > 7000 && ai_pick_war_target(game, to) != from;
+        default:
+            return false;
+        }
+    }
+    int16_t& gifts_to = m.at<int16_t>(R + kGiftBalance);
+    int16_t& gifts_from = m.at<int16_t>(S + kGiftBalance);
+    if (category == 3) {
+        if (kind1 == 2) {
+            const uint32_t P = 0x96f520 + static_cast<uint32_t>(value1) * 0x188;
+            if (!(m.at<uint8_t>(P + 0x20) < 9 && m.at<uint8_t>(P + 0x187) == 0)) // Planet_CanChangeOwner
+                return false;
+        } else if (kind1 == 3 && status(value1, to) == 5) {
+            return false;
+        }
+        const int16_t tenth = static_cast<int16_t>(got / 10);
+        gifts_to = static_cast<int16_t>(gifts_to + tenth);
+        gifts_from = static_cast<int16_t>(gifts_from - tenth);
+        return true;
+    }
+    if (category == 2) {
+        const int gb = gifts_to;
+        const uint8_t r = rel(to, from);
+        int x = (gb - 5000) * 5;
+        if (get(kTrust) > 5000)
+            x += 5000;
+        if (r >= 4)
+            x += 5000;
+        if (r >= 5) {
+            x += 10000;
+            if (kind1 == 3)
+                x += 20000;
+        }
+        if (planets(to) <= 5 && kind1 == 0)
+            x /= 2;
+        x += (std::max(get(kFear), 5000) - get(kGrudge) + bias - 5000) * 10;
+        if (r < 3)
+            x = 0;
+        if (gb < 0x1194)
+            x = 0;
+        if (gb <= 0x157c && r < 4 && get(kTrust) <= 5000 && get(kFear) < 6000)
+            x = 0;
+        if (m.at<int32_t>(0x712668) == 4 || gb < 0x1194) // g_Difficulty
+            return false;
+        switch (kind1) {
+        case 0:
+        case 3:
+        case 4: {
+            if (x < got)
+                return false;
+            const int tenth = got / 10;
+            gifts_to = static_cast<int16_t>(gb - tenth - 500);
+            gifts_from = static_cast<int16_t>(gifts_from + tenth + 500);
+            m.at<int16_t>(R + kFear) = static_cast<int16_t>(m.at<int16_t>(R + kFear) - 2000);
+            return true;
+        }
+        case 1:
+            if (to == value1)
+                return false;
+            return r >= 4 || rel(to, value1) <= 2;
+        default:
+            return false;
+        }
+    }
+    if (category != 1)
+        return false;
+    // an exchange
+    int x = get(kTrust) > 0x157c ? 10000 : 5000;
+    if (get(kTrust) < 0x1194)
+        x -= 10000;
+    const uint8_t r = rel(to, from);
+    if (r == 1)
+        x -= 30000;
+    if (r == 2)
+        x -= 20000;
+    if (r == 4)
+        x += 10000;
+    if (r == 5) {
+        x += 20000;
+        if (kind1 == 3)
+            x += 20000;
+    }
+    if (gifts_to < 0x1194)
+        x -= 10000;
+    if (kind1 == 0 && kind2 == 0) {
+        if (got > given)
+            return true;
+        x -= 1000000;
+    }
+    if (kind1 == 1) {
+        if (to == value1)
+            return false;
+    } else if (kind1 == 5) {
+        // the sender declares war on value1: refused when the sender is at war with it
+        // already, the receiver holds a grudge, or the receiver's attitude to value1
+        // is not exactly 1 (asm 0x491d04 compares the attitude, +0x22, with 1)
+        if (rel(from, value1) == 1 || get(kGrudge) > 1000 || v(to, value1, kAttitude) != 1)
+            return false;
+        got = (v(to, value1, kRelativeStrength) - 4000) * 10000;
+        if (wars > 1)
+            got += wars * 20000 - 20000;
+        if (planets(from) > 10)
+            got *= 2;
+    } else if (kind1 == 6) {
+        // the sender makes peace with the receiver
+        if (!can_settle(from, to, 0, true) || get(kRelativeStrength) < 6000 || r != 1 || get(kGrudge) > 1000)
+            return false;
+        got = (get(kRelativeStrength) - 5000) * 10000;
+        if (wars > 1)
+            got += wars * 20000 - 20000;
+        if (planets(from) > 10)
+            given *= 2; // the other side's value is doubled (asm 0x491c71)
+    }
+    if (kind2 == 1) {
+        if (to == value2)
+            return false;
+    } else if (kind2 == 5) {
+        ai_pick_war_target(game, to); // result not used
+        if (get(kGrudge) > 1000 || wars > 0)
+            return false;
+        const int strength = v(to, value2, kRelativeStrength);
+        const uint8_t r2 = rel(to, value2);
+        if (strength > 0x157c || r2 >= 4 || r2 == 1)
+            return false;
+        given = (strength + 2) * 10000;
+        if (planets(from) > 5)
+            given *= 2;
+    } else if (kind2 == 6) {
+        can_settle(from, to, 0, true); // result not used
+        if (r != 1 || get(kGrudge) > 1000)
+            return false;
+        given = (7000 - get(kRelativeStrength)) * 20000;
+        if (planets(from) > 5)
+            given *= 2;
+        if (kind1 == 2)
+            given *= planets(from);
+    }
+    return x + bias + got > given;
 }
 
 // ShowDiplomacyMessage (0x481450)(replier, to, counter, accepted, answers counter,
