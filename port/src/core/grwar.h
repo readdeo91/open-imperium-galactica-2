@@ -81,6 +81,10 @@ void update_global_combat_status(Game& game);
 // The planet's unit in slot i (used), else nullptr.
 GroundUnit* grwar_unit(Game& game, int planet, int i);
 
+// Every used ground unit of `empire` built from `design` takes the rewritten design's
+// weapons and range (from ProcessDesignMessages, command 0x33).
+void grwar_refresh_design_units(Game& game, int empire, int design);
+
 // Building_AddTurrets (0x40c980)(type, -, owner, slot, planet): defence buildings
 // 0x1c..0x23 get their turrets (AddTurretToPlanet, 0x40d070): one for 0x1c..0x20,
 // 4 for 0x21 and 0x22, 6 for 0x23, sharing the type's hit points, placed around the

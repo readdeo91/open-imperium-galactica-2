@@ -294,9 +294,15 @@ Still open:
   on a tick without a step: `g_GameTotalTickCount`, and on the colony screen
   `g_MainLoop_UpdateTimer`, whose every 60th tick runs `RecalculateEmpireEconomy(0, 0)`
   (`tick_pass`, `paused_tick`).
-- From the tick-1200 snapshot of the skirmish the checker runs to tick 21,461 (14,753
-  steps). It stops on a draw at 0x5c67c1 (stream 14, `MoveAllFleets`) whose range
-  is 15,066 above the port's.
+- Then ported: 0x1c units between fleets or planets, 0x1d production queue changes,
+  0x20 demolish, 0x21 repair off/on, the diplomacy commands 0x3d..0x41, the design
+  command 0x33 (`design_commands`: a refit in place or into a new slot, with
+  `FinalizeDesignProcess` and the queues' work rescaled to the new price), the
+  purchase 0x51 (`HandleTradeBuyMessage`) and a bought design's arrival
+  (`ProcessTradeCompletion`, `UnitDesign_IsSame`).
+- From the tick-1200 snapshot of the skirmish the checker runs to tick 43,716 (24,171
+  steps), where the computer declares war (`Diplomacy_SendWarDeclaration`, not
+  ported). Still taken as not ported before it: 0x5b at 28,982 (budget).
 - What it took (2026-12-13), each found by a stop:
   - Tick 2,714: the population growth range came out 30..90 against 45..135 because
     the planet a terraformer reached kept its surface type.
@@ -311,6 +317,16 @@ Still open:
     in single player). Without them it ran 4 ahead by tick 12,000, so the
     recalculation after the player switched a ship lab back on came a timer step too
     early: 8 steps of one lab more, 30.72 credits.
+  - Tick 21,461: a fleet's range 15,066 off: the building demolished (0x20) was still
+    there.
+  - Tick 26,310: the diplomacy AI took the "plot against" branch. The diplomacy
+    matrix's shared views and attitudes drifted from 24,000 because a refit (0x33)
+    was not ported; after it, the player's strength as others see it was ~100 low
+    from 25,200: planet 4's tank production queue was empty in the port, filled by
+    0x1d at 22,525.
+  - Tick 29,461: a market draw the port did not make; the player's purchase (0x51)
+    was missing. Tick 29,604: the market's design range was 2 short; the two bought
+    designs had not arrived (`ProcessTradeCompletion`).
 - Still open on the way:
   - The colony screen's part of `GrWar_Tick` (`GrWarAI_Update`,
     `GrWar_UpdateProjectiles` for the shown planet, about 1,600 lines; without a

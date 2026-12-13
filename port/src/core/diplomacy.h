@@ -38,6 +38,10 @@ void init_message_system(Game& game);
 // (exchanges, requests and gifts, categories 1-4, are not ported and throw).
 void process_diplomacy_ai(Game& game);
 
+// Diplomacy_ProcessCommands (0x4829b0): the step's diplomacy commands 0x3d..0x41.
+struct StepCommands;
+void diplomacy_commands(Game& game, StepCommands& cmds);
+
 // OnEmpireMet (0x480860)(e, notify): the player meets empire e (1..8, not race 5,
 // not the player): it gets a diplomatic event slot (g_DiplomaticEvents, the
 // controller type copied in), and with notify a message (not ported).

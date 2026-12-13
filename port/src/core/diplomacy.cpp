@@ -3,6 +3,7 @@
 
 #include "core/ai_daily.h"
 #include "core/campaign.h"
+#include "core/commands.h"
 #include "core/designs.h"
 #include "core/fleets.h"
 #include "core/game.h"
@@ -12,6 +13,7 @@
 #include "core/globals.h"
 #include "core/memory.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <cstring>
@@ -1155,6 +1157,66 @@ void diplomacy_daily_update(Game& game)
         if (m.at<uint8_t>(0x99c581)) // g_Multiplayer_GameActiveFlag
             game.not_ported("Diplomacy_DailyUpdate: SyncMultiplayerState 0x41");
     }
+}
+
+// Diplomacy_ProcessCommands (0x4829b0): every 0x3d, then every 0x3e, 0x3f, 0x40 and
+// 0x41 (each type drained before the next). The event record of an empire is the
+// last one with its id; with none the index is -1 and the write lands 0xc4 bytes
+// before the first record, as in the original.
+void diplomacy_commands(Game& game, StepCommands& cmds)
+{
+    auto& m = game.mem;
+    Diplo d(game);
+    const int player = m.at<int32_t>(0x6d2c68); // g_Player_EmpireID
+    const auto event = [&](int e) { return static_cast<uint32_t>(0x8aa638 + d.event_index(e) * 0xc4); };
+    // 0x3d (allow, target): the argument is copied over g_Diplomacy_CallsCmd_Allow
+    // (0x834920) and what follows (g_Diplomacy_CallsCmd_Target 0x834924); another
+    // empire telling the player it takes or refuses calls
+    while (Command* c = cmds.take(0x3d)) {
+        if (!c->args.empty())
+            std::memcpy(m.ptr(0x834920, static_cast<uint32_t>(c->args[0].size())), c->args[0].data(), c->args[0].size());
+        if (c->empire == player || m.at<int32_t>(0x834924) != player)
+            continue;
+        if (m.at<uint8_t>(0x834920)) {
+            m.at<uint8_t>(event(c->empire) + 0x15) = 0; // g_DiplomaticEvents_CallsBlocked
+            continue;
+        }
+        m.at<uint8_t>(event(c->empire) + 0x15) = 1;
+        // the player's diplomacy screen on that empire drops its open menu
+        if (d.event_index(c->empire) == m.at<int32_t>(0x6c81c8) && m.at<int32_t>(0x8825b4) != 0) { // g_CurrentDiplomaticEventIndex, g_DiploMenu44_SelectedItem
+            m.at<int32_t>(0x6c81d8) = -1; // g_DiploMenu_ActiveSub
+            m.at<int32_t>(0x6c81dc) = -1; // g_DiploOffer_SavedActiveSub
+            m.at<int32_t>(0x833ad4) = -1; // g_DiploConv_ActionSubmenu
+            m.at<int32_t>(0x8a94e0) = -1; // g_DiploConv_Action
+        }
+    }
+    // 0x3e (the 13-dword message): delivered (Diplomacy_DeliverMessage); a message to
+    // the player also goes on its message list (AddGameMessage 0xa)
+    while (Command* c = cmds.take(0x3e)) {
+        uint32_t msg[13] = {};
+        if (!c->args.empty())
+            std::memcpy(msg, c->args[0].data(), std::min(sizeof msg, c->args[0].size()));
+        d.deliver(msg);
+        if (static_cast<int32_t>(msg[3]) == player)
+            game.not_ported("AddGameMessage 0xa (a diplomatic message)");
+    }
+    // 0x3f (the 12-dword answer): Diplomacy_ProcessReceivedMessage
+    while (Command* c = cmds.take(0x3f)) {
+        uint32_t w[12] = {};
+        if (!c->args.empty())
+            std::memcpy(w, c->args[0].data(), std::min(sizeof w, c->args[0].size()));
+        d.process_reply(w);
+    }
+    // 0x40 (target): another empire's message to the player was taken back: its flag goes
+    while (Command* c = cmds.take(0x40))
+        if (c->empire != player && c->arg<int32_t>(0) == player)
+            m.at<uint8_t>(event(c->empire) + 0x17) = 0; // g_DiplomaticEventFlag
+    // 0x41 (target): to the player: the sender's event bytes +0x16 and +0xc are cleared
+    while (Command* c = cmds.take(0x41))
+        if (c->arg<int32_t>(0) == player) {
+            m.at<uint8_t>(event(c->empire) + 0x16) = 0;
+            m.at<uint8_t>(event(c->empire) + 0xc) = 0;
+        }
 }
 
 } // namespace ig2

@@ -5,7 +5,8 @@
 // kind (short +0x16) is <= 0 is free. A bought design is delivered later: trade
 // records per empire 1..18 (g_TradeRecords_E1Planet 0xba68e8 + (e-1)*0x1db0, 50
 // records of 0x98 bytes; counts g_TradeRecordCounts_Array 0xba4834): +0 planet,
-// +4 days left, +0x10 money paid, +0x1c the design (0x84 bytes).
+// +4 days left, +8 market slot, +0xc count, +0x10 money paid, +0x14 the design
+// (0x84 bytes).
 //
 // Market slot / design record fields used here: +0x00 name, +0x16 short kind (1 ship,
 // 2 tank), +0x24 price, +0x34/+0x35/+0x36/+0x38 kind flags, +0x37 not for sale,
@@ -54,5 +55,12 @@ int story_get_or_add_race_design(Game& game, int empire, int story_id, int fallb
 
 // UpdateTradeTimers (0x64d590): see port/README.md (the simulation tick).
 void update_trade_timers(Game& game);
+
+// HandleTradeBuyMessage (0x64cc70): the step's purchases (command 0x51, a 0x98-byte
+// trade record: +0 planet, +4 days, +8 market slot, +0xc quantity, +0x10 price).
+void process_trade_completion(Game& game, int empire, uint8_t* record);
+
+struct StepCommands;
+void trade_buy_commands(Game& game, StepCommands& cmds);
 
 } // namespace ig2

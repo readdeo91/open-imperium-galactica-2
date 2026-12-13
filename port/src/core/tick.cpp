@@ -4,6 +4,7 @@
 #include "core/ai_daily.h"
 #include "core/charts.h"
 #include "core/commands.h"
+#include "core/designs.h"
 #include "core/diplomacy.h"
 #include "core/economy.h"
 #include "core/empires.h"
@@ -18,7 +19,9 @@
 #include "core/story.h"
 #include "core/trade.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <utility>
 #include <cstring>
 #include <stdexcept>
 
@@ -175,6 +178,19 @@ void colony_view_commands(Game& game, StepCommands& cmds)
                 m.at<int32_t>(0x992ccc) = slot; // g_SelectedUnit_Index
             break;
         }
+        case 0x20: { // (planet, slot): demolish a building; half its price comes back
+            const int planet = c.arg<int32_t>(0), slot = c.arg<int32_t>(1);
+            const int type = game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot)).raw[0];
+            const int item = m.at<uint8_t>(0x6a2288 + static_cast<uint32_t>(type) * 0x24); // g_BuildingTypeData: the item
+            add_empire_money(game, c.empire, 0, static_cast<double>(item_get_price(game, c.empire, item) / 2)); // AddEmpireMoney_Logged
+            remove_building_from_planet(game, planet, slot);
+            break;
+        }
+        case 0x21: { // (planet, slot): switch a building's repair off or on (flag 2 of +0x19)
+            auto& b = game.buildings.at(static_cast<std::size_t>(c.arg<int32_t>(0))).at(static_cast<std::size_t>(c.arg<int32_t>(1)));
+            b.raw[0x19] ^= 2;
+            break;
+        }
         case 0x26: // the planet whose colony screen the empire has open (-1: none)
             m.at<int32_t>(0x77f558 + static_cast<uint32_t>(c.empire) * 4) = c.arg<int32_t>(0); // g_Net_EmpireColonyPlanet
             break;
@@ -287,6 +303,166 @@ void starmap_commands(Game& game, StepCommands& cmds)
             }
             break;
         }
+        case 0x1c: { // (from, to, design, entry, n): move n units of a design between fleets or planets
+            // from/to: a fleet, or -planet; both the empire's. Ships first (only ship entry
+            // `entry` when not 0), then tanks of the design (into a fleet no more than its
+            // room, +0x78 - +0x5c), from the first stack of it; then, from a fleet holding
+            // more tanks than its room, the overflow goes along from every tank stack.
+            const int from = c.arg<int32_t>(0), to = c.arg<int32_t>(1), design = c.arg<int32_t>(2);
+            const int entry = c.arg<int32_t>(3);
+            int n = c.arg<int32_t>(4);
+            const auto owns = [&](int h) {
+                if (h > 0)
+                    return game.fleet(h)[0x15] == c.empire;
+                return h < 0 && m.at<uint8_t>(0x96f540 - static_cast<uint32_t>(h) * 0x188) == c.empire; // g_PlanetOwnerIDs
+            };
+            if (!owns(from) || !owns(to))
+                break; // GameLog "BUG ... Command arrived"
+            const auto i32 = [](const uint8_t* p) {
+                int32_t v;
+                std::memcpy(&v, p, 4);
+                return v;
+            };
+            const auto room = [&](int f) { return i32(game.fleet(f) + 0x78) - i32(game.fleet(f) + 0x5c); };
+            for (int i = 1; i <= m.at<int32_t>(0x990004) && n > 0; i++) { // g_FleetUnitCount
+                int16_t uf, ud;
+                std::memcpy(&uf, game.fleet_unit(i), 2);
+                std::memcpy(&ud, game.fleet_unit(i) + 2, 2);
+                if (uf == from && ud == design && (entry == 0 || i == entry)) {
+                    transfer_unit_design_to_fleet(game, i, to);
+                    n--;
+                }
+            }
+            int16_t kind;
+            std::memcpy(&kind, game.design(c.empire, design) + 0x16, 2);
+            if (kind == 2 && to > 0 && n >= room(to))
+                n = room(to);
+            for (int s = 1; s <= m.at<int32_t>(0x96df60) && n > 0; s++) { // g_TankStackCount
+                const uint32_t S = 0x999fa0 + static_cast<uint32_t>(s) * 8;
+                if (m.at<int16_t>(S) != from || m.at<int16_t>(S + 2) != design)
+                    continue;
+                if (n > m.at<int32_t>(S + 4))
+                    n = m.at<int32_t>(S + 4);
+                transfer_units_between_fleets(game, from, to, design, n);
+                break;
+            }
+            n = from > 0 ? std::max(-room(from), 0) : 0;
+            for (int s = 1; s <= m.at<int32_t>(0x96df60) && n > 0; s++) {
+                const uint32_t S = 0x999fa0 + static_cast<uint32_t>(s) * 8;
+                const int16_t d = m.at<int16_t>(S + 2);
+                if (d == 0x7fff || m.at<int16_t>(S) != from)
+                    continue;
+                int16_t k2;
+                std::memcpy(&k2, game.design(c.empire, d) + 0x16, 2);
+                if (k2 != 2)
+                    continue;
+                int k = std::min(m.at<int32_t>(S + 4), n);
+                if (to > 0 && k >= std::max(room(to), 0))
+                    k = std::max(room(to), 0);
+                transfer_units_between_fleets(game, from, to, d, k);
+                n -= k;
+            }
+            break;
+        }
+        case 0x1d: { // (mode, planet, queue, -, entry id, value): change a production queue
+            // Queue q of planet record P: designs (shorts) at +0x78+q*8, counts +0x88+q*4,
+            // repeat +0x90+q*4, entry ids +0x98+q*4, load-into-fleet +0xad+q*4 (4 entries
+            // each), work left on entry 0 +0xa0+q*4, position +0xa8+q. The entry is the last
+            // one whose id is the command's (-1: none).
+            const int mode = c.arg<int32_t>(0), planet = c.arg<int32_t>(1), q = c.arg<int32_t>(2);
+            const int id = c.arg<int32_t>(4), value = c.arg<int32_t>(5);
+            const uint32_t P = 0x96f520 + static_cast<uint32_t>(planet) * 0x188;
+            if (m.at<uint8_t>(P + 0x20) != c.empire)
+                break;
+            const uint32_t uq = static_cast<uint32_t>(q);
+            const auto design_at = [&](int k) -> int16_t& { return m.at<int16_t>(P + 0x78 + uq * 8 + static_cast<uint32_t>(k) * 2); };
+            const auto byte_at = [&](uint32_t off, int k) -> uint8_t& { return m.at<uint8_t>(P + off + uq * 4 + static_cast<uint32_t>(k)); };
+            int idx = -1;
+            for (int k = 0; k < 4; k++)
+                if (byte_at(0x98, k) == static_cast<uint8_t>(id))
+                    idx = k;
+            const int current = m.at<int32_t>(0x982960); // g_CurrentPlanetID
+            if (mode > 3 && mode != 5) { // the build panel's 3D model goes (screen state)
+                if (q == 0 && m.at<uint8_t>(0xb49fe0) && planet == current)
+                    m.at<uint8_t>(0xb7bb70) = 1; // g_Starmap_ShipModelRemove
+                if (q == 1 && m.at<uint8_t>(0xb0e258) && planet == current)
+                    m.at<uint8_t>(0xad3e90) = 1; // g_Starmap_TankModelRemove
+            }
+            const auto design_flag = [&](int k) { return game.design(c.empire, design_at(k))[0x37]; };
+            bool models = false; // the build panel's models come back
+            if (mode == 1 && idx >= 0) { // fewer (not below 1); the position stays inside entry 0's count
+                for (int i = 1; i <= value; i++)
+                    if (byte_at(0x88, idx) > 1)
+                        byte_at(0x88, idx)--;
+                uint8_t& pos = m.at<uint8_t>(P + 0xa8 + uq);
+                if (pos >= byte_at(0x88, 0))
+                    pos = static_cast<uint8_t>(byte_at(0x88, 0) - 1);
+            } else if (mode == 2 && idx >= 0) { // more (not past 100)
+                for (int i = 1; i <= value; i++)
+                    if (byte_at(0x88, idx) < 100)
+                        byte_at(0x88, idx)++;
+            } else if (mode == 3 && idx >= 0) {
+                if (design_flag(idx) == 0)
+                    byte_at(0x90, idx) = byte_at(0x90, idx) == 0;
+            } else if (mode == 4) {
+                // the design of the entry becomes `value`; 0 removes the entry. Taking off
+                // the entry being built refunds the price share not yet worked
+                // (1 - left / work) x price, to pool 1.
+                if (idx >= 0) {
+                    const int16_t d = design_at(idx);
+                    if (idx == 0 && d != 0) {
+                        int32_t left = m.at<int32_t>(P + 0xa0 + uq * 4), work, price;
+                        std::memcpy(&work, game.design(c.empire, design_at(0)) + 0x20, 4);
+                        std::memcpy(&price, game.design(c.empire, d) + 0x24, 4);
+                        const float lf = static_cast<float>(left), wf = static_cast<float>(work), pf = static_cast<float>(price);
+                        add_empire_money(game, c.empire, 1,
+                                         (1.0 - static_cast<double>(lf) / wf) * pf); // 1.0f at 0x67e2fc
+                    }
+                    if (d != 0 && value == 0) {
+                        // the later entries move up; their ids are swapped along, not copied
+                        for (int a = idx; a <= 2; a++) {
+                            design_at(a) = design_at(a + 1);
+                            byte_at(0x88, a) = byte_at(0x88, a + 1);
+                            byte_at(0x90, a) = byte_at(0x90, a + 1);
+                            byte_at(0xad, a) = byte_at(0xad, a + 1);
+                            std::swap(byte_at(0x98, a), byte_at(0x98, a + 1));
+                        }
+                        design_at(3) = 0;
+                    } else {
+                        while (idx > 0 && design_at(idx - 1) == 0) // no gaps
+                            idx--;
+                        design_at(idx) = static_cast<int16_t>(value);
+                        byte_at(0x88, idx) = 1;
+                        byte_at(0x90, idx) = 0;
+                        byte_at(0xad, idx) = 0;
+                    }
+                    if (idx == 0) {
+                        std::memcpy(&m.at<int32_t>(P + 0xa0 + uq * 4), game.design(c.empire, design_at(0)) + 0x20, 4);
+                        m.at<uint8_t>(P + 0xa8 + uq) = 0;
+                    }
+                }
+                models = true;
+            } else if (mode == 5 && idx >= 0) {
+                byte_at(0xad, idx) = byte_at(0xad, idx) == 0;
+            } else if (mode > 5) {
+                models = true;
+            }
+            if (models) {
+                const bool panel = m.at<uint8_t>(0x9965bc) != 0; // g_Starmap_BuildPanelOpen
+                if (q == 0 && m.at<int16_t>(P + 0x78) > 0 && panel && planet == current) {
+                    m.at<uint8_t>(0xad6b08) = 1; // g_Starmap_ShipModelCreate
+                    m.at<int32_t>(0xb80740) = 0;
+                }
+                if (q == 1 && m.at<int16_t>(P + 0x80) > 0 && panel && planet == current) {
+                    m.at<uint8_t>(0xb7bba8) = 1; // g_Starmap_TankModelCreate
+                    m.at<int32_t>(0xaecaf4) = 0;
+                }
+            }
+            if (c.empire == m.at<int32_t>(0x6d2c68) && m.at<int32_t>(0x99c008) == 2 && !m.at<uint8_t>(0x96e40c) &&
+                !m.at<uint8_t>(0x990a61) && (idx < 0 || design_flag(idx) == 0))
+                game.not_ported("SetObjectTexture (command 0x1d on the planet view)");
+            break;
+        }
         case 0x1b: { // (fleet): delete a fleet with no ships left
             const int f = c.arg<int32_t>(0);
             int32_t ships = 0; // +0x54
@@ -310,12 +486,13 @@ void net_step_commands(Game& game, StepCommands& cmds)
     colony_view_commands(game, cmds);
     research_commands(game, cmds);
     starmap_commands(game, cmds);
-    unported_range(game, cmds, 0x33, 0x3b); // ProcessDesignMessages
-    unported_range(game, cmds, 0x3d, 0x41); // Diplomacy_ProcessCommands
+    design_commands(game, cmds);
+    diplomacy_commands(game, cmds);
     spy_commands(game, cmds);               // Net_ReceiveSpyCommands
     unported_range(game, cmds, 0x5b, 0x63); // Net_ReceiveBudgetCommands
     unported_range(game, cmds, 0x65, 0x6d); // Net_ProcessStoryCommands
-    unported_range(game, cmds, 0x6e, 0x77); // HandleTradeBuyMessage (0x51), Net_ProcessSpaceBattleCommands
+    trade_buy_commands(game, cmds);
+    unported_range(game, cmds, 0x6e, 0x77); // Net_ProcessSpaceBattleCommands
     unported_range(game, cmds, 0x44c, 0x456);
     // what no processor polls (e.g. 0x400, polled by the starmap's register-ranged call)
     for (auto& c : cmds.list)

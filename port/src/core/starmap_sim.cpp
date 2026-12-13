@@ -1041,4 +1041,10 @@ void starmap_update_simulation(Game& game)
     s.fleets_pass();
 }
 
+void on_unit_built(Game& game, int planet, int fleet, int design, int count, int redirect, bool to_fleet, int kind,
+                   bool pack, bool orbital, bool whole)
+{
+    Sim(game).on_unit_built(planet, fleet, design, count, redirect, to_fleet, kind, pack, orbital, whole);
+}
+
 } // namespace ig2

@@ -27,4 +27,9 @@ int radar_update_empire_ranges(Game& game);
 
 void starmap_update_simulation(Game& game);
 
+// OnUnitBuilt (0x5c1c50): a built or bought unit goes to the planet, its orbit or a
+// fleet (see starmap_sim.cpp).
+void on_unit_built(Game& game, int planet, int fleet, int design, int count, int redirect, bool to_fleet, int kind,
+                   bool pack, bool orbital, bool whole);
+
 } // namespace ig2

@@ -1906,6 +1906,27 @@ void trim_object_lists(Game& game, int planet)
 
 } // namespace
 
+// From ProcessDesignMessages (0x47ca69..0x47caf3): after a design is rewritten in
+// place, every used ground unit of the empire built from it (not flagged 0x4020000)
+// takes the design again (+0x15c) and its weapons and range anew
+// (UpdatePlanetObjectProperties).
+void grwar_refresh_design_units(Game& game, int empire, int design)
+{
+    auto& m = game.mem;
+    for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) { // g_MaxPlanets_Global
+        const uint32_t b = grwar_battle(p);
+        for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+            if (!used_at(game, p, i))
+                continue;
+            GroundUnit& u = unit_at(game, p, i);
+            if ((u.get<uint32_t>(0x188) & 0x4020000) || u.get<int32_t>(0x194) != empire || u.get<int32_t>(0x15c) != design)
+                continue;
+            u.set<int32_t>(0x15c, design);
+            update_unit_properties(game, p, i);
+        }
+    }
+}
+
 void grwar_tick(Game& game)
 {
     auto& m = game.mem;

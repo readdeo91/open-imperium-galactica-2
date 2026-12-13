@@ -1,9 +1,15 @@
 #include "core/trade.h"
 
+#include "core/commands.h"
+
 #include "core/ai.h"
 #include "core/designs.h"
 #include "core/game.h"
+#include "core/story.h"
+#include "core/starmap_sim.h"
+#include "core/fleets.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace ig2 {
@@ -250,8 +256,11 @@ void update_trade_timers(Game& game)
                 int32_t& left = m.at<int32_t>(r + 4);
                 if (left > 0)
                     left--;
-                if (left == 0)
-                    game.not_ported("ProcessTradeCompletion (a bought design arrives)");
+                if (left == 0) {
+                    uint8_t rec[0x98];
+                    std::memcpy(rec, m.ptr(r, 0x98), 0x98);
+                    process_trade_completion(game, e, rec);
+                }
             }
         }
     }
@@ -490,6 +499,100 @@ void update_trade_timers(Game& game)
                 }
             }
         }
+    }
+}
+
+// ProcessTradeCompletion (0x64cf50)(empire, the record by value): a bought design
+// arrives. The design (record +0x14; a tank's race becomes the buyer) is the last of
+// the empire's own designs (slots 0x29..) that is the same (UnitDesign_IsSame), or a
+// new slot (+0x18 0, +0x1a 1); its stats are recalculated, and the units go to the
+// planet (+0) or, for ships, the nearest fleet of the empire within 6 (OnUnitBuilt,
+// count +0xc, whole). Then story event 0x13 (empire, design, count, planet).
+void process_trade_completion(Game& game, int e, uint8_t* rec)
+{
+    auto& m = game.mem;
+    uint8_t* d = rec + 0x14;
+    int16_t kind;
+    std::memcpy(&kind, d + 0x16, 2);
+    if (kind == 2) {
+        const int16_t race = static_cast<int16_t>(e);
+        std::memcpy(d + 0x40, &race, 2);
+    }
+    int slot = 0;
+    const uint32_t ue = static_cast<uint32_t>(e);
+    for (int i = 0x29; i <= m.at<int32_t>(0x9828f0 + ue * 4); i++) { // g_EmpireNumUnitDesigns
+        int16_t k;
+        std::memcpy(&k, game.design(e, i) + 0x16, 2);
+        if (k >= 0 && unit_design_is_same(game.design(e, i), d))
+            slot = i;
+    }
+    if (slot == 0) {
+        slot = unit_design_allocate_slot(game, e, 0);
+        uint8_t* nd = game.design(e, slot);
+        std::memcpy(nd, d, 0x84);
+        nd[0x18] = 0;
+        nd[0x1a] = 1;
+    }
+    unit_design_recalc_stats(game, e, slot, false, false);
+    int32_t planet, count;
+    std::memcpy(&planet, rec, 4);
+    std::memcpy(&count, rec + 0xc, 4);
+    const int fleet = find_nearest_fleet_to_planet(game, planet, 6.0f, true, true, false, false, 0);
+    const uint8_t* nd = game.design(e, slot);
+    int16_t nk;
+    std::memcpy(&nk, nd + 0x16, 2);
+    on_unit_built(game, planet, fleet, slot, count, 0, nk == 1, nk, nd[0x36] != 0, nd[0x37] != 0, true);
+    story_trigger_special(game, 0x13, e, slot, count, planet);
+}
+
+// Each purchase, while the empire has fewer than 50 deliveries under way: the record
+// goes to g_TradeMessageData_Buffer (0xbc7f48), and if the empire has at least -price
+// (the check compares the money with the price negated, so any empire not deep in
+// debt can buy, an original bug), the slot still offers it (kind >= 0) with at least
+// the quantity, and the planet is the empire's, the price is paid, the record becomes a
+// delivery (g_TradeRecords) and the slot offers that many less (emptied at 0). For the
+// player the trade screen's selection follows.
+void trade_buy_commands(Game& game, StepCommands& cmds)
+{
+    auto& m = game.mem;
+    for (Command* c; (c = cmds.take(0x51)) != nullptr;) {
+        const int e = c->empire;
+        uint8_t* buf = m.ptr(0xbc7f48, 0x98);
+        std::memset(buf, 0, 0x98);
+        if (!c->args.empty())
+            std::memcpy(buf, c->args[0].data(), std::min<std::size_t>(0x98, c->args[0].size()));
+        int32_t& count = m.at<int32_t>(0xba4830 + static_cast<uint32_t>(e) * 4); // g_TradeRecordCounts
+        if (count >= 50)
+            continue;
+        const int slot = m.at<int32_t>(0xbc7f50), quantity = m.at<int32_t>(0xbc7f54);
+        const double cost = -static_cast<double>(m.at<int32_t>(0xbc7f58));
+        const uint32_t S = 0x99ca88 + static_cast<uint32_t>(slot) * 0x84; // g_MarketSlots
+        if (get_empire_money(game, e, 0) < cost || m.at<int16_t>(S + 0x16) < 0 || quantity > m.at<int32_t>(S + 0x6c) ||
+            m.at<uint8_t>(0x96f540 + static_cast<uint32_t>(m.at<int32_t>(0xbc7f48)) * 0x188) != e)
+            continue;
+        add_empire_money(game, e, 0, cost); // AddEmpireMoney_Logged
+        std::memcpy(m.ptr(0xba4b38 + static_cast<uint32_t>(count + e * 50) * 0x98, 0x98), buf, 0x98); // g_TradeRecords
+        count++;
+        int32_t& left = m.at<int32_t>(S + 0x6c);
+        left -= quantity;
+        if (left < 1)
+            m.at<int16_t>(S + 0x16) = -1;
+        if (e != m.at<int32_t>(0x6d2c68)) // g_Player_EmpireID
+            continue;
+        if (m.at<int16_t>(S + 0x16) < 0) {
+            m.at<int32_t>(0x719cd8) = 50000; // g_TradeUI_SelectedRow
+            m.at<int32_t>(0xbc8018) = 0;     // g_TradeUI_SelectedQuantity
+            if (m.at<int32_t>(0xba48a0) != 50000) { // g_TradeUI_ShownRow
+                m.at<int32_t>(0xba48a0) = 50000;
+                m.at<uint8_t>(0xba47eb) = 0;                  // g_TradeUI_RefreshFlag
+                m.at<uint8_t>(0xba47ea) = count < 1;          // g_TradeUI_IsRecordEmpty
+                m.at<int32_t>(0xba48ac) = m.at<int32_t>(0xbc8014); // g_TradeUI_ShownKindTab = g_TradeUI_KindTab
+            }
+        } else {
+            m.at<int32_t>(0xbc8018) = left;
+            m.at<int32_t>(0xbc8024) = m.at<uint8_t>(S + 0x36) ? m.at<int32_t>(S + 0x24) / 5 : m.at<int32_t>(S + 0x24); // g_TradeUI_UnitPrice
+        }
+        m.at<uint8_t>(0xbc801c) = 0; // g_TradeUI_ProcessingFlag
     }
 }
 

@@ -42,10 +42,31 @@ void unit_design_recalc_stats(Game& game, int empire, int index, bool market, bo
 
 // InitializeUnitDesign (0x51f480): clears a design's state and slots.
 void initialize_unit_design(Game& game, int empire, int index);
-// UnitDesign_AllocateSlot (0x51f600)(empire, race): the last design marked free
+// UnitDesign_AllocateSlot (0x51f620)(empire, race): the last design marked free
 // (short +0x16 < 0) or a new one at the end; cleared, +0x18 = 1, race = `race` or
 // the empire's. Returns its index.
 int unit_design_allocate_slot(Game& game, int empire, int race);
+
+// UnitDesign_IsSame (0x51fd30)(a, b): the same kind (+0x16), race (+0x40), chassis
+// (+0x44), hull (+0x48) and item count (+0x4c), and the same items (+0x51..) and
+// their numbers (+0x5e..).
+bool unit_design_is_same(const uint8_t* a, const uint8_t* b);
+
+// Design_CountUnits (0x476000)(empire, holder, design) and Design_SumUnitValue
+// (0x4761a0): the empire's ships (fleet units), tanks (stacks) and, with holder 0,
+// orbit units whose design is `design` or was replaced by it (+0x1c); holder (a
+// fleet, or -planet for stacks) narrows it. The count, or the sum of their designs'
+// prices (+0x24).
+int design_count_units(Game& game, int empire, int holder, int design);
+int design_sum_unit_value(Game& game, int empire, int holder, int design);
+
+// FinalizeDesignProcess (0x4765e0)(empire, holder, design): units whose design was
+// replaced by `design` (+0x1c) take it; then CleanupGameResources.
+void finalize_design_process(Game& game, int empire, int holder, int design);
+
+// ProcessDesignMessages (0x47c7e0): the step's design commands 0x33..0x3b.
+struct StepCommands;
+void design_commands(Game& game, StepCommands& cmds);
 
 // Tutorial_SignalEvent (0x64ede0)
 void tutorial_signal_event(Game& game, int event);
