@@ -828,6 +828,9 @@ CHECKER_SCREEN_RANGES = [
     # at tick 11,939, and the trade delivery days rolled after them came out 32, not 23)
     (0x982960, 0x982964, "the planet on screen"),
     (0x999f5c, 0x999f60, "starmap view mode"),
+    # g_GameTime_Frames: +1 every screen frame (ColonyView_Tick); GrWar_UpdateEffects
+    # moves the landing pods (GrWar_UpdateGroupArrival) in frames that are multiples of 5
+    (0x830440, 0x830444, "screen frame counter"),
 ]
 
 
@@ -979,7 +982,7 @@ LANDING_NOTE = re.compile(r"colony (?:right-)?click lands (?:troops|a unit): pla
 
 
 LANDING_LINE = re.compile(r"colony (?:right-)?click lands (troops|a unit): planet (\d+) cell (\d+),(\d+) empire (\d+)"
-                          r"(?: \((waiting units|all units)\))?")
+                          r"(?: \((waiting units|all units)\))?(?: in tick \d+ after (\d+) frames)?")
 
 
 def landing_cells(rec):
@@ -1622,8 +1625,9 @@ def cmd_tick_vectors(args):
     draw (state before the draw; phase 1 = screen frame, 2 = the simulation step,
     3 = the commands step after it, 0 = other), then `T tick clock day view speed
     paused sim_ticks streams...` (the tick record: values and the 21 streams after
-    the simulation step). `C state`: the C runtime's rand() state at the tick's
-    start (the screen frames call rand()). Snapshots after the first tick go to OUTPUT.snap<tick>
+    the simulation step). `C state f..`: the C runtime's rand() state at the tick's
+    start (the screen frames call rand()), then at the start of each screen frame since
+    the last tick start (up to 64: the first is the state the last step left). Snapshots after the first tick go to OUTPUT.snap<tick>
     (`N tick` lines name them), up to --snapshots, from tick --snapshots-from on, at
     ticks that are multiples of --snapshots-every; their fleet records (the heap
     copies, recorder format 5+) to OUTPUT.fleets<tick> as slot (uint32) + 0x80 bytes.
@@ -1644,7 +1648,11 @@ def cmd_tick_vectors(args):
                                                                  r.caller, r.line))
                     draws += 1
             elif rtype == REC_FRAME_RAND and ticks:
-                out.write("C %08x\n" % FRAME_RAND.unpack_from(p)[0])
+                # `C state f0 f1 ..`: the state at the tick start, then at each screen
+                # frame's start since the last tick start (the first: after that step)
+                tick_rand, _n_frames, n_states = FRAME_RAND.unpack_from(p)
+                frames = struct.unpack_from("<%dI" % n_states, p, FRAME_RAND.size)
+                out.write("C %08x%s\n" % (tick_rand, "".join(" %08x" % f for f in frames)))
             elif rtype == REC_SCREEN_WRITES and ticks:
                 # `W addr hex`: screen writes since the last tick that land in what the
                 # simulation reads (CHECKER_SCREEN_RANGES), clipped to it
@@ -1660,13 +1668,16 @@ def cmd_tick_vectors(args):
                             out.write("W %x %s\n" % (a, p[pos + a - lo:pos + z - lo].hex()))
                     pos += ln
             elif rtype == REC_NOTE and ticks:
-                # `L kind planet x y empire`: the colony screen's landing clicks (no
-                # command): 0 a left click lands one waiting unit, 1 a right click the
-                # waiting units, 2 a right click every unit
+                # `L kind planet x y empire frames`: the colony screen's landing clicks
+                # (no command): 0 a left click lands one waiting unit, 1 a right click the
+                # waiting units, 2 a right click every unit; frames: the tick's screen
+                # frames before the click
                 n = LANDING_LINE.search(bytes(p).split(b"\0")[0].decode("latin1", "replace"))
                 if n:
                     kind = 0 if n.group(1) == "a unit" else 2 if n.group(6) == "all units" else 1
-                    out.write("L %d %s %s %s %s\n" % (kind, n.group(2), n.group(3), n.group(4), n.group(5)))
+                    # then the screen frames of the tick before the click (-1: not known)
+                    out.write("L %d %s %s %s %s %s\n" % (kind, n.group(2), n.group(3), n.group(4), n.group(5),
+                                                         n.group(7) if n.group(7) else -1))
             elif rtype == REC_COMMANDS and ticks:
                 h = COMMANDS.unpack_from(p)
                 if h[3]:  # one machine's commands for a step: sender, then the bytes

@@ -50,6 +50,11 @@ struct Game {
     std::vector<PlanetGroundUnits> ground_units = std::vector<PlanetGroundUnits>(200);
     // g_ColonyGround_ProximityGrid (heap, 200 x 200 per planet, built on first use)
     std::vector<std::vector<int8_t>> proximity_grids = std::vector<std::vector<int8_t>>(256);
+    // The colony path maps (g_PathMaps record of each planet at 0x822d8c + planet * 0x24,
+    // +8..+0x14 heap): maps 1..4 of 200 x 200 shorts, one after another, index = planet.
+    // Built by PathMap_Build from the terrain and the surface alone, so a game loaded
+    // with the built flag (+0x20) set and no maps here builds them again on first use.
+    std::vector<std::vector<uint16_t>> path_maps = std::vector<std::vector<uint16_t>>(256);
 
     // Image slots that hold a heap pointer in the original (CStrings, lists): the
     // port marks them (0 or a non-zero marker) and keeps the object itself in Game.

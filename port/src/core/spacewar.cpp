@@ -2302,11 +2302,37 @@ namespace {
     throw std::logic_error(std::string(name) + " (a played space battle's step) is not ported");
 }
 
-// SpaceBattle_EmitExhaust (0x586ce0): the engines' particles, only with a scene. The
-// screen's: the particles (+0x14d4 list) and their rand() calls (the C runtime's
-// state, which the simulation never decides by; the checker takes it from each tick's
-// C line).
-void emit_exhaust(Game&, uint32_t) {}
+// The particle emitters of the scene (their particles are the screen's, but they
+// share the C runtime's rand() with the simulation: a step that ends a battle and
+// starts the ground battle rolls the landing pods' heights after them). The rand()
+// calls each makes per particle: Exhaust_EmitParticles 4, ShotTrail_EmitSlowSparks,
+// _EmitFastSparks and _EmitScatteredSparks 6, ShotTrail_EmitGreenGlow 1,
+// ShotTrail_EmitGlow none; SpaceBattle_EmitFireAndSmoke(n, a, b, c) ftol(n * b) of 8,
+// then up to ftol(n * c) of 7, then up to n of 6. The particle lists are rings, so
+// the counts do not depend on them (UpdateParticles draws only for a particle with
+// +0x48 above 0, and every emitter writes 0 there).
+void crt_skip(Game& game, int n) { game.crt.skip(n); }
+
+// SpaceBattle_EmitExhaust (0x586ce0): with a scene (+0x1f7c), each live object
+// (+0x1d7 clear) emits engine particles by its layout (g_SpaceBattle_Exhaust_Layout
+// 0x6feb70, by +4 * 12 + +8, 0x3c each): layout 1 two, 2 four, 3 eight, 4 three, 5
+// one, others none.
+void emit_exhaust(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(battle + 0x1f7c))
+        return;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (!m.at<uint8_t>(o) || m.at<uint8_t>(o + 0x1d7))
+            continue;
+        const int i = m.at<int32_t>(o + 8) + m.at<int32_t>(o + 4) * 12;
+        static constexpr int kParticles[6] = {0, 2, 4, 8, 3, 1};
+        const uint32_t layout = m.at<uint32_t>(0x6feb70 + static_cast<uint32_t>(i) * 0x3c);
+        if (layout >= 1 && layout <= 5)
+            crt_skip(game, kParticles[layout] * 4);
+    }
+}
 // UpdateParticles (the scene's particle lists): the screen's
 void update_particles(Game&, uint32_t, uint32_t) {}
 
@@ -2840,8 +2866,26 @@ void update_type_sprites(Game& game, uint32_t battle, uint32_t type, int index)
             if (f > m.at<float>(type + 0x24))
                 m.at<float>(sp + 0x2c) = 0.0f;
         }
-        // the trail particles (type +0x2c 1..7) are the scene's: their rand() calls end
-        // with the tick's C line
+        // the trail particles (type +0x2c 1..7, with or without a scene), by their
+        // rand() calls: 1 fire and smoke (5, 0.04, 0.3, 1.0), 2 three slow sparks, 3
+        // five fast, 4 five scattered, 5 one green glow, 6 and 7 a glow
+        switch (m.at<int32_t>(type + 0x2c)) {
+        case 1:
+            crt_skip(game, 1 * 8 + 4 * 7);
+            break;
+        case 2:
+            crt_skip(game, 3 * 6);
+            break;
+        case 3:
+        case 4:
+            crt_skip(game, 5 * 6);
+            break;
+        case 5:
+            crt_skip(game, 1);
+            break;
+        default:
+            break;
+        }
         if (index == 7 || weapon == 0xb) {
             const double a = d(f32(static_cast<float>(age))) / (index == 7 ? 3.0f : 10.0f);
             if (index == 7) {

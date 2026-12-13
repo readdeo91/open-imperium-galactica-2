@@ -210,6 +210,15 @@ void colony_view_commands(Game& game, StepCommands& cmds)
             b.raw[0x19] ^= 2;
             break;
         }
+        case 0x22: // (planet, group, x, y): a move order
+            grwar_command_move(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2), c.arg<int32_t>(3));
+            break;
+        case 0x24: // (planet, group, target): an attack order (a building: -its slot)
+            grwar_command_attack(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2));
+            break;
+        case 0x25: // (planet, group): stop
+            grwar_command_stop(game, c.arg<int32_t>(0), c.arg<int32_t>(1));
+            break;
         case 0x26: // the planet whose colony screen the empire has open (-1: none)
             m.at<int32_t>(0x77f558 + static_cast<uint32_t>(c.empire) * 4) = c.arg<int32_t>(0); // g_Net_EmpireColonyPlanet
             break;

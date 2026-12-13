@@ -115,6 +115,7 @@ template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
 // --state: the tick-vector lines up to and including this tick's T line are skipped
 // (the state is the game after that tick's step; its commands step comes next)
 static int g_ticks_from = 0;
+static bool g_from_state = false; // --state: the recording saved the game at each snapshot
 
 // one record of IG2_BATTLE_DUMP: tick, kind (7 record, 8 objects, 9 shots), owner (the
 // shot type), the battle's step, the length, then the bytes
@@ -215,6 +216,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     int last_tick = 0;
     ig2::StepCommands step_commands; // the P lines since the last T line
     std::optional<uint32_t> tone_saved; // stream 9 while GetDiplomaticRelationship draws
+    ig2::PodDraws pod_draws; // the landing pods' drop heights rolled by the frames since the last W line
+    int frames_since_w = 0;  // the screen frames run before the W line (at a landing click)
     while (std::fgets(line, sizeof line, f)) {
         if (g_ticks_from) {
             if (line[0] == 'T' && std::atoi(line + 2) == g_ticks_from) {
@@ -243,8 +246,12 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             // the colony screen's landing click (tick-vectors, from the recorder's notes):
             // 0 a left click (one waiting unit), 1 a right click (the waiting units), 2 a
             // right click with every unit
-            int kind = 0, planet = 0, x = 0, y = 0, empire = 0;
-            std::sscanf(line, "L %d %d %d %d %d", &kind, &planet, &x, &y, &empire);
+            int kind = 0, planet = 0, x = 0, y = 0, empire = 0, before = -1;
+            std::sscanf(line, "L %d %d %d %d %d %d", &kind, &planet, &x, &y, &empire, &before);
+            // the click came after `before` of the tick's screen frames: they move the
+            // pods first (the frame counter as the last W line left it, plus those)
+            for (; before > 0 && frames_since_w < before; frames_since_w++)
+                ig2::grwar_screen_frame(game, pod_draws);
             if (kind == 0)
                 ig2::grwar_land_unit(game, planet, x, y, empire);
             else
@@ -259,6 +266,31 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int pos = 0;
             std::sscanf(line, "W %lx %n", &a, &pos);
             uint32_t at = static_cast<uint32_t>(a);
+            if (at == 0x830440 && std::strlen(line + pos) >= 8) {
+                // g_GameTime_Frames: the screen frames since the last tick, each one's
+                // part the simulation reads (the landing pods)
+                uint32_t bits = 0;
+                for (int k = 0; k < 4; k++) {
+                    unsigned v = 0;
+                    std::sscanf(line + pos + 2 * k, "%2x", &v);
+                    bits |= static_cast<uint32_t>(v) << (8 * k);
+                }
+                float want = 0;
+                std::memcpy(&want, &bits, 4);
+                int frames = 0;
+                while (m.at<float>(0x830440) < want && frames++ < 100000)
+                    ig2::grwar_screen_frame(game, pod_draws);
+                frames_since_w = 0;
+                if (m.at<float>(0x830440) != want)
+                    std::printf("tick %d: the screen frame counter is %g, the port's %g\n", last_tick, want,
+                                m.at<float>(0x830440));
+                if (!pod_draws.resets.empty()) {
+                    std::printf("tick %d: %zu landing pod draws left over\n", last_tick, pod_draws.resets.size());
+                    if (!keep)
+                        return 1;
+                    pod_draws.resets.clear();
+                }
+            }
             for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2, at++) {
                 unsigned v = 0;
                 std::sscanf(q, "%2x", &v);
@@ -290,6 +322,12 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             if (d.phase == 2 || d.phase == 3) { // the simulation step's and the commands step's: the port makes them
                 pending.push_back(d);
             } else {
+                // a landing pod back in orbit rolls its next drop height (GetRandom(0,
+                // 0, 499) in GrWar_UpdateGroupArrival): the port's frames take it at the W line
+                if (d.stream == 0 && d.caller == 0x4329d0) {
+                    const uint32_t v = ig2::RandomTable::step(d.state);
+                    pod_draws.resets.push_back(static_cast<int>(((v >> 16) & 0x7fff) % 500));
+                }
                 // stream 12 is the colony screen's scenery (UpdateColonyVisuals resets and
                 // restores it); the simulation never reads it: followed, not checked
                 if (d.stream == 12)
@@ -307,6 +345,26 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
         } else if (line[0] == 'C') {
             unsigned long st = 0;
             std::sscanf(line, "C %lx", &st);
+            // IG2_DBG_CRT: the rand() calls the port made since the last C line against
+            // the recording's (screen frames included there)
+            if (std::getenv("IG2_DBG_CRT")) {
+                static uint32_t prev_c = 0;
+                const auto dist = [](uint32_t a, uint32_t b) {
+                    for (int i = 0; i < 20000; i++, a = a * 214013u + 2531011u)
+                        if (a == b)
+                            return i;
+                    return -1;
+                };
+                // the first frame's state (after the C state) is the one the step left
+                unsigned long f0 = st;
+                int pos0 = 0;
+                std::sscanf(line, "C %*x%n", &pos0);
+                const bool frames = std::sscanf(line + pos0, " %lx", &f0) == 1;
+                const int want = dist(prev_c, static_cast<uint32_t>(frames ? f0 : st)), got = dist(prev_c, game.crt.state());
+                if (want != got)
+                    std::fprintf(stderr, "CRT tick %d view %d: recorded %d port %d\n", last_tick, game.screen_view, want, got);
+                prev_c = static_cast<uint32_t>(st);
+            }
             game.crt.set_state(static_cast<uint32_t>(st)); // the screen frames' rand() calls: not the port's
         } else if (line[0] == 'T') {
             int tick = 0, clock = 0, day = 0, view = 0, speed = 0, paused = 0, sim_ticks = 0;
@@ -566,10 +624,26 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     if ((w != 0) == (m.at<uint32_t>(a) != 0))
                         m.at<uint32_t>(a) = w;
                 }
+            // the recorder saved the game just before the snapshot (IG2REC_STATE)
+            if (g_from_state)
+                ig2::recorder_state_save_effects(game);
             int diff = 0;
             for (std::size_t i = 0; i < want.size(); i++)
                 diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];
             std::printf("snapshot at tick %d (%d steps): %d bytes differ\n", tick, sim, diff);
+            // IG2_DUMP_GW=planet: that planet's ground groups at each snapshot, to
+            // gw<tick>.bin in the working directory (slot u32, 0x290 bytes each)
+            if (const char* gw = std::getenv("IG2_DUMP_GW")) {
+                const int planet = std::atoi(gw);
+                auto& pg = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+                std::ofstream of("gw" + std::to_string(tick) + ".bin", std::ios::binary);
+                for (std::size_t i = 0; i < pg.units.size(); i++)
+                    if (pg.units[i] && pg.used.at(i)) {
+                        const uint32_t slot = static_cast<uint32_t>(i);
+                        of.write(reinterpret_cast<const char*>(&slot), 4);
+                        of.write(reinterpret_cast<const char*>(pg.units[i]->raw.data()), 0x290);
+                    }
+            }
             // IG2_PEEK=addr[:len],...: those bytes at each snapshot, port then original
             if (const char* pk = std::getenv("IG2_PEEK"))
                 for (const char* q = pk; *q;) {
@@ -789,6 +863,7 @@ static int run_state(const char* prefix, const char* game_dir)
         game->open_game_dir(game_dir);
         const std::vector<uint8_t> tick = read(".tick");
         g_ticks_from = std::atoi(std::string(tick.begin(), tick.end()).c_str());
+        g_from_state = true;
         const std::vector<uint8_t> heap = read(".heap");
         std::vector<ig2::RecordedHeapCopy> copies;
         for (std::size_t at = 0; at + 12 <= heap.size();) {

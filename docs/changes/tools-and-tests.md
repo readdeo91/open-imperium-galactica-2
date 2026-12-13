@@ -13,7 +13,7 @@
 | `ig2rec.py rng-vectors REC -o FILE [--ticks N]` | every random draw and seed, as text for the port's `rng_check` |
 | `save_reveal.py SAVE [-o OUT] [--dry-run]` | edits a save so the player knows every planet and has met empires 1–8; the others learn nothing about the player (keeps `SAVE.bak`) |
 | `ig2rec.py setup-vectors REC -o FILE` | a new game's seed, planet positions (first snapshot) and stream 1 state, for the port's `setup_check` |
-| `ig2rec.py tick-vectors REC -o FILE [--snapshots N --snapshots-every K]` | a session's ticks as text for `setup_check`: `T` tick values and stream states, `D` draws, `C` the `rand()` state at each tick start, `P` commands, `W` the screens' writes between ticks to what the step reads (`CHECKER_SCREEN_RANGES`: the planet on screen, the starmap view mode, the diplomatic event records, the battle options), `N` snapshots. Streamed |
+| `ig2rec.py tick-vectors REC -o FILE [--snapshots N --snapshots-every K]` | a session's ticks as text for `setup_check`: `T` tick values and stream states, `D` draws, `C` the `rand()` state at each tick start and at each screen frame's start before it, `P` commands, `L` the colony screen's landing clicks (with the frames before them), `W` the screens' writes between ticks to what the step reads (`CHECKER_SCREEN_RANGES`: the planet on screen, the starmap view mode, the diplomatic event records, the battle options, the screen frame counter), `N` snapshots. Streamed |
 | `make_gamedir.sh` | the working game folder ([files-and-environment.md](files-and-environment.md)) |
 | `run.sh` | runs the game or setup under Wine |
 | `save_watch.sh` | copies every save version out of the game folder |

@@ -1134,7 +1134,11 @@ bool apply_damage_to_unit(Game& game, int planet, int i, int damage, int attacke
             if (f & 0x8000u)
                 unit_at(game, planet, u.get<int32_t>(0x1e0)).set<int32_t>(0x1e4, -1);
             else if (colony_view_of(game, planet))
-                throw std::logic_error("ApplyDamageToUnit: a group destroyed in the colony view (its effects draw rand())");
+                // its blast on screen (CreateVisualEffect, 16 DrawParticle, the sound):
+                // 50 rand() calls, and 2 more in each DrawParticle while the battle's
+                // +0x334 (the self-destruct timer, -1 when none) is not 0; the particles
+                // go to the battle's +0xd8 list (not kept)
+                game.crt.skip(50 + (game.mem.at<int32_t>(grwar_battle(planet) + 0x334) != 0 ? 32 : 0));
             if (attacker != 10000)
                 count_loss(game, planet, 0, u.get<int32_t>(0x194), u.get<int32_t>(0x15c));
             u.raw[0x125] = 0;
@@ -2894,6 +2898,53 @@ void grwar_land_unit(Game& game, int planet, int x, int y, int empire)
 // UpdatePlanetViewPosition (0x42d950)(x, y, empire, all), thiscall on the battle: the
 // colony screen's right click lands every waiting unit of the empire (all: every unit)
 // at the nearest free spot to (x, y) (clamped to 11..189), or anywhere.
+// The group's waypoint list (+0x22c count, +0x230 the next, +0x234 the list) is
+// dropped (ProcessColonyViewCommands' 0x22 and 0x24, inlined).
+void clear_waypoints(GroundUnit& u)
+{
+    if (u.get<int32_t>(0x234) != 0)
+        throw std::logic_error("ground battle: a group's waypoint list (not ported)");
+    u.set<int32_t>(0x230, 0);
+    u.set<int32_t>(0x22c, 0);
+}
+
+void grwar_command_move(Game& game, int planet, int slot, int x, int y)
+{
+    GroundUnit& u = unit_at(game, planet, slot); // read before the used check
+    if (u.get<uint32_t>(0x188) & 0x80000000u)
+        return;
+    if (used_at(game, planet, slot))
+        clear_waypoints(u);
+    if (used_at(game, planet, slot))
+        update_tank_position(u, x, y);
+}
+
+void grwar_command_attack(Game& game, int planet, int slot, int target)
+{
+    if (target >= 0 && !used_at(game, planet, target))
+        return;
+    if (used_at(game, planet, slot))
+        clear_waypoints(unit_at(game, planet, slot));
+    if (used_at(game, planet, slot))
+        set_tank_target(game, planet, slot, target);
+}
+
+void grwar_command_stop(Game& game, int planet, int slot)
+{
+    if (!used_at(game, planet, slot))
+        return;
+    GroundUnit& u = unit_at(game, planet, slot);
+    const uint32_t f = u.get<uint32_t>(0x188);
+    if (f & 0x20000000)
+        return;
+    u.set<uint32_t>(0x188, f & 0xfffff27fu);
+    u.set<int32_t>(0x1b8, 0);
+    u.set<int32_t>(0x1bc, -1);
+    u.set<int32_t>(0x23c, 10000);
+    u.set<int32_t>(0x1b0, u.get<int32_t>(0x1a0));
+    u.set<int32_t>(0x1b4, u.get<int32_t>(0x1a4));
+}
+
 void grwar_land_troops(Game& game, int planet, int x, int y, int empire, bool all)
 {
     auto& m = game.mem;
@@ -2981,13 +3032,124 @@ void colony_add_wreck_marker(Game& game, int planet)
     game.heap_pointer(0x821e04, true);
 }
 
+// GrWar_UpdateGroupArrival (0x431960)(battle, x, y, z, slot), thiscall on the
+// group's pod (+0x264 x, +0x268 y, +0x26c z, +0x278 flags)
+static void grwar_update_group_arrival(Game& game, int planet, int slot, PodDraws& draws)
+{
+    auto& m = game.mem;
+    GroundUnit& u = unit_at(game, planet, slot);
+    // the fall's step: sqrt(-z) (CRT sqrt of the double), at least 2 (a NaN too)
+    const auto speed = [](float z) {
+        const float s = static_cast<float>(std::sqrt(-static_cast<double>(z)));
+        return s >= 2.0f ? s : 2.0f;
+    };
+    const auto flags = [&] { return u.get<uint32_t>(0x188); };
+    const auto set_flags = [&](uint32_t v) { u.set<uint32_t>(0x188, v); };
+    uint32_t f = u.get<uint32_t>(0x278);
+    if (f & 1)
+        return;
+    if (!m.at<uint8_t>(0x99c582) && (f & 2)) { // g_IsNetworkGame: the pods fall only in single player
+        const float s = speed(u.get<float>(0x26c));
+        const float z = static_cast<float>(s + u.get<float>(0x26c));
+        u.set<float>(0x26c, z);
+        const float t = static_cast<float>(s / 3.0f);
+        u.set<float>(0x264, static_cast<float>(t + u.get<float>(0x264)));
+        u.set<float>(0x268, static_cast<float>(t + u.get<float>(0x268)));
+        if (!(z > 0.0f)) {
+            if (f & 8)
+                set_flags(flags() | 0x40);
+        } else {
+            u.set<float>(0x26c, 0.0f);
+            u.set<float>(0x264, 0.0f);
+            u.set<float>(0x268, 0.0f);
+            if (f & 0x10) { // a troop drop: the group is down
+                f = (f & 0xfffffff4u) | 4;
+                u.set<uint32_t>(0x278, f);
+                set_flags(flags() & 0xf7ffffffu);
+            } else if (f & 0x20) { // picked up: back to its owner, in orbit
+                f = (f & 0xfffffffcu) | 0xc;
+                u.set<uint32_t>(0x278, f);
+                grwar_forget_group_as_target(game, planet, slot);
+                GroundUnit& g = unit_at(game, planet, slot);
+                g.set<uint32_t>(0x188, (g.get<uint32_t>(0x188) & 0xfefeffffu) | 0x8000000u);
+                g.set<int32_t>(0x194, g.get<int32_t>(0x198));
+            } else if (f & 0x40) { // picked up and removed (GetRandom(2, 0, 19) < 6: an explosion, the screen's)
+                f = (f & 0xfffffffcu) | 0xc;
+                u.set<uint32_t>(0x278, f);
+                set_flags(flags() & 0xfefeffffu);
+                u.set<int32_t>(0x194, u.get<int32_t>(0x198));
+                set_flags((flags() & 0xfffffff7u) | 0x40000000u);
+                grwar_forget_group_as_target(game, planet, slot);
+            } else {
+                // no landing kind: forgotten and marked (bit 2 stays: it lands again every
+                // fifth frame)
+                grwar_forget_group_as_target(game, planet, slot);
+                GroundUnit& g = unit_at(game, planet, slot);
+                f = g.get<uint32_t>(0x278) | 8;
+                g.set<uint32_t>(0x278, f);
+                g.set<uint32_t>(0x188, g.get<uint32_t>(0x188) & 0xfefeffffu);
+                g.set<int32_t>(0x194, g.get<int32_t>(0x198));
+            }
+        }
+    }
+    GroundUnit& g = unit_at(game, planet, slot);
+    f = g.get<uint32_t>(0x278);
+    if (!(f & 4))
+        return;
+    // the pod rises (its six stream-0 draws and its exhaust effect are the screen's)
+    if (f & 8)
+        g.set<uint32_t>(0x188, g.get<uint32_t>(0x188) & 0xfffffff7u);
+    const float s = speed(g.get<float>(0x26c));
+    g.set<float>(0x26c, static_cast<float>(g.get<float>(0x26c) - s));
+    const float t = static_cast<float>(s / 3.0f);
+    g.set<float>(0x264, static_cast<float>(t + g.get<float>(0x264)));
+    g.set<float>(0x268, static_cast<float>(t + g.get<float>(0x268)));
+    if (!(g.get<float>(0x26c) < -1400.0f))
+        return;
+    // back in orbit: done (a marked group dies), and the next drop's height is rolled
+    f |= 1;
+    g.set<uint32_t>(0x278, f);
+    if (f & 8)
+        g.set<uint32_t>(0x188, g.get<uint32_t>(0x188) | 2);
+    if (draws.resets.empty())
+        throw std::logic_error("GrWar_UpdateGroupArrival: a pod back in orbit without its recorded draw (stream 0)");
+    const int r = draws.resets.front();
+    draws.resets.pop_front();
+    m.at<uint8_t>(grwar_battle(planet) + 0x8cc) = 0;
+    const float z = static_cast<float>(r - 0x672);
+    g.set<float>(0x26c, z);
+    const float xy = static_cast<float>(z / 3.0f);
+    g.set<float>(0x264, xy);
+    g.set<float>(0x268, xy);
+}
+
+void grwar_screen_frame(Game& game, PodDraws& draws)
+{
+    auto& m = game.mem;
+    float& frames = m.at<float>(0x830440); // g_GameTime_Frames
+    frames = static_cast<float>(frames + 1.0);
+    if (static_cast<int32_t>(frames) % 5 != 0)
+        return;
+    for (int p = 1; p <= m.at<int32_t>(0x993f04); p++) { // g_ScenarioNumPlanets
+        const uint32_t b = grwar_battle(p);
+        for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+            if (!used_at(game, p, i))
+                continue;
+            const GroundUnit& u = unit_at(game, p, i);
+            if ((u.get<uint32_t>(0x188) & 2) || (u.raw[0x278] & 1))
+                continue;
+            grwar_update_group_arrival(game, p, i, draws);
+        }
+    }
+}
+
 void colony_tick_battle_effects(Game& game)
 {
     auto& m = game.mem;
     for (int i = 0; i < m.at<int32_t>(0x6d2cf4); i++) { // g_MaxPlanets_Global
         const uint32_t r = 0x822db0 + static_cast<uint32_t>(i) * 0x24; // the planet's path maps
         if (m.at<uint8_t>(r + 0x20) && ++m.at<int32_t>(r + 0x1c) > 599)
-            throw std::logic_error("Colony_TickBattleEffects: freeing a path map (not ported)");
+            path_map_free(game, i + 1);
     }
     if (m.at<int32_t>(0x802ae4) > 0 || m.at<int32_t>(0x8249dc) > 0)
         throw std::logic_error("Colony_TickBattleEffects: effects and projectiles (not ported)");

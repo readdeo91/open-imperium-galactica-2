@@ -805,6 +805,34 @@ void load_original_save(Game& game, const std::filesystem::path& file)
     read_original_save(game, file);
 }
 
+void recorder_state_save_effects(Game& game)
+{
+    auto& m = game.mem;
+    for (int p = 1; p <= 200; p++) {
+        const uint32_t b = grwar_battle(p);
+        m.at<uint8_t>(b + 0x8cc) = 0;
+        const int planet_id = m.at<int32_t>(b + 0x18c);
+        const int n = m.at<int32_t>(b + 0x180);
+        auto& pg = game.ground_units.at(static_cast<std::size_t>(p - 1));
+        for (int i = 0; i < n; i++) {
+            const auto k = static_cast<std::size_t>(i);
+            if (!pg.used.at(k))
+                continue;
+            if (!pg.units.at(k))
+                throw std::logic_error("the recorder's save: a used ground group slot without its object");
+            GroundUnit& u = *pg.units[k];
+            u.raw[0x125] = 0;
+            u.set<int32_t>(0x280, planet_id);
+            const int32_t slot = u.get<int32_t>(0x23c);
+            if (slot < 0 && slot != 10000 && (u.get<uint32_t>(0x188) & 0x100)) {
+                const int type = game.buildings.at(static_cast<std::size_t>(planet_id)).at(static_cast<std::size_t>(-slot)).type();
+                u.set<float>(0x14c, static_cast<float>(g::BuildingModel_CellsX(m, type) / 2) + u.get<float>(0x148));
+            }
+            u.set<uint32_t>(0xe0, 0x3f266666); // 0.65
+        }
+    }
+}
+
 void load_recorded_state(Game& game, std::vector<uint8_t> blocks, const std::vector<uint8_t>& data, uint32_t data_base,
                          const std::vector<RecordedHeapCopy>& heap)
 {

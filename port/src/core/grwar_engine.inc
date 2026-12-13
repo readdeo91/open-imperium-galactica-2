@@ -205,8 +205,8 @@ void set_move_target(float* mat, float angle, float* s, bool snap)
 
 // GrWar_UpdateUnitPosition (0x41a360), thiscall on the unit: the height and
 // orientation from the terrain where it stands (of the planet on screen,
-// g_CurrentPlanetID - 1, not the unit's), its speed factor (+0x150, 3 + twice the
-// slope) and the turret's matrix (+0x64). Turrets: only +0x284 is cleared.
+// g_CurrentPlanetID - 1, not the unit's), its speed factor (+0x150, 3 + twice element 1 of the
+// slope matrix +0x1c) and the turret's matrix (+0x64). Turrets: only +0x284 is cleared.
 void update_unit_position(Game& game, GroundUnit& u)
 {
     auto& m = game.mem;
@@ -223,7 +223,7 @@ void update_unit_position(Game& game, GroundUnit& u)
     u.raw[0x284] = 0;
     if (turret)
         return;
-    u.set<float>(0x150, f32(d(s[7]) * 2.0 + 3.0));
+    u.set<float>(0x150, f32(d(s[1]) * 2.0 + 3.0)); // (0, 1, 0) times the matrix: its x (asm 0x41a400 reads [esp+0x18] before the pop)
     const float axis[3] = {mat[2], mat[5], mat[8]};
     float rot[9], turned[9];
     x87::rotation_matrix(axis, f32(-(d(u.get<float>(0x1c4)) - u.get<float>(0x1c0))), rot);
@@ -657,6 +657,415 @@ bool calculate_distance_2d(float a, float b, float& o1, float& o2)
 
 // --- the unit's own update --------------------------------------------------------------
 
+// --- the colony path maps and the path finder --------------------------------------------
+
+// The planet's path map record (g_PathMaps, 0x24 bytes): +0 the slope buffer while
+// building, +4 map 0 (the build mode's), +8..+0x14 maps 1..4, +0x18 a copy of map 1's
+// pointer, +0x1c ticks unused, +0x20 built.
+uint32_t path_map_record(int planet) { return 0x822d8c + static_cast<uint32_t>(planet) * 0x24; }
+
+// PlanetGrid_FindNearestToCentre (0x4339e0)(map, value): the cell holding value on
+// square rings out from the centre (99..100, then 98..101, ... 1..198), each ring's
+// sides in turn (column lo, column hi, row lo, row hi); g_PlanetGrid_FoundRow/Col
+// (0x824c10/14) are written as it goes, 100/100 when none.
+void grid_find_nearest_to_centre(Game& game, const uint16_t* map, int value)
+{
+    auto& m = game.mem;
+    int& row = m.at<int32_t>(0x824c10);
+    int& col = m.at<int32_t>(0x824c14);
+    for (int lo = 99, hi = 100; lo >= 1; lo--, hi++) {
+        col = lo;
+        for (row = lo; row <= hi; row++)
+            if (map[row * 200 + lo] == value)
+                return;
+        col = hi;
+        for (row = lo; row <= hi; row++)
+            if (map[row * 200 + hi] == value)
+                return;
+        row = lo;
+        for (col = lo; col <= hi; col++)
+            if (map[lo * 200 + col] == value)
+                return;
+        row = hi;
+        for (col = lo; col <= hi; col++)
+            if (map[hi * 200 + col] == value)
+                return;
+    }
+    row = 100;
+    col = 100;
+}
+
+// PlanetGrid_FloodFill (0x433b20)(map, slopes, value, row, col, limit): the cells
+// joined to (row, col) through the 4 neighbours holding its old value, each step's
+// slope byte (|byte| as a float <= limit) allowing it, become value. Sweeps forward
+// and backward over the map until a sweep changes nothing; returns the cells filled.
+int grid_flood_fill(uint16_t* map, const int8_t* slopes, int value, int row, int col, float limit)
+{
+    const int old = map[row * 200 + col];
+    int mark = old + 1;
+    if (mark == value)
+        mark++;
+    map[row * 200 + col] = static_cast<uint16_t>(mark);
+    int count = 0;
+    const auto ok = [&](int cell, int k) {
+        const int s = slopes[cell * 8 + k];
+        return d(f32(s < 0 ? -s : s)) <= d(limit);
+    };
+    const auto at = [&](int cell) -> uint16_t& {
+        if (cell < 0 || cell >= 40000)
+            engine_not_ported("PlanetGrid_FloodFill reaching past the map");
+        return map[cell];
+    };
+    const auto visit = [&](int cell) {
+        count++;
+        if (at(cell - 1) == old && ok(cell, 1))
+            at(cell - 1) = static_cast<uint16_t>(mark);
+        if (at(cell - 200) == old && ok(cell, 3))
+            at(cell - 200) = static_cast<uint16_t>(mark);
+        if (at(cell + 200) == old && ok(cell, 4))
+            at(cell + 200) = static_cast<uint16_t>(mark);
+        if (at(cell + 1) == old && ok(cell, 6))
+            at(cell + 1) = static_cast<uint16_t>(mark);
+        map[cell] = static_cast<uint16_t>(value);
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (int cell = 0; cell < 40000; cell++)
+            if (map[cell] == mark) {
+                visit(cell);
+                changed = true;
+            }
+        for (int cell = 39999; cell >= 0; cell--)
+            if (map[cell] == mark) {
+                visit(cell);
+                changed = true;
+            }
+    }
+    return count;
+}
+
+// PathMap_Build (0x433f40)(planet - 1, build 0), thiscall on the record: maps 1..4.
+// Heights at each cell's centre; each inner cell's 8 slopes, f32(difference * 0.0488)
+// held to +-2.9, times 10 truncated. A map k cell is passable (1) with more than 2 of
+// its 4 neighbour slopes within g_GrWar_PathSlopeLimits[k] (0x6acec4), or exactly 2
+// that are not opposite; map 3 all inner cells. Map 1 keeps the first region from the
+// centre outward with 7000 cells or more; maps 2..4 flood once from the cell map 1
+// ended on. The region becomes 0xfde8, the rest 0xfde9, then the surface's blocked
+// 4 x 4 squares (+0x330, 13 bytes per 4 columns, 2 bits per 4 rows) 0xfde9.
+void path_map_build(Game& game, int planet)
+{
+    auto& m = game.mem;
+    const uint32_t rec = path_map_record(planet);
+    game.heap_pointer(rec, true);
+    for (uint32_t o = 8; o <= 0x14; o += 4)
+        game.heap_pointer(rec + o, true);
+    std::vector<float> h(40000);
+    for (int i = 0; i < 200; i++) {
+        const float a = f32((static_cast<double>(i) + 0.5) / 4.0);
+        for (int j = 0; j < 200; j++) {
+            const float b = f32((static_cast<double>(j) + 0.5) / 4.0);
+            h[static_cast<std::size_t>(i * 200 + j)] =
+                d(a) <= 200.0 && d(b) <= 200.0 ? colony_get_terrain_height(game, a, b, planet - 1) : 0.0f;
+        }
+    }
+    std::vector<int8_t> slopes(320000);
+    static constexpr int kNear[8] = {-201, -1, 199, -200, 200, -199, 1, 201};
+    for (int i = 1; i < 199; i++)
+        for (int j = 1; j < 199; j++) {
+            const int cell = i * 200 + j;
+            const float c = h[static_cast<std::size_t>(cell)];
+            for (int k = 0; k < 8; k++) {
+                float v = f32(d(f32(d(h[static_cast<std::size_t>(cell + kNear[k])]) - c)) * 0.0488);
+                if (d(v) < -2.9)
+                    v = -2.9f;
+                if (d(v) > 2.9)
+                    v = 2.9f;
+                slopes[static_cast<std::size_t>(cell * 8 + k)] = static_cast<int8_t>(ftol_x87(d(v) * 10.0f));
+            }
+        }
+    auto& maps = game.path_maps.at(static_cast<std::size_t>(planet));
+    maps.assign(4 * 40000, 0);
+    const auto& surf = game.colony_surfaces.at(g::Planet_ColonyMapID(m, planet));
+    for (int k = 1; k <= 4; k++) {
+        uint16_t* map = maps.data() + (k - 1) * 40000;
+        std::fill(map, map + 40000, uint16_t{0xfde9});
+        const float limit = m.at<float>(0x6acec4 + static_cast<uint32_t>(k) * 4);
+        for (int i = 1; i < 199; i++)
+            for (int j = 1; j < 199; j++) {
+                const int cell = i * 200 + j;
+                bool pass = k == 3;
+                if (!pass) {
+                    const auto in = [&](int s) {
+                        const int v = slopes[static_cast<std::size_t>(cell * 8 + s)];
+                        return d(f32(v < 0 ? -v : v)) <= d(limit);
+                    };
+                    const bool a = in(1), b = in(3), c = in(4), e = in(6);
+                    const int n = a + b + c + e;
+                    pass = n > 2 || (n == 2 && !(a && e) && !(b && c));
+                }
+                if (pass)
+                    map[cell] = 1;
+            }
+        int filled;
+        do {
+            for (int c = 0; c < 40000; c++)
+                if (map[c] == 0xfde8)
+                    map[c] = 0x14;
+            if (k == 1)
+                grid_find_nearest_to_centre(game, map, 1);
+            filled = grid_flood_fill(map, slopes.data(), 0xfde8, m.at<int32_t>(0x824c10), m.at<int32_t>(0x824c14),
+                                     limit);
+        } while (filled < 7000 && k == 1);
+        for (int c = 0; c < 40000; c++)
+            if (map[c] == 1)
+                map[c] = 0xfde9;
+        for (int c = 0; c < 40000; c++)
+            if (map[c] == 0x14)
+                map[c] = 0xfde9;
+        const auto block = [&](int row, int col) {
+            for (int r = 0; r < 4; r++)
+                for (int q = 0; q < 4; q++)
+                    map[(row + r) * 200 + col + q] = 0xfde9;
+        };
+        for (int j = 0; j < 50; j++) {
+            for (int i = 0; i < 12; i++) {
+                const uint8_t bits = surf.raw[0x330 + static_cast<std::size_t>(13 * j + i)];
+                for (int q = 0; q < 4; q++)
+                    if (bits >> (2 * q) & 3)
+                        block(16 * i + 4 * q, 4 * j);
+            }
+            const uint8_t bits = surf.raw[0x330 + static_cast<std::size_t>(13 * j + 12)];
+            for (int q = 0; q < 2; q++)
+                if (bits >> (2 * q) & 3)
+                    block(192 + 4 * q, 4 * j);
+        }
+    }
+    game.heap_pointer(rec + 0x18, true);
+    game.heap_pointer(rec, false);
+    // +0x760804 (the build's clock() time) is not kept.
+}
+
+// The planet's map k (1..4): PathMap_EnsureBuilt (0x433ee0) builds them first.
+uint16_t* path_map(Game& game, int planet, int k)
+{
+    auto& maps = game.path_maps.at(static_cast<std::size_t>(planet));
+    if (maps.empty()) {
+        // also when a loaded game says built: the build reads only terrain and surface,
+        // but it leaves g_PlanetGrid_FoundRow/Col, which the original did not then
+        auto& m = game.mem;
+        const int row = m.at<int32_t>(0x824c10), col = m.at<int32_t>(0x824c14);
+        const bool built = m.at<uint8_t>(path_map_record(planet) + 0x20) != 0;
+        path_map_build(game, planet);
+        if (built) {
+            m.at<int32_t>(0x824c10) = row;
+            m.at<int32_t>(0x824c14) = col;
+        }
+    }
+    if (k < 1 || k > 4)
+        engine_not_ported("a path map other than 1..4");
+    return maps.data() + (k - 1) * 40000;
+}
+
+void path_map_ensure_built(Game& game, int planet)
+{
+    auto& m = game.mem;
+    const uint32_t rec = path_map_record(planet);
+    if (!m.at<uint8_t>(rec + 0x20)) {
+        game.path_maps.at(static_cast<std::size_t>(planet)).clear();
+        path_map(game, planet, 1);
+        m.at<uint8_t>(rec + 0x20) = 1;
+    }
+    m.at<int32_t>(rec + 0x1c) = 0;
+}
+
+// Colony_TickBattleEffects' free of maps unused for 600 ticks: +0 and +8..+0x14 go
+// (+4 and the copy at +0x18 stay).
+void path_map_free(Game& game, int planet)
+{
+    const uint32_t rec = path_map_record(planet);
+    game.heap_pointer(rec, false);
+    for (uint32_t o = 8; o <= 0x14; o += 4)
+        game.heap_pointer(rec + o, false);
+    game.mem.at<uint8_t>(rec + 0x20) = 0;
+    game.mem.at<int32_t>(rec + 0x1c) = 0;
+    game.path_maps.at(static_cast<std::size_t>(planet)).clear();
+}
+
+// The search's globals (g_GrWarPath_*), in the image.
+struct PathGlobals {
+    Memory& m;
+    uint16_t* cost; // g_GrWarPath_Cost (0xc0dab4), 200 x 200
+    explicit PathGlobals(Memory& mem) : m(mem), cost(reinterpret_cast<uint16_t*>(mem.ptr(0xc0dab4, 80000))) {}
+    int32_t& goal_x() { return m.at<int32_t>(0xc21340); }
+    int32_t& goal_y() { return m.at<int32_t>(0xc21344); }
+    int32_t& target_x() { return m.at<int32_t>(0xc24254); }
+    int32_t& target_y() { return m.at<int32_t>(0xc24258); }
+    int32_t& best() { return m.at<int32_t>(0xc0daa4); }
+    uint8_t& done() { return m.at<uint8_t>(0xc0daa8); }
+    uint8_t& grown() { return m.at<uint8_t>(0xc2134c); }
+    uint8_t& use_limits() { return m.at<uint8_t>(0xc2426c); }
+    int32_t& cost_limit() { return m.at<int32_t>(0xc2133c); }
+    int32_t& estimate_limit() { return m.at<int32_t>(0xc21348); }
+    int32_t& open_count() { return m.at<int32_t>(0xc22ad0); }
+    uint16_t& open_x(int i) { return m.at<uint16_t>(0xc22ad4 + static_cast<uint32_t>(i) * 6); }
+    uint16_t& open_y(int i) { return m.at<uint16_t>(0xc22ad6 + static_cast<uint32_t>(i) * 6); }
+    uint16_t& open_pri(int i) { return m.at<uint16_t>(0xc22ad8 + static_cast<uint32_t>(i) * 6); }
+    int32_t& arrived() { return m.at<int32_t>(0xc0daac); }
+    int32_t& no_move() { return m.at<int32_t>(0xc0dab0); }
+    int32_t& range() { return m.at<int32_t>(0xc0da98); }
+    int32_t& goal_has_unit() { return m.at<int32_t>(0xc2424c); }
+    int32_t& counter() { return m.at<int32_t>(0xc24260); }
+};
+
+int estimate(PathGlobals& g, int x, int y)
+{
+    const int dx = std::abs(x - g.goal_x()), dy = std::abs(y - g.goal_y());
+    return std::max(dx, dy) * 7 + std::min(dx, dy) * 2;
+}
+
+// GrWarPath_VisitCell (0x657a10)(x, y, cost, step): a cell of the goal area (0) ends
+// the search there (the best scored one, or the first while nothing is done and the
+// area did not grow); a cheaper way to a passable cell within the limits is kept and
+// the cell put on the open heap (in place when there, no sift; at most 1000).
+void path_visit(PathGlobals& g, uint16_t x, uint16_t y, uint32_t base, uint32_t step)
+{
+    if (x == 0 || y == 0 || x > 198 || y > 198)
+        return;
+    const uint32_t c = base + step;
+    const int cell = y + x * 200;
+    const uint16_t cur = g.cost[cell];
+    if (cur == 0) {
+        const int score = estimate(g, x, y) * 5 + static_cast<int>(c & 0xffff) * 2;
+        if (score < g.best() || (!g.done() && !g.grown())) {
+            g.best() = score;
+            g.target_x() = x;
+            g.target_y() = y;
+        }
+        g.done() = 1;
+        return;
+    }
+    if (g.done() || cur <= static_cast<uint16_t>(c) || cur > 65000)
+        return;
+    const int e = estimate(g, x, y);
+    if (g.cost_limit() < static_cast<int>((e + c) & 0xffff) && g.use_limits())
+        return;
+    if (g.estimate_limit() < e && g.use_limits())
+        return;
+    if (e * 2 + 0x23 <= g.estimate_limit())
+        g.estimate_limit() = e * 2 + 0x23;
+    if (g.estimate_limit() < 0x8d)
+        g.estimate_limit() = 0x8c;
+    const int score = e * 5 + static_cast<int>(c & 0xffff) * 2;
+    if (score < g.best()) {
+        g.best() = score;
+        g.target_x() = x;
+        g.target_y() = y;
+    }
+    const uint16_t pri = static_cast<uint16_t>(e + c);
+    int i = g.open_count() + 1;
+    if (cur < 65000)
+        for (int k = 1; k <= g.open_count(); k++)
+            if (g.open_x(k) == x && g.open_y(k) == y) {
+                i = k;
+                break;
+            }
+    if (i > g.open_count()) {
+        if (g.open_count() > 999)
+            g.open_count()--;
+        i = ++g.open_count();
+        while (i > 1) {
+            const int parent = i >> 1;
+            if (g.open_pri(parent) <= pri)
+                break;
+            g.open_x(i) = g.open_x(parent);
+            g.open_y(i) = g.open_y(parent);
+            g.open_pri(i) = g.open_pri(parent);
+            i = parent;
+        }
+    }
+    g.open_x(i) = x;
+    g.open_y(i) = y;
+    g.open_pri(i) = pri;
+    g.cost[cell] = static_cast<uint16_t>(c);
+}
+
+// GrWarPath_ExpandNext (0x657cd0): the open heap's first cell is taken (the last put
+// in its place and sifted down, through g_GrWarPath_SwapXY/SwapPriority) and its 8
+// neighbours visited (5 straight, 6 diagonal); an empty heap ends the search.
+void path_expand_next(PathGlobals& g)
+{
+    auto& m = g.m;
+    if (g.open_count() <= 0) {
+        g.done() = 1;
+        return;
+    }
+    if (g.done())
+        return;
+    const uint16_t x = g.open_x(1), y = g.open_y(1);
+    m.at<int32_t>(0xc0da90) = y; // g_GrWarPath_LastY
+    m.at<int32_t>(0xc0da94) = x; // g_GrWarPath_LastX
+    const uint16_t base = g.cost[y + x * 200];
+    const int n = g.open_count();
+    g.open_x(1) = g.open_x(n);
+    g.open_y(1) = g.open_y(n);
+    g.open_pri(1) = g.open_pri(n);
+    g.open_count() = n - 1;
+    for (int i = 1;;) {
+        int s = i;
+        if (2 * i <= n - 1 && g.open_pri(2 * i) < g.open_pri(i))
+            s = 2 * i;
+        if (2 * i + 1 <= n - 1 && g.open_pri(2 * i + 1) < g.open_pri(s))
+            s = 2 * i + 1;
+        if (s == i)
+            break;
+        const uint16_t sx = g.open_x(i), sy = g.open_y(i), sp = g.open_pri(i);
+        m.at<uint16_t>(0xc0da9c) = sx; // g_GrWarPath_SwapXY
+        m.at<uint16_t>(0xc0da9e) = sy;
+        m.at<uint16_t>(0xc0daa0) = sp; // g_GrWarPath_SwapPriority
+        g.open_x(i) = g.open_x(s);
+        g.open_y(i) = g.open_y(s);
+        g.open_pri(i) = g.open_pri(s);
+        g.open_x(s) = sx;
+        g.open_y(s) = sy;
+        g.open_pri(s) = sp;
+        i = s;
+    }
+    const auto u = [](int v) { return static_cast<uint16_t>(v); };
+    path_visit(g, u(x - 1), u(y - 1), base, 6);
+    path_visit(g, x, u(y - 1), base, 5);
+    path_visit(g, u(x + 1), u(y - 1), base, 6);
+    path_visit(g, u(x - 1), y, base, 5);
+    path_visit(g, u(x + 1), y, base, 5);
+    path_visit(g, u(x - 1), u(y + 1), base, 6);
+    path_visit(g, x, u(y + 1), base, 5);
+    path_visit(g, u(x + 1), u(y + 1), base, 6);
+}
+
+// IsUnitReadyForCombat (0x40f4d0): used, not dead (2, 0x40000000), placed.
+bool unit_ready(Game& game, int p, int i)
+{
+    if (!used_at(game, p, i))
+        return false;
+    const GroundUnit& u = unit_at(game, p, i);
+    const uint32_t f = u.get<uint32_t>(0x188);
+    return !(f & 2) && !(f & 0x40000000) && !(u.raw[0x18c] & 4);
+}
+
+// The 3 x 3 cells around a cell as taken by a unit (0xfdea).
+void block_around(PathGlobals& g, int x, int y)
+{
+    const int c = y + x * 200;
+    for (int dx = -200; dx <= 200; dx += 200)
+        for (int dy = -1; dy <= 1; dy++)
+            g.cost[c + dx + dy] = 0xfdea;
+}
+
+// ftol(f32(to - from) / f32(m + 0.01) + f32(from) + 0.5): a cell one step along.
+int step_toward(int from, int to, float m)
+{
+    return ftol_x87(d(f32(to - from)) / d(m) + d(f32(from)) + 0.5);
+}
+
 struct PathStep {
     int x, y;
     bool arrived;
@@ -664,10 +1073,324 @@ struct PathStep {
 
 // GrWar_FindPath (0x658220)(x, y, goal x, goal y, range, unit, planet): the next cell
 // toward the goal (g_TargetGridCoord_X/Y) and whether the unit is there
-// (g_GrWarPath_Arrived).
-PathStep find_path(Game&, int, int, int, int, int, int, int)
+// (g_GrWarPath_Arrived). The unit's +0x1b8 counts its searches: a search runs at 1..10
+// (10 jumps to 470), then every 20th, and at 500 without the cost limits; others
+// return at once (no move).
+PathStep find_path(Game& game, int x0, int y0, int gx, int gy, int range, int self, int planet)
 {
-    engine_not_ported("GrWar_FindPath");
+    auto& m = game.mem;
+    PathGlobals g(m);
+    m.at<int32_t>(0xc24268) = planet; // g_GrWarPath_Planet
+    path_map_ensure_built(game, planet);
+    g.goal_x() = gx;
+    g.goal_y() = gy;
+    if (range < 1)
+        range = 1;
+    g.target_x() = x0;
+    g.target_y() = y0;
+    g.best() = 50000;
+    GroundUnit& u = unit_at(game, planet, self);
+    int map_index = design_field(game, u.get<int32_t>(0x198), u.get<int32_t>(0x15c), 0x44) - 0x12;
+    if (u.get<uint32_t>(0x188) & 0x200000)
+        map_index = 3;
+    m.at<int32_t>(0xc24264) = map_index; // g_GrWarPath_MapIndex
+    u.set<int32_t>(0x1b8, u.get<int32_t>(0x1b8) + 1);
+    if (u.get<int32_t>(0x1b8) == 10)
+        u.set<int32_t>(0x1b8, 0x1d6);
+    const int counter = u.get<int32_t>(0x1b8);
+    g.counter() = counter;
+    if (counter > 10 && counter % 20 != 0 && counter != 500 && counter != 501) {
+        g.arrived() = 0;
+        g.no_move() = 1;
+        return {g.target_x(), g.target_y(), false};
+    }
+    m.at<int32_t>(0xc2425c)++; // g_GrWarPath_SearchCount
+    if ((gy - y0) * (gy - y0) + (gx - x0) * (gx - x0) < range * range) {
+        g.arrived() = 1;
+        g.no_move() = 1;
+        return {g.target_x(), g.target_y(), true};
+    }
+    g.open_x(1) = static_cast<uint16_t>(x0);
+    g.open_y(1) = static_cast<uint16_t>(y0);
+    g.open_pri(1) = 50000;
+    g.open_count() = 1;
+    const int goal = gy + gx * 200, start = y0 + x0 * 200;
+    g.cost[goal] = 0;
+    g.cost[start] = 1;
+    if (g.cost[goal] == 1) {
+        g.arrived() = 1;
+        g.no_move() = 1;
+        return {g.target_x(), g.target_y(), true};
+    }
+    g.use_limits() = counter != 500;
+    {
+        const int dx = std::abs(x0 - gx), dy = std::abs(y0 - gy);
+        const int e = std::max(dx, dy) * 7 + std::min(dx, dy) * 2;
+        g.cost_limit() = std::max(e * 3 + 0x46, 0x118);
+        g.estimate_limit() = std::max(e * 2 + 0x23, 0x8c);
+        g.best() = e * 5 + 2;
+    }
+    std::memcpy(g.cost, path_map(game, planet, map_index), 80000);
+    const int count = m.at<int32_t>(grwar_battle(planet) + 0x180);
+    // the cells of the other units (and the cells they go to) that do not head for the
+    // same place, or have searched more than 5 times
+    int tx = -1, ty = -1;
+    {
+        const uint32_t f = u.get<uint32_t>(0x188);
+        if (f & 0x400) {
+            tx = u.get<int32_t>(0x1b0);
+            ty = u.get<int32_t>(0x1b4);
+        }
+        if (f & 0x100)
+            target_cell(game, planet, u.get<int32_t>(0x23c), tx, ty);
+    }
+    const auto inner = [](int x, int y) { return x > 0 && x < 199 && y > 0 && y < 199; };
+    for (int j = 0; j < count; j++) {
+        if (j == self || !unit_ready(game, planet, j))
+            continue;
+        GroundUnit& o = unit_at(game, planet, j);
+        const uint32_t f = o.get<uint32_t>(0x188);
+        if (f & 0x4020000)
+            continue;
+        int ox = -1, oy = -1;
+        if (f & 0x400) {
+            ox = o.get<int32_t>(0x1b0);
+            oy = o.get<int32_t>(0x1b4);
+        }
+        if ((f & 0x800) && (f & 0x100))
+            target_cell(game, planet, o.get<int32_t>(0x23c), ox, oy);
+        if (ox == tx && oy == ty && o.get<int32_t>(0x1b8) <= 5)
+            continue;
+        for (const std::size_t at : {std::size_t{0x1a0}, std::size_t{0x1a8}}) {
+            const int cx = o.get<int32_t>(at), cy = o.get<int32_t>(at + 4);
+            if ((cx != x0 || cy != y0) && inner(cx, cy))
+                block_around(g, cx, cy);
+        }
+    }
+    // the buildings' footprints (0xfdeb): x from cx - w/2 to cx + w/2 + w%2, y from
+    // cy - h/2 - h%2 to cy + h/2
+    const int slots = m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(planet) * 4); // g_Planet_BuildingSlotsUsed
+    for (int s = 1; s <= slots; s++) {
+        const BuildingRecord& r = building_at(game, planet, s);
+        const int type = r.type();
+        if (type == 0)
+            continue;
+        const int cx = ftol_x87(r.get<float>(0xc)), cy = ftol_x87(r.get<float>(0x10));
+        const int w = g::BuildingModel_CellsX(m, type), hh = g::BuildingModel_CellsY(m, type);
+        const int x1 = cx - w / 2, x2 = w / 2 + w % 2 + cx;
+        const int y1 = cy - hh / 2 - hh % 2, y2 = hh / 2 + cy;
+        for (int x = x1; x < x2; x++)
+            for (int y = y1; y < y2; y++) {
+                if (x * 200 + y < 0 || x * 200 + y >= 40000)
+                    engine_not_ported("GrWar_FindPath: a building's footprint past the map");
+                g.cost[x * 200 + y] = 0xfdeb;
+            }
+    }
+    if (g.cost[goal] == 0xfde8)
+        g.cost[goal] = 0;
+    g.goal_has_unit() = 0;
+    g.cost[start] = 1;
+    g.arrived() = 0;
+    g.no_move() = 0;
+    g.grown() = 0;
+    g.range() = range;
+    int kept = -1; // the range a cell taken by a unit was first seen at
+    if (u.get<int32_t>(0x1bc) >= 0) {
+        g.range() = u.get<int32_t>(0x1bc);
+        if (g.range() > range)
+            g.grown() = 1;
+    }
+    // the goal area: passable cells (0xfde8) within the range become 0, the range
+    // growing by 1 until there is one; the start inside it ends the search
+    int lo_y = gy - g.range(), hi_y = g.range() + gy;
+    const int x_of = gx - gy;
+    for (;;) {
+        int n = g.cost[goal] == 0 ? 1 : 0;
+        uint8_t unit_seen = 0;
+        const int xs = std::max(x_of + lo_y, 1), xe = std::min(x_of + hi_y, 0xc6);
+        const int ys = std::max(lo_y, 1), ye = std::min(hi_y, 0xc6);
+        for (int x = xs; x < xe; x++)
+            for (int y = ys; y < ye; y++) {
+                uint16_t& c = g.cost[x * 200 + y];
+                if (c == 0xfde9)
+                    continue;
+                const int ddx = g.goal_x() - x, ddy = g.goal_y() - y;
+                if (ddx * ddx + ddy * ddy >= g.range() * g.range())
+                    continue;
+                if (c == 1) {
+                    if (g.range() == range || !g.goal_has_unit() || g.counter() > 500)
+                        g.arrived() = 1;
+                    else
+                        g.arrived() = 0;
+                    g.no_move() = 1;
+                    u.set<int32_t>(0x1bc, kept >= 0 ? kept : g.range());
+                    return {g.target_x(), g.target_y(), g.arrived() != 0};
+                }
+                if (c == 0xfde8) {
+                    c = 0;
+                    n++;
+                } else if (c == 0xfdea) {
+                    unit_seen = 1;
+                    if (kept < 0)
+                        kept = g.range();
+                }
+            }
+        if (n == 0) {
+            g.grown() = 1;
+            g.range()++;
+            lo_y--;
+            hi_y++;
+        }
+        g.goal_has_unit() |= unit_seen;
+        if (n != 0)
+            break;
+    }
+    u.set<int32_t>(0x1bc, kept >= 0 ? kept : g.range());
+    g.done() = 0;
+    do
+        path_expand_next(g);
+    while (!g.done());
+    if (g.target_x() == x0 && g.target_y() == y0) {
+        bool skip = false;
+        if (g.goal_has_unit()) {
+            if (g.counter() > 500)
+                u.set<int32_t>(0x1b8, 0xb);
+            skip = g.counter() <= 0x2bc;
+        }
+        if (!skip)
+            g.arrived() = g.counter() > 500 ? 1 : 0;
+    } else if (u.get<int32_t>(0x1b8) == 500) {
+        u.set<int32_t>(0x1b8, 499);
+    }
+    // the way back from the best cell: each step to the cheapest non-zero neighbour
+    // (a 0 cell counts as 64000) until the start (1)
+    int steps = 0, moves = 0;
+    {
+        int cx = g.target_x(), cy = g.target_y();
+        static constexpr int kDx[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+        static constexpr int kDy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+        for (;;) {
+            steps++;
+            if (steps > 1001)
+                engine_not_ported("GrWar_FindPath: a path of more than 1001 steps");
+            m.at<int16_t>(0xc21354 + static_cast<uint32_t>(steps) * 2) = static_cast<int16_t>(cx); // g_GrWarPath_StepX
+            m.at<int16_t>(0xc21b28 + static_cast<uint32_t>(steps) * 2) = static_cast<int16_t>(cy); // g_GrWarPath_StepY
+            const int cell = cx * 200 + cy;
+            uint32_t best = g.cost[cell];
+            if (best == 0)
+                best = 64000;
+            int nx = cx, ny = cy;
+            for (int k = 0; k < 8; k++) {
+                const uint32_t v = g.cost[cell + kDx[k] * 200 + kDy[k]];
+                if (k == 7)
+                    m.at<uint32_t>(0xc24250) = v; // g_GrWarPath_CostSpill_Unused
+                if (v < best && v != 0) {
+                    best = v;
+                    nx = cx + kDx[k];
+                    ny = cy + kDy[k];
+                }
+            }
+            if (nx != cx || ny != cy)
+                moves++;
+            if (best == 1 || (nx == cx && ny == cy)) {
+                g.target_x() = cx;
+                g.target_y() = cy;
+                break;
+            }
+            g.target_x() = nx;
+            cx = nx;
+            cy = ny;
+        }
+    }
+    m.at<int32_t>(0xc21350) = moves == 1 ? 1 : 0; // g_GrWarPath_OneStep_Unused
+    g.no_move() = moves == 0 ? 1 : 0;
+    m.at<uint8_t>(0xc21338) = 1; // g_GrWarPath_TraceDone_Unused
+    // the farthest step seen in a straight line from the start
+    int bx = 0, by = 0;
+    for (int i = steps; i >= 1; i--) {
+        const int sx = m.at<uint16_t>(0xc21354 + static_cast<uint32_t>(i) * 2);
+        const int sy = m.at<uint16_t>(0xc21b28 + static_cast<uint32_t>(i) * 2);
+        const int mm = std::max(std::abs(x0 - sx), std::abs(y0 - sy));
+        const float step = f32(1.0 / d(f32(static_cast<double>(mm) + 0.01)));
+        bool clear = true;
+        if (d(step) <= 1.001) {
+            const float dx = f32(sx - x0), fx = f32(x0), dy = f32(sy - y0), fy = f32(y0);
+            for (float t = step; d(t) <= 1.001; t = f32(d(t) + step)) {
+                const int px = ftol_x87(d(t) * dx + fx + 0.5);
+                const int py = ftol_x87(d(t) * dy + fy + 0.5);
+                const uint16_t v = g.cost[px * 200 + py];
+                if (v >= 0xfde9 && v <= 0xfdeb) {
+                    clear = false;
+                    break;
+                }
+            }
+        }
+        if (clear) {
+            bx = sx;
+            by = sy;
+        }
+    }
+    if (bx > 0) {
+        g.target_x() = bx;
+        g.target_y() = by;
+    }
+    // the cell one step toward it; the other units' next cells are taken again
+    const float mm = f32(static_cast<double>(std::max(std::abs(x0 - g.target_x()), std::abs(y0 - g.target_y()))) + 0.01);
+    const int fx = step_toward(x0, g.target_x(), mm);
+    const int fy = step_toward(y0, g.target_y(), mm);
+    for (int j = 0; j < count; j++) {
+        if (j == self || !unit_ready(game, planet, j))
+            continue;
+        GroundUnit& o = unit_at(game, planet, j);
+        if (o.get<uint32_t>(0x188) & 0x4020000)
+            continue;
+        const int cx = o.get<int32_t>(0x1a0), cy = o.get<int32_t>(0x1a4);
+        const int nx = o.get<int32_t>(0x1a8), ny = o.get<int32_t>(0x1ac);
+        const float om = f32(static_cast<double>(std::max(std::abs(cx - nx), std::abs(cy - ny))) + 0.01);
+        const int ux = step_toward(cx, nx, om), uy = step_toward(cy, ny, om);
+        if (ux == x0 && uy == y0 && j >= self)
+            continue;
+        if (!inner(ux, uy))
+            continue;
+        if (std::abs(ux - x0) <= 1 && std::abs(uy - y0) <= 1 && j >= self)
+            g.cost[ux * 200 + uy] = 0xfdea;
+        else
+            block_around(g, ux, uy);
+    }
+    const auto blocked = [&](int x, int y) {
+        const uint16_t v = g.cost[x * 200 + y];
+        return v >= 0xfde9 && v <= 0xfdeb;
+    };
+    if ((fx != x0 || fy != y0) && blocked(fx, fy)) {
+        // the step is taken: the free neighbour of the start nearest the target
+        float best = 1e10f;
+        for (int k = 0; k < 9; k++) {
+            if (k == 4)
+                continue;
+            const int nx = k / 3 - 1 + x0, ny = k % 3 - 1 + y0;
+            const int ddx = g.target_x() - nx, ddy = g.target_y() - ny;
+            const float dist = f32(std::sqrt(static_cast<double>(ddy * ddy + ddx * ddx)));
+            if ((nx != fx || ny != fy) && d(dist) < d(best)) {
+                best = dist;
+                bx = nx;
+                by = ny;
+            }
+        }
+        if (blocked(bx, by)) {
+            g.target_x() = x0;
+            g.target_y() = y0;
+            g.no_move() = 1;
+        } else {
+            g.target_x() = bx;
+            g.target_y() = by;
+        }
+    }
+    if (g.target_x() == x0 && g.target_y() == y0)
+        g.no_move() = 1;
+    if (g.use_limits() && !g.no_move())
+        u.set<int32_t>(0x1b8, 0);
+    g.counter() = u.get<int32_t>(0x1b8);
+    return {g.target_x(), g.target_y(), g.arrived() != 0};
 }
 
 // One coasting step: the speed falls by 1.5 times the braking; the unit moves on

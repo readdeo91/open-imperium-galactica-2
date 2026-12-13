@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <vector>
 
@@ -167,6 +168,14 @@ void simulate_ground_battle(Game& game, int planet);
 // played battle (not ported) it also hands the planet to the winner.
 void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated);
 
+// ProcessColonyViewCommands (0x462dd0), the ground battle orders: 0x22 (planet, group,
+// x, y) a move (UpdateTankPosition; not for groups with flag 0x80000000), 0x24 (planet,
+// group, target) an attack (GrWar_SetTankTarget; a group target must be used), 0x25
+// (planet, group) a stop. 0x22 and 0x24 drop the group's waypoints.
+void grwar_command_move(Game& game, int planet, int slot, int x, int y);
+void grwar_command_attack(Game& game, int planet, int slot, int target);
+void grwar_command_stop(Game& game, int planet, int slot);
+
 // GrWar_Tick (0x426e60), once per simulated tick unless a space battle is shown:
 // counts g_GrWar_TickCounter; each planet's self-destruct timer (battle +0x334,
 // -1 off) runs down g_BattleSpeedMultiplier times and at 0 destroys the colony
@@ -200,6 +209,27 @@ bool colony_screen_of(Game& game, int planet);
 // Colony_TickBattleEffects (0x4647c0): path maps unused for 600 ticks are freed,
 // effects and projectiles advance (not ported while there are none), and the
 // never-read float counter g_ColonyBattleTicks_NeverRead grows by 1.
+// The landing pods' draws of the screen frames (stream 0, phase-1 draws in the
+// tick vectors): each pod back in orbit rolls its next drop height (GetRandom(0, 0,
+// 499) at 0x4329cb); the frames before a step hand them over in order.
+struct PodDraws {
+    std::deque<int> resets;
+};
+
+// One screen frame's part of ColonyView_Tick (0x45f2a0) that the simulation reads:
+// g_GameTime_Frames (0x830440) += 1, and in frames that are multiples of 5
+// GrWar_UpdateEffects (0x420310) moves every planet's landing pods
+// (GrWar_UpdateGroupArrival 0x431960, for each used group that is not dead and not
+// waiting in orbit, +0x278 bit 1 clear): a pod falls (+0x26c += max(2, sqrt(-z)),
+// x and y a third of that), lands, and rises back to orbit, where it ends (+0x278
+// bit 1). What a landing does depends on +0x278: 0x10 (a troop drop) frees the group
+// (0x8000000 cleared); 0x20 hands the group back to its owner (+0x194 = +0x198) in
+// orbit again; 0x40 does the same and removes it (0x40000000); none of them
+// forgets the group as a target and marks it (+0x278 bit 3), and the group dies
+// (0x2) when its pod is back in orbit. The smoke, pulse and effects (view 3 only)
+// are the screen's and are not kept.
+void grwar_screen_frame(Game& game, PodDraws& draws);
+
 void colony_tick_battle_effects(Game& game);
 
 // Planets_RepairBuildings (0x462d00), every simulated tick: on each owned planet

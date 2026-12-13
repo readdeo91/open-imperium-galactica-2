@@ -315,8 +315,11 @@ Still open:
   it. The battle (steps 1..13,204) matches the original object by object and shot by
   shot (`battle_diff.py` over replay dumps to tick 102,120), ends at tick 101,844
   (empire 7 wins) and finishes when its screen closes at 101,925. A second battle
-  follows at 102,591 and ends at 102,804 with the player invading; the checker now
-  stops at tick 103,154, the ground war that starts there. While a battle is played no day runs
+  follows at 102,591 and ends at 102,804 with the player invading. The played ground
+  battle on planet 87 that starts there is ported as far as it has needed (landing,
+  path finder, move and attack commands, the pods), and the checker now stops at tick
+  105,875 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
   (`IsPlanetOccupiedByPlayer`); the port's step now has that branch and reads the
@@ -415,7 +418,44 @@ Still open:
     scene branch: ships sent to the planet; the request back to the starmap; the
     invasion) and `SpaceBattle_LeaveView`/`SpaceBattle_Finish`/`InitSpaceBattleData`
     when the checker sees the view leave 0xb. Command 0x18 (a satellite over a planet).
+  - Ticks 103,154..105,875 (2026-12-13, the played ground battle on planet 87):
+    - The landing clicks are notes, not commands: `L kind planet x y empire frames`
+      lines (tick-vectors) land troops in the port (`grwar_land_unit`,
+      `grwar_land_troops`); `frames` is how many of the tick's screen frames came
+      before the click (the recorder's note says "after N frames").
+    - The pods fall and rise in the screen frames, not the step:
+      `ColonyView_Tick` adds 1 to `g_GameTime_Frames` (0x830440) every frame and
+      `GrWar_UpdateEffects` runs `GrWar_UpdateGroupArrival` for every planet's groups
+      in frames that are multiples of 5. The counter is now in
+      `CHECKER_SCREEN_RANGES`, and at its W line the checker runs the frames
+      (`grwar_screen_frame`). A pod back in orbit rolls its next height with stream 0
+      (`GetRandom(0, 0, 499)` at 0x4329cb): the checker hands the recorded draws over
+      (`PodDraws`). Until a pod lands the group keeps 0x8000000 (in orbit).
+    - The recorder's state save at each snapshot changes the game it records:
+      `GrWar_SerializeUnitGroup` sets each group's turret rate (+0xe0) to 0.65 and
+      clears +0x125 when saving too, so a group made by `AddTankToPlanet` (rate from
+      the chassis table) has 0.65 after the next snapshot. The checker does the same
+      at each snapshot (`recorder_state_save_effects`).
+    - The path finder (`FindPath`, the path maps per planet, built on first use,
+      freed after 600 idle ticks) and commands 0x22 (move), 0x24 (attack), 0x25
+      (stop).
+    - The C runtime's `rand()` is shared by the screen's particles and the
+      simulation: the landing pods' first heights (`AddTankToPlanet`: `rand() % 500
+      - 1650`) are rolled at the end of the step that ends the space battle, after 188
+      particle calls of that step's four `SpaceBattle_RunStep`s. The port now makes
+      the particle emitters' calls (shot trails with or without a scene, engine
+      exhaust with one; `crt_skip`, `CrtRand::skip`). Every step of the battle's last
+      46 now leaves the recorded state. The C lines carry each frame's start state
+      too, and `IG2_DBG_CRT=1` prints the steps whose `rand()` count differs.
+    - A ground group destroyed on the colony screen being shown makes 50 `rand()`
+      calls for its blast, and `DrawParticle` 2 more per particle while the battle's
+      +0x334 (the self-destruct timer, -1 when none) is not 0.
+    - `update_unit_position` had +0x150 from the wrong element of the slope matrix.
 - Still open on the way:
+  - The remaining `rand()` users of a played space battle's step: a destroyed ship's
+    explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
+    debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,
+    `ApplyDamageToShip`, `PlayRaceSpeech`; none came up in this battle's last steps.
   - The colony screen's part of `GrWar_Tick` (`GrWarAI_Update`,
     `GrWar_UpdateProjectiles` for the shown planet, about 1,600 lines; without a
     ground war it clears the planet's AI tactic table). It is not ported, so the

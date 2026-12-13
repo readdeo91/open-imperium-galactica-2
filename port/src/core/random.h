@@ -35,6 +35,12 @@ public:
         *holdrand_ = *holdrand_ * 214013u + 2531011u;
         return static_cast<int>((*holdrand_ >> 16) & 0x7fff);
     }
+    // n calls whose values only the screen uses (particles, sounds): the state moves on
+    void skip(int n)
+    {
+        for (int i = 0; i < n; i++)
+            rand();
+    }
     uint32_t state() const { return *holdrand_; }
     void set_state(uint32_t s) { *holdrand_ = s; }
 
