@@ -1,19 +1,21 @@
-#include "core/diplomacy.h"
-#include "core/story.h"
 #include "core/tick.h"
 
 #include "core/ai.h"
 #include "core/ai_daily.h"
 #include "core/charts.h"
+#include "core/diplomacy.h"
 #include "core/economy.h"
 #include "core/empires.h"
 #include "core/espionage.h"
 #include "core/game.h"
 #include "core/grwar.h"
-#include "core/save.h"
 #include "core/research.h"
+#include "core/save.h"
 #include "core/starmap_sim.h"
+#include "core/story.h"
 #include "core/trade.h"
+
+#include <stdexcept>
 
 namespace ig2 {
 
@@ -77,7 +79,7 @@ void sim_tick(Game& game)
     story_tick_timers(game);
     story_msg_remove_expired(game);
     diplomacy_daily_update(game);
-    game.not_ported("Planets_RepairBuildings");
+    planets_repair_buildings(game);
     starmap_update_simulation(game);
     game_check_victory(game);
     m.at<int32_t>(0x993f0c)++; // g_GameTotalMonths (the simulated tick count)
@@ -85,7 +87,10 @@ void sim_tick(Game& game)
         grwar_tick(game); // not while a space battle is shown (single player)
         colony_tick_battle_effects(game);
     }
-    game.not_ported("SpaceBattles_UpdateAll");
+    // SpaceBattles_UpdateAll (0x56a360): the ten battles' SpaceBattle_Update, only on
+    // the battle screen (view 0xb) or in a network game
+    if (m.at<int32_t>(0x99c008) == 0xb || m.at<uint8_t>(0x99c582))
+        throw std::logic_error("SpaceBattles_UpdateAll: a played space battle (not ported)");
     m.at<uint8_t>(0x999f58) = 0; // g_IsGameSimulationPaused
 }
 

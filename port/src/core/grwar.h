@@ -164,4 +164,11 @@ void grwar_tick(Game& game);
 // never-read float counter g_ColonyBattleTicks_NeverRead grows by 1.
 void colony_tick_battle_effects(Game& game);
 
+// Planets_RepairBuildings (0x462d00), every simulated tick: on each owned planet
+// without a ground war, every damaged building is repaired by the planet's repair
+// rate (g_Planet_RepairRate, at most its damage) times the simulation speed, through
+// AdjustUnitHealth (its turrets heal with it); a planet that repaired something, or
+// that has a ground war, gets RecalculateEmpireEconomy(0, planet).
+void planets_repair_buildings(Game& game);
+
 } // namespace ig2

@@ -5,6 +5,7 @@
 #include "core/trade.h"
 #include "core/buildings.h"
 #include "core/colony.h"
+#include "core/economy.h"
 #include "core/designs.h"
 #include "core/espionage.h"
 #include "core/fleets.h"
@@ -1901,6 +1902,32 @@ void colony_tick_battle_effects(Game& game)
     if (m.at<int32_t>(0x802ae4) > 0 || m.at<int32_t>(0x8249dc) > 0 || m.at<uint32_t>(0x821e04) != 0)
         throw std::logic_error("Colony_TickBattleEffects: effects and projectiles (not ported)");
     m.at<float>(0x830498) += 1.0f; // g_ColonyBattleTicks_NeverRead
+}
+
+void planets_repair_buildings(Game& game)
+{
+    auto& m = game.mem;
+    for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) { // g_MaxPlanets_Global
+        const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(p) * g::kPlanetRecordSize;
+        if (m.at<uint8_t>(rec + 0x20) == 0) // no owner
+            continue;
+        bool recalc = m.at<uint8_t>(rec + 0x64) != 0; // g_Planet_GroundWarOn
+        if (!recalc) {
+            const int rate = m.at<int32_t>(0x992d48 + static_cast<uint32_t>(p) * 4); // g_Planet_RepairRate
+            const int used = m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4);  // g_Planet_BuildingSlotsUsed
+            for (int k = 1; k <= used; k++) {
+                const BuildingRecord& r = building_at(game, p, k);
+                const int32_t damage = r.get<int32_t>(4);
+                if (r.type() == 0 || damage <= 0)
+                    continue;
+                const int32_t amount = std::min(damage, rate) * m.at<int32_t>(0x98ffc4); // g_Game_SimulationSpeedMultiplier
+                adjust_unit_health(game, p, k, -amount, false, 10000);
+                recalc = true;
+            }
+        }
+        if (recalc)
+            recalculate_empire_economy(game, false, p);
+    }
 }
 
 } // namespace ig2
