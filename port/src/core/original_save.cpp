@@ -418,7 +418,7 @@ void read_save_data(Game& game, Blocks& b)
     b.to(m, 0x993f08, 4); // g_Game_CurrentDay
     b.to(m, 0x993a14, 4); // g_Game_Clock
     if (version > 0x68)
-        b.to(m, 0x993f0c, 4); // g_GameTotalMonths
+        b.to(m, 0x993f0c, 4); // g_Game_SimTickCount
     b.to(m, 0x96e44c, 4);     // g_GameStartDay
     b.to(m, 0x712668, 4);     // g_Difficulty
     b.to(m, 0x99660c, 4);     // g_SimTickCount

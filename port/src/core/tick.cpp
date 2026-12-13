@@ -107,7 +107,7 @@ void sim_tick(Game& game)
         update_global_combat_status(game);
     } else
         sim_day(game);
-    m.at<int32_t>(0x993f0c)++; // g_GameTotalMonths (the simulated tick count)
+    m.at<int32_t>(0x993f0c)++; // g_Game_SimTickCount (the simulated tick count)
     if (m.at<int32_t>(0x99ec48) == 0 && (view != 0xb || net)) {
         grwar_tick(game); // not while a space battle is shown (single player)
         colony_tick_battle_effects(game);

@@ -118,7 +118,7 @@ typedef struct {
     int32_t view_mode;
     int32_t speed;
     int32_t game_day;
-    int32_t sim_ticks; /* g_GameTotalMonths: +1 every simulated tick (named as months in ig2source) */
+    int32_t sim_ticks; /* g_Game_SimTickCount: +1 every simulated tick (named as months in ig2source) */
     uint8_t paused;
     uint8_t network;
     uint8_t space_battle;

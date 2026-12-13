@@ -161,7 +161,7 @@ void initialize_game_session_from_seed(Game& game, uint32_t seed, int mode)
     zero32(m, 0x96e414, 8); // g_EmpireMilitaryPower_Base
     zero32(m, 0x9965e8, 8); // g_Empire_ResourceConsumption_Array
     zero32(m, 0x990370, 8); // g_Empire_SpySlotCount_E1
-    m.at<int32_t>(0x993f0c) = 0; // g_GameTotalMonths (ticks simulated)
+    m.at<int32_t>(0x993f0c) = 0; // g_Game_SimTickCount (ticks simulated)
     m.at<int32_t>(0x98fff0) = 0; // g_GameTotalTickCount
     m.at<int32_t>(0xbca2b0) = 0; // g_Tutorial_Tick
     m.at<int32_t>(0x99c54c) = 1; // g_Net_StepInterval
