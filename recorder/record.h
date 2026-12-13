@@ -258,7 +258,12 @@ enum { HEAP_FLEET = 1, HEAP_PLANET_OBJECT = 2,
           bytes are the nodes' first 16 bytes, newest first) and its colony proximity
           grid (g_ColonyGround_Records + planet * 0xc0: +0xb4 pointer, +0xb8 built;
           200 x 200 bytes) */
-       HEAP_LOSSES = 5, HEAP_PROXIMITY = 6 };
+       HEAP_LOSSES = 5, HEAP_PROXIMITY = 6,
+       /* copies only, every tick of IG2REC_BATTLE_FROM..TO (debugging): the current
+          space battle's record (0x2dec bytes; index = its step count +0xc4c), its
+          objects (600 bytes each, +0xc20) and each shot type's shots (0xa8 bytes each,
+          the type's +0x74; owner = shot type) */
+       HEAP_BATTLE = 7, HEAP_BATTLE_OBJECTS = 8, HEAP_BATTLE_SHOTS = 9 };
 typedef struct {
     uint32_t tick;
     uint32_t n_items;

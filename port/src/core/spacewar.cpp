@@ -3,12 +3,14 @@
 #include "core/fleets.h"
 #include "core/ai_daily.h"
 #include "core/designs.h"
+#include "core/espionage.h"
 
 #include "core/game.h"
 #include "core/globals.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -268,9 +270,11 @@ int space_battle_add_ship(Game& game, uint32_t battle, int group, int design, in
         hull_points = field<int32_t>(d, 0x30) * 15;
         cls = ship_class_index(game, empire, design);
         const uint32_t row = static_cast<uint32_t>(cls + group * 12) * 0x30;
+        // the model's extent in grid cells, across (+0x28) and in height (+0x2c): the
+        // path finder's blocking boxes (SpaceBattle_FindPath) are made from them
         const double r = static_cast<double>(m.at<float>(kTemplateScale + row)) * 1024.0 / m.at<float>(battle + 0x804);
-        m.at<int32_t>(0x6fbe98 + row) = ftol(r / 2.0 + 1.0); // g_SpaceBattle_ModelExtentA_Unused
-        m.at<int32_t>(0x6fbe9c + row) = ftol(r / 2.0);       // g_SpaceBattle_ModelExtentB_Unused
+        m.at<int32_t>(0x6fbe98 + row) = ftol((r + m.at<float>(battle + 0x804)) / 2.0 + 1.0);
+        m.at<int32_t>(0x6fbe9c + row) = ftol((r + m.at<float>(battle + 0x80c)) / 2.0);
     } else {
         cls = design - 0x8000;
         hull_points = 10000;
@@ -1986,8 +1990,8 @@ void view_matrix(const float* f, const float* u, float* out)
 // SpaceBattle_PlaceObjectModel (0x570cf0)(object), thiscall on the battle. Without a
 // scene (+0x1f7c) the model calls drop out and what is left is the object's turn: a
 // live object that has stopped (+0xb4 within 0.1 of its position, speed +0x108 zero)
-// turns its heading (+0x110) toward its target, its escort leader (+0x190) or its
-// group's (+0x198), or along its own heading's y, z, by at most a quarter of the angle
+// turns its heading (+0x110) toward its target, the ship attacking it (+0x190) or the
+// ship it fires at (+0x198), or along its own heading's y, z, by at most a quarter of the angle
 // (at most 0.1); the half-way vector goes to +0x120. A ship then rebuilds its rotation
 // matrix (+0xe4) from the heading and its euler angles (+0x234) and banks it by its
 // speed and turn rate (+0x160).
@@ -2126,6 +2130,50 @@ void place_object_model(Game& game, uint32_t battle, int k)
     mat_mul(copy, r, rot);
 }
 
+// SpaceBattle_SelectAllOwn (0x5876d0)(battle): every object and structure unselected
+// (+0x181, +0x89), then the player's live ships that are not retreating selected and,
+// when the planet is the player's, all its structures; the counts +0x15ac (all),
+// +0x15b0 (ships), +0x15b4 (structures), +0x15c0 (the player's), and the last one
+// selected shown (+0x15b8, its kind +0x15bc: 1 a ship, 2 a structure; -1 and 0 for none)
+void select_all_own(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    const int n = m.at<int32_t>(battle + 0xc28);
+    const int ns = m.at<int32_t>(battle + 0xc90);
+    for (int pass = 0; pass < 2; pass++) {
+        for (uint32_t f : {0x15ac, 0x15b0, 0x15b4, 0x15c0, 0x15bc})
+            m.at<int32_t>(battle + f) = 0;
+        m.at<int32_t>(battle + 0x15b8) = -1;
+        if (pass == 0) {
+            for (int k = 0; k < n; k++)
+                m.at<uint8_t>(m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(k) * 600 + 0x181) = 0;
+            for (int k = 0; k < ns; k++)
+                m.at<uint8_t>(m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(k) * 0xa8 + 0x89) = 0;
+        }
+    }
+    for (int k = 0; k < n; k++) {
+        const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(k) * 600;
+        if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x14) == m.at<int32_t>(battle + 0xc3c) && !m.at<uint8_t>(o + 0x1d4)) {
+            m.at<int32_t>(battle + 0x15ac)++;
+            m.at<int32_t>(battle + 0x15b0)++;
+            m.at<int32_t>(battle + 0x15b8) = k;
+            m.at<uint8_t>(o + 0x181) = 1;
+            m.at<int32_t>(battle + 0x15bc) = 1;
+            m.at<int32_t>(battle + 0x15c0)++;
+        }
+    }
+    if (m.at<int32_t>(battle + 0xc8c) == m.at<int32_t>(battle + 0xc3c)) {
+        for (int k = 0; k < ns; k++) {
+            m.at<int32_t>(battle + 0x15ac)++;
+            m.at<int32_t>(battle + 0x15b8) = k;
+            m.at<uint8_t>(m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(k) * 0xa8 + 0x89) = 1;
+            m.at<int32_t>(battle + 0x15b4)++;
+            m.at<int32_t>(battle + 0x15bc) = 2;
+            m.at<int32_t>(battle + 0x15c0)++;
+        }
+    }
+}
+
 // SpaceBattle_CountSelection (0x589320)(battle): the selection counts recounted
 void count_selection(Game& game, uint32_t battle)
 {
@@ -2225,8 +2273,24 @@ void animate_scene(Game& game, uint32_t battle)
 {
     auto& m = game.mem;
     if (m.at<uint8_t>(battle + 0x1f7c)) {
-        // SpaceBattle_AnimatePlanetHitRings and the planet's two rotations
-        // (SetObjectRotation on +0x16dc, +0x16e4) are the scene's
+        // SpaceBattle_AnimatePlanetHitRings (0x585ca0)(tick), at a planet (+0xc8c not
+        // -1): a ring (size +0xc not 0) is done once (40 - 800 / float(tick - its tick
+        // +8 + 20)) / 28 * 35, to a float, is above 30; its object's growing and fading
+        // are the scene's, as are the planet's two rotations (SetObjectRotation on
+        // +0x16dc, +0x16e4).
+        if (m.at<int32_t>(battle + 0xc8c) != -1) {
+            const int tick = m.at<int32_t>(battle + 0xc4c);
+            for (int i = 0; i < 20; i++) {
+                const uint32_t slot = battle + 0x1a88 + static_cast<uint32_t>(i) * 0x10;
+                if (m.at<float>(slot + 0xc) == 0.0f)
+                    continue;
+                const float t = f32(static_cast<double>(tick - m.at<int32_t>(slot + 8) + 20));
+                const float v = f32(800.0 / t);
+                const float w = f32((40.0 - v) / 28.0 * 35.0);
+                if (w > 30.0f)
+                    m.at<float>(slot + 0xc) = 0.0f;
+            }
+        }
         for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
             const uint32_t o = object_at(game, battle, k);
             if (!m.at<uint8_t>(o))
@@ -2477,10 +2541,11 @@ void process_ship_weaponry(Game& game, uint32_t battle, int empire, uint32_t pos
         m.at<uint8_t>(s + 0x64) = 1;
 }
 
-// SpaceBattle_FindNearestAttackers (0x5821e0)(battle): each group's leader (+0x198 of a
-// member) gets in +0x190 the member nearest to it, by +0x194 the squared distance. The
-// first member found sets +0x190 but not +0x194, which stays 0 and makes every later
-// member replace it: the leader gets the last member (see bugs.md). A ship escorting
+// SpaceBattle_FindNearestAttackers (0x5821e0)(battle): each ship fired at (+0x198 of
+// another, the index of the ship it fires at) gets in +0x190 the attacker nearest to
+// it, by +0x194 the squared distance. The first attacker found sets +0x190 but not
+// +0x194, which stays 0 and makes every later one replace it: the ship gets the last
+// attacker (see bugs.md). A ship escorting
 // another (+0x158 == 2) is written into its charge's +0x9c.
 void find_nearest_attackers(Game& game, uint32_t battle)
 {
@@ -2592,7 +2657,7 @@ void add_object_lines(Game& game, uint32_t battle)
 
 void remove_ship_group(Game&, uint32_t, uint32_t, int, int, int);
 void projectile_hit_target(Game&, uint32_t, uint32_t);
-void projectile_hit_planet_defence(Game&, uint32_t, uint32_t) { unported_step("Projectile_HitPlanetDefence"); }
+void projectile_hit_planet_defence(Game&, uint32_t, uint32_t);
 
 // Shot_SteerToTarget (0x578620)(shot), thiscall on the battle: turns the shot's
 // direction (+0x4c) toward its target by at most the weapon's turn (+0x40, a squared
@@ -3456,6 +3521,81 @@ void projectile_hit_target(Game& game, uint32_t battle, uint32_t s)
     // the hit's sound and rand(): the screen's
     if (!m.at<uint8_t>(rec + 0x5a))
         m.at<uint32_t>(s + 0x14) = 0;
+}
+
+// SpaceBattle_SpawnPlanetHitRing (0x585bb0)(at, centre), thiscall on the battle: the
+// first of the 20 ring slots (+0x1a88, 0x10 each: +0 the scene object, +8 tick, +0xc
+// size) whose size is 0 gets the tick (+0xc4c) and size 0.6; none free, nothing. Its
+// placing and turning toward the planet's centre are the scene's.
+void spawn_planet_hit_ring(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    for (int i = 0; i < 20; i++) {
+        const uint32_t slot = battle + 0x1a88 + static_cast<uint32_t>(i) * 0x10;
+        if (m.at<float>(slot + 0xc) == 0.0f) {
+            m.at<int32_t>(slot + 8) = m.at<int32_t>(battle + 0xc4c);
+            m.at<uint32_t>(slot + 0xc) = 0x3f19999a;
+            return;
+        }
+    }
+}
+
+// Projectile_HitPlanetDefence (0x57c970)(shot), thiscall on the battle: a shot on one
+// of the planet's structures (+0x18; weapons 9..12 do nothing). On a structure with
+// armour +0xa0 above 1 a hit ring is spawned. A structure standing for a building
+// (+0x84, the planet +0x1f78's building slot) takes
+// ftol(ftol(float(record +0x1c * level) * damage / armour) * 13.333333333333334) on the
+// building (Building_AddDamage: while below the type's hit points; reaching them
+// removes the building). When the building is then at or past its type's hit points
+// (read again: a removed one is type 0) the structure goes: out of the selection (+0x89;
+// +0x15ac, +0x15b4, +0x15c0 when the planet's owner +0xc8c is the player, a recount when
+// it was the one shown), no building, owner -1, the battle state reset. The shot is
+// spent (+0x14 = 0) whenever it hit a building's structure.
+void projectile_hit_planet_defence(Game& game, uint32_t battle, uint32_t s)
+{
+    auto& m = game.mem;
+    const int weapon = m.at<int32_t>(s);
+    if (weapon == 9 || weapon == 0xa || weapon == 0xb || weapon == 0xc)
+        return;
+    uint32_t st = m.at<uint32_t>(s + 0x18);
+    if (m.at<float>(st + 0xa0) > 1.0f)
+        spawn_planet_hit_ring(game, battle);
+    const int slot = m.at<int32_t>(st + 0x84);
+    if (slot == 0)
+        return;
+    const int planet = m.at<int32_t>(battle + 0x1f78);
+    const int raw = m.at<int32_t>(m.at<uint32_t>(s + 0x6c) + 0x1c) * m.at<int32_t>(s + 8);
+    const int dmg = ftol(d(f32(static_cast<double>(raw))) * m.at<float>(s + 0xc) / m.at<float>(st + 0xa0));
+    const int amount = ftol(static_cast<double>(dmg) * 13.333333333333334);
+    // Building_AddDamage (0x464020)(building, amount, slot)
+    {
+        BuildingRecord& b = game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot));
+        const int hp = g::BuildingType_HitPoints(m, b.type());
+        if (b.get<int32_t>(4) < hp) {
+            const int now = b.get<int32_t>(4) + amount;
+            b.set<int32_t>(4, now);
+            if (hp <= now)
+                remove_building_from_planet(game, b.raw[10], slot);
+        }
+    }
+    const BuildingRecord& b = game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot));
+    if (g::BuildingType_HitPoints(m, b.type()) <= b.get<int32_t>(4)) {
+        st = m.at<uint32_t>(s + 0x18);
+        if (st != 0 && m.at<uint8_t>(st + 0x89)) {
+            m.at<uint8_t>(st + 0x89) = 0;
+            m.at<int32_t>(battle + 0x15b4)--;
+            m.at<int32_t>(battle + 0x15ac)--;
+            if (m.at<int32_t>(battle + 0xc8c) == m.at<int32_t>(battle + 0xc3c))
+                m.at<int32_t>(battle + 0x15c0)--;
+            if (m.at<int32_t>(battle + 0x15bc) == 2 && m.at<int32_t>(battle + 0x15b8) == m.at<int32_t>(st + 0xa4))
+                count_selection(game, battle);
+        }
+        st = m.at<uint32_t>(s + 0x18);
+        m.at<int32_t>(st + 0x84) = 0;
+        m.at<int32_t>(st + 0x14) = -1;
+        reset_battle_state(game, battle);
+    }
+    m.at<uint32_t>(s + 0x14) = 0;
 }
 
 // FighterGroup_Service (0x580fe0)(battle): a retreating wing (+0x88) counts its time
@@ -4498,8 +4638,9 @@ void space_battles_update_all(Game& game)
 // opens the battle screen sets up the current battle's scene (SpaceBattle_SetupScene,
 // 0x5764c0) once (+0x1f7e running, +0x1f7c not yet set). Its simulation state: the
 // scene flag, the end flag +0x2008 cleared, the scene scale +0x1fd8 = 0.0004, the
-// centre +0x1fb4 zeroed, one SpaceBattle_AnimateScene (asteroid spins, and the jammers'
-// countdown: one more step of it than the battle's own steps), the wings' sprites,
+// centre +0x1fb4 zeroed, all the player's ships selected (SpaceBattle_SelectAllOwn),
+// one SpaceBattle_AnimateScene (asteroid spins, and the jammers' countdown: one more
+// step of it than the battle's own steps), the wings' sprites,
 // SpaceBattle_AddObjectLines, +0x1fe8 = 1 and +0x200c, +0x200b, +0x1d31 cleared. The
 // camera glide that follows ends in SpaceBattle_ScaleScene(2500) (0x58a67c): the scale
 // becomes 1. The models, sprites, stars (with their own srand and rand), camera and
@@ -4516,6 +4657,7 @@ void space_battle_enter_view(Game& game)
     m.at<uint8_t>(battle + 0x2008) = 0;
     m.at<uint32_t>(battle + 0x1fd8) = 0x39d1b717;
     zero(game, battle + 0x1fb4, 0xc);
+    select_all_own(game, battle);
     animate_scene(game, battle);
     update_shot_sprites(game, battle);
     add_object_lines(game, battle);
@@ -4525,6 +4667,14 @@ void space_battle_enter_view(Game& game)
     m.at<uint8_t>(battle + 0x1d31) = 0;
     // SpaceBattle_ScaleScene(2500)
     m.at<float>(battle + 0x1fd8) = f32(2500.0 * d(m.at<float>(battle + 0x1fd8)));
+}
+
+void space_battle_set_weapon_mask(Game& game, uint32_t battle, int object, uint32_t and_mask, uint32_t or_mask)
+{
+    auto& m = game.mem;
+    const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(object) * 600;
+    if (m.at<uint8_t>(o))
+        m.at<uint32_t>(o + 0x1bc) = (and_mask & m.at<uint32_t>(o + 0x1bc)) | or_mask;
 }
 
 } // namespace ig2

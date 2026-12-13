@@ -472,7 +472,7 @@ def load(path, keep=None):
     return rec
 
 
-def load_for_script(path):
+def load_for_script(path, to_tick=None):
     """The recording with only what build_script uses: each tick keeps its commands,
     start values, screen writes and inputs; its draws are reduced to the stream states
     the script carries (screen_stream_states), and page hashes and command origins are
@@ -481,6 +481,8 @@ def load_for_script(path):
     recent = {}
     prev = None
     for t in iter_ticks(rec):
+        if to_tick is not None and t.tick > to_tick:
+            break
         t.script_streams = screen_stream_states(t, recent)
         t.script_streams += unexplained_streams(prev, t, t.script_streams)
         prev = t
@@ -1355,7 +1357,7 @@ def tick_passes(groups, t):
 
 
 def cmd_script(args):
-    rec = load_for_script(args.rec)
+    rec = load_for_script(args.rec, args.to_tick)
     if rec.header.version < 2:
         print("note: a version 1 recording has no tick start values; only seed and commands are replayed")
     from_save = None
@@ -2060,6 +2062,7 @@ def main(argv=None):
     p.add_argument("--from-save", type=int, metavar="TICK",
                    help="replay from the save the recording wrote in this tick (its copy in NAME-saves)")
     p.add_argument("--slot", type=int, default=9, help="the slot that save is loaded from (default 9)")
+    p.add_argument("--to", dest="to_tick", type=int, help="read the recording only up to this tick")
     p.set_defaults(fn=cmd_script)
 
     p = sub.add_parser("dump", help="print ticks, and optionally draws and commands")

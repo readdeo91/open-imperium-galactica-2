@@ -53,6 +53,7 @@ Heap addresses inside objects (offsets 0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x
 | `IG2REC_HEAP_EVERY` | 10 | ticks between heap hashes |
 | `IG2REC_STATE` | 0 | the game's save blocks and the loss lists and proximity grids with each snapshot (a checker start) |
 | `IG2REC_COPY_FROM`, `IG2REC_COPY_TO` | off | heap object copies every tick in a range (debugging) |
+| `IG2REC_BATTLE_FROM`, `IG2REC_BATTLE_TO` | off | every tick in the range (the recorder's tick count, from the game start or load): the current space battle's record, its objects and every shot type's shots (`HEAP_BATTLE`, `HEAP_BATTLE_OBJECTS`, `HEAP_BATTLE_SHOTS` heap copies; debugging, 2026-12-13) |
 | `IG2REC_TRACE_FROM`, `IG2REC_TRACE_TO` | off | `fit:`, `fit out:`, `mats:` and `matw:` notes on unit matrix writes in a tick range (debugging; planet 92 is fixed in the code); `glide:` notes on a space battle's leaving glide |
 | `IG2REC_TRACE_TICKS` | off | `field:` notes on screen-written ground fields around up to 16 ticks (debugging) |
 | `IG2REC_STACK_TICK`, `IG2REC_STACK_CALLER` | off | a call stack for each draw from that caller in that tick |

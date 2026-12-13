@@ -545,6 +545,23 @@ void space_battle_commands(Game& game, StepCommands& cmds)
             unported(game, c);
         }
     }
+    // the battle screen's messages 0x44c..0x456
+    for (int t; (t = cmds.next_in_range(0x44c, 0x456)) > 0;) {
+        const Command& c = *cmds.take(t);
+        if (t == 0x44f) {
+            // SpaceBattle_SetWeaponMask(object, and, or) in the battle given, both the
+            // current battle's index and pointer put back after
+            const int saved = m.at<int32_t>(0xabb210);
+            const int b = c.arg<int32_t>(3);
+            m.at<int32_t>(0xabb210) = b;
+            m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec;
+            space_battle_set_weapon_mask(game, 0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec, c.arg<int32_t>(0), c.arg<uint32_t>(1), c.arg<uint32_t>(2));
+            m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(saved) * 0x2dec;
+            m.at<int32_t>(0xabb210) = saved;
+        } else {
+            unported(game, c);
+        }
+    }
 }
 
 } // namespace
@@ -560,8 +577,7 @@ void net_step_commands(Game& game, StepCommands& cmds)
     budget_commands(game, cmds);            // Net_ReceiveBudgetCommands
     unported_range(game, cmds, 0x65, 0x6d); // Net_ProcessStoryCommands
     trade_buy_commands(game, cmds);
-    space_battle_commands(game, cmds);      // Net_ProcessSpaceBattleCommands
-    unported_range(game, cmds, 0x44c, 0x456);
+    space_battle_commands(game, cmds);      // Net_ProcessSpaceBattleCommands (0x6e..0x77, 0x44c..0x456)
     // what no processor polls (e.g. 0x400, polled by the starmap's register-ranged call)
     for (auto& c : cmds.list)
         if (!c.taken) {

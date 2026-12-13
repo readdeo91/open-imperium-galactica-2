@@ -311,7 +311,10 @@ Still open:
   `InitSpaceBattle` is ported (port/src/core/spacewar.cpp) and its set-up draws all
   match (the asteroid field, one planetary gun, 13 ships with their weapons' first
   reloads, 30 fighter wings). At 98,353 the player unpauses and the first
-  `SpaceBattle_RunStep` comes (not ported). While a battle is played no day runs
+  `SpaceBattle_RunStep` comes. The step is ported as far as the battle has needed
+  it, and the checker now runs to tick 98,616 (55,077 steps), the first ship
+  explosion (`Ship_UpdateAndExplosions`, not ported). On the way it notes command
+  0x71 from the player at 98,583 (not ported). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
   (`IsPlanetOccupiedByPlayer`); the port's step now has that branch and reads the
@@ -383,6 +386,21 @@ Still open:
   - Tick 95,126: the speed 16 against 1, on a tick without a step. A screen paused
     the game and set speed 1. On ticks without a step the checker now takes the T
     line's speed.
+  - Tick 98,519: a weapon 9 shot hit the player's cloaked ship 10 steps before the
+    original's. Nothing the recording holds tells where the battle's ships are, so
+    the original was replayed from the player's save at 97,903 (`ig2rec.py script
+    --from-save 97903 --slot 14 --to 98600`; `--to` keeps the script's memory small)
+    with the recorder's new `IG2REC_BATTLE_FROM`/`_TO` dumps (the battle record, its
+    objects and every shot list each tick, `HEAP_BATTLE*`). Its draws matched the
+    recording's to the end. The dumps showed the computer's ships never closing in:
+    ship 1 stopped 6 units short of its formation point, still under its move order,
+    so the AI's attack turn, which picks only idle ships, left it where it was. In the
+    port it arrived, went idle and chased. The paths parted at step 12: the original
+    detoured around another ship's box. The model table's grid extents (+0x28 across,
+    +0x2c in height) that `SpaceBattle_FindPath` builds the boxes from are
+    `(scale * 1024 / cell + cell) / 2 + 1` and `(... + cell height) / 2`
+    (`AddShipToSpaceBattle` 0x573241); the port had left out the `+ cell`, which made
+    every box empty in height, so nothing blocked.
 - Still open on the way:
   - The colony screen's part of `GrWar_Tick` (`GrWarAI_Update`,
     `GrWar_UpdateProjectiles` for the shown planet, about 1,600 lines; without a
