@@ -304,10 +304,27 @@ Still open:
   `JudgeOffer` and `ValueItem`, 0x34 (scrap or sell a design's units, with
   `Design_DeleteUnits`), the budget commands 0x5b and 0x5c, and the colony view's
   wreck and dirt markers (`g_Colony_EffectObjectList`, see below).
-- From the tick-1200 snapshot of the skirmish the checker runs to tick 98,185 (54,823
-  steps), where the player invades a planet and plays the ground battle
-  (`StartPlanetInvasion` -> `GrWar_StartBattle`, not ported). The recording ends at
-  195,149.
+- From the tick-1200 snapshot of the skirmish the checker runs to tick 98,251 (54,889
+  steps). At 98,185 the player invades a planet; the played ground battle is decided at
+  once (`GrWar_StartBattle` -> `EndColonyGroundBattle` with the played branches, now
+  ported). At 98,251 a played space battle starts (`StartFleetBattle` ->
+  `InitSpaceBattle`, not ported). The recording ends at 195,149. After 98,185 it is
+  mostly played battles: 54,000 ticks on the colony screen and 21,000 on the battle
+  screen.
+- The two played battle engines are what is left for this recording:
+  - Space (src/spwc.c, spacewar.c): `InitSpaceBattle` -> `ClearSpaceBattleSlot`
+    (heap lists; the asteroid field's 4 draws), `SpaceBattle_SetupForces` (the sides'
+    ship lists, orbital structures, formations `felallas0/1`,
+    `SpaceBattle_DeploySideFormation`, `AddShipsToBattle`, `SpaceBattle_SetupScene`);
+    then each tick `SpaceBattles_UpdateAll` -> `SpaceBattle_RunStep` (weapons,
+    `FighterGroup_Update`, `Fighter_AI_Update`, `Projectile_HitTarget`, movement and
+    path finding, `SpaceBattle_CheckEnd`). About 10,000 decompiled lines without the
+    drawing. The first battle (98,251 to 101,925) makes about 580,000 stream-6 draws,
+    85% of them `FighterGroup_Update`. The battle objects (600 bytes each) and the
+    shot lists live on the heap.
+  - Ground (src/grwar.c): the colony screen's part of `GrWar_Tick`, `GrWarAI_Update`
+    (1,228 lines) and `GrWar_UpdateProjectiles` (1,631), with `GrWar_UpdateUnitGroup`
+    (1,048) and their helpers, plus the ground battle commands (0x22..).
 - What it took (2026-12-13), each found by a stop:
   - Tick 2,714: the population growth range came out 30..90 against 45..135 because
     the planet a terraformer reached kept its surface type.
