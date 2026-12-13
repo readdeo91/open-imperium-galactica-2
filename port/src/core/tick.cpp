@@ -3,10 +3,13 @@
 #include "core/ai.h"
 #include "core/ai_daily.h"
 #include "core/charts.h"
+#include "core/commands.h"
 #include "core/diplomacy.h"
 #include "core/economy.h"
 #include "core/empires.h"
 #include "core/espionage.h"
+#include "core/fleets.h"
+#include "core/buildings.h"
 #include "core/game.h"
 #include "core/grwar.h"
 #include "core/research.h"
@@ -15,6 +18,8 @@
 #include "core/story.h"
 #include "core/trade.h"
 
+#include <cstdio>
+#include <cstring>
 #include <stdexcept>
 
 namespace ig2 {
@@ -94,9 +99,133 @@ void sim_tick(Game& game)
     m.at<uint8_t>(0x999f58) = 0; // g_IsGameSimulationPaused
 }
 
-void net_step_commands(Game& game)
+namespace {
+
+// A command whose handler is not ported: taken (so the processor's loop goes on, as
+// the original's would after running it) and named in game.missing.
+void unported(Game& game, const Command& c)
 {
-    spies_count_hired(game);
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "command 0x%x from empire %d", c.type, c.empire);
+    game.not_ported(buf);
+}
+
+// Every command of a processor's ranges that is not taken yet, unported.
+void unported_range(Game& game, StepCommands& cmds, int first, int last)
+{
+    for (int t; (t = cmds.next_in_range(first, last)) > 0;)
+        unported(game, *cmds.take(t));
+}
+
+// ProcessColonyViewCommands (0x462dd0): commands 0x1f..0x27 first, then 300..399,
+// one at a time until none is left.
+void colony_view_commands(Game& game, StepCommands& cmds)
+{
+    auto& m = game.mem;
+    for (;;) {
+        int t = cmds.next_in_range(0x1f, 0x27);
+        if (t < 1 && (t = cmds.next_in_range(300, 399)) < 1)
+            return;
+        Command& c = *cmds.take(t);
+        switch (t) {
+        case 0x1f: { // (planet, type, x, y): build a building there, if the empire can pay now
+            const int e = c.empire, planet = c.arg<int32_t>(0), type = c.arg<int32_t>(1);
+            const int player = m.at<int32_t>(0x6d2c68); // g_Player_EmpireID
+            if (e == player && m.at<int32_t>(0x830514) > 0) // g_Game_CurrentTickCount
+                m.at<int32_t>(0x830514)--;
+            if (m.at<int32_t>(0x9a3054) == 0) { // g_Debug_ScenarioEdit: free when set
+                const int item = m.at<uint8_t>(0x6a2288 + static_cast<uint32_t>(type) * 0x24); // g_BuildingTypeData: the item
+                if (!(get_empire_money(game, e, 0) >= static_cast<double>(item_get_price(game, e, item)))) {
+                    // the player gets "not enough money" on the status line (screen); the
+                    // colony screen of the planet drops its placement model
+                    if (e == player && m.at<int32_t>(0x99c008) == 3 && planet == m.at<int32_t>(0x982960) &&
+                        !m.at<uint8_t>(0x96e40c)) {           // g_UI_AnimInProgress
+                        m.at<uint8_t>(0x824a60) = 1;          // g_Colony_PlacementModelRemove
+                        m.at<uint8_t>(0x77f5ac) = 0;          // g_Colony_ReusePreviewModel
+                    }
+                    break;
+                }
+                add_empire_money(game, e, 0, static_cast<double>(-item_get_price(game, e, item)));
+            }
+            const int slot = place_building_on_planet(game, planet, type, false, 0, c.arg<int32_t>(2), c.arg<int32_t>(3));
+            // the player's colony screen of the planet selects the new building
+            if (!m.at<uint8_t>(0x990a61) && !m.at<uint8_t>(0x96e40c) && m.at<uint8_t>(0x821df8) && // g_ViewSwitchPending, g_IsUIInitialized
+                m.at<int32_t>(0x99c008) == 3 && m.at<int32_t>(0x982960) == planet &&
+                m.at<uint8_t>(0x96f540 + static_cast<uint32_t>(planet) * 0x188) == player)
+                m.at<int32_t>(0x992ccc) = slot; // g_SelectedUnit_Index
+            break;
+        }
+        case 0x26: // the planet whose colony screen the empire has open (-1: none)
+            m.at<int32_t>(0x77f558 + static_cast<uint32_t>(c.empire) * 4) = c.arg<int32_t>(0); // g_Net_EmpireColonyPlanet
+            break;
+        case 0x132: { // (planet, slot): switch a building off or on (flag 0x20 of +0x19)
+            auto& b = game.buildings.at(static_cast<std::size_t>(c.arg<int32_t>(0))).at(static_cast<std::size_t>(c.arg<int32_t>(1)));
+            b.raw[0x19] ^= 0x20;
+            break;
+        }
+        default:
+            unported(game, c);
+        }
+    }
+}
+
+// UpdateStarmapVisuals (0x5c7490): commands 1..9, then 0x14..0x1d, then the rest of
+// its ranges (not ported).
+void starmap_commands(Game& game, StepCommands& cmds)
+{
+    auto& m = game.mem;
+    unported_range(game, cmds, 1, 9);
+    for (int t; (t = cmds.next_in_range(0x14, 0x1d)) > 0;) {
+        Command& c = *cmds.take(t);
+        switch (t) {
+        case 0x16: { // colonize (mode 1) or terraform (mode 2) the planet with the empire's nearest fleet
+            const int planet = c.arg<int32_t>(0), mode = c.arg<int32_t>(1);
+            const uint32_t pl = 0x96f520 + static_cast<uint32_t>(planet) * 0x188; // g_Planets
+            const int x = static_cast<int>(m.at<float>(pl + 0x18)), y = static_cast<int>(m.at<float>(pl + 0x1c));
+            if (mode == 1)
+                dispatch_colonization_fleet(game, find_empire_best_fleet_for_mission(game, x, y, c.empire), planet);
+            if (mode == 2)
+                dispatch_invasion_fleet(game, dispatch_transport_fleet(game, x, y, c.empire), planet);
+            if (c.empire == m.at<int32_t>(0x6d2c68)) // g_Player_EmpireID
+                m.at<uint8_t>(0xb15e48) = 0;          // g_UI_ColonizationFleetActive
+            break;
+        }
+        case 0x1b: { // (fleet): delete a fleet with no ships left
+            const int f = c.arg<int32_t>(0);
+            int32_t ships = 0; // +0x54
+            std::memcpy(&ships, game.fleet(f) + 0x54, 4);
+            if (ships < 1)
+                fleet_delete(game, f);
+            break;
+        }
+        default:
+            unported(game, c);
+        }
+    }
+    unported_range(game, cmds, 0x3fc, 0x40f);
+    unported_range(game, cmds, 0x7d0, 0x7d0);
+}
+
+} // namespace
+
+void net_step_commands(Game& game, StepCommands& cmds)
+{
+    colony_view_commands(game, cmds);
+    unported_range(game, cmds, 0x29, 0x31); // Net_ReceiveResearchCommands
+    starmap_commands(game, cmds);
+    unported_range(game, cmds, 0x33, 0x3b); // ProcessDesignMessages
+    unported_range(game, cmds, 0x3d, 0x41); // Diplomacy_ProcessCommands
+    spy_commands(game, cmds);               // Net_ReceiveSpyCommands
+    unported_range(game, cmds, 0x5b, 0x63); // Net_ReceiveBudgetCommands
+    unported_range(game, cmds, 0x65, 0x6d); // Net_ProcessStoryCommands
+    unported_range(game, cmds, 0x6e, 0x77); // HandleTradeBuyMessage (0x51), Net_ProcessSpaceBattleCommands
+    unported_range(game, cmds, 0x44c, 0x456);
+    // what no processor polls (e.g. 0x400, polled by the starmap's register-ranged call)
+    for (auto& c : cmds.list)
+        if (!c.taken) {
+            c.taken = true;
+            unported(game, c);
+        }
 }
 
 } // namespace ig2

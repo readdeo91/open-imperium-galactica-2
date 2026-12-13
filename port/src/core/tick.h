@@ -19,14 +19,16 @@ bool game_day_began(Game& game);
 // are listed in game.missing.
 void sim_tick(Game& game);
 
-// The command processors at the end of Net_AdvanceStep (0x4e5b10), every step, with
-// no commands queued: Net_ReceiveSpyCommands (0x59e1e0) recounts each empire's hired
-// spies (g_Empire_SpiesHired 0x96f4f4: state > 0, not a candidate; empires 1..8 not
-// of race 5 and active). The other processors (ProcessColonyViewCommands,
-// Net_ReceiveResearchCommands, UpdateStarmapVisuals, ProcessDesignMessages,
-// Diplomacy_ProcessCommands, Net_ReceiveBudgetCommands, Net_ProcessStoryCommands,
-// HandleTradeBuyMessage, Net_ProcessSpaceBattleCommands, Net_MultiGetFinished) are
-// not ported yet.
-void net_step_commands(Game& game);
+// The command processors at the end of Net_AdvanceStep (0x4e5b10), every step, in
+// the original's order, over the step's commands (core/commands.h):
+// ProcessColonyViewCommands, Net_ReceiveResearchCommands, UpdateStarmapVisuals,
+// ProcessDesignMessages, Diplomacy_ProcessCommands, Net_ReceiveSpyCommands (then
+// the hired spies recounted: g_Empire_SpiesHired 0x96f4f4, state > 0, not a
+// candidate; empires 1..8 not of race 5 and active), Net_ReceiveBudgetCommands,
+// Net_ProcessStoryCommands, HandleTradeBuyMessage, Net_ProcessSpaceBattleCommands.
+// Ported commands: 0x16 (colonize, terraform), 0x26 (colony screen open). Every
+// other command is taken and named in game.missing.
+struct StepCommands;
+void net_step_commands(Game& game, StepCommands& cmds);
 
 } // namespace ig2

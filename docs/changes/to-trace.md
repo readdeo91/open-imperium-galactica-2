@@ -277,10 +277,22 @@ Still open:
   (`recordings/slot12-state.bin`); the replay matches the original in every tick. From
   its tick-1200 snapshot the checker runs to tick 1,302, where the story scripts run
   (19); the first command it meets is type 29.
-- Open: the port has no command processors yet (`net_step_commands` only counts
-  spies), so a human session checks only up to its first command or screen action. Next:
-  record a human session with `IG2REC_STATE=1` (or replay an old one's script with it),
-  start from a snapshot and port the commands in the order the sessions use them.
+- A played skirmish (free game, no story) was recorded with `IG2REC_STATE=1`:
+  `recordings/freegame-state.bin`, 198,640 ticks, 3.8 GB, 2,650 command blocks of 34
+  types, 168 snapshots with state, many played ground battles. The command types in
+  order of first use are in `run/vectors/freegame-commands.txt`.
+- The port now has the step's command queue (`core/commands.h`: GetMultiplayerMessageByID
+  and GetMultiplayerMessage) and runs the processors in the original's order
+  (`net_step_commands`). Ported: 0x16 colonize/terraform, 0x1b delete an empty fleet,
+  0x1f build a building, 0x26 colony screen open, 0x132 building off/on, and the spy
+  commands 0x47..0x4c. Other commands are taken and named as not ported. The checker
+  feeds the P lines to it and now checks the commands step's draws (phase 3) like
+  the simulation's instead of stepping them.
+- From the tick-1200 snapshot of the skirmish the checker runs to tick 2,486; the
+  snapshot at tick 2,400 already differs. Not ported on the way: a terraformer
+  arriving (tick 1,614), `GrWar_UpdateUnitPosition`'s orientation matrices (1,663),
+  spy report and yearly tax messages (`AddGameMessage`), commands 0x2a (start
+  research, 2,227) and 0x15 (fleet order, 2,403).
 
 ### 22. Start-up data a new port game does not load
 
@@ -303,3 +315,27 @@ start-up:
 - `g_Language` (1 in the port, 4 in the original).
 
 Which of these the simulation reads has not been checked one by one.
+
+### 23. Ground battle units that fire at a destroyed tank
+
+Seen while playing the skirmish of `recordings/freegame-state.bin` (2026-12-13):
+during a played ground battle, tanks sometimes kept turning towards and firing at
+enemy tanks that were already destroyed. It did not seem to change the battle.
+
+Ruled out so far:
+- Every place that destroys a whole group (`GrWar_UpdateUnitGroup`'s weapon slots,
+  `ApplyDamageToUnit`'s linked group, `GrWar_DamageTarget`'s turret loop, the mine,
+  pod and strike paths) calls `RemoveUnitGroup` and then
+  `GrWar_ForgetGroupAsTarget(slot)`. `RemoveUnitGroup` clears the slot at once, and
+  the forget clears flag 0x100 of every group aimed at the slot.
+- None of the recording's 168 snapshots has a group with flag 0x100 aimed at a slot
+  that is gone or has no living member (57 aimed groups in all; scan in
+  `run/vectors/freegame-stale-targets.txt`). Whatever it is, it lasts less than
+  1,200 ticks or is not a group target.
+
+Still to check: shots already in flight (`GrWar_UpdateProjectiles` keeps flying to
+the target's place), the destroyed fortress's turrets (bugs.md: forgotten under the
+slot, not -slot, so groups aimed at the building keep their target), and a member's
+death inside a group that lives on (bugs.md: the dying tank removes the next tank's
+stack). A recorder probe that logs `GrWar_UpdateUnitGroup` firing at a group with no
+living member would settle it.

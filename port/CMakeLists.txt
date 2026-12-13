@@ -52,6 +52,7 @@ add_library(ig2core
     src/core/starmap_sim.cpp
     src/core/battles.cpp
     src/core/charts.cpp
+    src/core/commands.cpp
 )
 target_include_directories(ig2core PUBLIC src)
 find_package(ZLIB REQUIRED)

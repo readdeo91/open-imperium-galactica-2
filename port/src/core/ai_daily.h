@@ -63,4 +63,21 @@ void fleet_remove_unit(Game& game, int unit);
 // Returns the planet (0 when none) and the building slot.
 int find_building_by_owner_type_and_planet(Game& game, int stream, int owner, int planet, int kind, int& slot);
 
+// FindEmpireBestFleetForMission (0x51f4a0)(x, y, empire): the empire's fleet with
+// colonizers not already colonizing, nearest by 2|dx| + |dy|; 0 when none.
+int find_empire_best_fleet_for_mission(Game& game, int x, int y, int empire);
+
+// DispatchColonizationFleet (0x51ef10)(fleet, planet): the fleet's first colonizer
+// sets off to colonize the planet (in a new fleet when the fleet has other ships).
+// Returns the colonizing fleet, 0 without a colonizer.
+int dispatch_colonization_fleet(Game& game, int fleet, int planet);
+
+// DispatchTransportFleet (0x51f560)(x, y, empire): as find_empire_best_fleet_for_mission,
+// for terraformers (despite the name).
+int dispatch_transport_fleet(Game& game, int x, int y, int empire);
+
+// DispatchInvasionFleet (0x51f080)(fleet, planet): the fleet's first terraformer sets
+// off in a new fleet "Terraformer" to terraform the planet (despite the name).
+void dispatch_invasion_fleet(Game& game, int fleet, int planet);
+
 } // namespace ig2

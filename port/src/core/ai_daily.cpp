@@ -103,6 +103,8 @@ struct Ai {
     int find_best_fleet_for_mission(int x, int y, int e);
     void transfer_unit_design_to_fleet(int entry, int to);
     int dispatch_colonization_fleet(int fleet, int planet);
+    int find_best_terraform_fleet(int x, int y, int e);
+    void dispatch_terraform_fleet(int fleet, int planet);
 };
 
 int production_class(int percent)
@@ -817,6 +819,29 @@ int Ai::find_best_fleet_for_mission(int x, int y, int e)
     return best;
 }
 
+// DispatchTransportFleet (0x51f560)(x, y, e): FindEmpireBestFleetForMission for
+// terraformers: the empire's fleet with terraformers (+0x4e) not already
+// terraforming (+0x52 bit 4) nearest by 2|dx| + |dy|; 0 when none. (Named for
+// transports, but it looks for terraformers.)
+int Ai::find_best_terraform_fleet(int x, int y, int e)
+{
+    int best = 0, best_d = 99999999;
+    for (int f = 1; f <= fleet_count(); f++) {
+        uint8_t* F = game.fleet(f);
+        if (field<uint8_t>(F, 0x15) == 0xff || field<uint8_t>(F, 0x15) != e || field<int16_t>(F, 0x4e) <= 0 ||
+            (field<uint8_t>(F, 0x52) & 0x10))
+            continue;
+        const int dx = static_cast<int>(static_cast<double>(field<float>(F, 0x30)) - static_cast<float>(x));
+        const int dy = static_cast<int>(static_cast<double>(field<float>(F, 0x34)) - static_cast<float>(y));
+        const int d = std::abs(dy) + std::abs(dx) * 2;
+        if (d < best_d) {
+            best = f;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
 // TransferUnitDesignToFleet (0x51e5b0)(ship entry, fleet): the entry moves to the
 // fleet with its totals; the transfer screen and fleet panel are told.
 void Ai::transfer_unit_design_to_fleet(int entry, int to)
@@ -953,7 +978,54 @@ void Ai::pick_research(int e)
     }
 }
 
+// DispatchInvasionFleet (0x51f080)(fleet, planet): the fleet's first terraformer
+// (design +0x35) goes to terraform the planet, always in a new fleet "Terraformer"
+// (even when it is the fleet's only ship; the old fleet is kept, empty or not). The
+// new fleet gets +0x52 bit 4 and the empire one terraformer less
+// (g_EmpireTotalTerraformers). (Named for invasions, but it sends terraformers.)
+void Ai::dispatch_terraform_fleet(int fleet, int planet)
+{
+    for (int i = 1; i <= m.at<int32_t>(0x990004); i++) { // g_FleetUnitCount
+        uint8_t* u = game.fleet_unit(i);
+        const int design = field<int16_t>(u, 2);
+        if (design == 0x7fff || field<int16_t>(u, 0) != fleet)
+            continue;
+        uint8_t* F = game.fleet(fleet);
+        const int owner = field<uint8_t>(F, 0x15);
+        if (game.design(owner, design)[0x35] == 0)
+            continue;
+        const int sent = create_new_fleet(game, mem_cstr(m, 0x6eb534, 64), owner, 0, field<float>(F, 0x30),
+                                          field<float>(F, 0x34), 0.0f);
+        transfer_unit_design_to_fleet(i, sent);
+        fleet_set_order(game, sent, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(planet)), 0);
+        uint8_t* S = game.fleet(sent);
+        field<uint8_t>(S, 0x52) |= 0x10;
+        m.at<int32_t>(0x990ab4 + static_cast<uint32_t>(field<uint8_t>(S, 0x15)) * 4)--; // g_EmpireTotalTerraformers
+        return;
+    }
+}
+
 } // namespace
+
+int find_empire_best_fleet_for_mission(Game& game, int x, int y, int empire)
+{
+    return Ai(game).find_best_fleet_for_mission(x, y, empire);
+}
+
+int dispatch_colonization_fleet(Game& game, int fleet, int planet)
+{
+    return Ai(game).dispatch_colonization_fleet(fleet, planet);
+}
+
+int dispatch_transport_fleet(Game& game, int x, int y, int empire)
+{
+    return Ai(game).find_best_terraform_fleet(x, y, empire);
+}
+
+void dispatch_invasion_fleet(Game& game, int fleet, int planet)
+{
+    Ai(game).dispatch_terraform_fleet(fleet, planet);
+}
 
 void ai_pick_research(Game& game, int empire)
 {

@@ -32,4 +32,10 @@ void espionage_add_log_message(Game& game, int what, int spy, int code, int succ
 // the planet's timer).
 void remove_building_from_planet(Game& game, int planet, int slot);
 
+// Net_ReceiveSpyCommands (0x59dbe0): the step's spy commands (0x47 a spy died, 0x48
+// recall, 0x49 new mission, 0x4a a caught spy's fate, 0x4b hire or turn away a
+// candidate, 0x4c spend a skill point), then spies_count_hired.
+struct StepCommands;
+void spy_commands(Game& game, StepCommands& cmds);
+
 } // namespace ig2

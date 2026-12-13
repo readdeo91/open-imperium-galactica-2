@@ -677,7 +677,42 @@ def fmt_game_start(g):
 # ---- commands ----
 
 def cmd_summary(args):
-    rec = load(args.rec)
+    """Streamed (iter_ticks): counts as it goes and keeps no tick, so a recording of
+    any length takes little memory."""
+    from collections import Counter
+    rec = Recording(args.rec)
+    n_ticks = draws = blocks = with_cmds = snaps = 0
+    first = last = None
+    phases, msgs, types = Counter(), Counter(), Counter()
+    frames_n, frames_lo, frames_hi = 0, None, None
+    sw_ticks = sw_runs = sw_bytes = n_pass = n_ss = heap_ticks = 0
+    heap_last = 0
+    for t in iter_ticks(rec):
+        if first is None:
+            first = fmt_tick(t)
+        last = t
+        n_ticks += 1
+        draws += len(t.rng_calls)
+        blocks += len(t.commands)
+        with_cmds += sum(1 for c in t.commands if c.data)
+        snaps += 1 if t.snapshot else 0
+        phases.update(r.phase for r in t.rng_calls)
+        if t.start:
+            f = t.start["frames"]
+            frames_n += 1
+            frames_lo = f if frames_lo is None else min(frames_lo, f)
+            frames_hi = f if frames_hi is None else max(frames_hi, f)
+        if t.screen_writes is not None:
+            sw_ticks += 1
+            sw_runs += len(t.screen_writes)
+            sw_bytes += sum(len(b) for _, b in t.screen_writes)
+        msgs.update(i.message for i in t.inputs)
+        types.update(o.type for o in t.origins)
+        n_pass += len(t.passes)
+        n_ss += len(t.screen_states)
+        if t.heap:
+            heap_ticks += 1
+            heap_last = t.heap["objects"]
     h = rec.header
     print("%s" % rec.path)
     print("  exe timestamp 0x%08x, .data 0x%x-0x%x, page %d, snapshot every %d ticks"
@@ -691,41 +726,25 @@ def cmd_summary(args):
             print("  seed %d (0x%08x) before tick #%d, caller 0x%08x" % (e.seed, e.seed, e.at, e.caller))
         else:
             print("  %s before tick #%d" % (fmt_game_start(e), e.at))
-    ticks = rec.ticks
-    print("  %d ticks" % len(ticks))
-    if ticks:
-        print("    first: %s" % fmt_tick(ticks[0]))
-        print("    last:  %s" % fmt_tick(ticks[-1]))
+    print("  %d ticks" % n_ticks)
+    if n_ticks:
+        print("    first: %s" % first)
+        print("    last:  %s" % fmt_tick(last))
     print("  %d random draws, %d command blocks (%d with commands), %d snapshots"
-          % (sum(len(t.rng_calls) for t in ticks) + len(rec.pending_rng),
-             sum(len(t.commands) for t in ticks) + len(rec.pending_commands),
-             sum(1 for t in ticks for c in t.commands if c.data),
-             sum(1 for t in ticks if t.snapshot)))
+          % (draws + len(rec.pending_rng), blocks + len(rec.pending_commands), with_cmds, snaps))
     if h.version >= 2:
-        from collections import Counter
-        phases = Counter(r.phase for t in ticks for r in t.rng_calls)
         print("  draws by phase: " + ", ".join("%s %d" % (PHASE_NAMES[k], phases[k]) for k in sorted(phases)))
-        frames = [t.start["frames"] for t in ticks if t.start]
-        if frames:
-            print("  %d ticks with start values; screen frames per tick %d-%d"
-                  % (len(frames), min(frames), max(frames)))
+        if frames_n:
+            print("  %d ticks with start values; screen frames per tick %d-%d" % (frames_n, frames_lo, frames_hi))
     if h.version >= 3:
-        from collections import Counter
-        sw = [t.screen_writes for t in ticks if t.screen_writes is not None]
-        print("  screen writes before %d ticks: %d runs, %d bytes"
-              % (len(sw), sum(len(w) for w in sw), sum(len(b) for w in sw for _, b in w)))
-        msgs = Counter(i.message for t in ticks for i in t.inputs)
+        print("  screen writes before %d ticks: %d runs, %d bytes" % (sw_ticks, sw_runs, sw_bytes))
         print("  %d input messages%s" % (sum(msgs.values()), ": " + ", ".join(
             "%s %d" % (WM_NAMES.get(m, "0x%x" % m), n) for m, n in msgs.most_common(8)) if msgs else ""))
-        types = Counter(o.type for t in ticks for o in t.origins)
         print("  %d commands queued%s" % (sum(types.values()), ": " + ", ".join(
             "0x%x %d" % (k, n) for k, n in types.most_common(12)) if types else ""))
     if h.version >= 5:
-        n_pass = sum(len(t.passes) for t in ticks)
-        n_ss = sum(len(t.screen_states) for t in ticks)
-        heap_ticks = [t for t in ticks if t.heap]
         print("  %d main-loop passes, %d screen state changes, heap hashed in %d ticks (%s objects at the last)"
-              % (n_pass, n_ss, len(heap_ticks), heap_ticks[-1].heap["objects"] if heap_ticks else 0))
+              % (n_pass, n_ss, heap_ticks, heap_last))
         for v in rec.saves:
             print("  save: slot %d (file slot %d) at tick %d, %d bytes, hash 0x%08x%s"
                   % (v.slot, v.file_slot, v.tick, v.size, v.hash, ", copied" if v.copied else ", NOT copied"))

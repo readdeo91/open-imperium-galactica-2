@@ -15,6 +15,7 @@
 #include "core/planets.h"
 #include "core/save.h"
 #include "core/session.h"
+#include "core/commands.h"
 #include "core/tick.h"
 
 #include <algorithm>
@@ -104,9 +105,9 @@ template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
 // With the recording's snapshot from before the set-up (SETUP.txt.before): the
 // port's InitializeGameSession from the seed on, then the whole image compared.
 // The ticks after the set-up, against tools/ig2rec.py tick-vectors: the draws of
-// each simulation step (stream and state before each), the streams after it, and
-// the memory at each snapshot. Draws of the screen frames and the commands step are
-// made as the recording has them (stepping the stream). Stops at the first
+// each simulation step and of the commands step before it (stream and state before
+// each), the streams after it, and the memory at each snapshot. Draws of the screen
+// frames are made as the recording has them (stepping the stream). Stops at the first
 // difference (IG2_TICKS_KEEP=1: sets the streams to the recording's and goes on).
 // --state: the tick-vector lines up to and including this tick's T line are skipped
 // (the state is the game after that tick's step; its commands step comes next)
@@ -165,7 +166,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     if (const char* d = std::getenv("IG2_AUTOSAVE_DIR"))
         game.save_dir = d;
     int last_tick = 0;
-    std::vector<int> command_types_seen;
+    ig2::StepCommands step_commands; // the P lines since the last T line
     while (std::fgets(line, sizeof line, f)) {
         if (g_ticks_from) {
             if (line[0] == 'T' && std::atoi(line + 2) == g_ticks_from) {
@@ -177,8 +178,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             continue;
         }
         if (line[0] == 'P') {
-            // a machine's commands for a step: type:2 empire:2 (size:2 data)* 0:2, ...
-            // The port has no command processors yet: each type is named once.
+            // a machine's commands for the next commands step: type:2 empire:2 (size:2 data)* 0:2, ...
             int step = 0, sender = 0, pos = 0;
             std::sscanf(line, "P %d %d %n", &step, &sender, &pos);
             std::vector<uint8_t> d;
@@ -187,21 +187,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 std::sscanf(q, "%2x", &v);
                 d.push_back(static_cast<uint8_t>(v));
             }
-            const auto i16 = [&](std::size_t at) {
-                return at + 2 <= d.size() ? static_cast<int16_t>(d[at] | d[at + 1] << 8) : int16_t{0};
-            };
-            for (std::size_t at = 0; at + 4 <= d.size();) {
-                const int type = i16(at), empire = i16(at + 2);
-                at += 4;
-                while (at + 2 <= d.size() && i16(at) != 0)
-                    at += 2 + static_cast<uint16_t>(i16(at));
-                at += 2;
-                if (std::find(command_types_seen.begin(), command_types_seen.end(), type) == command_types_seen.end()) {
-                    command_types_seen.push_back(type);
-                    std::printf("tick %d: not ported: a command of type %d from empire %d (sender %d, step %d)\n",
-                                last_tick + 1, type, empire, sender, step);
-                }
-            }
+            if (!step_commands.add(d.data(), d.size()))
+                std::printf("tick %d: the commands of step %d (sender %d) do not parse\n", last_tick, step, sender);
             continue;
         }
         if (line[0] == 'D') {
@@ -211,12 +198,12 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         &d.line);
             d.state = static_cast<uint32_t>(st);
             d.caller = static_cast<uint32_t>(caller);
-            if (d.phase == 2) {
+            if (d.phase == 2 || d.phase == 3) { // the simulation step's and the commands step's: the port makes them
                 pending.push_back(d);
             } else {
                 if (game.rng.state(d.stream) != d.state) {
                     std::printf("tick after %d steps: a %s draw (caller %x) finds stream %d at %08x, the port has %08x\n",
-                                sim, d.phase == 1 ? "screen frame" : "commands step", d.caller, d.stream, d.state,
+                                sim, d.phase == 1 ? "screen frame" : "other", d.caller, d.stream, d.state,
                                 game.rng.state(d.stream));
                     if (!keep)
                         return 1;
@@ -242,11 +229,20 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 x = static_cast<uint32_t>(v);
                 q += n;
             }
-            if (stepped)
-                ig2::net_step_commands(game); // the previous step's, after its snapshot
-            stepped = true;
             log.clear();
             game.rng.log = &log;
+            if (stepped) {
+                // the previous step's commands, after its snapshot
+                game.missing.clear();
+                ig2::net_step_commands(game, step_commands);
+                for (const auto& w : game.missing)
+                    if (std::find(missing_seen.begin(), missing_seen.end(), w) == missing_seen.end()) {
+                        missing_seen.push_back(w);
+                        std::printf("tick %d: not ported: %s\n", last_tick, w.c_str());
+                    }
+            }
+            step_commands = {};
+            stepped = true;
             if (sim_ticks != m.at<int32_t>(0x993f0c)) {
                 // IG2_BUILDINGS_AT=t1,t2,..: the building lists as the half-year autosave
                 // at the start of tick t writes them (planet, used, used * 0x20 bytes)

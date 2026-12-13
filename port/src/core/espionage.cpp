@@ -1,4 +1,6 @@
 #include "core/espionage.h"
+
+#include "core/commands.h"
 #include "core/story.h"
 
 #include "core/ai_daily.h"
@@ -804,6 +806,112 @@ void spies_count_hired(Game& game)
                 hired++;
         }
     }
+}
+
+
+// Net_ReceiveSpyCommands (0x59dbe0): the spy commands 0x47..0x4f of the step, one at
+// a time, then the hired spies recounted (spies_count_hired). Arguments after the
+// sender's empire; a spy is (empire, slot), record at 0x993f30 + (slot + e*13)*0x4c.
+void spy_commands(Game& game, StepCommands& cmds)
+{
+    Spies sp(game);
+    auto& m = game.mem;
+    const auto rec = [](int e, int s) { return kSpyRecords + static_cast<uint32_t>(s + e * 13) * 0x4c; };
+    for (int t; (t = cmds.next_in_range(0x47, 0x4f)) > 0;) {
+        Command& c = *cmds.take(t);
+        const int e = c.empire;
+        switch (t) {
+        case 0x47: { // (slot): the spy died; the spy screen's selection moves off it
+            const int s = c.arg<int32_t>(0);
+            m.at<int16_t>(rec(e, s) + 0x10) = 0; // g_Spy_State
+            if (m.at<int32_t>(0x99c008) == 7 && e == sp.player()) // g_CurrentViewMode: the spy screen
+                sp.keep_selected_spy(e);
+            break;
+        }
+        case 0x48: { // (slot): recall a spy on a mission
+            const uint32_t r = rec(e, c.arg<int32_t>(0));
+            if (m.at<int16_t>(r + 0x10) == 3) {
+                m.at<int16_t>(r + 0x1a) = 0; // g_Spy_Mission
+                m.at<int16_t>(r + 0x10) = 1;
+            }
+            break;
+        }
+        case 0x49: { // (slot, mission, target empire, param 1, param 2, time): a new mission
+            const int s = c.arg<int32_t>(0), mission = c.arg<int32_t>(1);
+            const int p1 = c.arg<int32_t>(3);
+            // the mission's price (g_SpyMission_Cost, 0x20 per mission; training: by
+            // the skill, g_SpyTraining_Cost) times the race's spy price factor
+            int32_t base = m.at<int32_t>(0x6d3194 + static_cast<uint32_t>(mission) * 0x20);
+            if (mission == 1)
+                base = m.at<int32_t>(0x70a178 + static_cast<uint32_t>(p1) * 4);
+            const float f = static_cast<float>(base);
+            const int cost = static_cast<int>(static_cast<double>(f) *
+                                              m.at<float>(0x6d39fc + static_cast<uint32_t>(m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(e))) * 4));
+            const uint32_t r = rec(e, s);
+            if (get_empire_money(game, e, 0) >= static_cast<double>(cost) && m.at<int16_t>(r + 0x10) == 1) {
+                add_empire_money(game, e, 0, static_cast<double>(-cost));
+                m.at<int16_t>(r + 0x10) = 3;
+                m.at<int16_t>(r + 0x1a) = static_cast<int16_t>(mission);
+                m.at<uint8_t>(r + 0x1c) = static_cast<uint8_t>(c.arg<int32_t>(2)); // g_Spy_TargetEmpire
+                m.at<int16_t>(r + 0x1e) = static_cast<int16_t>(p1);                 // g_Spy_MissionParam1
+                m.at<int16_t>(r + 0x20) = c.arg<int16_t>(4);                        // g_Spy_MissionParam2
+                const int time = c.arg<int32_t>(5) * 50;
+                m.at<int32_t>(r + 0x24) = time; // g_Spy_MissionTotalTime
+                m.at<int32_t>(r + 0x28) = time; // g_Spy_MissionTimeLeft
+                m.at<int32_t>(r + 0x2c) = game.rng.draw(4, time / 3, time - 30); // g_Spy_EncounterTime
+            }
+            if (e == sp.player())
+                m.at<uint8_t>(0xad275d) = 0; // g_SpyOrder_Sent
+            break;
+        }
+        case 0x4a: // (fate, spy's empire, slot): what the player does with a caught spy
+            sp.handle_captured_spy(e, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2));
+            break;
+        case 0x4b: { // (answer, slot): a candidate hired (1, if the empire can pay), turned away (2), or (3) turned away, but nine times in ten first copied over the empire's slot 0
+            const int answer = c.arg<int32_t>(0), s = c.arg<int32_t>(1);
+            const uint32_t r = rec(e, s);
+            if (answer == 1) {
+                // the price: rank times the race's hire factor (0x6d3a38) times 0x67e640;
+                // nothing for a race-14 spy
+                int cost = 0;
+                if (m.at<uint8_t>(r + 0x12) != 0xe) { // g_Spy_Race
+                    const float rank = static_cast<float>(m.at<uint8_t>(r + 0x40)); // g_Spy_Rank
+                    cost = static_cast<int>(static_cast<double>(rank) *
+                                            m.at<float>(0x6d3a38 + static_cast<uint32_t>(m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(e))) * 4) *
+                                            m.at<float>(0x67e640));
+                }
+                if (get_empire_money(game, e, 0) >= static_cast<double>(cost) || cost == 0) {
+                    add_empire_money(game, e, 0, static_cast<double>(-cost));
+                    m.at<int16_t>(r + 0x16) = 0; // g_Spy_IsCandidate
+                } else {
+                    m.at<int16_t>(r + 0x10) = 0;
+                }
+            } else if (answer == 2) {
+                m.at<int16_t>(r + 0x10) = 0;
+            } else if (answer == 3) {
+                // nine times in ten the candidate's record lands in the empire's slot 0
+                if (game.rng.draw(4, 1, 10) > 1)
+                    std::memcpy(m.ptr(rec(e, 0), 0x4c), m.ptr(r, 0x4c), 0x4c);
+                m.at<int16_t>(r + 0x10) = 0;
+            }
+            break;
+        }
+        case 0x4c: { // (slot, skill): spend a skill point
+            const uint32_t r = rec(e, c.arg<int32_t>(0));
+            if (m.at<int16_t>(r + 0x10) > 0 && m.at<int32_t>(r + 0x38) > 0) { // g_Spy_SkillPoints
+                m.at<uint8_t>(r + 0x30 + static_cast<uint32_t>(c.arg<int32_t>(1)))++; // g_Spy_Skills
+                m.at<int32_t>(r + 0x38)--;
+            }
+            break;
+        }
+        default: {
+            char buf[64];
+            std::snprintf(buf, sizeof buf, "command 0x%x from empire %d", t, e);
+            game.not_ported(buf);
+        }
+        }
+    }
+    spies_count_hired(game);
 }
 
 } // namespace ig2
