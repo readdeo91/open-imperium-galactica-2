@@ -283,6 +283,14 @@ them like this, in recordings and replays alike:
   count, and an unset guard post (`GrWarAI_ReturnGroupToPost`) is used as a unit
   index. The recorder writes what each such read gave; a replay hands the game the
   recorded value.
+- **The game's state at a snapshot (format 9, `IG2REC_STATE`):** before each
+  snapshot the recorder runs the game's save writer, `ProcessSaveData(2)`, into a
+  64 MB buffer of its own (the `g_Save_*` globals set for a compressed save and put
+  back after) and writes the blocks (`REC_STATE`), with copies of what a save leaves
+  out: each planet's battle loss list and the colony proximity grids. A checker
+  builds the game from blocks, `.data` and heap copies and goes on from there. The
+  writer's side effects (fleet tables re-sized to count + 100, wormhole effects made
+  again, log lines) happen in the recorded game too; they draw nothing.
 - **Leftover memory:** every block that `malloc` and `operator new` hand out is
   zeroed first (the CRT's block allocator, 0x661873, returns through a stub). Two
   saves of identical play then differ only in stored heap pointers; before, unset

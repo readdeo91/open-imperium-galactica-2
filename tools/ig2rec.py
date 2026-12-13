@@ -27,9 +27,9 @@ from dataclasses import dataclass, field
 
 (REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START,
  REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN, REC_FRAME_RAND, REC_SAVE, REC_PASS, REC_SCREEN_STATE, REC_HEAP,
- REC_HEAP_COPY, REC_NEW_OBJECT, REC_HELD, REC_STRAY_READ) = range(1, 22)
+ REC_HEAP_COPY, REC_NEW_OBJECT, REC_HELD, REC_STRAY_READ, REC_STATE) = range(1, 23)
 MAGIC = b"IG2REC01"
-VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8)
+VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9)
 START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
 START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
 PHASE_OTHER, PHASE_FRAME, PHASE_TICK, PHASE_STEP = 0, 1, 2, 3  # recorder/record.h
@@ -75,8 +75,9 @@ RPL_HELD = struct.Struct("<BHHH")  # RplHeld: kind, planet, index, size
 HELD_OBJECT, HELD_MEMBERS, HELD_PATH, HELD_BUILDINGS, HELD_STREAMS, HELD_GONE, HELD_PLANET = 1, 2, 3, 4, 5, 6, 7
 HELD_NAMES = {1: "object", 2: "members", 3: "path", 4: "buildings", 5: "streams", 6: "gone", 7: "planet record"}
 HELD_POINTER_OFFSETS = (0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x178, 0x19c, 0x234, 0x270)  # recorder/record.h
-HEAP_FLEET, HEAP_PLANET_OBJECT = 1, 2
-HEAP_KIND_NAMES = {1: "fleet", 2: "planet object"}
+HEAP_FLEET, HEAP_PLANET_OBJECT, HEAP_MEMBERS, HEAP_PATH, HEAP_LOSSES, HEAP_PROXIMITY = 1, 2, 3, 4, 5, 6
+HEAP_KIND_NAMES = {1: "fleet", 2: "planet object", 3: "members", 4: "path", 5: "loss list", 6: "proximity grid"}
+STATE_HEAD = struct.Struct("<II")  # RecStateHead: tick, len (version 9)
 WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIVATEAPP", 0x100: "WM_KEYDOWN",
             0x101: "WM_KEYUP", 0x102: "WM_CHAR", 0x104: "WM_SYSKEYDOWN", 0x105: "WM_SYSKEYUP", 0x113: "WM_TIMER",
             0x200: "WM_MOUSEMOVE", 0x201: "WM_LBUTTONDOWN", 0x202: "WM_LBUTTONUP", 0x203: "WM_LBUTTONDBLCLK",
@@ -1582,7 +1583,8 @@ def cmd_tick_vectors(args):
     (`N tick` lines name them), up to --snapshots, from tick --snapshots-from on, at
     ticks that are multiples of --snapshots-every; their fleet records (the heap
     copies, recorder format 5+) to OUTPUT.fleets<tick> as slot (uint32) + 0x80 bytes.
-    Streamed: any recording length."""
+    `P step sender hex`: commands that arrived for a step (the player's actions,
+    REC_COMMANDS with data). Streamed: any recording length."""
     ticks = draws = snaps = pre_snaps = 0
     fleet_file = None  # the snapshot's fleet records (REC_HEAP_COPY): OUTPUT.fleets<tick>
     with open(args.output, "w") as out:
@@ -1595,6 +1597,10 @@ def cmd_tick_vectors(args):
                     draws += 1
             elif rtype == REC_FRAME_RAND and ticks:
                 out.write("C %08x\n" % FRAME_RAND.unpack_from(p)[0])
+            elif rtype == REC_COMMANDS and ticks:
+                h = COMMANDS.unpack_from(p)
+                if h[3]:  # one machine's commands for a step: sender, then the bytes
+                    out.write("P %d %d %s\n" % (h[4], h[2], p[COMMANDS.size:COMMANDS.size + h[3]].hex()))
             elif rtype == REC_TICK:
                 v = TICK.unpack_from(p)
                 vals = dict(zip(TICK_FIELDS, v[1:15]))
@@ -1625,6 +1631,55 @@ def cmd_tick_vectors(args):
                 out.write("N %d\n" % tick)
                 snaps += 1
     print("%s: %d draws in %d ticks, %d snapshots" % (args.output, draws, ticks, snaps))
+
+
+def cmd_start_state(args):
+    """A recorded game's state at a snapshot, for the port's checker to start from
+    (setup_check --state PREFIX): PREFIX.tick (the snapshot's tick), PREFIX.blocks (the game's save blocks the recorder
+    wrote just before the snapshot, IG2REC_STATE), PREFIX.data (the snapshot's .data)
+    and PREFIX.heap (the heap copies taken with it: kind u16, owner u16, index u32,
+    length u32, bytes). --tick: the snapshot's tick (default: the first with state).
+    Streamed."""
+    state = None  # (tick, offset, length) of the last REC_STATE
+    found = None
+    copies = []
+    with open(args.rec, "rb") as rf:
+        for rtype, offset, p in iter_records(args.rec):
+            if rtype == REC_STATE:
+                if found:
+                    continue  # the next snapshot's
+                tick, length = STATE_HEAD.unpack_from(p)
+                state = (tick, offset + STATE_HEAD.size, length)
+            elif rtype == REC_SNAPSHOT:
+                if found:
+                    break
+                tick, start, length = SNAPSHOT.unpack(p[:SNAPSHOT.size])
+                if state and state[0] == tick and (not args.tick or args.tick == tick):
+                    found = (tick, start, offset + SNAPSHOT.size, length)
+            elif rtype == REC_HEAP_COPY and found:
+                copies.append(p)
+        if not found:
+            sys.exit("%s: no snapshot with state%s (record with IG2REC_STATE=1)"
+                     % (args.rec, " at tick %d" % args.tick if args.tick else ""))
+        tick, start, data_offset, length = found
+        if start != 0x694000:
+            sys.exit("%s: the snapshot starts at %#x, the port expects 0x694000" % (args.rec, start))
+        rf.seek(state[1])
+        with open(args.output + ".blocks", "wb") as o:
+            o.write(rf.read(state[2]))
+        rf.seek(data_offset)
+        with open(args.output + ".data", "wb") as o:
+            o.write(rf.read(length))
+    with open(args.output + ".tick", "w") as o:
+        o.write("%d\n" % tick)
+    with open(args.output + ".heap", "wb") as o:
+        for p in copies:
+            kind, owner, index, _ = HEAP_ITEM.unpack_from(p)
+            body = p[HEAP_ITEM.size:]
+            o.write(struct.pack("<HHII", kind, owner, index, len(body)) + body)
+    kinds = collections.Counter(HEAP_KIND_NAMES.get(HEAP_ITEM.unpack_from(p)[0], "?") for p in copies)
+    print("%s: tick %d, %d bytes of save blocks, heap copies: %s" % (args.output, tick, state[2],
+          ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items()))))
 
 
 def cmd_setup_vectors(args):
@@ -1972,6 +2027,12 @@ def main(argv=None):
     p.add_argument("--snapshots-from", type=int, default=0)
     p.add_argument("--snapshots-every", type=int, default=1)
     p.set_defaults(fn=cmd_tick_vectors)
+
+    p = sub.add_parser("start-state", help="a recorded game's state at a snapshot, for setup_check --state")
+    p.add_argument("rec")
+    p.add_argument("-o", "--output", required=True, help="prefix: PREFIX.blocks, .data, .heap")
+    p.add_argument("--tick", type=int, default=0, help="the snapshot's tick (default: the first with state)")
+    p.set_defaults(fn=cmd_start_state)
 
     p = sub.add_parser("rng-vectors", help="every random draw of a recording, as text for the port's rng_check")
     p.add_argument("rec")

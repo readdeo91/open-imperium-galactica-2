@@ -10,6 +10,7 @@
 // its stream in the port's state), then compares the globals the step wrote with
 // the snapshot.
 #include "core/galaxy.h"
+#include "core/original_save.h"
 #include "core/game.h"
 #include "core/planets.h"
 #include "core/save.h"
@@ -22,6 +23,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <new>
 #include <string>
@@ -106,6 +108,10 @@ template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
 // the memory at each snapshot. Draws of the screen frames and the commands step are
 // made as the recording has them (stepping the stream). Stops at the first
 // difference (IG2_TICKS_KEEP=1: sets the streams to the recording's and goes on).
+// --state: the tick-vector lines up to and including this tick's T line are skipped
+// (the state is the game after that tick's step; its commands step comes next)
+static int g_ticks_from = 0;
+
 static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const char* game_dir)
 {
     struct RecDraw {
@@ -158,7 +164,46 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     // IG2_AUTOSAVE_DIR=dir: the half-year autosaves are written there (save24.ig2save)
     if (const char* d = std::getenv("IG2_AUTOSAVE_DIR"))
         game.save_dir = d;
+    int last_tick = 0;
+    std::vector<int> command_types_seen;
     while (std::fgets(line, sizeof line, f)) {
+        if (g_ticks_from) {
+            if (line[0] == 'T' && std::atoi(line + 2) == g_ticks_from) {
+                std::printf("starting after tick %d\n", g_ticks_from);
+                last_tick = g_ticks_from;
+                g_ticks_from = 0;
+                stepped = true;
+            }
+            continue;
+        }
+        if (line[0] == 'P') {
+            // a machine's commands for a step: type:2 empire:2 (size:2 data)* 0:2, ...
+            // The port has no command processors yet: each type is named once.
+            int step = 0, sender = 0, pos = 0;
+            std::sscanf(line, "P %d %d %n", &step, &sender, &pos);
+            std::vector<uint8_t> d;
+            for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2) {
+                unsigned v = 0;
+                std::sscanf(q, "%2x", &v);
+                d.push_back(static_cast<uint8_t>(v));
+            }
+            const auto i16 = [&](std::size_t at) {
+                return at + 2 <= d.size() ? static_cast<int16_t>(d[at] | d[at + 1] << 8) : int16_t{0};
+            };
+            for (std::size_t at = 0; at + 4 <= d.size();) {
+                const int type = i16(at), empire = i16(at + 2);
+                at += 4;
+                while (at + 2 <= d.size() && i16(at) != 0)
+                    at += 2 + static_cast<uint16_t>(i16(at));
+                at += 2;
+                if (std::find(command_types_seen.begin(), command_types_seen.end(), type) == command_types_seen.end()) {
+                    command_types_seen.push_back(type);
+                    std::printf("tick %d: not ported: a command of type %d from empire %d (sender %d, step %d)\n",
+                                last_tick + 1, type, empire, sender, step);
+                }
+            }
+            continue;
+        }
         if (line[0] == 'D') {
             RecDraw d{};
             unsigned long st = 0, caller = 0;
@@ -187,6 +232,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int tick = 0, clock = 0, day = 0, view = 0, speed = 0, paused = 0, sim_ticks = 0;
             int pos = 0;
             std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);
+            last_tick = tick;
             uint32_t streams[ig2::RandomTable::kStreams];
             const char* q = line + pos;
             for (auto& x : streams) {
@@ -241,6 +287,28 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         }
                         q = *e ? e + 1 : e;
                     }
+                // the player's speed buttons (SetGameSpeed from the screen, not a command):
+                // the speed the step ran at is the T line's (the clock's step)
+                if (speed != m.at<int32_t>(0x98ffc4) && !m.at<uint8_t>(0x99c582)) { // g_IsNetworkGame
+                    const int setting = speed == 1 ? 1 : speed == 4 ? 2 : speed == 16 ? 3 : 0;
+                    if (setting == 0) {
+                        std::printf("tick %d: speed %d is none of the buttons' speeds\n", tick, speed);
+                        return 1;
+                    }
+                    ig2::set_game_speed(game, setting, false);
+                }
+                // IG2_LOAD_AT=t:FILE: before tick t's step the game is thrown away and a new
+                // one loads FILE (a save of the same run at that point, e.g. the original's
+                // autosave converted with convert_save) and goes on
+                if (const char* at = std::getenv("IG2_LOAD_AT"); at && std::atoi(at) == tick) {
+                    const char* file = std::strchr(at, ':');
+                    game.~Game();
+                    new (&game) ig2::Game();
+                    game.open_game_dir(game_dir);
+                    ig2::load_game(game, file ? file + 1 : "");
+                    game.rng.log = &log;
+                    std::printf("tick %d: loaded %s into a new game\n", tick, file ? file + 1 : "");
+                }
                 game.missing.clear();
                 try {
                     ig2::sim_tick(game);
@@ -325,6 +393,14 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             std::sscanf(line, "N %d", &tick);
             std::ifstream sf(std::string(path) + ".snap" + std::to_string(tick), std::ios::binary);
             const std::vector<uint8_t> want((std::istreambuf_iterator<char>(sf)), {});
+            // heap pointers: only whether they are null is compared (as after the set-up)
+            for (uint32_t a : game.heap_slots)
+                if (a >= base && a + 4 <= base + want.size()) {
+                    uint32_t w = 0;
+                    std::memcpy(&w, &want[a - base], 4);
+                    if ((w != 0) == (m.at<uint32_t>(a) != 0))
+                        m.at<uint32_t>(a) = w;
+                }
             int diff = 0;
             for (std::size_t i = 0; i < want.size(); i++)
                 diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];
@@ -368,6 +444,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     return bad_ticks ? 1 : 0;
 }
 
+// --load SAVE.sav: a recording that starts by loading that save (InitializeGameSession
+// mode 5, then the save's data).
+static const char* g_load_save = nullptr;
+
 static int run_session(const char* setup, const char* game_dir, unsigned long seed, Snapshot snap,
                        const std::vector<Draw>& draws, int mode)
 {
@@ -384,34 +464,69 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
     }
     std::ifstream d(std::string(setup) + ".before", std::ios::binary);
     std::vector<uint8_t> before((std::istreambuf_iterator<char>(d)), {});
-    if (before.size() != snap.bytes.size()) {
-        std::fprintf(stderr, "%s.before: missing or not the size of the .data snapshot\n", setup);
-        return 2;
-    }
     auto game = std::make_unique<ig2::Game>();
     game->open_game_dir(game_dir);
     auto& m = game->mem;
+    if (before.size() != snap.bytes.size()) {
+        if (!g_load_save) {
+            std::fprintf(stderr, "%s.before: missing or not the size of the .data snapshot\n", setup);
+            return 2;
+        }
+        // an older recording of a load: the whole load from a new game, as convert_save does it
+        ig2::load_original_save(*game, g_load_save);
+        std::printf("loaded %s into a new game (no .before)\n", g_load_save);
+        for (uint32_t a : game->heap_slots) {
+            uint32_t w = 0;
+            std::memcpy(&w, snap.at(a, 4), 4);
+            if ((w != 0) == (m.at<uint32_t>(a) != 0))
+                m.at<uint32_t>(a) = w;
+        }
+        if (const char* dump = std::getenv("IG2_LOAD_DUMP")) {
+            std::ofstream out(dump, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),
+                      static_cast<std::streamsize>(snap.bytes.size()));
+        }
+        if (const char* ticks = std::getenv("IG2_TICKS"))
+            return run_ticks(*game, ticks, snap.base, game_dir);
+        return 0;
+    }
     std::memcpy(m.ptr(snap.base, static_cast<uint32_t>(before.size())), before.data(), before.size());
     std::printf("seed %lu, mode %d, %zu draws before the first tick\n", seed, mode, draws.size());
     // InitMessageSystem's srand(time(0)): the time whose rand() values give the
     // snapshot's first empire diplomacy numbers (searched near the seed, itself a time)
     {
-        const int32_t want[5] = {snap_get<int32_t>(snap, 0x834530), snap_get<int32_t>(snap, 0x8a7720),
-                                 snap_get<int32_t>(snap, 0x8a9714), snap_get<int32_t>(snap, 0x8a779c),
-                                 snap_get<int32_t>(snap, 0x8a9d14)};
-        for (int64_t d = 0; d < 7200; d++)
+        // per empire 1..18, five draws (g_Diplo_EmpireRandA, RandB, BirthdayMonth, RandC, EmperorAge)
+        int32_t want[18][5];
+        for (uint32_t e = 0; e < 18; e++) {
+            want[e][0] = snap_get<int32_t>(snap, 0x834530 + e * 4);
+            want[e][1] = snap_get<int32_t>(snap, 0x8a7720 + e * 4);
+            want[e][2] = snap_get<int32_t>(snap, 0x8a9714 + e * 4);
+            want[e][3] = snap_get<int32_t>(snap, 0x8a779c + e * 4);
+            want[e][4] = snap_get<int32_t>(snap, 0x8a9d14 + e * 4);
+        }
+        // (a load's seed is 0, not a time: then every time from 2020 to 2033 is tried)
+        const bool near_seed = seed > 1000000000ul;
+        const int64_t span = near_seed ? 7200 : 2000000000 - 1580000000;
+        const int64_t centre = near_seed ? static_cast<int64_t>(seed) : 1580000000;
+        for (int64_t d = 0; d < span; d++)
             for (int sign : {1, -1}) {
-                const uint32_t t = static_cast<uint32_t>(static_cast<int64_t>(seed) + sign * d);
+                if (!near_seed && sign < 0)
+                    continue;
+                const uint32_t t = static_cast<uint32_t>(centre + sign * d);
                 uint32_t h = t;
                 auto rnd = [&h] {
                     h = h * 214013u + 2531011u;
                     return static_cast<int>((h >> 16) & 0x7fff);
                 };
-                if (rnd() % 10 == want[0] && rnd() % 10 == want[1] && rnd() % 12 + 1 == want[2] && rnd() % 10 == want[3] &&
-                    rnd() % 10 + 30 == want[4]) {
+                // the first empire, then (rarely reached) the next three as well
+                int e = 0;
+                while (e < 4 && rnd() % 10 == want[e][0] && rnd() % 10 == want[e][1] && rnd() % 12 + 1 == want[e][2] &&
+                       rnd() % 10 == want[e][3] && rnd() % 10 + 30 == want[e][4])
+                    e++;
+                if (e == 4) {
                     game->wall_clock = [t] { return t; };
                     std::printf("time(0) at the set-up: %u (seed %+lld)\n", t, static_cast<long long>(t) - static_cast<long long>(seed));
-                    d = 7200;
+                    d = span;
                     break;
                 }
             }
@@ -453,21 +568,83 @@ static int run_session(const char* setup, const char* game_dir, unsigned long se
         out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),
                   static_cast<std::streamsize>(snap.bytes.size()));
     }
+    if (g_load_save) {
+        ig2::read_original_save(*game, g_load_save);
+        std::printf("loaded %s\n", g_load_save);
+        if (const char* dump = std::getenv("IG2_LOAD_DUMP")) {
+            std::ofstream out(dump, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(m.ptr(snap.base, static_cast<uint32_t>(snap.bytes.size()))),
+                      static_cast<std::streamsize>(snap.bytes.size()));
+        }
+    }
     if (const char* ticks = std::getenv("IG2_TICKS"))
         return run_ticks(*game, ticks, snap.base, game_dir) || failures || bad ? 1 : 0;
     return failures || bad ? 1 : 0;
 }
 
+// --state PREFIX GAME_DIR: the game at a recorded snapshot (tools/ig2rec.py
+// start-state), then the ticks after it (IG2_TICKS)
+static int run_state(const char* prefix, const char* game_dir)
+{
+    const auto read = [&](const char* ext) {
+        std::ifstream in(std::string(prefix) + ext, std::ios::binary);
+        if (!in)
+            throw std::runtime_error(std::string(prefix) + ext + ": missing");
+        return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), {});
+    };
+    auto game = std::make_unique<ig2::Game>();
+    try {
+        game->open_game_dir(game_dir);
+        const std::vector<uint8_t> tick = read(".tick");
+        g_ticks_from = std::atoi(std::string(tick.begin(), tick.end()).c_str());
+        const std::vector<uint8_t> heap = read(".heap");
+        std::vector<ig2::RecordedHeapCopy> copies;
+        for (std::size_t at = 0; at + 12 <= heap.size();) {
+            ig2::RecordedHeapCopy c;
+            uint32_t len = 0;
+            std::memcpy(&c.kind, &heap[at], 2);
+            std::memcpy(&c.owner, &heap[at + 2], 2);
+            std::memcpy(&c.index, &heap[at + 4], 4);
+            std::memcpy(&len, &heap[at + 8], 4);
+            at += 12;
+            if (at + len > heap.size())
+                throw std::runtime_error(std::string(prefix) + ".heap is cut short");
+            c.bytes.assign(heap.begin() + static_cast<std::ptrdiff_t>(at), heap.begin() + static_cast<std::ptrdiff_t>(at + len));
+            at += len;
+            copies.push_back(std::move(c));
+        }
+        ig2::load_recorded_state(*game, read(".blocks"), read(".data"), 0x694000, copies);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 2;
+    }
+    std::printf("the game at the snapshot of tick %d (%s)\n", g_ticks_from, prefix);
+    for (const auto& w : game->missing)
+        std::printf("  not ported: %s\n", w.c_str());
+    const char* ticks = std::getenv("IG2_TICKS");
+    if (!ticks)
+        return 0;
+    return run_ticks(*game, ticks, 0x694000, game_dir);
+}
+
 int main(int argc, char** argv)
 {
+    if (argc == 4 && std::strcmp(argv[1], "--state") == 0)
+        return run_state(argv[2], argv[3]);
     int session_mode = -1;
+    if (argc == 5 && std::strcmp(argv[1], "--load") == 0) {
+        g_load_save = argv[2];
+        session_mode = 5;
+        argv += 2;
+        argc -= 2;
+    }
     if (argc == 5 && std::strcmp(argv[1], "--session") == 0) {
         session_mode = std::atoi(argv[2]);
         argv += 2;
         argc -= 2;
     }
     if (argc != 3) {
-        std::fprintf(stderr, "usage: %s [--session MODE] SETUP.txt GAME_DIR\n", argv[0]);
+        std::fprintf(stderr, "usage: %s [--session MODE | --load SAVE.sav] SETUP.txt GAME_DIR\n", argv[0]);
         return 2;
     }
     std::FILE* f = std::fopen(argv[1], "r");

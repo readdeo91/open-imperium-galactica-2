@@ -16,4 +16,9 @@ void initialize_game_session_from_seed(Game& game, uint32_t seed, int mode);
 // `index`, planet index + 1) and zeroes their pointers and counts.
 void cleanup_planet_data(Game& game, int index);
 
+// SetGameSpeed (0x525e70)(setting, force): the speed buttons. Alone: 1, 2, 3 give the
+// simulation step 1, 4, 16 (battles 1, 2, 4); nothing while a space battle holds the
+// speed. In a network game the host's g_NetGame_SpeedSetting rules unless forced.
+void set_game_speed(Game& game, int speed, bool force);
+
 } // namespace ig2

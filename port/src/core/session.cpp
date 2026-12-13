@@ -212,7 +212,7 @@ void initialize_game_session_from_seed(Game& game, uint32_t seed, int mode)
     // researched items; designs past 40 (none in a new game) from the defaults too
     auto copy_default = [&](int e, int k) {
         uint8_t* d = game.unit_designs.at(static_cast<std::size_t>(e)).at(static_cast<std::size_t>(k)).data();
-        std::memcpy(d, m.ptr(0x6d41f8 + static_cast<uint32_t>(k) * 0x84, 0x84), 0x84); // g_DefaultMarketData
+        std::memcpy(d, m.ptr(0x6d41f8 + static_cast<uint32_t>(k) * 0x84, 0x84), 0x84); // g_DefaultUnitDesigns
         const int16_t race = g::Empire_Race(m, e);
         std::memcpy(d + 0x40, &race, 2);
     };

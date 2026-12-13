@@ -60,6 +60,28 @@ struct Game {
     std::vector<uint8_t> message_animations; // g_MessageAnimations_Buffer
     std::vector<std::string> info_strings;   // g_InfoStr_Text
     std::vector<std::pair<int32_t, std::string>> game_info_texts; // g_GameInfo_Texts
+    // g_GameInfo_Active (count g_GameInfo_ActiveCount, at most g_GameInfo_ActiveMax):
+    // the info lines shown now, 0xc bytes each (+0 id, +4 CString, +8 value).
+    struct GameInfoActive {
+        int32_t id = 0;
+        std::string text;
+        int32_t value = 0;
+    };
+    std::vector<GameInfoActive> game_info_active;
+    std::array<std::string, 8> notice_lines; // g_Notice_Lines (CStrings): the notice board
+    // g_FleetWaypoints (0xc bytes each, count g_FleetWaypointCount): heap, kept for
+    // the original's saves (the port's fleets do not use them yet).
+    std::vector<std::array<uint8_t, 0xc>> fleet_waypoints;
+    // The story engine's heap lists, (id, value) pairs. Only the original's saves fill
+    // them: the port runs no story script yet.
+    struct StoryLists {
+        // g_MissionLookupTable / g_MissionDataPtrs (count g_MissionCounts), by mission id & 0xff
+        std::array<std::vector<std::pair<int32_t, int32_t>>, 256> missions;
+        std::vector<std::pair<int32_t, int32_t>> history; // g_StoryHistoryIDs / Values
+        std::vector<std::pair<int32_t, int32_t>> pending; // g_StoryPending_IDs / Flags
+        std::vector<std::pair<int32_t, int32_t>> viewed;  // g_StoryMsg_ViewedIDs / Values
+    };
+    StoryLists story_lists;
     // time(0) for the original's srand(time(0)) calls (a check sets it to the
     // recording's).
     std::function<uint32_t()> wall_clock = [] { return static_cast<uint32_t>(std::time(nullptr)); };

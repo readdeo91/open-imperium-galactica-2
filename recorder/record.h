@@ -13,14 +13,16 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 8 /* 2: TICK_START records, draw phases, load starts with the save file's hash
+#define REC_VERSION 9 /* 2: TICK_START records, draw phases, load starts with the save file's hash
                        3: screen writes, input messages, command origins, clock in TICK_START
                        4: FRAME_RAND (the C library's rand() state at each frame and tick start);
                           landing notes give it too
                        5: SAVE, PASS, SCREEN_STATE, HEAP; screen state in INPUT
                        6: NEW_OBJECT (a ground object's bytes as allocated)
                        7: HELD (ground state that changed in a tick)
-                       8: STRAY_READ (what reads past the end of a list gave) */
+                       8: STRAY_READ (what reads past the end of a list gave)
+                       9: STATE (the game's save blocks with a snapshot, IG2REC_STATE);
+                          HEAP_LOSSES and HEAP_PROXIMITY copies */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
@@ -43,7 +45,8 @@ enum {
     REC_HEAP_COPY = 18,      /* RecHeapItem + the object's bytes: a raw copy, with each snapshot (version 5) */
     REC_NEW_OBJECT = 19,     /* RecNewObject + the bytes: a ground object just allocated (version 6) */
     REC_HELD = 20,           /* RecHeld + the bytes: ground state that changed this tick (version 7) */
-    REC_STRAY_READ = 21      /* RecStrayRead: what a read past a list gave (version 8) */
+    REC_STRAY_READ = 21,     /* RecStrayRead: what a read past a list gave (version 8) */
+    REC_STATE = 22           /* RecStateHead + len bytes: ProcessSaveData's blocks (version 9) */
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
@@ -249,7 +252,13 @@ typedef struct {
 enum { HEAP_FLEET = 1, HEAP_PLANET_OBJECT = 2,
        /* copies only: a planet object's member hit points (+0x154, +0x190 ints) and
           path (+0x234, +0x22c points of 8 bytes) */
-       HEAP_MEMBERS = 3, HEAP_PATH = 4 };
+       HEAP_MEMBERS = 3, HEAP_PATH = 4,
+       /* copies only, with IG2REC_STATE (what a save leaves out): a planet's battle loss
+          list (+0x8c4: nodes of kind, owner, type, count, next; index = node count, the
+          bytes are the nodes' first 16 bytes, newest first) and its colony proximity
+          grid (g_ColonyGround_Records + planet * 0xc0: +0xb4 pointer, +0xb8 built;
+          200 x 200 bytes) */
+       HEAP_LOSSES = 5, HEAP_PROXIMITY = 6 };
 typedef struct {
     uint32_t tick;
     uint32_t n_items;
@@ -262,6 +271,20 @@ typedef struct {
     uint32_t index; /* fleet slot, or object index on the planet */
     uint32_t hash;  /* 0: gone */
 } RecHeapItem;
+
+/* IG2REC_STATE: with each snapshot the recorder runs the game's own save writer,
+   ProcessSaveData(2), into a buffer of its own (g_Save_IsCompressed set, so
+   ReadWriteSaveData writes `length:4 bytes` blocks to g_Save_BufferPtr; the save
+   globals are put back after). The blocks are what saves\save<N>.sav holds
+   decompressed, so a checker can build the game from them as from a save, then lay
+   the snapshot's .data and the heap copies over it. Writing has the side effects a
+   save has (the fleet and design tables re-sized to the same contents, the wormhole
+   effects made again, log lines) and nothing else; it runs before the snapshot, so
+   the snapshot is the state the next tick starts from. */
+typedef struct {
+    uint32_t tick;
+    uint32_t len; /* bytes that follow */
+} RecStateHead;
 
 /* A planet ground object (0x290 bytes) the moment operator_new returned it, before
    its constructor ran. The constructors leave many fields unset, and the game reads

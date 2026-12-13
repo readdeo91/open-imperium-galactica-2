@@ -218,6 +218,11 @@ void save_game(const Game& game, const std::filesystem::path& file, const std::s
         }
         w.vec(planet.used);
         w.vec(planet.losses);
+        for (const auto* list : {&planet.shots_d4, &planet.shots_dc, &planet.effects_d8}) {
+            w.u32(static_cast<uint32_t>(list->size()));
+            for (const auto& o : *list)
+                w.vec(o);
+        }
     }
     w.u32(static_cast<uint32_t>(game.proximity_grids.size()));
     for (const auto& g : game.proximity_grids)
@@ -251,6 +256,27 @@ void save_game(const Game& game, const std::filesystem::path& file, const std::s
         w.i32(id);
         w.str(text);
     }
+    w.u32(static_cast<uint32_t>(game.game_info_active.size()));
+    for (const auto& e : game.game_info_active) {
+        w.i32(e.id);
+        w.str(e.text);
+        w.i32(e.value);
+    }
+    for (const auto& s : game.notice_lines)
+        w.str(s);
+    w.vec(game.fleet_waypoints);
+    const auto pairs = [&w](const std::vector<std::pair<int32_t, int32_t>>& v) {
+        w.u32(static_cast<uint32_t>(v.size()));
+        for (const auto& [a, b] : v) {
+            w.i32(a);
+            w.i32(b);
+        }
+    };
+    for (const auto& list : game.story_lists.missions)
+        pairs(list);
+    pairs(game.story_lists.history);
+    pairs(game.story_lists.pending);
+    pairs(game.story_lists.viewed);
     w.strings(game.missing);
     w.finish(file);
 }
@@ -287,6 +313,11 @@ void load_game(Game& game, const std::filesystem::path& file)
         }
         planet.used = r.vec<uint8_t>();
         planet.losses = r.vec<std::array<int32_t, 4>>();
+        for (auto* list : {&planet.shots_d4, &planet.shots_dc, &planet.effects_d8}) {
+            list->resize(r.count(1u << 20));
+            for (auto& o : *list)
+                o = r.vec<uint8_t>();
+        }
     }
     game.proximity_grids.resize(r.count(1024));
     for (auto& g : game.proximity_grids)
@@ -320,6 +351,27 @@ void load_game(Game& game, const std::filesystem::path& file)
         id = r.i32();
         text = r.str();
     }
+    game.game_info_active.resize(r.count(1u << 16));
+    for (auto& e : game.game_info_active) {
+        e.id = r.i32();
+        e.text = r.str();
+        e.value = r.i32();
+    }
+    for (auto& s : game.notice_lines)
+        s = r.str();
+    game.fleet_waypoints = r.vec<std::array<uint8_t, 0xc>>();
+    const auto pairs = [&r](std::vector<std::pair<int32_t, int32_t>>& v) {
+        v.resize(r.count(1u << 20));
+        for (auto& [a, b] : v) {
+            a = r.i32();
+            b = r.i32();
+        }
+    };
+    for (auto& list : game.story_lists.missions)
+        pairs(list);
+    pairs(game.story_lists.history);
+    pairs(game.story_lists.pending);
+    pairs(game.story_lists.viewed);
     game.missing = r.strings();
 }
 

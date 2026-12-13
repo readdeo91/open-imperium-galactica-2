@@ -2,6 +2,7 @@
 
 #include "core/ai_daily.h"
 #include "core/buildings.h"
+#include "core/campaign.h"
 #include "core/game.h"
 #include "core/globals.h"
 #include "core/trade.h"
@@ -11,7 +12,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace ig2 {
 
@@ -874,6 +878,38 @@ void recalculate_empire_economy(Game& game, bool full, int only)
                 }
             }
         }
+}
+
+void autobuild_load_lists(Game& game)
+{
+    auto& m = game.mem;
+    std::vector<std::string> names;
+    for (uint32_t a = 0x6aec54; a < 0x6aec91; a += 4) // g_AutoBuild_KeywordNames
+        names.emplace_back(reinterpret_cast<const char*>(m.ptr(m.at<uint32_t>(a), 1)));
+    for (uint32_t mode = 1; mode <= 10; mode++) {
+        std::memset(m.ptr(0x776184 + mode * 0xcc, 50 * 4), 0, 50 * 4);
+        const auto lines = read_text_lines(game, "autobld" + std::to_string(mode) + ".txt");
+        std::size_t at = 0;
+        // the next line starting with ':', without the ':' (the original reads on
+        // past the end for ever; a shipped file always has its lines)
+        const auto next = [&]() -> std::string {
+            while (at < lines.size())
+                if (const auto& l = lines[at++]; !l.empty() && l[0] == ':')
+                    return l.substr(1);
+            throw std::runtime_error("autobld" + std::to_string(mode) + ".txt: a ':' line is missing");
+        };
+        next(); // the first ':' line is not read
+        m.at<int32_t>(0x7fa9fc + mode * 4) = crt_atoi(next().c_str()); // g_AutoBuild_ProblemThreshold
+        m.at<int32_t>(0x824c54 + mode * 4) = crt_atoi(next().c_str()); // g_AutoBuild_PriorityPercent
+        uint32_t count = 0;
+        std::string word;
+        do {
+            word = next();
+            for (std::size_t k = 0; k < names.size(); k++)
+                if (word == names[k])
+                    m.at<int32_t>(0x776184 + mode * 0xcc + count++ * 4) = static_cast<int32_t>(k + 1);
+        } while (word != "END" && count < 50);
+    }
 }
 
 } // namespace ig2

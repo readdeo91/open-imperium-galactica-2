@@ -22,6 +22,9 @@
  *   IG2REC_SPEED           without a replay: run the clock this many times faster (games nobody
  *                          plays, e.g. demomode); also lets several run at once
  *   IG2REC_SCREEN          0 = do not record what screens write between ticks
+ *   IG2REC_STATE           1 = with each snapshot also the game's save blocks (REC_STATE)
+ *                          and what a save leaves out (loss lists, proximity grids), so a
+ *                          checker can start from any snapshot
  *   IG2REC_INPUT           0 = do not record window messages (the player's input)
  *   IG2REC_HEAP_EVERY      ticks between heap object hashes (default 10; 0 = off)
  *   IG2REC_STACK_FILL      bytes of unused stack zeroed at each tick and frame start
@@ -1653,11 +1656,82 @@ static void copy_one(uint16_t kind, uint16_t owner, uint32_t index, uint32_t add
     }
 }
 
+/* IG2REC_STATE: what a save leaves out, with each snapshot (HEAP_LOSSES,
+   HEAP_PROXIMITY). */
+static int g_state;
+static uint32_t g_loss_buf[4 * 1024];
+
+static void write_unsaved_copies(void)
+{
+    for (uint32_t pl = 0; pl <= PLANET_GROUND_SLOTS; pl++) {
+        if (pl < PLANET_GROUND_SLOTS) {
+            uint32_t node = U32(G_PlanetGround + pl * PLANET_GROUND_STRIDE + 0x8c4), n = 0;
+            while (plausible_ptr(node) && n < 1024) {
+                for (uint32_t k = 0; k < 4; k++)
+                    g_loss_buf[n * 4 + k] = U32(node + k * 4);
+                n++;
+                node = U32(node + 16);
+            }
+            if (n) {
+                RecHeapItem it = {HEAP_LOSSES, (uint16_t)pl, n, 0};
+                rec_write(&g_w, REC_HEAP_COPY, &it, sizeof it, g_loss_buf, n * 16);
+            }
+        }
+        uint32_t rec = G_ColonyGround_Records + pl * 0xc0, grid = U32(rec + 0xb4);
+        if (U8(rec + 0xb8) && plausible_ptr(grid)) {
+            RecHeapItem it = {HEAP_PROXIMITY, (uint16_t)pl, 0, 0};
+            rec_write(&g_w, REC_HEAP_COPY, &it, sizeof it, (const void *)(uintptr_t)grid, 40000);
+        }
+    }
+}
+
 /* With g_lock held, with each snapshot. */
 static void write_heap_copies(void)
 {
     if (g_heap_every && U8(G_Multiplayer_GameActiveFlag))
         for_each_heap_object(copy_one);
+    if (g_state && U8(G_Multiplayer_GameActiveFlag))
+        write_unsaved_copies();
+}
+
+/* IG2REC_STATE: the game's save blocks (REC_STATE, see record.h), before each
+   snapshot. */
+#define STATE_BUF_SIZE (64u << 20)
+static uint8_t *g_state_buf;
+
+static void write_state(void)
+{
+    if (!g_state || !U8(G_Multiplayer_GameActiveFlag))
+        return;
+    if (!g_state_buf) {
+        g_state_buf = (uint8_t *)VirtualAlloc(0, STATE_BUF_SIZE, 0x3000, 4);
+        if (!g_state_buf) {
+            note("state: no buffer; IG2REC_STATE off");
+            g_state = 0;
+            return;
+        }
+    }
+    uint32_t compressed = U32(G_Save_IsCompressed), ptr = U32(G_Save_BufferPtr), size = U32(G_Save_BufferSize),
+             offset = U32(G_Save_BufferOffset), net = U32(G_Save_NetSnapshot);
+    U32(G_Save_IsCompressed) = 1;
+    U32(G_Save_BufferPtr) = (uint32_t)(uintptr_t)g_state_buf;
+    U32(G_Save_BufferSize) = STATE_BUF_SIZE; /* never grows: ReadWriteSaveData would free it */
+    U32(G_Save_BufferOffset) = 0;
+    U32(G_Save_NetSnapshot) = 0;
+    call_cdecl(FN_ProcessSaveData, 2, 0, 0);
+    uint32_t len = U32(G_Save_BufferOffset);
+    U32(G_Save_IsCompressed) = compressed;
+    U32(G_Save_BufferPtr) = ptr;
+    U32(G_Save_BufferSize) = size;
+    U32(G_Save_BufferOffset) = offset;
+    U32(G_Save_NetSnapshot) = net;
+    if (len > STATE_BUF_SIZE) {
+        note("state: the blocks overran the buffer; IG2REC_STATE off");
+        g_state = 0;
+        return;
+    }
+    RecStateHead h = {g_tick, len};
+    rec_write(&g_w, REC_STATE, &h, sizeof h, g_state_buf, len);
 }
 
 static void __cdecl on_net_advance_step(HookRegs *r)
@@ -1684,6 +1758,7 @@ static void __cdecl on_net_advance_step(HookRegs *r)
         g_held_quiet = 0;
     }
     if (g_snapshot_pending || (g_snapshot_every && g_tick % g_snapshot_every == 0)) {
+        write_state(); /* first: its side effects are part of what the next tick starts from */
         write_snapshot();
         write_heap_copies();
         g_snapshot_pending = 0;
@@ -2400,6 +2475,7 @@ static void start(void)
     uint32_t timestamp = exe_timestamp();
 
     g_snapshot_every = (uint32_t)env_int("IG2REC_SNAPSHOT_EVERY", (int)g_snapshot_every);
+    g_state = env_int("IG2REC_STATE", 0);
     g_stack_fill = env_int("IG2REC_STACK_FILL", 0);
     g_copy_from = (uint32_t)env_int("IG2REC_COPY_FROM", 0);
     g_copy_to = (uint32_t)env_int("IG2REC_COPY_TO", 0);

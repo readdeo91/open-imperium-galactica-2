@@ -17,13 +17,14 @@ version. For what the recorder patches in the game, see [game.md](game.md).
 | 6 | 2026-12-11 | each new planet ground object's bytes when `operator new` returns it, before its constructor, with the `rand()` state (`REC_NEW_OBJECT`) |
 | 7 | 2026-12-12 | held ground state every tick (`REC_HELD`): ground objects, member arrays, paths, building tables, the battle part of each planet's ground record (from +0x18c), and objects that went away (`GONE`) |
 | 8 | 2026-12-12 | reads past the end of a list (`REC_STRAY_READ`): guard post reads, enemy member reads |
+| 9 | 2026-12-13 | the game's save blocks with each snapshot (`REC_STATE`, `IG2REC_STATE`); heap copies of loss lists and proximity grids (`HEAP_LOSSES`, `HEAP_PROXIMITY`) |
 
 ### Record types (`REC_*` in record.h)
 
 1 header, 2 seed, 3 game start, 4 commands, 5 random draw, 6 tick, 7 snapshot,
 8 note, 9 tick start, 10 screen writes, 11 input, 12 command origin, 13 frame
 `rand()`, 14 save, 15 pass, 16 screen state, 17 heap hashes, 18 heap copy, 19 new
-object, 20 held, 21 stray read.
+object, 20 held, 21 stray read, 22 state.
 
 ### Held ground state (format 7) in detail
 
@@ -50,6 +51,7 @@ Heap addresses inside objects (offsets 0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x
 | `IG2REC_SNAPSHOT_EVERY` | 6000 | ticks between `.data` snapshots |
 | `IG2REC_RNG`, `IG2REC_SCREEN`, `IG2REC_INPUT` | 1 | 0 turns off draws, screen writes, input |
 | `IG2REC_HEAP_EVERY` | 10 | ticks between heap hashes |
+| `IG2REC_STATE` | 0 | the game's save blocks and the loss lists and proximity grids with each snapshot (a checker start) |
 | `IG2REC_COPY_FROM`, `IG2REC_COPY_TO` | off | heap object copies every tick in a range (debugging) |
 | `IG2REC_TRACE_FROM`, `IG2REC_TRACE_TO` | off | `fit:`, `fit out:`, `mats:` and `matw:` notes on unit matrix writes in a tick range (debugging; planet 92 is fixed in the code); `glide:` notes on a space battle's leaving glide |
 | `IG2REC_TRACE_TICKS` | off | `field:` notes on screen-written ground fields around up to 16 ticks (debugging) |

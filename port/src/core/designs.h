@@ -1,6 +1,6 @@
 // Unit designs: each empire's ship and tank designs (0x84-byte records, heap arrays
 // g_EmpireUnitDesigns[empire] 0x990a00; design 0 unused; designs 1..40 come from the
-// defaults g_DefaultMarketData 0x6d41f8).
+// defaults g_DefaultUnitDesigns 0x6d41f8).
 //
 // A design record: +0x16 short chassis kind, +0x20 build work, +0x24 price, +0x28
 // byte tank capacity, +0x2c firepower, +0x30 hull, +0x34..+0x39 chassis flags

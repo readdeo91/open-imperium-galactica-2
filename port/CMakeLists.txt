@@ -46,6 +46,7 @@ add_library(ig2core
     src/core/espionage.cpp
     src/core/tick.cpp
     src/core/save.cpp
+    src/core/original_save.cpp
     src/core/trade.cpp
     src/core/grwar.cpp
     src/core/starmap_sim.cpp
@@ -81,3 +82,11 @@ target_link_libraries(rng_check PRIVATE ig2core)
 # Checks a new game's set-up against a recording (tools/ig2rec.py setup-vectors).
 add_executable(setup_check tools/setup_check.cpp)
 target_link_libraries(setup_check PRIVATE ig2core)
+
+# Converts the original's saves to the port's (tools/convert_save.cpp).
+add_executable(convert_save tools/convert_save.cpp)
+target_link_libraries(convert_save PRIVATE ig2core)
+
+# Lists where two of the port's saves differ (tools/save_compare.cpp).
+add_executable(save_compare tools/save_compare.cpp)
+target_link_libraries(save_compare PRIVATE ig2core)

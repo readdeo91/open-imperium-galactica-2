@@ -144,6 +144,13 @@
 #define G_PlanetGround 0x788954u
 #define PLANET_GROUND_STRIDE 0x8ecu
 #define PLANET_GROUND_SLOTS 200u
+#define G_ColonyGround_Records 0x76cac0u /* 0xc0 per planet: +0xb4 proximity grid, +0xb8 built */
+#define FN_ProcessSaveData 0x526f1bu     /* (mode): the save's blocks; 2 = write */
+#define G_Save_BufferOffset 0xa9d4c4u
+#define G_Save_IsCompressed 0xa9d4e0u
+#define G_Save_NetSnapshot 0xa9d4e4u
+#define G_Save_BufferPtr 0xa9d4ecu
+#define G_Save_BufferSize 0xa9d4f0u
 #define SITE_GuardPostRead 0x43a9d5u /* GrWarAI_ReturnGroupToPost: mov eax,[ecx+eax*4]; the post's cell */
 #define SITE_VectorNormalize 0x401c60u /* debug trace */
 #define SITE_Matrix3x3Multiply 0x401750u /* debug trace */

@@ -1,5 +1,7 @@
 #include "core/game.h"
 
+#include "core/economy.h"
+
 #include <algorithm>
 
 namespace ig2 {
@@ -60,6 +62,7 @@ void Game::open_game_dir(const std::filesystem::path& dir)
     text_loaded = true;
     keyed.load_game_text(data);
     load_colony_terrain(*this);
+    autobuild_load_lists(*this);
 }
 
 } // namespace ig2

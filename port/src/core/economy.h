@@ -26,4 +26,13 @@ int item_get_price(Game& game, int empire, int item);
 // info tags 1..5 in lo..hi, else 0.
 int planet_find_info_tag_in_range(Game& game, int planet, int lo, int hi);
 
+// AutoBuild_LoadLists (0x463d80), run once at start-up: the ten auto-build modes'
+// files text\autobld1.txt .. autobld10.txt. Each gives, on lines starting with ':',
+// the problem threshold (g_AutoBuild_ProblemThreshold 0x7fa9fc + mode * 4), the
+// priority percent (g_AutoBuild_PriorityPercent 0x824c54 + mode * 4), then up to 50
+// building kinds by name (g_AutoBuild_KeywordNames 0x6aec54, 16 names, numbered
+// from 1) up to ":END", stored at g_AutoBuild_Lists 0x776184 + mode * 0xcc. A name
+// that is none of the 16 is skipped; a line is matched against every name.
+void autobuild_load_lists(Game& game);
+
 } // namespace ig2

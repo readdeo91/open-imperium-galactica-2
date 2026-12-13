@@ -103,8 +103,8 @@ namespace {
 
 int ftol(double v) { return static_cast<int>(v); }
 
-// The ground unit's constructor (inlined in AddTurretToPlanet and AddTankToPlanet):
-// one C runtime rand() for the +0x26c (and a third at +0x264, +0x268) number.
+} // namespace
+
 std::unique_ptr<GroundUnit> new_ground_unit(Game& game)
 {
     auto u = std::make_unique<GroundUnit>();
@@ -137,6 +137,8 @@ std::unique_ptr<GroundUnit> new_ground_unit(Game& game)
 
     return u;
 }
+
+namespace {
 
 // AddTurretToPlanet (0x40d070), thiscall on the planet's battle struct: a turret
 // unit in the first free slot (or a new one); returns the slot.
@@ -256,7 +258,13 @@ int add_turret_to_planet(Game& game, int planet, int type, int hp, int owner, in
 
 GroundUnit& unit_at(Game& game, int planet, int i)
 {
-    return *game.ground_units.at(static_cast<std::size_t>(planet - 1)).units.at(static_cast<std::size_t>(i));
+    auto& u = game.ground_units.at(static_cast<std::size_t>(planet - 1)).units.at(static_cast<std::size_t>(i));
+    // After a load of the original's save an unused slot has no object: the original
+    // keeps the saving game's pointer there, which points at nothing in the new run.
+    if (!u)
+        throw std::logic_error("a ground group slot without its object read (after a load of an original save, "
+                               "the original reads through the saving game's stale pointer)");
+    return *u;
 }
 
 bool used_at(Game& game, int planet, int i)
@@ -872,8 +880,28 @@ void grwar_forget_group_as_target(Game& game, int planet, int i)
             u.raw[0x285] = 1;
         }
     }
-    if (m.at<int32_t>(b + 0xe0) > 0 || m.at<int32_t>(b + 0xe4) > 0)
-        throw std::logic_error("GrWar_ForgetGroupAsTarget: the battle's shots (+0xd4, +0xdc) are not ported");
+    // the colony battle's shots and attack effects aimed at it
+    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+    const auto field = [](std::vector<uint8_t>& o, std::size_t off) -> int32_t& {
+        return *reinterpret_cast<int32_t*>(o.data() + off);
+    };
+    for (int k = 0; k < m.at<int32_t>(b + 0xe0); k++)
+        if (auto& o = g.shots_d4.at(static_cast<std::size_t>(k)); !o.empty()) {
+            if (field(o, 0x24) == i)
+                field(o, 0x24) = 10000;
+            if (field(o, 0x30) == i)
+                field(o, 0x30) = 10000;
+        }
+    for (int k = 0; k < m.at<int32_t>(b + 0xe4); k++)
+        if (auto& o = g.shots_dc.at(static_cast<std::size_t>(k)); !o.empty() && field(o, 0x30) == i)
+            field(o, 0x30) = 10000;
+    for (int k = 0; k < m.at<int32_t>(b + 0xe8); k++)
+        if (auto& o = g.effects_d8.at(static_cast<std::size_t>(k)); !o.empty()) {
+            if (field(o, 0x34) == i && field(o, 0x38) != 1)
+                field(o, 0x34) = 10000;
+            if (field(o, 0x40) == i && field(o, 0x38) != 1)
+                field(o, 0x40) = 10000;
+        }
 }
 
 void grwar_remove_unit_group(Game& game, int planet, int i)
@@ -1838,32 +1866,40 @@ namespace {
 // list shrinks to its last used entry + 1 with CRT_realloc. Shrinking to 0 bytes
 // frees a block (the pointer becomes 0) but allocates one when the pointer is 0, so
 // an empty list's pointer flips at every trim. The unit list's last used slot is by
-// the used flags (+0x188), not the pointers. The lists at +0 (+4/+8 counts), +0xd4 (+0xe0) and +0xd8 (+0xe8)
-// are only filled by the colony view's battle, which the port does not run.
+// the used flags (+0x188), the others' by their pointers. The +0xdc shots are not
+// trimmed. The list at +0 (+4/+8 counts) is only filled by the colony view's battle,
+// which the port does not run.
 void trim_object_lists(Game& game, int planet)
 {
     auto& m = game.mem;
     const uint32_t b = grwar_battle(planet);
-    if (m.at<int32_t>(b + 0xe8) > 0 || m.at<int32_t>(b + 0xe0) > 0 || m.at<int32_t>(b + 4) > 0)
-        throw std::logic_error("GrWar_TrimObjectLists: the colony battle's object lists (not ported)");
+    if (m.at<int32_t>(b + 4) > 0)
+        throw std::logic_error("GrWar_TrimObjectLists: the colony battle's object list at +0 (not ported)");
     auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+    // CRT_realloc(p, n): with n = 0 a block is freed (0), and 0 gets a new block
+    const auto realloc_ptr = [&](uint32_t at, int n) { game.heap_pointer(b + at, n > 0 || m.at<uint32_t>(b + at) == 0); };
+    const auto trim = [&](std::vector<std::vector<uint8_t>>& list, uint32_t ptr, uint32_t count) {
+        int last = -1;
+        for (int i = 0; i < m.at<int32_t>(b + count); i++)
+            if (!list.at(static_cast<std::size_t>(i)).empty())
+                last = i;
+        list.resize(static_cast<std::size_t>(last + 1));
+        realloc_ptr(ptr, last + 1);
+        m.at<int32_t>(b + count) = last + 1;
+    };
+    trim(g.effects_d8, 0xd8, 0xe8);
     int last = -1;
     for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
         if (g.used.at(static_cast<std::size_t>(i)))
             last = i;
     const int count = last + 1;
-    // CRT_realloc(p, n): with n = 0 a block is freed (0), and 0 gets a new block
-    const auto realloc_ptr = [&](uint32_t at, int n) { game.heap_pointer(b + at, n > 0 || m.at<uint32_t>(b + at) == 0); };
-    realloc_ptr(0xd8, 0);
     g.units.resize(static_cast<std::size_t>(count));
     g.used.resize(static_cast<std::size_t>(count));
     realloc_ptr(0x330, count);
     realloc_ptr(0x188, count);
     m.at<int32_t>(b + 0x180) = count;
-    realloc_ptr(0xd4, 0);
+    trim(g.shots_d4, 0xd4, 0xe0);
     realloc_ptr(0x0, 0);
-    m.at<int32_t>(b + 0xe0) = 0;
-    m.at<int32_t>(b + 0xe8) = 0;
     m.at<int32_t>(b + 4) = 0;
     m.at<int32_t>(b + 8) = 0;
 }

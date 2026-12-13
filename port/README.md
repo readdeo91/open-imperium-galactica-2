@@ -18,7 +18,7 @@ need none.
 | `src/core/` | `ig2core`: the game without screen or sound |
 | `src/app/` | `ig2`: the game program (SDL3); for now an empty 640x480 window |
 | `tests/` | unit tests (ctest) |
-| `tools/` | checks against recordings |
+| `tools/` | checks against recordings; `convert_save` (the original's saves to the port's) |
 
 ## Build
 
@@ -225,8 +225,65 @@ war4's snapshot comparisons are byte for byte the same as without reloads.
 
 The half-year autosave writes `save24.ig2save` with the original's title
 ("Autosave 2329 7 1") into `Game::save_dir` (the checker: `IG2_AUTOSAVE_DIR`), after
-`CleanupGameResources`. What the original's own load changes beyond the saved data
-is not reproduced ([to-trace.md](../docs/changes/to-trace.md), 20).
+`CleanupGameResources`.
+
+### The original's saves (`core/original_save.h`, `tools/convert_save`)
+
+`convert_save` turns a save of the original (`saves\save<N>.sav`, formats 82 to 106)
+into a port save. It loads it the way the original does (`ProcessGameSaveLoad` mode
+1): a new session with seed 0 (`InitializeGameSession(0, 5)`), then
+`ProcessSaveData`'s blocks with every format check, then `CleanupGameResources`.
+What the original's load leaves out stays out (stale unit slots, turret values, the
+battle loss lists; ig2source `docs/network-and-saves.md`, "What a load does not
+bring back"). It needs the original's game folder, which the session set-up reads.
+
+```bash
+build/port/convert_save run/game run/game/Saves/save12.sav run/converted/save12.ig2save
+```
+
+```bash
+build/port/convert_save run/game --info run/game/Saves/save*.sav
+```
+
+Checked against recordings that start with a load ([to-trace.md](../docs/changes/to-trace.md), 20):
+after the slot 12 load the whole image at the first tick is the original's (screen
+state aside), the slot 1 load keeps step for 1,315 simulation steps (to a building
+the player placed on the colony screen), and a converted autosave of war4 matches
+the port's own autosave of that tick in every heap list. All 2,901 original saves on
+disk convert. The checker loads one with `--load`:
+
+```bash
+IG2_TICKS=tv.txt build/port/setup_check --load SAVE.sav setup.txt run/game
+```
+
+(`setup.txt` from the load recording; without its `.before` the whole load starts
+from a new game.) `save_compare GAME_DIR A.ig2save B.ig2save [PREFIX]` lists where two
+port saves differ (`PREFIX.a` / `.b` are the images for `tools/imagediff.py`), and
+`IG2_LOAD_AT=t:FILE` makes the checker switch to a save before tick `t`.
+
+### Starting from a recorded snapshot (`setup_check --state`)
+
+A recording made with `IG2REC_STATE=1` holds, with each snapshot, the game's save
+blocks and the heap a save leaves out. The checker can start from any of those
+snapshots and check the ticks after it, so a human-played session can be checked
+from any point (the player's commands are not ported yet: the checker names each
+command type it meets, from the tick vectors' `P` lines):
+
+```bash
+tools/ig2rec.py start-state REC -o s2000 --tick 2000   # s2000.tick, .blocks, .data, .heap
+tools/ig2rec.py tick-vectors REC -o tv.txt --snapshots-every 500
+IG2_TICKS=tv.txt build/port/setup_check --state s2000 run/game
+```
+
+`load_recorded_state` (core/original_save.h) reads the blocks as a load does, from a
+new session, then lays the snapshot's `.data` and the heap copies (fleets, ground
+objects, member hit points, loss lists, proximity grids) over the game. Checked on
+an autoplay war recording from four starting ticks to its end
+([to-trace.md](../docs/changes/to-trace.md), 21).
+
+A new port game still lacks some start-up data the original sets
+([to-trace.md](../docs/changes/to-trace.md), 22); `open_game_dir` now loads the
+auto-build lists (`AutoBuild_LoadLists`, `autobuild_load_lists`).
 
 Checking against a recording that starts a new game:
 

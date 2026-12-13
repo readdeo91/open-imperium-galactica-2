@@ -201,35 +201,100 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   (`g_CurrentTickCount`) after it began, which a recording cannot replay exactly; it
   throws for now.
 
-### 20. What the original's load changes
+### 20. Loading the original's saves (`core/original_save.h`, `tools/convert_save`)
 
-- The port's saves restore the state exactly, so a loaded game goes on as if it had
-  not been saved. The original's load does more than read: `ProcessGameSaveLoad`
-  mode 1 runs `InitializeGameSession(0, 5, 0, 0)` first, `ProcessSaveData` rebuilds
-  some lists (every planet's ground battle lists are `malloc`ed again, so empty ones
-  get a block), and every load ends with `InitGameVariables` and
-  `CleanupGameResources`. A player who loads an original save can therefore see a
-  game that parts from the one that was saved. Which of these changes reach the
-  simulation needs a recording that loads a save the same run wrote (the recorder
-  supports load starts, `START_LOAD`).
-- The save's file-side globals (`g_CompressedData_Size`, `g_Save_BufferSize`,
-  `g_Save_BufferOffset`) depend on the original's zlib output; the port does not set
-  them.
+The port now reads the original's saves the way `ProcessGameSaveLoad` mode 1 does
+(`InitializeGameSession(0, 5)` with its draws, `ProcessSaveData`'s blocks,
+`CleanupGameResources`) and keeps what the original's load keeps, losses included
+(ig2source `docs/network-and-saves.md`, "What a load does not bring back"). Checked:
+
+- **Slot 12** (`ig2rec-20261212-220319.bin`, a campaign): the set-up matches byte for
+  byte (`setup_check --load`, which also finds `InitMessageSystem`'s `time(0)` for a
+  load's seed 0), and so does the whole image at tick 1 after the load, except screen
+  state (panels, music, the spy screen's numbers, the frames' `rand()`). The run then
+  stops at tick 5 on the story scripts (19).
+- **Slot 1** (`ig2rec-20261211-084401.bin`, a free game, older recorder format without
+  a start snapshot: the whole load from a new game): 1,315 simulation steps match.
+  At tick 1,325 the original's planet 52 has a trade building the player placed on
+  the colony screen; the recording does not hold such screen actions (21).
+- **An autosave of an autoplay run** (war4's `t15242-slot24.sav`, converted, against
+  the port's own autosave at that tick; `tools/save_compare`): fleets, fleet units,
+  designs, buildings, the colony battles' objects, the info lines, the notice board,
+  waypoints and story lists are the same. What differs is what the original's load
+  does not bring back (turret values, loss lists, freed groups' objects) and
+  start-up data (22). The converted save then runs on through war4's recording
+  (`IG2_LOAD_AT=15243:FILE`, streams re-synced) for 98,000 steps to the unported spy
+  revolt at tick 113,342. The empires' choices part from the live run's, as they would
+  in the original: a loaded game is not the game that was saved.
+- All 2,901 original saves on disk (the game's Saves folder and every save the recordings kept) convert without an error.
+
+Still open:
+
+- **A long check of a load.** No recording yet loads a save of an autoplay run and
+  plays on. The recorder could load a slot by itself (like `IG2REC_CONSOLE` saves
+  one); a war4 autosave loaded that way would check thousands of steps after a
+  load.
+- **Stale pointers in unused unit slots.** The original keeps the saving game's
+  pointers there; the port has no object, and `unit_at` throws if one is read. Nothing
+  read one in the runs above.
+- **Options are not game state.** A converted game has the options of a new port game
+  (Auto Save off: `g_Option_AutoSave` is set by `Options_SetDefaults` and the
+  registry, neither ported). `tick.cpp` reads Auto Save; the game program has to set
+  the options before it runs a converted save.
 
 ### 21. Checking human-played sessions (played battles, stories)
 
 - Every new-game recording so far is computer-played, so no played battle (the
   battle screen, view 0xb; the colony view's ground battle), story script or player
   command has been checked. The human sessions (slot 1 and slot 2 plays, slot 6, ...)
-  have all of them, but start from a save, which the port does not load.
-- Plan: start the checker from a snapshot of such a session instead of a new game.
-  The snapshot's `.data` is complete; of the heap the recorder copies only fleets,
-  ground objects (with member hit points and paths) and building tables
-  (`REC_HEAP_COPY`, `HELD_*`). Missing for a start: the fleet-unit list
-  (`g_FleetUnits`), each empire's unit designs (`g_EmpireUnitDesigns`), the
-  proximity grids, the battle loss lists, and the lists `Game` keeps from files
-  (diplomacy specials, mafia names, info strings). Steps: the recorder copies those
-  with a start snapshot; `ig2rec.py` writes them as a port save (core/save.h); the
-  checker loads it and checks the ticks after it. The sessions can be recorded again
-  with the new recorder by replaying their scripts (`IG2_REPLAY`), which match the
-  original.
+  have all of them, but start from a save. The port loads those (20); what stops a
+  check is the player's screen actions (building, switching buildings off,
+  colonising from the colony screen), which the older recordings do not hold. The
+  checker applies the speed buttons from the tick records (`SetGameSpeed`).
+- Done (recorder format 9): with `IG2REC_STATE=1` the recorder writes, with each
+  snapshot, the game's own save blocks (`ProcessSaveData(2)` into a buffer of its own,
+  `REC_STATE`) and what a save leaves out (battle loss lists, proximity grids;
+  `HEAP_LOSSES`, `HEAP_PROXIMITY`). `ig2rec.py start-state` takes them out at a
+  snapshot, and `setup_check --state PREFIX run/game` builds the game from them
+  (`load_recorded_state`: the blocks as a load reads them, then the snapshot's
+  `.data` and the heap copies laid over) and checks the ticks after it. The
+  tick vectors now carry the commands that arrived (`P` lines); the checker names
+  each command type it meets once as not ported and goes on.
+- Checked on an autoplay war recording made with `IG2REC_STATE=1`
+  (newgame-20261213-state, 26,800 ticks): started at ticks 2000, 9500, 14000 and
+  20000 (the last with two battle loss lists), every step to the end matches
+  (24,800, 17,300, 12,800, 6,800 steps). At tick 2001 the started game equals the
+  new-game run's in every heap list but the fleet tables' sizes; the snapshots differ
+  only in drawing, screen and network-timing state.
+- Writing the state is not free for the recorded game: `ProcessSaveData(2)` re-sizes
+  the fleet and fleet-unit tables to their count + 100, makes the wormhole effects
+  again, re-sizes the design tables and writes log lines. None of it draws or changes
+  the simulation (the new-game check of the same recording matches all 26,008 steps),
+  but a new-game check of an `IG2REC_STATE` recording has smaller fleet tables than
+  the original from the first state on.
+- Open: the port has no command processors yet (`net_step_commands` only counts
+  spies), so a human session checks only up to its first command or screen action. Next:
+  record a human session with `IG2REC_STATE=1` (or replay an old one's script with it),
+  start from a snapshot and port the commands in the order the sessions use them.
+
+### 22. Start-up data a new port game does not load
+
+`Game::open_game_dir` loads the data files, the texts, the colony terrain and (now)
+the auto-build lists (`AutoBuild_LoadLists`). The checker's new-game runs start from
+the original's start-up snapshot (`.before`), so they never needed more. A game that
+starts in the port itself (a converted save, later a new game from the menu) lacks
+what the rest of `InitializeApplication` sets. Compared with the original after
+start-up:
+
+- the options (`Options_SetDefaults`, `Options_LoadFromRegistry`; Auto Save,
+  weather, radar range, the option switches `g_OptionSwitches_*`);
+- `BuildingModel_InitBlockGrids` (`g_BuildingModel_CellsY_1`,
+  `g_BuildingModel_MaxBlockLevel`), and the colony path maps
+  (`g_PathMaps_*`);
+- text-loaded names in data tables: the item names (+0 of each item record), the
+  default unit designs' names (`g_DefaultUnitDesigns` +0), the diplomacy lines;
+- every planet's ground battle record +0x1e8 is -1 in the original and 0 in the port
+  (not found yet who sets it; the save does not carry it);
+- `g_Language` (1 in the port, 4 in the original).
+
+Which of these the simulation reads has not been checked one by one.

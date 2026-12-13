@@ -14,6 +14,7 @@ something about the game. Only documentation and names; no code.
 | 972c53a | 2026-12-13 | `docs/diplomacy.md`: what an accepted exchange, request or gift hands over (and in what order); the war and peace items corrected; `docs/bugs.md` (Diplomacy): a promise of peace is kept by the empire that answered |
 | 11f5caf | 2026-12-13 | `docs/ground-battles.md`: `GrWar_TrimObjectLists` goes by the used flags, so a planet's unit count drops when its last groups are removed |
 | 9598e66 | 2026-12-13 | `docs/ground-battles.md`: the trim's `CRT_realloc` to 0 bytes flips an empty list's pointer between null and a fresh block |
+| 6855e9f | 2026-12-13 | `docs/network-and-saves.md`: what a load does not bring back (the buffer's tail, a load starts as a new session, the autosave's place in the tick, the ground war state: battle objects kept, loss lists dropped, stale unit slot pointers, turret values); `docs/bugs.md`: the save buffer's tail (Code-level bugs), stale unit slot pointers after a load; renamed `g_DefaultMarketData` (0x6d41f8) to `g_DefaultUnitDesigns`: 0x84-byte design records copied into every empire's designs (found by the save converter) |
 
 Found but not changed there yet:
 

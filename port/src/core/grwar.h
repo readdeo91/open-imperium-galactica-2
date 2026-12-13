@@ -51,7 +51,19 @@ struct PlanetGroundUnits {
     // kind (0 a group or a building, 1 a fortress), owner, type (a design, or
     // -building type), count. Only the colony screen frees it.
     std::vector<std::array<int32_t, 4>> losses;
+    // Objects of the colony screen's battle: shots (+0xd4, count +0xe0, and +0xdc,
+    // count +0xe4, 0x38 bytes each) and attack effects (+0xd8, count +0xe8, 0x44 bytes:
+    // CreateTankAttackEffect, the air strikes). Only that screen makes and moves them
+    // (not ported), but they stay with the planet, also in saves. A slot whose pointer
+    // is null holds an empty vector.
+    std::vector<std::vector<uint8_t>> shots_d4, shots_dc, effects_d8;
 };
+
+// The ground unit's constructor (inlined in AddTurretToPlanet, AddTankToPlanet and
+// SaveGroundWarState): one C runtime rand() for the +0x26c number (and a third of it
+// at +0x264, +0x268). The original leaves the fields it does not set as the heap had
+// them; the port zeroes them.
+std::unique_ptr<GroundUnit> new_ground_unit(Game& game);
 
 inline uint32_t grwar_battle(int planet) { return 0x789240 + static_cast<uint32_t>(planet - 1) * 0x8ec; }
 
