@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "core/spacewar.h"
 
 #include "core/game.h"
@@ -1870,6 +1871,12 @@ namespace {
 
 double d(float v) { return static_cast<double>(v); }
 
+// x87 compares (fcomp, fnstsw): an unordered compare (a NaN) sets C0, C2 and C3, so
+// "a != b" (test ah,0x40; jne skip) treats a NaN as equal, and "a < b" (test ah,1;
+// je skip) treats it as below.
+bool x87_ne(double a, double b) { return a != b && !std::isnan(a) && !std::isnan(b); }
+bool x87_lt(double a, double b) { return !(a >= b); }
+
 // Vector3_MagnitudeSquared (0x4033f0): x*x + y*y + z*z, unrounded
 double magnitude_sq(const float* v) { return d(v[0]) * v[0] + d(v[1]) * v[1] + d(v[2]) * v[2]; }
 
@@ -2568,34 +2575,282 @@ void add_object_lines(Game& game, uint32_t battle)
     }
 }
 
-// ShotEffects_MoveTypeShots (0x57da20)(type, asteroids, n): for an active shot type
-// (byte +0) each shot in flight (+0x74 list, +0x14 count, 0xa8 each; +0x14 the
-// source) moves, steers and hits. Only the walk over idle slots is ported.
+void remove_ship_group(Game&, uint32_t, uint32_t, int, int, int);
+void projectile_hit_target(Game&, uint32_t, uint32_t) { unported_step("Projectile_HitTarget"); }
+void projectile_hit_planet_defence(Game&, uint32_t, uint32_t) { unported_step("Projectile_HitPlanetDefence"); }
+
+// Shot_SteerToTarget (0x578620)(shot), thiscall on the battle: turns the shot's
+// direction (+0x4c) toward its target by at most the weapon's turn (+0x40, a squared
+// length); a dead target (or a structure without +0x84) stops the steering (+0x70).
+// A shot thrown off by a jammer (+0x66) steers toward a mangled point instead.
+void shot_steer_to_target(Game& game, uint32_t s)
+{
+    auto& m = game.mem;
+    const int kind = m.at<int32_t>(s + 0x1c);
+    const uint32_t t = m.at<uint32_t>(s + 0x18);
+    float p[3] = {};
+    if (kind == 0 || kind == 2 || kind == 1) {
+        std::memcpy(p, m.ptr(t + 0x44, 0xc), 0xc);
+        if (!m.at<uint8_t>(t))
+            m.at<uint8_t>(s + 0x70) = 1;
+    }
+    if (kind == 3) {
+        std::memcpy(p, m.ptr(t, 0xc), 0xc);
+        if (m.at<int32_t>(t + 0x84) == 0)
+            m.at<uint8_t>(s + 0x70) = 1;
+    }
+    if (kind == 4 || kind == 5) {
+        std::memcpy(p, m.ptr(t + 4, 0xc), 0xc);
+        if (!m.at<uint8_t>(t))
+            m.at<uint8_t>(s + 0x70) = 1;
+    }
+    if (m.at<uint8_t>(s + 0x66)) {
+        p[0] = f32(d(p[1]) * -10.0f);
+        p[1] = f32(d(p[2]) * -8.0f);
+        p[2] = f32(d(p[0]) * -7.0f);
+    }
+    const float dv[3] = {f32(d(p[0]) - m.at<float>(s + 0x2c)), f32(d(p[1]) - m.at<float>(s + 0x30)), f32(d(p[2]) - m.at<float>(s + 0x34))};
+    float n[3];
+    vector3_normalize(dv, n);
+    const float e[3] = {f32(d(n[0]) - m.at<float>(s + 0x4c)), f32(d(n[1]) - m.at<float>(s + 0x50)), f32(d(n[2]) - m.at<float>(s + 0x54))};
+    const float len2 = f32(d(e[2]) * e[2] + d(e[1]) * e[1] + d(e[0]) * e[0]);
+    const float turn = m.at<float>(m.at<uint32_t>(s + 0x6c) + 0x40);
+    const float lim = len2 > turn ? turn : len2;
+    if (x87_ne(len2, 0.0))
+        for (uint32_t k = 0; k < 3; k++)
+            m.at<float>(s + 0x4c + k * 4) = f32(d(lim) * e[k] / len2 + m.at<float>(s + 0x4c + k * 4));
+    m.at<float>(s + 0x5c) = len2;
+}
+
+// does the shot pass the point this step: the directions from the point to the shot
+// now and after its move differ by more than 1.414 (more than a right angle)
+bool shot_passes(Game& game, uint32_t s, const float* point)
+{
+    auto& m = game.mem;
+    const float next[3] = {f32(d(m.at<float>(s + 0x2c)) + m.at<float>(s + 0x3c)), f32(d(m.at<float>(s + 0x30)) + m.at<float>(s + 0x40)),
+                           f32(d(m.at<float>(s + 0x34)) + m.at<float>(s + 0x44))};
+    float a[3], b[3];
+    for (int k = 0; k < 3; k++) {
+        a[k] = f32(d(point[k]) - next[k]);
+        b[k] = f32(d(point[k]) - m.at<float>(s + 0x2c + static_cast<uint32_t>(k) * 4));
+    }
+    vector_normalize(a);
+    vector_normalize(b);
+    float c[3];
+    for (int k = 0; k < 3; k++)
+        c[k] = f32(d(b[k]) - a[k]);
+    return d(magnitude(c)) > 1.414;
+}
+
+// ShotEffects_MoveTypeShots (0x57da20)(type, asteroids, count), thiscall on the battle:
+// each shot in flight (+0x14 source set): a missile (13..15) of a ship may be thrown
+// off by the target's anti-missile flags (+0x1a8 0x80 unless the source has 0x200: 1
+// in 101; 0x100: 2 in 101); a steering shot turns and speeds toward its weapon's speed
+// (three times for a structure) by at most its acceleration; a shot stuck to its target
+// (+0x65) moves with it. A shot that hits (+0x64) and passes its wing, structure (within
+// 100) or ship (within 3 times its radius +0x170) this step strikes it; a shot at a
+// ship strikes any asteroid within 1024 times its scale. A shot that misses stops
+// steering. Each shot ages (+0x10) and ends after its weapon's life (+0x4c, ten times at
+// a structure).
 void move_type_shots(Game& game, uint32_t battle, uint32_t type, const std::vector<uint32_t>& asteroids)
 {
-    (void)battle;
-    (void)asteroids;
     auto& m = game.mem;
     if (!m.at<uint8_t>(type))
         return;
-    for (int k = 0; k < m.at<int32_t>(type + 0x14); k++)
-        if (m.at<uint32_t>(m.at<uint32_t>(type + 0x74) + static_cast<uint32_t>(k) * 0xa8 + 0x14) != 0)
-            unported_step("ShotEffects_MoveTypeShots (a shot in flight)");
+    const uint32_t shots = m.at<uint32_t>(type + 0x74);
+    const int count = m.at<int32_t>(type + 0x14);
+    for (int k = 0; k < count; k++) {
+        const uint32_t s = shots + static_cast<uint32_t>(k) * 0xa8;
+        const uint32_t src = m.at<uint32_t>(s + 0x14);
+        if (src == 0)
+            continue;
+        const int weapon = m.at<int32_t>(s);
+        if (weapon >= 0xd && weapon <= 0xf && m.at<int32_t>(s + 0x1c) == 0) {
+            if ((m.at<uint8_t>(m.at<uint32_t>(s + 0x18) + 0x1a8) & 0x80) && !(m.at<uint32_t>(src + 0x1a8) & 0x200) &&
+                game.rng.draw(6, 0, 100) < 1) {
+                m.at<uint8_t>(s + 0x66) = 1;
+                m.at<uint8_t>(s + 0x64) = 0;
+            }
+            if (m.at<int32_t>(s + 0x1c) == 0 && (m.at<uint32_t>(m.at<uint32_t>(s + 0x18) + 0x1a8) & 0x100) && game.rng.draw(6, 0, 100) < 2) {
+                m.at<uint8_t>(s + 0x66) = 1;
+                m.at<uint8_t>(s + 0x64) = 0;
+            }
+        }
+        const uint32_t rec = m.at<uint32_t>(s + 0x6c);
+        if (m.at<uint8_t>(s + 0x65)) {
+            std::memcpy(m.ptr(s + 0x2c, 0x10), m.ptr(m.at<uint32_t>(s + 0x18) + 0x44, 0x10), 0x10);
+        } else {
+            if (m.at<float>(rec + 0x40) != 0.0f && !m.at<uint8_t>(s + 0x70)) {
+                shot_steer_to_target(game, s);
+                float top = m.at<float>(rec + 0x44);
+                if (m.at<int32_t>(s + 0x1c) == 3)
+                    top = f32(d(top) * 3.0f);
+                const float acc = m.at<float>(rec + 0x48);
+                float dv = f32(d(top) - m.at<float>(s + 0x60));
+                if (dv > acc)
+                    dv = acc;
+                const float neg = -acc;
+                if (x87_lt(dv, neg))
+                    dv = neg;
+                const float v = f32(d(dv) + m.at<float>(s + 0x60));
+                m.at<float>(s + 0x60) = v;
+                m.at<float>(s + 0x3c) = f32(d(v) * m.at<float>(s + 0x4c));
+                m.at<float>(s + 0x40) = f32(d(v) * m.at<float>(s + 0x50));
+                m.at<float>(s + 0x44) = f32(d(v) * m.at<float>(s + 0x54));
+            }
+            for (uint32_t i = 0; i < 3; i++)
+                m.at<float>(s + 0x2c + i * 4) = f32(d(m.at<float>(s + 0x3c + i * 4)) + m.at<float>(s + 0x2c + i * 4));
+        }
+        if (m.at<uint8_t>(s + 0x64)) {
+            const int kind = m.at<int32_t>(s + 0x1c);
+            uint32_t t = m.at<uint32_t>(s + 0x18);
+            if ((kind == 4 || kind == 5) && m.at<uint8_t>(t) && vec3_distance(&m.at<float>(s + 0x2c), &m.at<float>(t + 4)) < 3.0f &&
+                shot_passes(game, s, &m.at<float>(t + 4))) {
+                int n = mul32(m.at<int32_t>(rec + 0xc), m.at<int32_t>(s + 8)) / m.at<int32_t>(t + 0x84);
+                if (n < 1)
+                    n = 1;
+                if (n > m.at<int32_t>(t + 0x80))
+                    n = m.at<int32_t>(t + 0x80);
+                if (n != 0)
+                    remove_ship_group(game, battle, t, n, 1, 1);
+            }
+            if (m.at<int32_t>(s + 0x1c) == 3 && vec3_distance(&m.at<float>(s + 0x2c), &m.at<float>(m.at<uint32_t>(s + 0x18))) < 100.0f)
+                projectile_hit_planet_defence(game, battle, s);
+            if (m.at<int32_t>(s + 0x1c) <= 2) {
+                t = m.at<uint32_t>(s + 0x18);
+                if (m.at<uint8_t>(t) && m.at<float>(s + 0x60) > 0.0f) {
+                    const float d2 = f32(vec3_distance_sq(&m.at<float>(s + 0x2c), &m.at<float>(t + 0x44)));
+                    const float r = f32(d(m.at<float>(t + 0x170)) * 3.0f);
+                    if (d2 < f32(d(r) * r) && shot_passes(game, s, &m.at<float>(t + 0x44)))
+                        projectile_hit_target(game, battle, s);
+                }
+                for (uint32_t a : asteroids) {
+                    const float dist = vec3_distance(&m.at<float>(s + 0x2c), &m.at<float>(a + 0x44));
+                    if (d(m.at<float>(m.at<uint32_t>(a + 0x214) + 0x10)) * 1024.0f > dist) {
+                        m.at<uint32_t>(s + 0x18) = a;
+                        projectile_hit_target(game, battle, s);
+                    }
+                }
+            }
+        } else if (weapon < 0xd) {
+            m.at<uint8_t>(s + 0x70) = 1;
+        }
+        m.at<int32_t>(s + 0x10)++;
+        if (m.at<int32_t>(s) == 0xb)
+            unported_step("ShotEffects_MoveTypeShots (an area shot's damage)");
+        if (m.at<int32_t>(s) == 0xc && m.at<int32_t>(s + 0x1c) == 0)
+            unported_step("ShotEffects_MoveTypeShots (a beam's damage)");
+        int life = m.at<int32_t>(rec + 0x4c);
+        if (m.at<int32_t>(s + 0x1c) == 3)
+            life *= 10;
+        if (m.at<int32_t>(s + 0x10) > life)
+            m.at<uint32_t>(s + 0x14) = 0;
+        if (m.at<uint8_t>(s + 0x65) && m.at<int32_t>(s + 0x1c) == 0 && m.at<uint32_t>(s + 0x14) != 0 &&
+            (!m.at<uint8_t>(m.at<uint32_t>(s + 0x14)) || !m.at<uint8_t>(m.at<uint32_t>(s + 0x18))))
+            m.at<uint32_t>(s + 0x14) = 0;
+        // an ended shot frees its sounds (none in the port: +0x74..+0x7c stay -1)
+    }
 }
 
 // ShotEffects_UpdateTypeSprites (0x57e5b0)(type, index): each idle shot's sprite (+0x3c
 // list, 0x4c each) gets +0x14 = 0; a shot in flight places its sprite and trail.
 void update_type_sprites(Game& game, uint32_t battle, uint32_t type, int index)
 {
-    (void)battle;
-    (void)index;
     auto& m = game.mem;
     if (!m.at<uint8_t>(type))
         return;
+    const bool no_frames = m.at<float>(type + 0x24) == 0.0f;
+    const float scale = m.at<float>(battle + 0x1fd8);
     for (int k = 0; k < m.at<int32_t>(type + 0x14); k++) {
-        if (m.at<uint32_t>(m.at<uint32_t>(type + 0x74) + static_cast<uint32_t>(k) * 0xa8 + 0x14) != 0)
-            unported_step("ShotEffects_UpdateTypeSprites (a shot in flight)");
-        m.at<uint32_t>(m.at<uint32_t>(type + 0x3c) + static_cast<uint32_t>(k) * 0x4c + 0x14) = 0;
+        const uint32_t s = m.at<uint32_t>(type + 0x74) + static_cast<uint32_t>(k) * 0xa8;
+        const uint32_t sp = m.at<uint32_t>(type + 0x3c) + static_cast<uint32_t>(k) * 0x4c;
+        const uint32_t src = m.at<uint32_t>(s + 0x14);
+        if (src == 0) {
+            m.at<uint32_t>(sp + 0x14) = 0;
+            continue;
+        }
+        const int weapon = m.at<int32_t>(s);
+        const int kind = m.at<int32_t>(s + 0x1c);
+        if (m.at<int32_t>(type + 0x2c) == 8) {
+            if (kind == 0) {
+                const uint32_t t = m.at<uint32_t>(s + 0x18);
+                for (uint32_t i = 0; i < 3; i++) {
+                    m.at<float>(sp + i * 4) = f32(d(scale) * m.at<float>(src + 0x44 + i * 4));
+                    m.at<float>(sp + 0x18 + i * 4) = f32(d(m.at<float>(src + 0x44 + i * 4)) - m.at<float>(t + 0x44 + i * 4));
+                }
+                vector_normalize(&m.at<float>(sp + 0x18));
+            }
+        } else {
+            for (uint32_t i = 0; i < 3; i++)
+                m.at<float>(sp + i * 4) = f32(d(m.at<float>(s + 0x2c + i * 4)) * scale);
+        }
+        const float size = f32(d(scale) * m.at<float>(type + 0x10));
+        m.at<float>(sp + 0x10) = size;
+        std::memcpy(m.ptr(sp + 0x18, 0x10), m.ptr(s + 0x4c, 0x10), 0x10);
+        const uint32_t rec = m.at<uint32_t>(s + 0x6c);
+        const int age = m.at<int32_t>(s + 0x10);
+        int life = m.at<int32_t>(rec + 0x4c);
+        if (kind == 3)
+            life *= 10;
+        const int alpha = m.at<int32_t>(0x702100 + static_cast<uint32_t>(m.at<int32_t>(rec + 0x54)) * 120);
+        auto fade = [&](int from, int span) {
+            const int a = (((age - from) * span) / life * (255 - alpha)) / 255 + alpha;
+            return static_cast<uint32_t>(a) << 24 | 0xffffffu;
+        };
+        if (m.at<uint8_t>(rec + 0x5a)) {
+            if (weapon != 8 && weapon != 0xb) {
+                const int t = life * 9 / 10;
+                m.at<uint32_t>(sp + 0xc) = age < t ? static_cast<uint32_t>(alpha) << 24 | 0xffffffu : fade(t, 2550);
+            }
+            if (!m.at<uint8_t>(s + 0x65)) {
+                m.at<float>(sp + 0x14) = size;
+            } else if (weapon == 0xb) {
+                const int e = m.at<int32_t>(s + 0x68) - m.at<int32_t>(battle + 0xc4c) + age;
+                const int left = life - e, a = age - e;
+                const double v = a < left / 2 ? d(f32(static_cast<float>(a))) : d(f32(static_cast<float>(left))) - f32(static_cast<float>(a));
+                const float w = f32(v / 20.0f);
+                const double r = 80.0f - (80.0f - d(m.at<float>(type + 0x10))) * (1.0f / (d(w) + 1.0f));
+                m.at<float>(sp + 0x14) = f32(r * scale);
+            } else {
+                const float q = f32(d(m.at<float>(m.at<uint32_t>(m.at<uint32_t>(s + 0x18) + 0x214) + 0x10)) * 1200.0f);
+                const float dt = f32(d(f32(static_cast<float>(m.at<int32_t>(battle + 0xc4c) - m.at<int32_t>(s + 0x68)))) / 20.0f);
+                const double r = d(q) - (0.1 / (d(dt) + 0.1)) * (d(q) - m.at<float>(type + 0x10));
+                m.at<float>(sp + 0x14) = f32(r * scale);
+            }
+        } else if (weapon == 0xc) {
+            m.at<float>(sp + 0x14) = 0.0f;
+            const double c = d(f32(static_cast<float>(age))) * 255.0f / d(f32(static_cast<float>(life))) * d(f32(static_cast<float>(255 - alpha))) / 255.0f +
+                             d(f32(static_cast<float>(alpha)));
+            m.at<uint32_t>(sp + 0xc) = static_cast<uint32_t>(ftol(c)) << 24 | 0xffffffu;
+        } else {
+            const int half = life / 2;
+            m.at<uint32_t>(sp + 0xc) = age < half ? static_cast<uint32_t>(alpha) << 24 | 0xffffffu : fade(half, 511);
+            m.at<float>(sp + 0x14) = size;
+        }
+        if (no_frames) {
+            m.at<float>(sp + 0x2c) = -1.0f;
+        } else {
+            const float f = f32(d(m.at<float>(type + 0x28)) + m.at<float>(sp + 0x2c));
+            m.at<float>(sp + 0x2c) = f;
+            if (f > m.at<float>(type + 0x24))
+                m.at<float>(sp + 0x2c) = 0.0f;
+        }
+        // the trail particles (type +0x2c 1..7) are the scene's: their rand() calls end
+        // with the tick's C line
+        if (index == 7 || weapon == 0xb) {
+            const double a = d(f32(static_cast<float>(age))) / (index == 7 ? 3.0f : 10.0f);
+            if (index == 7) {
+                m.at<float>(sp + 0x18) = f32(std::sin(a));
+                m.at<float>(sp + 0x1c) = f32(std::cos(a));
+                vector_normalize(&m.at<float>(sp + 0x18));
+            }
+            if (weapon == 0xb) {
+                const double b = d(f32(static_cast<float>(age))) / 10.0f;
+                m.at<float>(sp + 0x18) = f32(std::sin(b));
+                m.at<float>(sp + 0x1c) = f32(std::cos(b));
+                vector_normalize(&m.at<float>(sp + 0x18));
+            }
+        }
     }
 }
 
@@ -2786,7 +3041,7 @@ void fighter_steer(Game& game, uint32_t wing)
     float k = sq;
     if (sq > 0.08)
         k = 0.08f;
-    if (sq != 0.0f)
+    if (x87_ne(sq, 0.0))
         for (int a = 0; a < 3; a++)
             dir[a] = f32(d(k) * e[a] + dir[a]);
     m.at<float>(wing + 0x50) = sq;
@@ -2839,7 +3094,7 @@ void fighter_group_update(Game& game, uint32_t battle)
             float dv = f32(d(t) - m.at<float>(w + 0x54));
             if (dv > 0.1)
                 dv = 0.1f;
-            if (dv < -0.1)
+            if (x87_lt(dv, -0.1))
                 dv = -0.1f;
             m.at<float>(w + 0x54) = f32(d(dv) + m.at<float>(w + 0x54));
             vector_normalize(&m.at<float>(w + 0x40));
