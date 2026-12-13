@@ -49,6 +49,7 @@ add_library(ig2core
     src/core/original_save.cpp
     src/core/trade.cpp
     src/core/grwar.cpp
+    src/core/spacewar.cpp
     src/core/starmap_sim.cpp
     src/core/battles.cpp
     src/core/charts.cpp
