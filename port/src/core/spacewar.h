@@ -81,6 +81,7 @@ void space_battle_enter_view(Game& game);
 // already placed taken, the side's ships added, each facing the centre and sent to its
 // slot's first waypoint.
 void space_battle_deploy_side(Game& game, uint32_t battle, int side);
+bool space_battle_apply_formation(Game& game, uint32_t battle, const char* name);
 
 // SpaceBattle_SetupForces (0x575310)(battle): each fleet's ships (sorted per side) and
 // fighter wings, the planet's guns, shields and orbit units, the formations

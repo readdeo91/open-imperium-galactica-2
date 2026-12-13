@@ -831,7 +831,12 @@ CHECKER_SCREEN_RANGES = [
     # g_GameTime_Frames: +1 every screen frame (ColonyView_Tick); GrWar_UpdateEffects
     # moves the landing pods (GrWar_UpdateGroupArrival) in frames that are multiples of 5
     (0x830440, 0x830444, "screen frame counter"),
-]
+    # the formation the player picks in a space battle's formation phase (battle +0x2dd8,
+    # in each of the 10 battle records g_SpaceBattleDataArray, 0x2dec bytes apart): the
+    # battle screen's tick calls SpaceBattle_ApplyFormation when it differs from +0x2ddc,
+    # and the redeploy moves (and splits) the player's ships (freegame, 2026-12-13: the
+    # third battle, at tick 105,540, was fought in another formation than felallas1)
+] + [(0xa9e6c8 + b * 0x2dec + 0x2dd8, 0xa9e6c8 + b * 0x2dec + 0x2ddc, "battle %d formation" % b) for b in range(10)]
 
 
 SCREEN_SIM_RANGES = [
@@ -1939,7 +1944,8 @@ def cmd_diff(args):
                 return 1
             continue
 
-        if ta.start and tb.start:
+        if ta.start and tb.start and not (i == 0 and args.from_tick_a is not None):
+            # (a replay's first tick follows its load, which leaves the screen's anim flag)
             gates = [k for k in GATE_FIELDS if ta.start[k] != tb.start[k]]
             if gates:
                 print("first difference: values the tick started with, at " + where)
@@ -1984,7 +1990,8 @@ def cmd_diff(args):
             return 1
 
         diffs = [k for k in TICK_FIELDS if ta.values[k] != tb.values[k]
-                 and not (k == "net_step" and ta.values[k] - step_a == tb.values[k] - step_b)]
+                 and not (k == "net_step" and ta.values[k] - step_a == tb.values[k] - step_b)
+                 and not (k == "anim" and i == 0 and args.from_tick_a is not None)]
         if diffs:
             print("first difference: tick values at " + where)
             for k in diffs:

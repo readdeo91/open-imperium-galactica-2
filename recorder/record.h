@@ -325,7 +325,7 @@ enum { HELD_OBJECT = 1, HELD_MEMBERS = 2, HELD_PATH = 3, HELD_BUILDINGS = 4, HEL
    HELD_PLANET_FROM to its end. A replay puts back +0x190 (battle decided) and from
    +0x334 on (unit groups' orders, AI tactics, strike charges, retreats; groups re-apply
    their order to their units every tick), but not the camera and effect lists between,
-   and not words that hold a heap address in both runs. */
+   and not words that hold a heap address in the recording. */
 #define HELD_PLANET_FROM 0x18cu
 #define HELD_PLANET_SIZE (PLANET_GROUND_STRIDE_BYTES - HELD_PLANET_FROM)
 #define PLANET_GROUND_STRIDE_BYTES 0x8ecu

@@ -1013,6 +1013,10 @@ void space_battle_order_move(Game& game, uint32_t battle, float z, float x, floa
     m.at<int32_t>(o + 0x254) = 0;
 }
 
+namespace {
+void select_all_own(Game& game, uint32_t battle);
+}
+
 void space_battle_deploy_side(Game& game, uint32_t battle, int side)
 {
     auto& m = game.mem;
@@ -1127,11 +1131,37 @@ void space_battle_deploy_side(Game& game, uint32_t battle, int side)
                 m.at<int32_t>(o + 0x2c)--;
             }
         }
-        if (m.at<uint8_t>(battle + 0x1f7c) && m.at<uint8_t>(o))
-            throw std::logic_error("SpaceBattle_CreateObjectModel is not ported");
+        // with the battle on screen (+0x1f7c) every live object gets its model
+        // (SpaceBattle_CreateObjectModel: +0x34 and its light): screen only
     }
+    // on screen (a formation picked in the formation phase): the player's ships are
+    // selected again (the step reads +0x181), and the radar lines rebuilt
+    // (SpaceBattle_AddObjectLines: screen only)
     if (m.at<uint8_t>(battle + 0x1f7c))
-        throw std::logic_error("SpaceBattle_SelectAllOwn / SpaceBattle_AddObjectLines are not ported");
+        select_all_own(game, battle);
+}
+
+// SpaceBattle_ApplyFormation (0x590550)(battle, name) outside the editor: the player's
+// side, when it has ships, deployed again through the formation file (a missing file:
+// false, nothing changes). The battle screen's tick (SpaceBattleUI_Tick) calls it when
+// the picked formation (+0x2dd8) differs from the applied one (+0x2ddc), with
+// "felallas<+0x2dd8 + 1>", then copies +0x2dd8 to +0x2ddc.
+bool space_battle_apply_formation(Game& game, uint32_t battle, const char* name)
+{
+    auto& m = game.mem;
+    if (m.at<uint8_t>(0xad2564)) // g_SpaceBattle_EditorMode
+        throw std::logic_error("SpaceBattle_ApplyFormation: the battle editor's path is not ported");
+    const int side = m.at<int32_t>(battle + 0xc3c);
+    if (m.at<int32_t>(battle + 0x60 + static_cast<uint32_t>(side) * 0x6c) == 0)
+        return true;
+    m.at<int32_t>(kFormationCount) = 0;
+    m.at<uint32_t>(kFormationSlots) = 0;
+    load_formation(game, name);
+    if (m.at<uint32_t>(kFormationSlots) == 0)
+        return false;
+    space_battle_deploy_side(game, battle, side);
+    free_formation(game);
+    return true;
 }
 
 namespace {

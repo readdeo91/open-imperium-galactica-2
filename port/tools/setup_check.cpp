@@ -218,6 +218,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     std::optional<uint32_t> tone_saved; // stream 9 while GetDiplomaticRelationship draws
     ig2::PodDraws pod_draws; // the landing pods' drop heights rolled by the frames since the last W line
     int frames_since_w = 0;  // the screen frames run before the W line (at a landing click)
+    // stream 6 at the first screen-frame draw of AddShipToSpaceBattle (a formation
+    // picked in a battle's formation phase redeploys the player's ships): the W line of
+    // the pick comes after those draws, and the port's redeploy makes them again
+    std::optional<uint32_t> redeploy_from;
     while (std::fgets(line, sizeof line, f)) {
         if (g_ticks_from) {
             if (line[0] == 'T' && std::atoi(line + 2) == g_ticks_from) {
@@ -291,10 +295,33 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     pod_draws.resets.clear();
                 }
             }
+            const uint32_t from = at;
             for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2, at++) {
                 unsigned v = 0;
                 std::sscanf(q, "%2x", &v);
                 m.at<uint8_t>(at) = static_cast<uint8_t>(v);
+            }
+            // the formation the player picked (battle +0x2dd8): the battle screen's tick
+            // (SpaceBattleUI_Tick, 0x581a40) applies it in the same frame
+            // (the record the address is in: g_SpaceBattleDataArray, 10 of 0x2dec bytes)
+            const uint32_t battle = from - 0x2dd8;
+            if (from >= 0xa9e6c8 + 0x2dd8 && (battle - 0xa9e6c8) % 0x2dec == 0 && (battle - 0xa9e6c8) / 0x2dec < 10 &&
+                m.at<int32_t>(battle + 0x2dd8) != m.at<int32_t>(battle + 0x2ddc)) {
+                char name[32];
+                std::snprintf(name, sizeof name, "felallas%d", m.at<int32_t>(battle + 0x2dd8) + 1);
+                const uint32_t after = game.rng.state(6);
+                if (redeploy_from)
+                    game.rng.set_state(6, *redeploy_from);
+                ig2::space_battle_apply_formation(game, battle, name);
+                m.at<int32_t>(battle + 0x2ddc) = m.at<int32_t>(battle + 0x2dd8);
+                if (game.rng.state(6) != after) {
+                    std::printf("tick %d: the %s redeploy leaves stream 6 at %08x, the original's %08x\n", last_tick, name,
+                                game.rng.state(6), after);
+                    if (!keep)
+                        return 1;
+                    game.rng.set_state(6, after);
+                }
+                redeploy_from.reset();
             }
             continue;
         }
@@ -332,6 +359,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 // restores it); the simulation never reads it: followed, not checked
                 if (d.stream == 12)
                     game.rng.set_state(12, d.state);
+                if (d.phase == 1 && d.stream == 6 && (d.caller == 0x573773 || d.caller == 0x5776a4) && !redeploy_from)
+                    redeploy_from = d.state;
                 if (game.rng.state(d.stream) != d.state) {
                     std::printf("tick after %d steps: a %s draw (caller %x) finds stream %d at %08x, the port has %08x\n",
                                 sim, d.phase == 1 ? "screen frame" : "other", d.caller, d.stream, d.state,

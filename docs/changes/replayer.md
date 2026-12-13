@@ -75,6 +75,17 @@ the recorded one (size and hash), and ends the game (exit code 7).
   and the recorded enemy member value, matched by tick, site and index; a read the
   recording did not make, or one it made that the replay does not, is noted.
 - **End:** two passes after the script's last tick the game ends (exit code 3).
+- **A replay from a save** (`tools/run.sh game loadN` with `IG2_REPLAY`; the script
+  made from the recording's tick after the save, `diff --from-tick-a`): the load makes
+  the saved ground objects (new-object site 4), which the recording never made; the
+  replayer leaves them alone and copies only the recording's own new objects (it
+  stopped at object 0 before, and the replay of the tick-97,903 save crashed at
+  4,399 in `ApplyDamageToUnit`). The held planet record's words that hold a heap
+  address in the recording are never put back: the loss list head (+0x8c4) is 0
+  after a load (a save does not keep the list), and putting the recording's address
+  there crashed the next `GrBattle_CountLoss` (0x413400). Autosaves are written in
+  the middle of a step and cannot be replayed exactly; use a player's save (slot 14
+  at 97,903: `freegame-state-saves/t97903-slot14.sav`, copied to `Saves/save14.sav`).
 
 ## Comparing
 

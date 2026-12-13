@@ -524,8 +524,14 @@ static void apply_held(const RplTick *e)
                 uint32_t want = w[(off - HELD_PLANET_FROM) / 4], have = U32(base + off);
                 if (off != 0x190 && off < 0x334)
                     continue;
-                if (want >= 0x100000u && want < 0x30000000u && have >= 0x100000u && have < 0x30000000u)
-                    continue; /* a heap address (a float this small the game does not use) */
+                /* a heap address (a float this small the game does not use) means
+                   nothing in this process: the loss list head (+0x8c4) is 0 here while
+                   the recording's list exists, and putting its address back made the
+                   next GrBattle_CountLoss walk the recording's heap (a crash at
+                   0x413400 in a replay from a save) */
+                (void)have;
+                if (want >= 0x100000u && want < 0x30000000u)
+                    continue;
                 U32(base + off) = want;
             }
         }
@@ -693,6 +699,10 @@ void replay_new_object(uint8_t site, uint32_t tick, uint8_t *obj, uint32_t size)
     if (!g_head || !g_started || g_finished || g_new_stopped || g_new_done >= g_new_count)
         return;
     const RplNewObject *e = (const RplNewObject *)(g_script + g_new_off);
+    /* a replay from a save: the load makes the saved ground objects (site 4), which the
+       recording, that never loaded, did not; they are not the recording's to copy */
+    if (site == 4 && e->site != 4)
+        return;
     if (e->site != site || e->size != size) {
         note2("new ground objects part from the recording's at object ", g_new_done, "; not copying more");
         g_new_stopped = 1;
