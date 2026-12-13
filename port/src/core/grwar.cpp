@@ -89,8 +89,21 @@ void update_global_combat_status(Game& game)
         const int w = grwar_get_winner(game, p);
         const bool on = w != -10 && w == -1;
         m.at<uint8_t>(rec + 0x64) = on;
-        if (on && m.at<int32_t>(grwar_battle(p) + 0x180) > 0)
-            game.not_ported("UpdateGlobalCombatStatus: fleets of ground war units");
+        // while it is fought, each attacking group (not a turret (+0x188 & 2), not dying
+        // (& 0x40000000, & 0x1028000), not held (+0x18c & 4), not the owner's) marks the
+        // fleet of its first unit (+0x19c list) as in a ground war (+0x52 |= 1)
+        if (!on)
+            continue;
+        for (int i = 0; i < m.at<int32_t>(grwar_battle(p) + 0x180); i++) {
+            const GroundUnit* u = grwar_unit(game, p, i);
+            if (!u)
+                continue;
+            const uint32_t f = u->get<uint32_t>(0x188);
+            if ((f & 2) || (f & 0x40000000) || (u->get<uint8_t>(0x18c) & 4) || u->get<uint32_t>(0x194) == m.at<uint8_t>(rec + 0x20) ||
+                (f & 0x1028000) || u->list19c.empty() || u->list19c[0] <= 0)
+                continue;
+            game.fleet(u->list19c[0])[0x52] |= 1;
+        }
     }
 }
 
