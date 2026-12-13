@@ -14,6 +14,19 @@ void time_advance_clock(Game& game);
 // no tutorial): not ported.
 bool game_day_began(Game& game);
 
+// MainGameLoop_Update (0x4c1140) on every 50 ms tick, step or not: the total tick
+// count (g_GameTotalTickCount 0x98fff0, unless g_Game_InitializationComplete or
+// g_UI_AnimInProgress is set).
+void tick_pass(Game& game);
+
+// MainGameLoop_Update's tick without a simulation step (0x4c15cb: g_Game_Paused, or
+// in single player g_Game_InitializationComplete or g_UI_AnimInProgress): on the
+// colony screen g_MainLoop_UpdateTimer (0x9a30c8) counts to 60, and every 60th such
+// tick runs RecalculateEmpireEconomy(0, 0), which adds to the per-planet totals
+// (labs, spy centres, firepower) as a colony day does. So keeping the game paused on
+// a colony screen changes those totals.
+void paused_tick(Game& game, int view); // view: g_CurrentViewMode
+
 // One simulation step of a single-player game on the starmap or a ground battle
 // screen, as MainGameLoop_Update runs it (see port/README.md). Steps not ported
 // are listed in game.missing.
@@ -26,7 +39,7 @@ void sim_tick(Game& game);
 // the hired spies recounted: g_Empire_SpiesHired 0x96f4f4, state > 0, not a
 // candidate; empires 1..8 not of race 5 and active), Net_ReceiveBudgetCommands,
 // Net_ProcessStoryCommands, HandleTradeBuyMessage, Net_ProcessSpaceBattleCommands.
-// Ported commands: 0x16 (colonize, terraform), 0x26 (colony screen open). Every
+// Ported commands: 0x15, 0x16, 0x1b, 0x1f, 0x26, 0x29..0x2b, 0x132 and the spy commands. Every
 // other command is taken and named in game.missing.
 struct StepCommands;
 void net_step_commands(Game& game, StepCommands& cmds);

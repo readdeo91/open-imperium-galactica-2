@@ -288,11 +288,40 @@ Still open:
   commands 0x47..0x4c. Other commands are taken and named as not ported. The checker
   feeds the P lines to it and now checks the commands step's draws (phase 3) like
   the simulation's instead of stepping them.
-- From the tick-1200 snapshot of the skirmish the checker runs to tick 2,486; the
-  snapshot at tick 2,400 already differs. Not ported on the way: a terraformer
-  arriving (tick 1,614), `GrWar_UpdateUnitPosition`'s orientation matrices (1,663),
-  spy report and yearly tax messages (`AddGameMessage`), commands 0x2a (start
-  research, 2,227) and 0x15 (fleet order, 2,403).
+- Now also ported: 0x15 fleet order, 0x19 tax level / auto-build mode / priority,
+  0x29..0x2b research, a terraformer arriving (`MoveAllFleets`, with the starmap's
+  planet sprite lists), `ResumeNormalGameSpeed`, and what `MainGameLoop_Update` does
+  on a tick without a step: `g_GameTotalTickCount`, and on the colony screen
+  `g_MainLoop_UpdateTimer`, whose every 60th tick runs `RecalculateEmpireEconomy(0, 0)`
+  (`tick_pass`, `paused_tick`).
+- From the tick-1200 snapshot of the skirmish the checker runs to tick 21,461 (14,753
+  steps). It stops on a draw at 0x5c67c1 (stream 14, `MoveAllFleets`) whose range
+  is 15,066 above the port's.
+- What it took (2026-12-13), each found by a stop:
+  - Tick 2,714: the population growth range came out 30..90 against 45..135 because
+    the planet a terraformer reached kept its surface type.
+  - Tick 5,592: research finished 3 ticks early. The cause was the paused colony
+    screen's recalculation, which adds the labs and spy centres again.
+  - Tick 11,939: the trade delivery days (`rand() % 20 + 20`) came out 32 against 23.
+    The weather roll before it skips the planet on screen, and the port's
+    `g_CurrentPlanetID` was stale: 14 `rand()` calls fewer. `tick-vectors` now writes
+    `W` lines (the screens' writes the step reads), and the checker applies them.
+  - Tick 12,854: research finished 2 ticks early. The paused colony screen's timer
+    also counts the ticks without a step that are not paused (`g_UI_AnimInProgress`
+    in single player). Without them it ran 4 ahead by tick 12,000, so the
+    recalculation after the player switched a ship lab back on came a timer step too
+    early: 8 steps of one lab more, 30.72 credits.
+- Still open on the way:
+  - The colony screen's part of `GrWar_Tick` (`GrWarAI_Update`,
+    `GrWar_UpdateProjectiles` for the shown planet, about 1,600 lines; without a
+    ground war it clears the planet's AI tactic table). It is not ported, so the
+    checker leaves the port's `g_CurrentViewMode` as the start state had it. The
+    348 bytes of `g_GrWarAI_Tactic_E1` differ in every snapshot for this reason.
+  - `Fleet_AddWaypoint`, `AddGameMessage`, the unit orientation matrices.
+  - The 16 colony-screen ticks without a step that the T lines cannot tell apart
+    from `IsPlanetOccupiedByPlayer`'s no-step path (`Planets_RepairBuildings` and
+    `UpdateGlobalCombatStatus` without a step). The tick start's anim and init
+    flags are in the recording (`REC_TICK_START`), but not in the T lines.
 
 ### 22. Start-up data a new port game does not load
 

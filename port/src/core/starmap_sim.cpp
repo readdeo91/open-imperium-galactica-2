@@ -4,10 +4,12 @@
 #include "core/ai_daily.h"
 #include "core/battles.h"
 
+#include "core/colony.h"
 #include "core/designs.h"
 #include "core/fleets.h"
 #include "core/diplomacy.h"
 #include "core/game.h"
+#include "core/session.h"
 #include "core/globals.h"
 #include "core/grwar.h"
 #include "core/planets.h"
@@ -79,6 +81,7 @@ struct Sim {
     void radar_pass();
     void fleets_pass();
     bool move_fleet(int f);    // one fleet's movement and arrival; true: a battle began
+    void terraformer_arrives(int f, int p, int fo);
     void trader_wander(int f);
     void on_unit_built(int planet, int fleet, int design, int count, int redirect, bool to_fleet, int kind, bool pack,
                        bool orbital, bool whole);
@@ -303,7 +306,7 @@ void Sim::radar_pass()
             const bool mine = (kind == 1 && owner(t) == pl) || (kind == 2 && game.fleet(t)[0x15] == pl);
             if (mine && F[0x15] > 0 && field<int16_t>(F, 0x16) != 0x1f88) {
                 game.not_ported("AddGameMessage 0xe (an enemy fleet comes into sight)");
-                game.not_ported("ResumeNormalGameSpeed");
+                set_game_speed(game, 1, false); // ResumeNormalGameSpeed (0x526080)
             }
         }
         for (int e = 1; e <= m.at<int32_t>(0x6d2cf8); e++) {
@@ -735,6 +738,58 @@ void Sim::fleets_pass()
     sim_time = static_cast<float>(static_cast<double>(m.at<int32_t>(0x98ffc4)) / cd(0x67e628) + sim_time);
 }
 
+// A terraformer fleet (+0x52 bit 4) ordered to an unowned planet arrives (in
+// MoveAllFleets, 0x5c5ca2..0x5c5f1e). The planet takes the surface type 1..8 with the
+// highest growth rate (the first one), its colony map the next of that type
+// (ColonySurface_NextOfType), and the starmap's planet sprite lists are rebuilt.
+// Story event 0x18, and the fleet is deleted.
+//
+// Original bug kept: the growth rate row is the fleet's empire number, not its race
+// (g_RacePlanetTypeGrowthRate 0x6d3c50 + owner * 0x24), so the planet gets the type
+// that suits the race whose number equals the empire's.
+//
+// In the sprite loop the original calls UpdateGameLogic (0x4c1110) once per planet:
+// the main loop pass (MainGameLoop_Update), guarded by 0x9a30c0, which is clear
+// during a step since InitializeApplication calls MainGameLoop_Update directly. So
+// each planet can run a screen frame inside the step (a simulation step only once
+// 50 ms have passed): screen, not ported.
+void Sim::terraformer_arrives(int f, int p, int fo)
+{
+    const uint32_t row = 0x6d3c50 + static_cast<uint32_t>(fo) * 0x24; // g_RacePlanetTypeGrowthRate, by empire (bug)
+    int best = 1;
+    for (int k = 1; k <= 8; k++)
+        if (m.at<int32_t>(row + static_cast<uint32_t>(k) * 4) > m.at<int32_t>(row + static_cast<uint32_t>(best) * 4))
+            best = k;
+    const uint32_t rec = 0x96f520 + static_cast<uint32_t>(p) * 0x188;
+    m.at<uint8_t>(rec + 0x22) = static_cast<uint8_t>(best);                                   // g_Planet_SurfaceType
+    m.at<uint8_t>(rec + 0x23) = static_cast<uint8_t>(colony_surface_next_of_type(game, best - 1)); // g_Planet_ColonyMapID
+    // the starmap's planet sprites: 8 lists by surface type (pointer 0xb80b78, flag
+    // 0xb80b84, count 0xb80b88; 0x38 apart), records of 0x4c bytes from 0xb58a88
+    for (uint32_t g = 0; g < 8; g++) {
+        m.at<uint32_t>(0xb80b78 + g * 0x38) = 0xb58a88 + g * 0x3b60;
+        m.at<int32_t>(0xb80b88 + g * 0x38) = 0;
+        m.at<uint8_t>(0xb80b84 + g * 0x38) = 0;
+    }
+    for (int i = 0; i < m.at<int32_t>(0x993f04); i++) { // g_ScenarioNumPlanets
+        const uint32_t r = 0x96f520 + static_cast<uint32_t>(i + 1) * 0x188;
+        const uint32_t g = static_cast<uint32_t>((m.at<uint8_t>(r + 0x22) - 1) & 7);
+        const int32_t idx = m.at<int32_t>(0xb80b88 + g * 0x38)++;
+        m.at<int32_t>(0xb49cb8 + static_cast<uint32_t>(i) * 4) = idx; // g_Starmap_PlanetSpriteIndex
+        const uint32_t sp = m.at<uint32_t>(0xb80b78 + g * 0x38) + static_cast<uint32_t>(idx) * 0x4c;
+        m.at<uint32_t>(sp) = 0;
+        m.at<uint32_t>(sp + 4) = m.at<uint32_t>(r + 0x18); // x
+        m.at<uint32_t>(sp + 8) = m.at<uint32_t>(r + 0x1c); // y
+        m.at<uint32_t>(sp + 0xc) = m.at<uint32_t>(r + 0x17c);
+        m.at<uint32_t>(sp + 0x48) = m.at<uint32_t>(r + 0x17c);
+        m.at<float>(sp + 0x14) = static_cast<float>(m.at<uint8_t>(r + 0x181));
+        m.at<float>(0xad556c + static_cast<uint32_t>(i + 1) * 4) = static_cast<float>(m.at<uint8_t>(r + 0x181) >> 1); // g_Planet_VisualScale
+    }
+    story_trigger_special(game, 0x18, fo, p);
+    fleet_delete(game, f);
+    if (m.at<int32_t>(0x99c008) == 3 && m.at<int32_t>(0x982960) == p) // the colony screen of the planet is open
+        game.not_ported("a terraformer arrives at the planet on the colony screen (tutorial, view switch)");
+}
+
 bool Sim::move_fleet(int f)
 {
     uint8_t* F = game.fleet(f);
@@ -825,8 +880,11 @@ bool Sim::move_fleet(int f)
                 }
             }
         } else if (flags & 0x10) {
-            if (order == 1 && kind == 1)
-                game.not_ported("a terraformer arrives");
+            if (order == 1 && kind == 1) {
+                const int p = static_cast<int>(field<float>(F, 0x44));
+                if (owner(p) == 0)
+                    terraformer_arrives(f, p, fo);
+            }
         } else if (field<uint8_t>(F, 0x18) & 2) {
             game.not_ported("Story_TriggerSpecialEvent 0x10, Fleet_Delete (a story fleet arrives)");
         } else {

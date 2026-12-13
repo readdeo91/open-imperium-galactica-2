@@ -5,6 +5,7 @@
 #include "core/ai_daily.h"
 #include "core/designs.h"
 #include "core/game.h"
+#include "core/session.h"
 
 #include "core/trade.h"
 
@@ -162,7 +163,7 @@ void update_research(Game& game)
         if (goal <= static_cast<float>(cur) || status(m, it, e) == 5) {
             if (e == g::Player_EmpireID(m)) {
                 game.not_ported("AddGameMessage 2 (research finished)");
-                game.not_ported("ResumeNormalGameSpeed");
+                set_game_speed(game, 1, false); // ResumeNormalGameSpeed (0x526080)
                 if (g::CurrentViewMode(m) == 4) {
                     m.at<int32_t>(0x6e8a48) = 0xcc; // g_ResearchUI_PressedButton
                     m.at<uint8_t>(0xa2d655) = 1;    // g_ResearchUI_PressStart

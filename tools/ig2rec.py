@@ -815,6 +815,20 @@ def cmd_check(args):
 # Simulation state that screen code writes directly, which a replay (whose screens
 # do not follow the player's clicks) has to repeat: [lo, hi) addresses, each with why.
 # Every entry is part of what a port's screens may write into the simulation.
+# What the port's checker (setup_check) takes from the screens between ticks, as W
+# lines of tick-vectors: values the screens set and the simulation step reads.
+CHECKER_SCREEN_RANGES = [
+    (0x8aa638, 0x8aad08, "diplomatic event records"),  # as in SCREEN_SIM_RANGES
+    (0x9a3008, 0x9a3030, "battle options and console switches"),
+    # g_CurrentPlanetID and g_Starmap_CurrentViewMode: the colony tick's weather roll
+    # (RecalculateEmpireEconomy) skips the planet on screen while the colony view is
+    # up (freegame, 2026-12-13: the port's stale planet rolled 14 rand() calls fewer
+    # at tick 11,939, and the trade delivery days rolled after them came out 32, not 23)
+    (0x982960, 0x982964, "the planet on screen"),
+    (0x999f5c, 0x999f60, "starmap view mode"),
+]
+
+
 SCREEN_SIM_RANGES = [
     # g_DiplomaticEvents_*: one record per empire (0xc4 bytes) up to g_StringTable. The
     # diplomacy screen clears g_DiplomaticEventFlag_Array when the player reads the AI's
@@ -1608,12 +1622,16 @@ def cmd_tick_vectors(args):
     ticks that are multiples of --snapshots-every; their fleet records (the heap
     copies, recorder format 5+) to OUTPUT.fleets<tick> as slot (uint32) + 0x80 bytes.
     `P step sender hex`: commands that arrived for a step (the player's actions,
-    REC_COMMANDS with data). Streamed: any recording length."""
+    REC_COMMANDS with data). `W addr hex`: the screens' writes between ticks to what
+    the simulation reads (CHECKER_SCREEN_RANGES). Streamed: any recording length."""
     ticks = draws = snaps = pre_snaps = 0
     fleet_file = None  # the snapshot's fleet records (REC_HEAP_COPY): OUTPUT.fleets<tick>
+    data_start = 0  # from the header record
     with open(args.output, "w") as out:
         for rtype, offset, p in iter_records(args.rec):
-            if rtype == REC_RNG:
+            if rtype == REC_HEADER:
+                data_start = Header(*HEADER.unpack(p)[1:]).data_start
+            elif rtype == REC_RNG:
                 if ticks or pre_snaps >= 2:  # after the set-up's end (.done)
                     r = Rng(*RNG.unpack(p))
                     out.write("D %d %d %d %d %d %08x %x %d\n" % (r.phase, r.kind, r.stream, r.lo, r.hi, r.state_before,
@@ -1621,6 +1639,20 @@ def cmd_tick_vectors(args):
                     draws += 1
             elif rtype == REC_FRAME_RAND and ticks:
                 out.write("C %08x\n" % FRAME_RAND.unpack_from(p)[0])
+            elif rtype == REC_SCREEN_WRITES and ticks:
+                # `W addr hex`: screen writes since the last tick that land in what the
+                # simulation reads (CHECKER_SCREEN_RANGES), clipped to it
+                _tick, n_runs = SCREEN_WRITES.unpack_from(p)
+                pos = SCREEN_WRITES.size
+                for _ in range(n_runs):
+                    off, ln = SCREEN_RUN.unpack_from(p, pos)
+                    pos += SCREEN_RUN.size
+                    lo = data_start + off
+                    for r_lo, r_hi, _ in CHECKER_SCREEN_RANGES:
+                        a, z = max(lo, r_lo), min(lo + ln, r_hi)
+                        if a < z:
+                            out.write("W %x %s\n" % (a, p[pos + a - lo:pos + z - lo].hex()))
+                    pos += ln
             elif rtype == REC_COMMANDS and ticks:
                 h = COMMANDS.unpack_from(p)
                 if h[3]:  # one machine's commands for a step: sender, then the bytes

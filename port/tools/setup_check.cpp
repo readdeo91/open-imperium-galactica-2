@@ -191,6 +191,21 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 std::printf("tick %d: the commands of step %d (sender %d) do not parse\n", last_tick, step, sender);
             continue;
         }
+        if (line[0] == 'W') {
+            // the screens' writes since the last tick to values the step reads
+            // (tick-vectors CHECKER_SCREEN_RANGES): the planet on screen, the starmap
+            // view mode, the diplomatic event records, the battle options
+            unsigned long a = 0;
+            int pos = 0;
+            std::sscanf(line, "W %lx %n", &a, &pos);
+            uint32_t at = static_cast<uint32_t>(a);
+            for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2, at++) {
+                unsigned v = 0;
+                std::sscanf(q, "%2x", &v);
+                m.at<uint8_t>(at) = static_cast<uint8_t>(v);
+            }
+            continue;
+        }
         if (line[0] == 'D') {
             RecDraw d{};
             unsigned long st = 0, caller = 0;
@@ -201,6 +216,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             if (d.phase == 2 || d.phase == 3) { // the simulation step's and the commands step's: the port makes them
                 pending.push_back(d);
             } else {
+                // stream 12 is the colony screen's scenery (UpdateColonyVisuals resets and
+                // restores it); the simulation never reads it: followed, not checked
+                if (d.stream == 12)
+                    game.rng.set_state(12, d.state);
                 if (game.rng.state(d.stream) != d.state) {
                     std::printf("tick after %d steps: a %s draw (caller %x) finds stream %d at %08x, the port has %08x\n",
                                 sim, d.phase == 1 ? "screen frame" : "other", d.caller, d.stream, d.state,
@@ -243,6 +262,16 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             }
             step_commands = {};
             stepped = true;
+            // The screen showing (the T line's view) is not written to g_CurrentViewMode:
+            // with the colony screen open GrWar_Tick runs GrWarAI_Update and
+            // GrWar_UpdateProjectiles for the shown planet (not ported), so the port's
+            // view stays as the start state left it. Only the paused tick takes it.
+            ig2::tick_pass(game);
+            // no step (paused, or g_UI_AnimInProgress in single player): the colony
+            // screen's recalculation timer (16 unpaused such ticks in the freegame
+            // recording count too: the timer ran 4 ahead by tick 12,000 without them)
+            if (sim_ticks == m.at<int32_t>(0x993f0c))
+                ig2::paused_tick(game, view);
             if (sim_ticks != m.at<int32_t>(0x993f0c)) {
                 // IG2_BUILDINGS_AT=t1,t2,..: the building lists as the half-year autosave
                 // at the start of tick t writes them (planet, used, used * 0x20 bytes)
@@ -284,11 +313,13 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         q = *e ? e + 1 : e;
                     }
                 // the player's speed buttons (SetGameSpeed from the screen, not a command):
-                // the speed the step ran at is the T line's (the clock's step)
-                if (speed != m.at<int32_t>(0x98ffc4) && !m.at<uint8_t>(0x99c582)) { // g_IsNetworkGame
-                    const int setting = speed == 1 ? 1 : speed == 4 ? 2 : speed == 16 ? 3 : 0;
+                // the speed the step ran at is how far the clock moved (the T line's speed
+                // is the one after the step, which the step itself may have changed)
+                const int step_speed = clock - m.at<int32_t>(0x993a14); // g_Game_Clock
+                if (step_speed != m.at<int32_t>(0x98ffc4) && !m.at<uint8_t>(0x99c582)) { // g_IsNetworkGame
+                    const int setting = step_speed == 1 ? 1 : step_speed == 4 ? 2 : step_speed == 16 ? 3 : 0;
                     if (setting == 0) {
-                        std::printf("tick %d: speed %d is none of the buttons' speeds\n", tick, speed);
+                        std::printf("tick %d: the clock moved %d, none of the buttons' speeds\n", tick, step_speed);
                         return 1;
                     }
                     ig2::set_game_speed(game, setting, false);
@@ -364,12 +395,17 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     std::printf(" port: no more draws\n");
                 break;
             }
+            game.rng.set_state(12, streams[12]); // the scenery stream (above)
             for (int s2 = 0; ok && s2 < ig2::RandomTable::kStreams; s2++)
                 if (game.rng.state(s2) != streams[s2]) {
                     ok = false;
                     std::printf("tick %d: stream %d is %08x after the step, the original's %08x\n", tick, s2,
                                 game.rng.state(s2), streams[s2]);
                 }
+            if (m.at<int32_t>(0x98ffc4) != speed && !m.at<uint8_t>(0x99c582)) {
+                ok = false;
+                std::printf("tick %d: speed %d after the step, the original's %d\n", tick, m.at<int32_t>(0x98ffc4), speed);
+            }
             if (m.at<int32_t>(0x993a14) != clock) {
                 ok = false;
                 std::printf("tick %d: clock %d, the original's %d\n", tick, m.at<int32_t>(0x993a14), clock);

@@ -65,6 +65,26 @@ bool game_day_began(Game& game)
     return true;
 }
 
+void tick_pass(Game& game)
+{
+    auto& m = game.mem;
+    // g_GameTotalTickCount: every tick unless g_Game_InitializationComplete or
+    // g_UI_AnimInProgress is set
+    if (!m.at<uint8_t>(0x9903b4) && !m.at<uint8_t>(0x96e40c))
+        m.at<int32_t>(0x98fff0)++;
+}
+
+void paused_tick(Game& game, int view)
+{
+    auto& m = game.mem;
+    if (view != 3) // g_CurrentViewMode: the colony screen
+        return;
+    int32_t& timer = m.at<int32_t>(0x9a30c8); // g_MainLoop_UpdateTimer
+    timer = (timer + 1) % 60;
+    if (timer == 0)
+        recalculate_empire_economy(game, false, 0);
+}
+
 void sim_tick(Game& game)
 {
     auto& m = game.mem;
@@ -169,6 +189,40 @@ void colony_view_commands(Game& game, StepCommands& cmds)
     }
 }
 
+// Net_ReceiveResearchCommands (0x4fb600): commands 0x29..0x31, one at a time.
+void research_commands(Game& game, StepCommands& cmds)
+{
+    auto& m = game.mem;
+    for (int t; (t = cmds.next_in_range(0x29, 0x31)) > 0;) {
+        Command& c = *cmds.take(t);
+        const uint32_t e = static_cast<uint32_t>(c.empire);
+        const bool player = c.empire == m.at<int32_t>(0x6d2c68);
+        switch (t) {
+        case 0x29: { // (item): stop researching it (status 3, researchable)
+            const uint32_t item = static_cast<uint32_t>(c.arg<int32_t>(0));
+            m.at<uint8_t>(0x982d7d + item * 0x114 + e) = 3; // g_EmpireResearchStatus
+            m.at<int32_t>(0x9930d0 + e * 4) = 0;            // g_EmpireActiveResearchID
+            if (player)
+                m.at<int32_t>(0xa2d5c4) = 0; // g_PlayerActiveResearchID
+            break;
+        }
+        case 0x2a: { // (item): research it (status 4)
+            const uint32_t item = static_cast<uint32_t>(c.arg<int32_t>(0));
+            m.at<int32_t>(0x9930d0 + e * 4) = static_cast<int32_t>(item);
+            m.at<uint8_t>(0x982d7d + item * 0x114 + e) = 4;
+            if (player)
+                m.at<int32_t>(0xa2d5c4) = 0; // (cleared on start too)
+            break;
+        }
+        case 0x2b: // double the research money on or off
+            m.at<uint8_t>(0x99c0a8 + e) = !m.at<uint8_t>(0x99c0a8 + e); // g_ResearchProjectStatuses
+            break;
+        default: // 0x31: finish every invention (console r2)
+            unported(game, c);
+        }
+    }
+}
+
 // UpdateStarmapVisuals (0x5c7490): commands 1..9, then 0x14..0x1d, then the rest of
 // its ranges (not ported).
 void starmap_commands(Game& game, StepCommands& cmds)
@@ -188,6 +242,49 @@ void starmap_commands(Game& game, StepCommands& cmds)
                 dispatch_invasion_fleet(game, dispatch_transport_fleet(game, x, y, c.empire), planet);
             if (c.empire == m.at<int32_t>(0x6d2c68)) // g_Player_EmpireID
                 m.at<uint8_t>(0xb15e48) = 0;          // g_UI_ColonizationFleetActive
+            break;
+        }
+        case 0x15: { // (fleet, order, target kind, target, target 2): Fleet_SetOrder
+            fleet_set_order(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2), c.arg<uint32_t>(3), c.arg<uint32_t>(4));
+            if (m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198)) // the tutorial's "fleet sent out of radar" check
+                game.not_ported("command 0x15 in the tutorial");
+            break;
+        }
+        case 0x19: { // (planet, what, value): the planet's tax level, auto-build mode or priority
+            const uint32_t R = 0x96f520 + static_cast<uint32_t>(c.arg<int32_t>(0)) * 0x188; // the planet record
+            uint8_t& tax = m.at<uint8_t>(R + 0x34);      // g_Planet_TaxLevel 0..7
+            uint8_t& auto_build = m.at<uint8_t>(R + 0x6c); // g_Planet_AutoBuildMode
+            uint8_t& priority = m.at<uint8_t>(R + 0x6d);  // g_Planet_Priority 0..3
+            const int what = c.arg<int32_t>(1);
+            const uint8_t value = c.arg<uint8_t>(2);
+            // 1/2 tax down/up, 3/4 priority down/up (not past the ends); 5/6/7 copy the
+            // planet's tax, auto-build mode or priority to every planet of the empire that
+            // the empire knows; 8/9/10 set them to the value
+            if ((what == 1 && tax == 0) || (what == 2 && tax > 6) || (what == 3 && priority == 0) || (what == 4 && priority > 2))
+                break;
+            if (what == 1)
+                tax--;
+            if (what == 2)
+                tax++;
+            if (what == 3)
+                priority--;
+            if (what == 4)
+                priority++;
+            if (what >= 5 && what <= 7) {
+                const uint32_t off = what == 5 ? 0x34 : what == 6 ? 0x6c : 0x6d;
+                for (int q = 1; q <= m.at<int32_t>(0x6d2cf4); q++) { // g_MaxPlanets_Global
+                    const uint32_t Q = 0x96f520 + static_cast<uint32_t>(q) * 0x188;
+                    if (m.at<uint8_t>(Q + 0x20) == c.empire && m.at<int16_t>(Q + 0xd8 + static_cast<uint32_t>(c.empire) * 2) >= 0)
+                        m.at<uint8_t>(Q + off) = m.at<uint8_t>(R + off);
+                }
+            } else {
+                if (what == 8)
+                    tax = value;
+                if (what == 9)
+                    auto_build = value;
+                if (what == 10)
+                    priority = value;
+            }
             break;
         }
         case 0x1b: { // (fleet): delete a fleet with no ships left
@@ -211,7 +308,7 @@ void starmap_commands(Game& game, StepCommands& cmds)
 void net_step_commands(Game& game, StepCommands& cmds)
 {
     colony_view_commands(game, cmds);
-    unported_range(game, cmds, 0x29, 0x31); // Net_ReceiveResearchCommands
+    research_commands(game, cmds);
     starmap_commands(game, cmds);
     unported_range(game, cmds, 0x33, 0x3b); // ProcessDesignMessages
     unported_range(game, cmds, 0x3d, 0x41); // Diplomacy_ProcessCommands
