@@ -266,6 +266,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             // with the colony screen open GrWar_Tick runs GrWarAI_Update and
             // GrWar_UpdateProjectiles for the shown planet (not ported), so the port's
             // view stays as the start state left it. Only the paused tick takes it.
+            game.screen_view = view; // for the colony screen's markers only
             ig2::tick_pass(game);
             // no step (paused, or g_UI_AnimInProgress in single player): the colony
             // screen's recalculation timer (16 unpaused such ticks in the freegame

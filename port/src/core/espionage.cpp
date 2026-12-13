@@ -736,8 +736,11 @@ void remove_building_from_planet(Game& game, int planet, int slot)
     const uint32_t fx = 0x788954 + static_cast<uint32_t>(planet) * 0x8ec; // the planet's colony battle data
     if (b.type() == 0x2b)
         m.at<int32_t>(fx + 0x334) = -1; // g_PlanetSelfDestructTimer
-    if (m.at<int32_t>(0x99c008) == 3 && planet == m.at<int32_t>(0x982960)) { // the colony view of this planet
-        game.not_ported("ColonyView_RemoveBuilding");
+    if (colony_screen_of(game, planet)) { // the colony view of this planet
+        // ColonyView_RemoveBuilding: when the building has its screen object, a blast
+        // (BuildingBlast_Construct) whose dirt marker the simulation ticks
+        colony_add_wreck_marker(game, planet);
+        game.not_ported("ColonyView_RemoveBuilding: the blast, the footprint and the construction blocks");
         m.at<int32_t>(0x992ccc) = 0; // g_SelectedUnit_Index
     }
     grwar_remove_building_turrets(game, planet, slot);

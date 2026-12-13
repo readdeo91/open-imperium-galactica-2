@@ -55,6 +55,15 @@ struct Game {
     // port marks them (0 or a non-zero marker) and keeps the object itself in Game.
     std::vector<uint32_t> heap_slots;
     void heap_pointer(uint32_t addr, bool non_null);
+    // g_Colony_EffectObjectList (0x821e04): the colony view's wreck markers (vtable
+    // 0x67e3c0, 0x24 bytes), newest first; the port keeps each one's fade counter
+    // (+0x20) and marks the image slot. colony_wrecks_planet: the planet on screen
+    // when they were made (the screen frees them on entering or leaving it).
+    std::vector<int32_t> colony_wrecks;
+    int colony_wrecks_planet = 0;
+    // The screen showing, when a checker knows it (its tick vectors' view) and keeps
+    // g_CurrentViewMode as the start state left it; -1: g_CurrentViewMode.
+    int screen_view = -1;
     std::vector<std::string> mafia_names; // g_MafiaBuildingNames (64 CStrings)
     std::vector<struct DiploSpecial> diplo_specials;
     std::vector<uint8_t> message_animations; // g_MessageAnimations_Buffer

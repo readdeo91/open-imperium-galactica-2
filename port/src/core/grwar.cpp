@@ -1127,8 +1127,9 @@ bool apply_damage_to_unit(Game& game, int planet, int i, int damage, int attacke
             if (attacker != 10000)
                 count_loss(game, planet, 0, u.get<int32_t>(0x194), u.get<int32_t>(0x15c));
             u.raw[0x125] = 0;
-            if (colony_view_of(game, planet) && !(f & 0x4000000u))
-                game.not_ported("ApplyDamageToUnit: the colony view's wreck");
+            if (colony_view_of(game, planet) && !(f & 0x4000000u)) {
+                colony_add_wreck_marker(game, planet);
+            }
             return true;
         }
         if (overflow == 0)
@@ -1948,6 +1949,20 @@ void grwar_tick(Game& game)
     m.at<int32_t>(0xba42b8) = 0; // g_GrWar_SkipUpdatePlanet
 }
 
+bool colony_screen_of(Game& game, int planet)
+{
+    auto& m = game.mem;
+    const int view = game.screen_view >= 0 ? game.screen_view : m.at<int32_t>(0x99c008); // g_CurrentViewMode
+    return view == 3 && m.at<int32_t>(0x982960) == planet; // g_CurrentPlanetID
+}
+
+void colony_add_wreck_marker(Game& game, int planet)
+{
+    game.colony_wrecks.insert(game.colony_wrecks.begin(), 0);
+    game.colony_wrecks_planet = planet;
+    game.heap_pointer(0x821e04, true);
+}
+
 void colony_tick_battle_effects(Game& game)
 {
     auto& m = game.mem;
@@ -1956,8 +1971,26 @@ void colony_tick_battle_effects(Game& game)
         if (m.at<uint8_t>(r + 0x20) && ++m.at<int32_t>(r + 0x1c) > 599)
             throw std::logic_error("Colony_TickBattleEffects: freeing a path map (not ported)");
     }
-    if (m.at<int32_t>(0x802ae4) > 0 || m.at<int32_t>(0x8249dc) > 0 || m.at<uint32_t>(0x821e04) != 0)
+    if (m.at<int32_t>(0x802ae4) > 0 || m.at<int32_t>(0x8249dc) > 0)
         throw std::logic_error("Colony_TickBattleEffects: effects and projectiles (not ported)");
+    // the screen frees the wreck markers when it enters or leaves a colony (ColonyUI_
+    // EnterScreen, CleanupPlanet); the port sees that as the planet on screen changing
+    auto& wrecks = game.colony_wrecks;
+    if (!wrecks.empty() && !colony_screen_of(game, game.colony_wrecks_planet))
+        wrecks.clear();
+    if (wrecks.empty() && m.at<uint32_t>(0x821e04) != 0 && !game.colony_wrecks_planet)
+        throw std::logic_error("Colony_TickBattleEffects: wreck markers from the snapshot (not ported)");
+    // each marker's tick (0x439fb0): with 1 chance in 10 it fades a step; at 255 it goes
+    for (int k = 0; k < m.at<int32_t>(0x96e434); k++) // g_BattleSpeedMultiplier
+        for (std::size_t i = 0; i < wrecks.size();) {
+            if (game.rng.draw(0, 0, 99) < 10)
+                wrecks[i]++;
+            if (wrecks[i] == 0xff)
+                wrecks.erase(wrecks.begin() + static_cast<std::ptrdiff_t>(i));
+            else
+                i++;
+        }
+    game.heap_pointer(0x821e04, !wrecks.empty());
     m.at<float>(0x830498) += 1.0f; // g_ColonyBattleTicks_NeverRead
 }
 

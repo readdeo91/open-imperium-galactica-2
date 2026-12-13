@@ -175,6 +175,15 @@ void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated
 // projectiles) is not ported.
 void grwar_tick(Game& game);
 
+// A wreck or dirt marker of the colony view (0x24 bytes, vtable 0x67e3c0; its
+// position, size and texture are the screen's) at the head of
+// g_Colony_EffectObjectList: ApplyDamageToUnit for a destroyed group,
+// BuildingBlast_Construct for a removed building.
+void colony_add_wreck_marker(Game& game, int planet);
+// The colony screen of `planet` is showing (Game::screen_view or g_CurrentViewMode 3,
+// g_CurrentPlanetID): the screen's own state, for the markers only.
+bool colony_screen_of(Game& game, int planet);
+
 // Colony_TickBattleEffects (0x4647c0): path maps unused for 600 ticks are freed,
 // effects and projectiles advance (not ported while there are none), and the
 // never-read float counter g_ColonyBattleTicks_NeverRead grows by 1.
