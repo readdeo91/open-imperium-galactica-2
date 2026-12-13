@@ -28,6 +28,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <optional>
 #include <vector>
 
 struct Draw {
@@ -167,6 +168,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
         game.save_dir = d;
     int last_tick = 0;
     ig2::StepCommands step_commands; // the P lines since the last T line
+    std::optional<uint32_t> tone_saved; // stream 9 while GetDiplomaticRelationship draws
     while (std::fgets(line, sizeof line, f)) {
         if (g_ticks_from) {
             if (line[0] == 'T' && std::atoi(line + 2) == g_ticks_from) {
@@ -206,6 +208,20 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             }
             continue;
         }
+        // GetDiplomaticRelationship (0x47d9c0..0x47dc0f) saves stream 9 and puts it
+        // back on return: the diplomacy screen's tone draws leave no trace
+        const auto in_tone = [](const char* l) {
+            unsigned long c = 0;
+            int ph = 0, k = 0, st = 0, lo = 0, hi = 0;
+            unsigned long s0 = 0;
+            return l[0] == 'D' && std::sscanf(l, "D %d %d %d %d %d %lx %lx", &ph, &k, &st, &lo, &hi, &s0, &c) == 7 &&
+                   st == 9 && c >= 0x47d9c0 && c < 0x47dc10;
+        };
+        if (tone_saved && !in_tone(line)) {
+            game.rng.set_state(9, *tone_saved);
+            tone_saved.reset();
+        } else if (!tone_saved && in_tone(line))
+            tone_saved = game.rng.state(9);
         if (line[0] == 'D') {
             RecDraw d{};
             unsigned long st = 0, caller = 0;
