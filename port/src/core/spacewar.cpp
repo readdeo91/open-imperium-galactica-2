@@ -1515,11 +1515,872 @@ int space_battle_init(Game& game)
     return result;
 }
 
-void space_battle_run_step(Game& game, uint32_t battle)
+namespace {
+
+uint32_t object_at(Game& game, uint32_t battle, int k)
+{
+    return game.mem.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(k) * 600;
+}
+
+// Vector3DistanceSquared (0x591240)(a, b): the float differences, dz*dz + dy*dy +
+// dx*dx at 53-bit precision, returned unrounded.
+double vec3_distance_sq(const float* a, const float* b)
+{
+    const float d0 = b[0] - a[0], d1 = b[1] - a[1], d2 = b[2] - a[2];
+    return static_cast<double>(d2) * d2 + static_cast<double>(d1) * d1 + static_cast<double>(d0) * d0;
+}
+
+// a clamp of a destination into the battle's box, less two cells at each side
+float clamp_axis(Game& game, uint32_t battle, float v, uint32_t size, uint32_t lo, uint32_t hi)
+{
+    auto& m = game.mem;
+    const float two = f32(static_cast<double>(m.at<float>(battle + size)) + m.at<float>(battle + size));
+    const float a = f32(static_cast<double>(two) + m.at<float>(battle + lo));
+    if (v < a)
+        v = a;
+    const float b = f32(static_cast<double>(m.at<float>(battle + hi)) - two);
+    if (b < v)
+        v = b;
+    return v;
+}
+
+// SpaceBattleAI_FormGroups's three float sums start from stack words the function
+// never sets (0x584ef5): on a later call in the same pass they hold the previous
+// call's sums. The first call's are taken as 0 here (what the original's stack held
+// there is not known).
+struct FormGroupsStack {
+    uint32_t s14 = 0, s1c = 0, s20 = 0;
+} g_form_stack;
+
+float bits_f(uint32_t v)
+{
+    float f;
+    std::memcpy(&f, &v, 4);
+    return f;
+}
+uint32_t f_bits(float f)
+{
+    uint32_t v;
+    std::memcpy(&v, &f, 4);
+    return v;
+}
+
+// SpaceBattleAI_FormGroups (0x584e40)(side, groups), thiscall on the battle: the side's
+// ships dealt into (count - 1) / groups + 1 groups (+0x6c side +4 count, +8 list of
+// 0x1c-byte groups: count, state, centre, -, members), starting from the ship farthest
+// from the side's centre and taking each time the ship nearest to the running centre.
+// The running centre's sums never restart (see FormGroupsStack).
+void ai_form_groups(Game& game, uint32_t battle, int side, int per)
+{
+    auto& m = game.mem;
+    auto& st = g_form_stack;
+    const uint32_t sr = battle + static_cast<uint32_t>(side) * 0x6c;
+    m.at<int32_t>(sr + 4) = 0;
+    std::vector<int> list;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x14) == side)
+            list.push_back(k);
+    }
+    int n = static_cast<int>(list.size());
+    if (n == 0)
+        return;
+    const int groups = (n - 1) / per + 1;
+    if (groups == 0)
+        return;
+    const auto pos = [&](int k) { return &m.at<float>(object_at(game, battle, k) + 0x44); };
+    for (int k : list) {
+        st.s1c = f_bits(f32(static_cast<double>(bits_f(st.s1c)) + pos(k)[0]));
+        st.s20 = f_bits(f32(static_cast<double>(bits_f(st.s20)) + pos(k)[1]));
+        st.s14 = f_bits(f32(static_cast<double>(bits_f(st.s14)) + pos(k)[2]));
+    }
+    const float cnt = static_cast<float>(n);
+    float c[4] = {f32(static_cast<double>(bits_f(st.s1c)) / cnt), f32(static_cast<double>(bits_f(st.s20)) / cnt),
+                  f32(static_cast<double>(bits_f(st.s14)) / cnt), 0.0f};
+    st.s14 = 0; // the farthest ship's index
+    int best = ftol(vec3_distance_sq(c, pos(list[0])));
+    for (int i = 1; i < n; i++) {
+        const int d = ftol(vec3_distance_sq(c, pos(list[static_cast<std::size_t>(i)])));
+        if (best < d) {
+            best = d;
+            st.s14 = static_cast<uint32_t>(i);
+        }
+    }
+    std::memcpy(c, pos(list[st.s14]), 16);
+    int g = 0, cur = 0;
+    uint32_t arr = m.at<uint32_t>(sr + 8);
+    while (n != 0) {
+        if (g == 0) {
+            cur = m.at<int32_t>(sr + 4);
+            m.at<int32_t>(sr + 4) = cur + 1;
+            arr = m.realloc(m.at<uint32_t>(sr + 8), static_cast<uint32_t>(cur + 1) * 0x1c);
+            m.at<uint32_t>(sr + 8) = arr;
+            zero(game, arr + static_cast<uint32_t>(cur) * 0x1c, 0x1c);
+        }
+        int pick = 0;
+        int low = ftol(vec3_distance_sq(c, pos(list[0])));
+        for (int i = 1; i < n; i++) {
+            const int d = ftol(vec3_distance_sq(c, pos(list[static_cast<std::size_t>(i)])));
+            if (d < low) {
+                pick = i;
+                low = d;
+            }
+        }
+        const uint32_t e = arr + static_cast<uint32_t>(cur) * 0x1c;
+        const uint32_t members = m.realloc(m.at<uint32_t>(e + 0x18), static_cast<uint32_t>(m.at<int32_t>(e)) * 4 + 4);
+        m.at<uint32_t>(e + 0x18) = members;
+        m.at<int32_t>(members + static_cast<uint32_t>(m.at<int32_t>(e)) * 4) = list[static_cast<std::size_t>(pick)];
+        const int count = ++m.at<int32_t>(e);
+        if (++g >= groups)
+            g = 0;
+        if (count != 0) {
+            for (int i = 0; i < count; i++) {
+                const float* p = pos(m.at<int32_t>(members + static_cast<uint32_t>(i) * 4));
+                st.s14 = f_bits(f32(static_cast<double>(bits_f(st.s14)) + p[0]));
+                st.s20 = f_bits(f32(static_cast<double>(bits_f(st.s20)) + p[1]));
+                st.s1c = f_bits(f32(static_cast<double>(bits_f(st.s1c)) + p[2]));
+            }
+            const float fc = static_cast<float>(count);
+            c[0] = f32(static_cast<double>(bits_f(st.s14)) / fc);
+            c[1] = f32(static_cast<double>(bits_f(st.s20)) / fc);
+            c[2] = f32(static_cast<double>(bits_f(st.s1c)) / fc);
+        }
+        list.erase(list.begin() + pick);
+        n--;
+    }
+}
+
+// SpaceBattle_ProcessRetreat (0x58c930)(empire), thiscall on the battle
+void process_retreat(Game& game, uint32_t battle, int empire)
 {
     (void)game;
     (void)battle;
-    throw std::logic_error("SpaceBattle_RunStep is not ported");
+    (void)empire;
+    throw std::logic_error("SpaceBattle_ProcessRetreat is not ported");
+}
+
+// SpaceBattleAI_CheckRetreat (0x585860)(battle): a side (+0x1424) with more than two
+// ships retreats when its strength (+0x54) is below 0.6 of its start (+0x58) and below
+// half its enemies'; then its ships forget their targets (+0x1bc = -1).
+void ai_check_retreat(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    const bool net = m.at<uint8_t>(0x99c582) != 0;
+    const int side = m.at<int32_t>(battle + 0x1424);
+    const bool tactics = side == m.at<int32_t>(battle + 0xc3c) || m.at<int32_t>(0xba142c) == 0; // g_StoryBattle_NoEnemyTactics
+    if (!net && !(tactics && !m.at<uint8_t>(0xbc806c) && !m.at<uint8_t>(0xbc8198)))
+        return;
+    const int strength = m.at<int32_t>(battle + 0x54 + static_cast<uint32_t>(side) * 0x6c);
+    int ships = 0;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x14) == side)
+            ships++;
+    }
+    if (m.at<int32_t>(battle + 0xc28) <= 0 || ships <= 2)
+        return;
+    int enemies = 0;
+    const uint32_t rel = m.at<uint32_t>(battle + 0x1428);
+    for (uint32_t e = 0; e < 19; e++)
+        if (m.at<uint8_t>(rel + e) == 1)
+            enemies += m.at<int32_t>(battle + 0x54 + e * 0x6c);
+    if (static_cast<double>(strength) < static_cast<double>(m.at<int32_t>(battle + static_cast<uint32_t>(side) * 0x6c + 0x58)) * 0.6 &&
+        strength * 2 < enemies)
+        process_retreat(game, battle, side);
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x14) == m.at<int32_t>(battle + 0x1424))
+            m.at<int32_t>(o + 0x1bc) = -1;
+    }
+}
+
+// SpaceBattleAI_GetGroupCentre (0x585210)(group, out): the mean position of the
+// group's live ships, zeros without any.
+void ai_group_centre(Game& game, uint32_t battle, uint32_t group, float* out)
+{
+    auto& m = game.mem;
+    float s[3] = {0, 0, 0};
+    int n = 0;
+    for (int i = 0; i < m.at<int32_t>(group); i++) {
+        const uint32_t o = object_at(game, battle, m.at<int32_t>(m.at<uint32_t>(group + 0x18) + static_cast<uint32_t>(i) * 4));
+        if (!m.at<uint8_t>(o))
+            continue;
+        for (uint32_t a = 0; a < 3; a++)
+            s[a] = f32(static_cast<double>(s[a]) + m.at<float>(o + 0x44 + a * 4));
+        n++;
+    }
+    if (n == 0) {
+        out[0] = out[1] = out[2] = 0.0f;
+        return;
+    }
+    const float c = static_cast<float>(n);
+    for (int a = 0; a < 3; a++)
+        out[a] = f32(static_cast<double>(s[a]) / c);
+}
+
+// SpaceBattleAI_PickNearestTarget (0x584480)(ship, candidates, n): the candidate with
+// the smallest ftol(distance) (at least the ship's shortest range) plus the ship's own
+// damage share (the bug in bugs.md: the same for every candidate). -1 for none.
+int ai_pick_nearest_target(Game& game, uint32_t battle, uint32_t ship, const std::vector<int>& cands)
+{
+    auto& m = game.mem;
+    if (cands.empty())
+        return -1;
+    const float* p = &m.at<float>(ship + 0x44);
+    const auto dist = [&](int k) {
+        int d = ftol(vec3_distance(p, &m.at<float>(object_at(game, battle, k) + 0x44)));
+        if (static_cast<float>(d) < m.at<float>(ship + 0x168))
+            d = ftol(m.at<float>(ship + 0x168));
+        return d;
+    };
+    const int pen = m.at<int32_t>(ship + 0x1c) == 0 ? 1 : mul32(m.at<int32_t>(ship + 0x18), 100) / m.at<int32_t>(ship + 0x1c);
+    int best = dist(cands[0]) + pen, at = 0;
+    for (std::size_t i = 1; i < cands.size(); i++) {
+        const int d = dist(cands[i]) + pen;
+        if (d < best) {
+            best = d;
+            at = static_cast<int>(i);
+        }
+    }
+    return at;
+}
+
+// SpaceBattle_OrderShipAttack (0x579500)(ship, target), thiscall on the battle: for a
+// ship with weapons (+0x168), the target's position clamped into the box and snapped to
+// its cell as the destination, +0x154 the target, +0x15c = 3.
+void order_ship_attack(Game& game, uint32_t battle, int ship, int target)
+{
+    auto& m = game.mem;
+    if (target == -1)
+        return;
+    const uint32_t o = object_at(game, battle, ship);
+    if (m.at<int32_t>(o + 0x1c0) != 0 || m.at<float>(o + 0x168) == 0.0f)
+        return;
+    const uint32_t t = object_at(game, battle, target);
+    std::memcpy(m.ptr(o + 0x64, 16), m.ptr(t + 0x44, 16), 16);
+    m.at<float>(o + 0x68) = clamp_axis(game, battle, m.at<float>(o + 0x68), 0x804, 0x81c, 0x820);
+    m.at<float>(o + 0x6c) = clamp_axis(game, battle, m.at<float>(o + 0x6c), 0x808, 0x824, 0x828);
+    m.at<float>(o + 0x64) = clamp_axis(game, battle, m.at<float>(o + 0x64), 0x80c, 0x82c, 0x830);
+    const float sx = m.at<float>(battle + 0x804), sy = m.at<float>(battle + 0x808), sz = m.at<float>(battle + 0x80c);
+    m.at<int32_t>(o + 0x74) = pos_to_cell(game, m.at<float>(o + 0x68), sx, kGridW);
+    m.at<int32_t>(o + 0x78) = pos_to_cell(game, m.at<float>(o + 0x6c), sy, kGridH);
+    m.at<int32_t>(o + 0x7c) = pos_to_cell(game, m.at<float>(o + 0x64), sz, kGridD);
+    m.at<float>(o + 0x174) = -1.0f;
+    m.at<int32_t>(o + 0x15c) = 3;
+    m.at<float>(o + 0x68) = cell_to_pos(game, m.at<int32_t>(o + 0x74), kGridW, sx);
+    m.at<float>(o + 0x6c) = cell_to_pos(game, m.at<int32_t>(o + 0x78), kGridH, sy);
+    m.at<uint32_t>(o + 0x154) = t;
+    m.at<int32_t>(o + 0x158) = 1;
+    m.at<float>(o + 0x64) = cell_to_pos(game, m.at<int32_t>(o + 0x7c), kGridD, sz);
+    m.at<uint8_t>(o + 0x180) = 1;
+    zero(game, o + 0x130, 0xc);
+    m.at<int32_t>(o + 0x140) = -1000;
+}
+
+// SpaceBattleAI_MoveGroups (0x5853b0)(battle): for the side +0x1424, each new group
+// (state 0) is sent out from the side's mean group centre (twice the offset; when the
+// squared distance is below 9 at distance 3, above 100 at distance 10), then turns to
+// attacking (state 1): each idle member (+0x15c == 0) attacks the nearest enemy.
+void ai_move_groups(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    const int side = m.at<int32_t>(battle + 0x1424);
+    const uint32_t sr = battle + static_cast<uint32_t>(side) * 0x6c;
+    const uint32_t arr = m.at<uint32_t>(sr + 8);
+    float mean[3] = {0, 0, 0};
+    int nonempty = 0;
+    for (int g = 0; g < m.at<int32_t>(sr + 4); g++) {
+        const uint32_t e = arr + static_cast<uint32_t>(g) * 0x1c;
+        if (m.at<int32_t>(e) == 0)
+            continue;
+        ai_group_centre(game, battle, e, &m.at<float>(e + 8));
+        for (uint32_t a = 0; a < 3; a++)
+            mean[a] = f32(static_cast<double>(mean[a]) + m.at<float>(e + 8 + a * 4));
+        nonempty++;
+    }
+    if (nonempty != 0) {
+        const float c = static_cast<float>(nonempty);
+        for (int a = 0; a < 3; a++)
+            mean[a] = f32(static_cast<double>(mean[a]) / c);
+    }
+    // (SpaceBattleAI_GetHostileCentre's result is not used)
+    for (int g = 0; g < m.at<int32_t>(sr + 4); g++) {
+        const uint32_t e = arr + static_cast<uint32_t>(g) * 0x1c;
+        const int count = m.at<int32_t>(e);
+        if (count == 0)
+            continue;
+        const float* centre = &m.at<float>(e + 8);
+        if (m.at<int32_t>(e + 4) == 0) {
+            for (int i = 0; i < m.at<int32_t>(e); i++) {
+                float d[3];
+                for (int a = 0; a < 3; a++)
+                    d[a] = f32(static_cast<double>(centre[a]) - mean[a]);
+                const float d2 = f32(vec3_distance_sq(mean, centre));
+                for (int a = 0; a < 3; a++)
+                    d[a] = f32(static_cast<double>(d[a]) + d[a]);
+                if (d2 == 0.0f) {
+                    d[0] = d[1] = d[2] = 0.0f;
+                } else if (d2 < 9.0f) {
+                    vector_normalize(d);
+                    for (int a = 0; a < 3; a++)
+                        d[a] = f32(3.0 * d[a]);
+                } else if (d2 > 100.0f) {
+                    vector_normalize(d);
+                    for (int a = 0; a < 3; a++)
+                        d[a] = f32(10.0 * d[a]);
+                }
+                for (int a = 0; a < 3; a++)
+                    d[a] = f32(static_cast<double>(d[a]) + centre[a]);
+                const int ship = m.at<int32_t>(m.at<uint32_t>(e + 0x18) + static_cast<uint32_t>(i) * 4);
+                const uint32_t o = object_at(game, battle, ship);
+                if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x15c) == 0) {
+                    const float x = clamp_axis(game, battle, d[1], 0x804, 0x81c, 0x820);
+                    const float y = clamp_axis(game, battle, d[2], 0x808, 0x824, 0x828);
+                    const float z = clamp_axis(game, battle, d[0], 0x80c, 0x82c, 0x830);
+                    space_battle_order_move(game, battle, z, x, y, ship);
+                }
+            }
+            m.at<int32_t>(e + 4) = 1;
+        } else if (m.at<int32_t>(e + 4) == 1) {
+            for (int i = 0; i < m.at<int32_t>(e); i++) {
+                const int ship = m.at<int32_t>(m.at<uint32_t>(e + 0x18) + static_cast<uint32_t>(i) * 4);
+                const uint32_t o = object_at(game, battle, ship);
+                if (!m.at<uint8_t>(o) || m.at<int32_t>(o + 0x15c) != 0)
+                    continue;
+                std::vector<int> cands;
+                const uint32_t rel = m.at<uint32_t>(battle + 0x1428);
+                for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+                    const uint32_t q = object_at(game, battle, k);
+                    if (m.at<int32_t>(q + 0x14) != 0 && !m.at<uint8_t>(q + 0x1d7) && m.at<uint8_t>(q) &&
+                        m.at<uint8_t>(rel + static_cast<uint32_t>(m.at<int32_t>(q + 0x14))) == 1)
+                        cands.push_back(k);
+                }
+                const int at = ai_pick_nearest_target(game, battle, o, cands);
+                if (at > -1 && cands[static_cast<std::size_t>(at)] > -1)
+                    order_ship_attack(game, battle, ship, cands[static_cast<std::size_t>(at)]);
+            }
+        }
+    }
+}
+
+} // namespace
+
+namespace {
+
+double d(float v) { return static_cast<double>(v); }
+
+// Vector3_MagnitudeSquared (0x4033f0): x*x + y*y + z*z, unrounded
+double magnitude_sq(const float* v) { return d(v[0]) * v[0] + d(v[1]) * v[1] + d(v[2]) * v[2]; }
+
+// Vector3_Magnitude (0x401640): sqrt(x*x + y*y + z*z) to a float
+float magnitude(const float* v) { return f32(std::sqrt(magnitude_sq(v))); }
+
+// Vector3_Subtract (0x401570)(a, b, out): out = b - a
+void subtract(const float* a, const float* b, float* out)
+{
+    for (int k = 0; k < 3; k++)
+        out[k] = b[k] - a[k];
+}
+
+// CalculateStrangeVectorDistance (0x4015a0)(a, b): the angle between two unit vectors,
+// 2 * asin(min(|b - a|, 2) / 2), to a float
+float vector_angle(const float* a, const float* b)
+{
+    float t[3];
+    subtract(a, b, t);
+    float len = f32(std::sqrt(d(t[2]) * t[2] + d(t[0]) * t[0] + d(t[1]) * t[1]));
+    if (len > 2.0f)
+        len = 2.0f;
+    const double h = std::asin(d(len) / 2.0);
+    return f32(h + h);
+}
+
+// Vector3_CrossProduct (0x4027a0)(a, b, out): a x b
+void cross(const float* a, const float* b, float* out)
+{
+    const float o0 = f32(d(b[2]) * a[1] - d(a[2]) * b[1]);
+    const float o1 = f32(d(a[2]) * b[0] - d(a[0]) * b[2]);
+    const float o2 = f32(d(a[0]) * b[1] - d(b[0]) * a[1]);
+    out[0] = o0;
+    out[1] = o1;
+    out[2] = o2;
+}
+
+// Matrix3x3_TransformVector (0x401690)(v, out, m)
+void transform(const float* v, float* out, const float* m)
+{
+    const float o0 = f32(d(m[1]) * v[1] + d(m[2]) * v[2] + d(v[0]) * m[0]);
+    const float o1 = f32(d(m[3]) * v[0] + d(m[4]) * v[1] + d(m[5]) * v[2]);
+    const float o2 = f32(d(m[6]) * v[0] + d(m[7]) * v[1] + d(m[8]) * v[2]);
+    out[0] = o0;
+    out[1] = o1;
+    out[2] = o2;
+}
+
+// Matrix3x3Multiply (0x401750)(a, b, out): out = b * a, each sum in the original's order
+void mat_mul(const float* a, const float* b, float* out)
+{
+    float o[9];
+    o[0] = f32(d(a[0]) * b[0] + d(a[3]) * b[1] + d(b[2]) * a[6]);
+    o[1] = f32(d(a[4]) * b[1] + d(a[1]) * b[0] + d(a[7]) * b[2]);
+    o[2] = f32(d(a[5]) * b[1] + d(a[2]) * b[0] + d(a[8]) * b[2]);
+    o[3] = f32(d(a[3]) * b[4] + d(b[5]) * a[6] + d(b[3]) * a[0]);
+    o[4] = f32(d(a[7]) * b[5] + d(a[4]) * b[4] + d(a[1]) * b[3]);
+    o[5] = f32(d(a[8]) * b[5] + d(a[5]) * b[4] + d(a[2]) * b[3]);
+    o[6] = f32(d(a[0]) * b[6] + d(a[3]) * b[7] + d(a[6]) * b[8]);
+    o[7] = f32(d(a[7]) * b[8] + d(a[4]) * b[7] + d(a[1]) * b[6]);
+    o[8] = f32(d(a[8]) * b[8] + d(a[5]) * b[7] + d(a[2]) * b[6]);
+    std::memcpy(out, o, sizeof o);
+}
+
+// CreateRotationMatrix (0x401af0)(axis, angle, out): from the quaternion of half the angle
+void rotation_matrix(const float* axis, float angle, float* out)
+{
+    const float h = f32(d(angle) / 2.0);
+    const float w = f32(std::cos(d(h))), sn = f32(std::sin(d(h)));
+    const float x = f32(d(sn) * axis[0]), y = f32(d(sn) * axis[1]), z = f32(d(sn) * axis[2]);
+    const float x2 = x + x, y2 = y + y, z2 = z + z;
+    const float wx = f32(d(x2) * w), wy = f32(d(y2) * w), wz = f32(d(z2) * w);
+    const float xx = f32(d(x2) * x), xy = f32(d(y2) * x), xz = f32(d(z2) * x);
+    const float yy = f32(d(y2) * y), yz = f32(d(z2) * y), zz = f32(d(z2) * z);
+    out[0] = f32(1.0 - (d(zz) + yy));
+    out[1] = f32(d(xy) - wz);
+    out[2] = f32(d(xz) + wy);
+    out[3] = f32(d(xy) + wz);
+    out[4] = f32(1.0 - (d(zz) + xx));
+    out[5] = f32(d(yz) - wx);
+    out[6] = f32(d(xz) - wy);
+    out[7] = f32(d(yz) + wx);
+    out[8] = f32(1.0 - (d(yy) + xx));
+}
+
+// CreateViewMatrixFromVectors (0x402990)(forward, up, -, out): side = up x forward
+// and its cross with the forward, each normalized when not zero; all negated.
+void view_matrix(const float* f, const float* u, float* out)
+{
+    float r[3] = {f32(d(u[2]) * f[1] - d(f[2]) * u[1]), f32(d(f[2]) * u[0] - d(f[0]) * u[2]), f32(d(f[0]) * u[1] - d(u[0]) * f[1])};
+    float len = f32(std::sqrt(d(r[2]) * r[2] + d(r[1]) * r[1] + d(r[0]) * r[0]));
+    if (len != 0.0f)
+        for (float& v : r)
+            v = f32(d(v) / len);
+    float s[3] = {f32(d(r[2]) * f[1] - d(r[1]) * f[2]), f32(d(r[0]) * f[2] - d(r[2]) * f[0]), f32(d(r[1]) * f[0] - d(r[0]) * f[1])};
+    len = f32(std::sqrt(d(s[2]) * s[2] + d(s[1]) * s[1] + d(s[0]) * s[0]));
+    if (len != 0.0f)
+        for (float& v : s)
+            v = f32(d(v) / len);
+    const float o[9] = {-f[0], -s[0], -r[0], -f[1], -s[1], -r[1], -f[2], -s[2], -r[2]};
+    std::memcpy(out, o, sizeof o);
+}
+
+// SpaceBattle_PlaceObjectModel (0x570cf0)(object), thiscall on the battle. Without a
+// scene (+0x1f7c) the model calls drop out and what is left is the object's turn: a
+// live object that has stopped (+0xb4 within 0.1 of its position, speed +0x108 zero)
+// turns its heading (+0x110) toward its target, its escort leader (+0x190) or its
+// group's (+0x198), or along its own heading's y, z, by at most a quarter of the angle
+// (at most 0.1); the half-way vector goes to +0x120. A ship then rebuilds its rotation
+// matrix (+0xe4) from the heading and its euler angles (+0x234) and banks it by its
+// speed and turn rate (+0x160).
+// The +0x120 vector's fourth word (+0x12c) is written from a stack word the function
+// never sets; the port leaves it.
+void place_object_model(Game& game, uint32_t battle, int k)
+{
+    auto& m = game.mem;
+    const uint32_t o = object_at(game, battle, k);
+    if (!m.at<uint8_t>(o))
+        return;
+    float* pos = &m.at<float>(o + 0x44);
+    float* heading = &m.at<float>(o + 0x110);
+    const uint32_t tmpl = m.at<uint32_t>(o + 0x214);
+    float t[3];
+    subtract(pos, &m.at<float>(o + 0xb4), t);
+    bool turn = f32(magnitude_sq(t)) < 0.010000000000000002 && m.at<float>(o + 0x108) == 0.0f && m.at<float>(tmpl + 0x24) != 0.0f;
+    float target[3] = {0, 0, 0};
+    if (turn) {
+        const auto live = [&](uint32_t q) { return q != 0 && m.at<uint8_t>(q) && !m.at<uint8_t>(q + 0x1d7); };
+        const uint32_t tgt = m.at<uint32_t>(o + 0x154), lead = m.at<uint32_t>(o + 0x190);
+        if (m.at<int32_t>(o + 0x15c) == 3 && m.at<int32_t>(o + 0x158) == 1 && live(tgt)) {
+            std::memcpy(target, m.ptr(tgt + 0x44, 12), 12);
+        } else if (live(lead)) {
+            std::memcpy(target, m.ptr(lead + 0x44, 12), 12);
+        } else if (m.at<int32_t>(o + 0x198) == -1) {
+            float h[3] = {heading[0], heading[1], heading[2]};
+            if (std::fabs(d(h[0])) <= 0.01) {
+                turn = false;
+            } else {
+                h[0] = 0.0f;
+                if (vector_normalize(h) == 0.0f) {
+                    target[0] = 0.0f;
+                    target[1] = 1.0f;
+                    target[2] = 0.0f;
+                } else {
+                    for (int a = 0; a < 3; a++)
+                        target[a] = h[a] + pos[a];
+                }
+            }
+        } else {
+            const uint32_t q = object_at(game, battle, m.at<int32_t>(o + 0x198));
+            if (!m.at<uint8_t>(q) || m.at<uint8_t>(q + 0x1d7))
+                turn = false;
+            else
+                std::memcpy(target, m.ptr(q + 0x44, 12), 12);
+        }
+    }
+    if (turn) {
+        float h[3] = {heading[0], heading[1], heading[2]};
+        float dir[3];
+        subtract(pos, target, dir);
+        bool close = false;
+        if (magnitude(dir) < 0.1) {
+            std::memcpy(dir, h, sizeof h);
+            close = true;
+        }
+        vector_normalize(dir);
+        vector_normalize(h);
+        float mid[3];
+        for (int a = 0; a < 3; a++)
+            mid[a] = f32((d(h[a]) + dir[a]) / 2.0);
+        vector_normalize(mid);
+        std::memcpy(m.ptr(o + 0x120, 12), mid, 12);
+        const float angle = vector_angle(dir, h);
+        if (angle > 0.01 && !close) {
+            float axis[3];
+            cross(h, dir, axis);
+            if (d(axis[2]) * axis[2] + d(axis[1]) * axis[1] + d(axis[0]) * axis[0] <= 0.0)
+                axis[0] = 1.0f;
+            vector_normalize(axis);
+            const float q = f32(d(angle) / 4.0);
+            float lim = 0.1f;
+            if (q < 0.1f)
+                lim = q;
+            const float step = angle > lim ? lim : angle;
+            float r[9];
+            rotation_matrix(axis, step, r);
+            transform(h, heading, r);
+            vector_normalize(heading);
+        }
+    }
+    if (m.at<int32_t>(o + 0x14) == 0)
+        return;
+    const float spin = f32(d(m.at<float>(o + 0x160)) * m.at<float>(o + 0x108) * 20.0 * 2.5);
+    float* rot = &m.at<float>(o + 0xe4);
+    const float f[3] = {heading[0], heading[1], heading[2]};
+    float up[3] = {-rot[2], -rot[5], -rot[8]};
+    float v[9], e[9];
+    view_matrix(f, up, v);
+    rotation_from_euler(f32(d(m.at<float>(o + 0x234)) + 1.57075), f32(d(m.at<float>(o + 0x238)) + 1.57075), m.at<float>(o + 0x23c), e);
+    mat_mul(e, v, rot);
+    if (!(std::fabs(d(rot[0])) >= 0.01 || std::fabs(d(spin)) >= 0.01) || m.at<float>(tmpl + 0x24) == 0.0f)
+        return;
+    up[0] = 1.0f;
+    up[1] = 0.0f;
+    up[2] = 0.0f;
+    view_matrix(f, up, v);
+    float half_pi;
+    {
+        const uint32_t bits = 0x3fc90e56;
+        std::memcpy(&half_pi, &bits, 4);
+    }
+    rotation_from_euler(half_pi, half_pi, 0.0f, e);
+    float w[9];
+    mat_mul(e, v, w);
+    if (std::fabs(d(spin)) >= 0.01) {
+        const float g[3] = {rot[2], rot[5], rot[8]};
+        float axis[3];
+        cross(&m.at<float>(o + 0x120), g, axis);
+        vector_normalize(axis);
+        float r[9], copy[9];
+        rotation_matrix(axis, -spin, r);
+        std::memcpy(copy, w, sizeof w);
+        mat_mul(copy, r, w);
+    }
+    const float p[3] = {w[0], w[3], w[6]};
+    const float q[3] = {rot[0], rot[3], rot[6]};
+    float ang = vector_angle(p, q);
+    if (!(ang > 0.01))
+        return;
+    float axis[3];
+    cross(p, q, axis);
+    if (d(axis[2]) * axis[2] + d(axis[1]) * axis[1] + d(axis[0]) * axis[0] <= 0.0)
+        axis[0] = 1.0f;
+    vector_normalize(axis);
+    const float sixth = f32(d(ang) / 6.0);
+    float lim = 0.05f;
+    if (sixth < 0.05f)
+        lim = sixth;
+    if (ang > lim)
+        ang = lim;
+    float r[9], copy[9];
+    rotation_matrix(axis, -ang, r);
+    std::memcpy(copy, rot, sizeof copy);
+    mat_mul(copy, r, rot);
+}
+
+// SpaceBattle_CountSelection (0x589320)(battle): the selection counts recounted
+void count_selection(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    for (uint32_t f : {0x15ac, 0x15b0, 0x15b4, 0x15c0, 0x15bc})
+        m.at<int32_t>(battle + f) = 0;
+    m.at<int32_t>(battle + 0x15b8) = -1;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o) && m.at<uint8_t>(o + 0x181)) {
+            m.at<int32_t>(battle + 0x15b8) = k;
+            m.at<int32_t>(battle + 0x15bc) = 1;
+            m.at<int32_t>(battle + 0x15ac)++;
+            m.at<int32_t>(battle + 0x15b0)++;
+            if (m.at<int32_t>(o + 0x14) == m.at<int32_t>(battle + 0xc3c))
+                m.at<int32_t>(battle + 0x15c0)++;
+        }
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc90); k++) {
+        const uint32_t s = m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<uint8_t>(s + 0x89) && m.at<int32_t>(s + 0x84) != 0) {
+            m.at<int32_t>(battle + 0x15b8) = k;
+            m.at<int32_t>(battle + 0x15bc) = 2;
+            m.at<int32_t>(battle + 0x15ac)++;
+            m.at<int32_t>(battle + 0x15b4)++;
+            if (m.at<int32_t>(battle + 0xc8c) == m.at<int32_t>(battle + 0xc3c))
+                m.at<int32_t>(battle + 0x15c0)++;
+        }
+    }
+}
+
+// SpaceBattle_UpdateJammersAndCloaks (0x5812b0)(battle): every 10th call (+0x1fd4), the
+// jammed (+0x1d5), shielded (+0x1d6) and hidden (+0x1d7) flags are recomputed: an
+// object with a jammer (flag 0x40) or a cloak (0x200 / 0x400) marks the hostile
+// objects within 100; a cloak (0x400) whose countdown (+0x1d8) is out hides its owner
+// unless a hostile is within 20 (the countdown then 50). Then every object's model is
+// placed (PlaceObjectModel).
+void update_jammers_and_cloaks(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    if (--m.at<int32_t>(battle + 0x1fd4) != 0)
+        return;
+    m.at<int32_t>(battle + 0x1fd4) = 10;
+    const int n = m.at<int32_t>(battle + 0xc28);
+    for (int k = 0; k < n; k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (!m.at<uint8_t>(o))
+            continue;
+        m.at<uint8_t>(o + 0x1d5) = 0;
+        m.at<uint8_t>(o + 0x1d6) = 0;
+        m.at<uint8_t>(o + 0x1d7) = 0;
+        if (m.at<int32_t>(o + 0x1d8) > 0)
+            m.at<int32_t>(o + 0x1d8)--;
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        const uint32_t fl = m.at<uint32_t>(o + 0x1a8);
+        if (!m.at<uint8_t>(o) || !((fl & 0x40) || (fl & 0x600)))
+            continue;
+        for (int j = 0; j < m.at<int32_t>(battle + 0xc28); j++) {
+            const uint32_t q = object_at(game, battle, j);
+            if (!m.at<uint8_t>(q) ||
+                m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(m.at<int32_t>(q + 0x14) * 19 + m.at<int32_t>(o + 0x14))) != 1)
+                continue;
+            const float d2 = f32(vec3_distance_sq(&m.at<float>(q + 0x44), &m.at<float>(o + 0x44)));
+            if (!(d2 < 10000.0f))
+                continue;
+            const uint32_t f2 = m.at<uint32_t>(o + 0x1a8);
+            if (f2 & 0x40)
+                m.at<uint8_t>(q + 0x1d5) = 1;
+            if (f2 & 0x200)
+                m.at<uint8_t>(q + 0x1d6) = 1;
+            if ((f2 & 0x400) && m.at<int32_t>(o + 0x1d8) == 0 && d2 < 400.0f)
+                m.at<int32_t>(o + 0x1d8) = 50;
+        }
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o) && (m.at<uint32_t>(o + 0x1a8) & 0x400) && m.at<int32_t>(o + 0x1d8) == 0) {
+            if (m.at<int32_t>(o + 0x14) != m.at<int32_t>(battle + 0xc3c) && m.at<uint8_t>(o + 0x181)) {
+                m.at<uint8_t>(o + 0x181) = 0;
+                m.at<int32_t>(battle + 0x15ac)--;
+                m.at<int32_t>(battle + 0x15b0)--;
+                if (m.at<int32_t>(battle + 0x15bc) == 1 && m.at<int32_t>(battle + 0x15b8) == m.at<int32_t>(o + 0x19c))
+                    count_selection(game, battle);
+            }
+            m.at<uint8_t>(o + 0x1d7) = 1;
+        }
+        place_object_model(game, battle, k);
+    }
+}
+
+// SpaceBattle_AnimateScene (0x581500)(battle): the scene's planet rings, asteroid
+// spins (+0x238 of the kinds 8..10) and planet rotation, only with a scene; then the
+// jammers and cloaks.
+void animate_scene(Game& game, uint32_t battle)
+{
+    if (game.mem.at<uint8_t>(battle + 0x1f7c))
+        throw std::logic_error("SpaceBattle_AnimateScene with a scene is not ported");
+    update_jammers_and_cloaks(game, battle);
+}
+
+// SpaceBattle_CheckEnd (0x580360)(battle): every +0xc58 steps (the +0xc50 countdown,
+// skipped once +0x1f80 is set) and not while the camera glides (0xabebb8 in (0, 1)):
+// each empire's live ships, fighter wings and orbital structures (the counts at
+// +0x2b90) and whether two present empires are hostile (+0xca0) and can still fight
+// (ships or wings on both sides, or structures against ships). With none, the battle
+// is over: +0xc48 = the lowest-numbered empire left (0 for none) and true.
+bool check_end(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    if (m.at<int32_t>(battle + 0x1f80) == 0) {
+        if (--m.at<int32_t>(battle + 0xc50) >= 0)
+            return false;
+        m.at<int32_t>(battle + 0xc50) = m.at<int32_t>(battle + 0xc58);
+    }
+    const float glide = m.at<float>(0xabebb8); // g_SpaceBattle_CameraGlideProgress
+    if (glide > 0.0f && glide < 1.0f)
+        return false;
+    zero(game, battle + 0x2b90, 0x13 * 4);
+    uint32_t mask[19] = {};
+    const auto count = [&](int e) -> int32_t& { return m.at<int32_t>(battle + 0x2b90 + static_cast<uint32_t>(e) * 4); };
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x14) != 0) {
+            const int e = m.at<int32_t>(o + 0x1c8);
+            count(e)++;
+            mask[e] |= 1;
+        }
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        const int e = m.at<int32_t>(w + 0x70);
+        if (m.at<uint8_t>(w) && e != 0) {
+            count(e)++;
+            mask[e] |= 2;
+        }
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc90); k++) {
+        if (m.at<int32_t>(m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(k) * 0xa8 + 0x84) != 0) {
+            const int e = m.at<int32_t>(battle + 0xc8c);
+            count(e)++;
+            mask[e] |= 4;
+        }
+    }
+    int left = 0, first = 0;
+    for (int e = 1; e < 19; e++)
+        if (count(e) > 0 && left++ == 0)
+            first = e;
+    for (int e = 1; e < 19; e++) {
+        if (count(e) == 0)
+            continue;
+        for (int f = 1; f < 19; f++) {
+            if (f == e || count(f) == 0 || m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(e * 19 + f)) != 1)
+                continue;
+            const uint32_t a = mask[e], b = mask[f];
+            if (((a & 3) && (b & 3)) || ((a & 4) && (b & 1)) || ((b & 4) && (a & 1)))
+                return false;
+        }
+    }
+    if (m.at<uint8_t>(battle + 0x1f7c))
+        throw std::logic_error("SpaceBattle_CheckEnd with a scene is not ported");
+    m.at<int32_t>(battle + 0xc48) = left == 0 ? 0 : first;
+    return true;
+}
+
+} // namespace
+
+namespace {
+
+[[noreturn]] void unported_step(const char* name)
+{
+    throw std::logic_error(std::string(name) + " (a played space battle's step) is not ported");
+}
+
+void find_nearest_attackers(Game&, uint32_t) { unported_step("SpaceBattle_FindNearestAttackers"); }
+void fire_planet_defences(Game&, uint32_t) { unported_step("SpaceBattle_FirePlanetDefences"); }
+void add_object_lines(Game&, uint32_t) { unported_step("SpaceBattle_AddObjectLines"); }
+void move_type_shots(Game&, uint32_t, uint32_t, const std::vector<uint32_t>&) { unported_step("ShotEffects_MoveTypeShots"); }
+void update_type_sprites(Game&, uint32_t, uint32_t, int) { unported_step("ShotEffects_UpdateTypeSprites"); }
+void fighter_group_update(Game&, uint32_t) { unported_step("FighterGroup_Update"); }
+void update_shot_sprites(Game&, uint32_t) { unported_step("SpaceBattle_UpdateShotSprites"); }
+void update_ship_fire(Game&, uint32_t) { unported_step("SpaceBattle_UpdateShipFire"); }
+void move_ships(Game&, uint32_t) { unported_step("SpaceBattle_MoveShips"); }
+void emit_exhaust(Game&, uint32_t) { unported_step("SpaceBattle_EmitExhaust"); }
+void animate_debris(Game&, uint32_t) { unported_step("SpaceBattle_AnimateDebris"); }
+void ship_update_and_explosions(Game&, uint32_t) { unported_step("Ship_UpdateAndExplosions"); }
+void fighter_group_service(Game&, uint32_t) { unported_step("FighterGroup_Service"); }
+void update_particles(Game&, uint32_t, uint32_t) { unported_step("UpdateParticles"); }
+
+} // namespace
+
+void space_battle_run_step(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(battle + 0x1f7e))
+        return;
+    m.at<int32_t>(battle + 0xc4c)++;
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        const int busy = m.at<int32_t>(o + 0x1c0);
+        for (int w = 0; w < m.at<int32_t>(o + 0x218); w++)
+            if (busy == 0)
+                m.at<int32_t>(m.at<uint32_t>(o + 0x21c) + static_cast<uint32_t>(w) * 0x70 + 0xc)--; // the reloads
+        if (m.at<float>(o + 0x170) == 0.0f && m.at<uint8_t>(o))
+            m.at<float>(o + 0x170) = f32(static_cast<double>(m.at<float>(m.at<uint32_t>(o + 0x214) + 0x10)) * 1000.0);
+    }
+    if (!m.at<uint8_t>(0x990cf9)) { // g_Game_Paused
+        if (m.at<uint8_t>(battle + 0x2dd4))
+            m.at<uint8_t>(battle + 0x2dd6) = 1;
+        const float t = f32(static_cast<double>(m.at<float>(battle + 0xc40)) - 1.0);
+        m.at<uint8_t>(battle + 0x2dd4) = 0;
+        m.at<float>(battle + 0xc40) = t;
+        if (t < 0.0f) { // the computer players' turn, every 10 steps
+            m.at<float>(battle + 0xc40) = 10.0f;
+            g_form_stack = {};
+            for (int e = 0; e < 19; e++) {
+                const uint32_t sr = battle + static_cast<uint32_t>(e) * 0x6c;
+                if (m.at<int32_t>(0x9a301c) != 0 || !m.at<uint8_t>(sr + 0x50)) // g_Debug_AIDisabled; a computer side
+                    continue;
+                m.at<int32_t>(battle + 0x1424) = e;
+                m.at<uint32_t>(battle + 0x1428) = battle + 0xca0 + static_cast<uint32_t>(e) * 19;
+                if (m.at<int32_t>(sr + 0x4c) == 0) {
+                    ai_form_groups(game, battle, e, 2);
+                    m.at<int32_t>(battle + 0x4c + static_cast<uint32_t>(m.at<int32_t>(battle + 0x1424)) * 0x6c)++;
+                } else {
+                    ai_check_retreat(game, battle);
+                    ai_move_groups(game, battle);
+                }
+            }
+        }
+        find_nearest_attackers(game, battle);
+        fire_planet_defences(game, battle);
+        std::vector<uint32_t> asteroids;
+        for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+            const uint32_t o = object_at(game, battle, k);
+            if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x14) == 0)
+                asteroids.push_back(o);
+        }
+        add_object_lines(game, battle);
+        int type = 0;
+        for (uint32_t t = 0x7020e0; t < 0x7033a0; t += 0x78, type++) {
+            move_type_shots(game, battle, t, asteroids);
+            update_type_sprites(game, battle, t, type);
+        }
+        update_jammers_and_cloaks(game, battle);
+        fighter_group_update(game, battle);
+        update_shot_sprites(game, battle);
+        update_ship_fire(game, battle);
+        move_ships(game, battle);
+        emit_exhaust(game, battle);
+        animate_debris(game, battle);
+        ship_update_and_explosions(game, battle);
+        fighter_group_service(game, battle);
+    }
+    if (m.at<uint8_t>(battle + 0x1f7c)) {
+        for (uint32_t k = 0; k < 5; k++)
+            update_particles(game, m.at<uint32_t>(battle + 0x142c + k * 0x38), m.at<uint32_t>(battle + 0x143c + k * 0x38));
+        update_particles(game, m.at<uint32_t>(battle + 0x15c8), m.at<uint32_t>(battle + 0x16bc));
+    }
+    animate_scene(game, battle);
+    if (!m.at<uint8_t>(0xad2564) && !m.at<uint8_t>(battle + 0x2008) && check_end(game, battle)) {
+        m.at<uint8_t>(battle + 0x200a) = 1;
+        if (m.at<int32_t>(0x99c008) == 0xb || game.screen_view == 0xb)
+            throw std::logic_error("SpaceBattle_RunStep: the battle's end on the battle screen is not ported");
+    }
 }
 
 void space_battles_update_all(Game& game)

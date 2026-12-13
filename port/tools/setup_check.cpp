@@ -350,6 +350,11 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     }
                     ig2::set_game_speed(game, setting, false);
                 }
+                // the player's pause button: a paused single-player game runs no step, so a
+                // step means the game was unpaused before it (the T line's flag is the one
+                // after the step, which may pause again, as a played battle's start does)
+                if (m.at<uint8_t>(0x990cf9) && !m.at<uint8_t>(0x99c582)) // g_Game_Paused
+                    ig2::set_game_paused(game, false, false);
                 // IG2_LOAD_AT=t:FILE: before tick t's step the game is thrown away and a new
                 // one loads FILE (a save of the same run at that point, e.g. the original's
                 // autosave converted with convert_save) and goes on
