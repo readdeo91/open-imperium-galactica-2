@@ -19,8 +19,10 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ig2 {
@@ -39,35 +41,35 @@ public:
 
     bool contains(uint32_t addr, uint32_t size = 1) const { return addr >= kBase && addr + size <= kEnd && addr + size >= addr; }
 
-    template <class T> T& at(uint32_t addr)
-    {
-        check(addr, sizeof(T));
-        return *reinterpret_cast<T*>(bytes_.data() + (addr - kBase));
-    }
-    template <class T> const T& at(uint32_t addr) const
-    {
-        check(addr, sizeof(T));
-        return *reinterpret_cast<const T*>(bytes_.data() + (addr - kBase));
-    }
-    uint8_t* ptr(uint32_t addr, uint32_t size = 1)
-    {
-        check(addr, size);
-        return bytes_.data() + (addr - kBase);
-    }
+    template <class T> T& at(uint32_t addr) { return *reinterpret_cast<T*>(ptr(addr, sizeof(T))); }
+    template <class T> const T& at(uint32_t addr) const { return *reinterpret_cast<const T*>(ptr(addr, sizeof(T))); }
+    uint8_t* ptr(uint32_t addr, uint32_t size = 1) { return const_cast<uint8_t*>(std::as_const(*this).ptr(addr, size)); }
     const uint8_t* ptr(uint32_t addr, uint32_t size = 1) const
     {
-        check(addr, size);
-        return bytes_.data() + (addr - kBase);
+        if (contains(addr, size))
+            return bytes_.data() + (addr - kBase);
+        if (addr >= kHeapBase)
+            return heap_ptr(addr, size);
+        throw std::out_of_range("game memory access outside the data image: " + std::to_string(addr));
     }
     const std::vector<uint8_t>& bytes() const { return bytes_; }
 
+    // The heap arena: blocks the original allocates with malloc and keeps pointers to
+    // in game data (battle records, their object arrays and lists). Each block gets a
+    // 32-bit address from kHeapBase on, so the original's pointer arithmetic and
+    // field offsets carry over; at() and ptr() reach into them. New blocks are zeroed
+    // (the original's malloc leaves garbage that its callers overwrite).
+    static constexpr uint32_t kHeapBase = 0x20000000;
+    uint32_t alloc(uint32_t size);
+    uint32_t realloc(uint32_t addr, uint32_t size); // CRT realloc: addr 0 allocates
+    void free(uint32_t addr);                       // addr 0: nothing
+    std::size_t heap_blocks() const { return heap_.size(); }
+
 private:
-    void check(uint32_t addr, uint32_t size) const
-    {
-        if (!contains(addr, size))
-            throw std::out_of_range("game memory access outside the data image: " + std::to_string(addr));
-    }
+    const uint8_t* heap_ptr(uint32_t addr, uint32_t size) const;
     std::vector<uint8_t> bytes_;
+    std::map<uint32_t, std::vector<uint8_t>> heap_;
+    uint32_t heap_next_ = kHeapBase;
 };
 
 // A global of type T at address A.

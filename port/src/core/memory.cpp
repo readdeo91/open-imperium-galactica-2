@@ -77,4 +77,52 @@ std::string mem_cstr(const Memory& m, uint32_t addr, std::size_t max)
     return s;
 }
 
+uint32_t Memory::alloc(uint32_t size)
+{
+    const uint32_t addr = heap_next_;
+    const uint32_t span = (std::max<uint32_t>(size, 1) + 15u) & ~15u;
+    if (heap_next_ + span + 16u < heap_next_ || heap_next_ + span + 16u >= 0x48000000u) // below the heap markers
+        throw std::runtime_error("the heap arena is full");
+    heap_next_ += span + 16u; // a gap: an overrun does not reach the next block
+    heap_.emplace(addr, std::vector<uint8_t>(size, 0));
+    return addr;
+}
+
+uint32_t Memory::realloc(uint32_t addr, uint32_t size)
+{
+    if (addr == 0)
+        return alloc(size);
+    const auto it = heap_.find(addr);
+    if (it == heap_.end())
+        throw std::out_of_range("realloc of a block not on the heap: " + std::to_string(addr));
+    if (size <= it->second.size()) {
+        it->second.resize(size);
+        return addr;
+    }
+    std::vector<uint8_t> old = std::move(it->second);
+    heap_.erase(it);
+    const uint32_t to = alloc(size);
+    std::memcpy(heap_.at(to).data(), old.data(), old.size());
+    return to;
+}
+
+void Memory::free(uint32_t addr)
+{
+    if (addr == 0)
+        return;
+    if (heap_.erase(addr) == 0)
+        throw std::out_of_range("free of a block not on the heap: " + std::to_string(addr));
+}
+
+const uint8_t* Memory::heap_ptr(uint32_t addr, uint32_t size) const
+{
+    auto it = heap_.upper_bound(addr);
+    if (it != heap_.begin()) {
+        --it;
+        if (addr - it->first + static_cast<uint64_t>(size) <= it->second.size())
+            return it->second.data() + (addr - it->first);
+    }
+    throw std::out_of_range("game memory access outside the image and the heap: " + std::to_string(addr));
+}
+
 } // namespace ig2
