@@ -1,6 +1,8 @@
 #include <cstdio>
 #include "core/spacewar.h"
 #include "core/fleets.h"
+#include "core/ai_daily.h"
+#include "core/designs.h"
 
 #include "core/game.h"
 #include "core/globals.h"
@@ -2589,7 +2591,7 @@ void add_object_lines(Game& game, uint32_t battle)
 }
 
 void remove_ship_group(Game&, uint32_t, uint32_t, int, int, int);
-void projectile_hit_target(Game&, uint32_t, uint32_t) { unported_step("Projectile_HitTarget"); }
+void projectile_hit_target(Game&, uint32_t, uint32_t);
 void projectile_hit_planet_defence(Game&, uint32_t, uint32_t) { unported_step("Projectile_HitPlanetDefence"); }
 
 // Shot_SteerToTarget (0x578620)(shot), thiscall on the battle: turns the shot's
@@ -3187,6 +3189,273 @@ void remove_ship_group(Game& game, uint32_t battle, uint32_t wing, int n, int so
         }
     }
     reset_battle_state(game, battle);
+}
+
+void toggle_ship_selection(Game& game, uint32_t battle, int k);
+
+// SpaceBattle_DetachUnit (0x57b980)(object, i), thiscall on the battle: the object's
+// i-th unit (+0x28 list) leaves its owner. A planet's unit (negative, -n: the n-th of
+// the planet's orbit list, +0x100 words, count +0x114) only in a battle at a planet
+// (+0xc8c, planet +0x1f78): the list closes up and the count drops. A fleet's ship is
+// freed (Fleet_RemoveUnit); a fleet left with neither ships nor tanks (+0x54, +0x58) is
+// deleted, and its entry in the battle's fleet list (+0xe80, 0x30 each, count +0x1420)
+// gets +0x1c = 2 when the object was retreating (+0x1d4), else 1. (Ghidra shows both
+// stores; the code takes one or the other.)
+void detach_unit(Game& game, uint32_t battle, uint32_t o, int i)
+{
+    auto& m = game.mem;
+    const int u = m.at<int32_t>(m.at<uint32_t>(o + 0x28) + static_cast<uint32_t>(i) * 4);
+    if (u < 0) {
+        const int p = m.at<int32_t>(battle + 0x1f78);
+        if (m.at<int32_t>(battle + 0xc8c) == 0 || p == 0)
+            return;
+        const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(p) * g::kPlanetRecordSize;
+        int n = -u;
+        if (n <= m.at<int32_t>(rec + 0x114) - 1) {
+            do {
+                m.at<int16_t>(rec + 0xfe + static_cast<uint32_t>(n) * 2) = m.at<int16_t>(rec + 0x100 + static_cast<uint32_t>(n) * 2);
+                n++;
+            } while (n <= m.at<int32_t>(rec + 0x114) - 1);
+        }
+        m.at<int32_t>(rec + 0x114)--;
+        return;
+    }
+    const int fleet = field<int16_t>(game.fleet_unit(u), 0);
+    fleet_remove_unit(game, u);
+    if (field<int32_t>(game.fleet(fleet), 0x54) != 0 || field<int32_t>(game.fleet(fleet), 0x58) != 0)
+        return;
+    fleet_delete(game, fleet);
+    const int n = m.at<int32_t>(battle + 0x1420);
+    int j = 0;
+    while (j < n && m.at<int32_t>(battle + 0xea0 + static_cast<uint32_t>(j) * 0x30) != fleet)
+        j++;
+    if (j < n)
+        m.at<int32_t>(battle + 0xe80 + static_cast<uint32_t>(j) * 0x30 + 0x1c) = m.at<uint8_t>(o + 0x1d4) ? 2 : 1;
+}
+
+// RemoveShipFromSpaceBattle (0x57ba90)(object, i, killer, count_kill, remove_units),
+// thiscall on the battle; the killer is not read. With remove_units the owner's losses
+// (+0x58 + empire * 0x6c) first grow by the value (design +0x2c) of every ship of the
+// object (a planet's object: by its weapons' +0x28), whichever of them dies. An object of
+// one ship, or without remove_units, dies: alive 0, its model dropped (+0x244, +0x248;
+// the screen's), +0x17c counted with count_kill, taken out of the selection (+0x181;
+// +0x15ac, +0x15b0, +0x15c0 for the player's, a recount when it was the one shown),
+// +0xc50 = +0xc58, and with remove_units its unit i leaves (count +0x1b0 down). Otherwise
+// one ship goes: unit i leaves and the list closes up; the damage (+0x18) and each
+// weapon's +8 count (1 to 0, otherwise at least 1) scale by count/(count + 1).
+void remove_ship_from_battle(Game& game, uint32_t battle, uint32_t o, int i, int count_kill, int remove_units)
+{
+    auto& m = game.mem;
+    const int empire = m.at<int32_t>(o + 0x14);
+    if (remove_units && empire != 0) {
+        const uint32_t list = m.at<uint32_t>(o + 0x28);
+        int32_t& lost = m.at<int32_t>(battle + 0x58 + static_cast<uint32_t>(empire) * 0x6c);
+        if (m.at<int32_t>(list) < 0) {
+            for (int k = 0; k < m.at<int32_t>(o + 0x218); k++)
+                lost += m.at<int32_t>(m.at<uint32_t>(o + 0x21c) + static_cast<uint32_t>(k) * 0x70 + 0x28);
+        } else {
+            for (int k = 0; k < m.at<int32_t>(o + 0x1b0); k++) {
+                const int u = m.at<int32_t>(list + static_cast<uint32_t>(k) * 4);
+                if (u >= 0)
+                    lost += field<int32_t>(unit_design(game, empire, field<int16_t>(game.fleet_unit(u), 2)), 0x2c);
+            }
+        }
+    }
+    if (m.at<int32_t>(o + 0x1b0) == 1 || !remove_units) {
+        m.at<uint8_t>(o) = 0;
+        if (m.at<uint32_t>(o + 0x244) != 0) {
+            m.at<uint32_t>(o + 0x244) = 0;
+            m.at<uint32_t>(o + 0x248) = 0;
+        }
+        if (count_kill)
+            m.at<int32_t>(o + 0x17c)++;
+        if (m.at<uint8_t>(o + 0x181)) {
+            m.at<int32_t>(battle + 0x15ac)--;
+            m.at<uint8_t>(o + 0x181) = 0;
+            m.at<int32_t>(battle + 0x15b0)--;
+            if (m.at<int32_t>(o + 0x14) == m.at<int32_t>(battle + 0xc3c))
+                m.at<int32_t>(battle + 0x15c0)--;
+            if (m.at<int32_t>(battle + 0x15bc) == 1 && m.at<int32_t>(battle + 0x15b8) == m.at<int32_t>(o + 0x19c))
+                count_selection(game, battle);
+        }
+        m.at<int32_t>(battle + 0xc50) = m.at<int32_t>(battle + 0xc58);
+        if (remove_units && m.at<int32_t>(o + 0x14) != 0) {
+            m.at<int32_t>(o + 0x1b0)--;
+            detach_unit(game, battle, o, i);
+        }
+    } else if (m.at<int32_t>(o + 0x14) != 0) {
+        detach_unit(game, battle, o, i);
+        const int c = --m.at<int32_t>(o + 0x1b0);
+        const uint32_t list = m.at<uint32_t>(o + 0x28);
+        for (int k = i; k < c; k++)
+            m.at<int32_t>(list + static_cast<uint32_t>(k) * 4) = m.at<int32_t>(list + static_cast<uint32_t>(k + 1) * 4);
+        const float ratio = f32(d(f32(static_cast<double>(c))) / f32(static_cast<double>(c + 1)));
+        m.at<int32_t>(o + 0x18) = ftol(d(f32(static_cast<double>(m.at<int32_t>(o + 0x18)))) * ratio);
+        for (int k = 0; k < m.at<int32_t>(o + 0x218); k++) {
+            int32_t& v = m.at<int32_t>(m.at<uint32_t>(o + 0x21c) + static_cast<uint32_t>(k) * 0x70 + 8);
+            if (v == 1) {
+                v = 0;
+            } else {
+                v = ftol(d(f32(static_cast<double>(v))) * ratio);
+                if (v == 0)
+                    v = 1;
+            }
+        }
+    }
+    reset_battle_state(game, battle);
+}
+
+// ApplyDamageToShip (0x57bd30)(object, i, hits, killer), thiscall on the battle. Unless
+// the battle's +0xc54 is set (then nothing is taken), the shield (+0x20 taken of +0x24)
+// soaks what it has room for and the rest goes on the hull (+0x18). Then, with left =
+// float(hull +0x1c - damage +0x18) after the hit:
+//  - one ship: left < 0 kills it (ship i); a ship (kind < 8) whose damage + 2 * hits
+//    passes its hull and is over 0.9 of it draws 0..2 (stream 6) for a cry on the screen;
+//  - more ships: left < 0 or damage > hull kills them all (ship 0 each time, uncounted);
+//    otherwise hits / (hull / +0x1b4) ships die: one is ship i, counted; several are ship
+//    0 each, uncounted; none, while damage / hull is above 1.5 / count, still kills ship i.
+// The remaining branches only play the screen's sounds (C runtime rand()).
+void apply_damage_to_ship(Game& game, uint32_t battle, uint32_t o, int i, int hits, uint32_t killer)
+{
+    (void)killer;
+    auto& m = game.mem;
+    if (m.at<int32_t>(battle + 0xc54) == 0) {
+        const int room = m.at<int32_t>(o + 0x24) - m.at<int32_t>(o + 0x20);
+        if (room > 0) {
+            if (room < hits) {
+                m.at<int32_t>(o + 0x20) += room;
+                hits -= room;
+            } else {
+                m.at<int32_t>(o + 0x20) += hits;
+                hits = 0;
+            }
+        }
+        m.at<int32_t>(o + 0x18) += hits;
+    }
+    const int hull = m.at<int32_t>(o + 0x1c);
+    const float left = f32(static_cast<double>(hull - m.at<int32_t>(o + 0x18)));
+    const int count = m.at<int32_t>(o + 0x1b0);
+    if (count == 1) {
+        if (left < 0.0f) {
+            remove_ship_from_battle(game, battle, o, i, 1, 1);
+            return;
+        }
+        if (m.at<int32_t>(o + 8) >= 8)
+            return;
+        const int dmg = m.at<int32_t>(o + 0x18);
+        if (dmg + 2 * hits <= hull)
+            return;
+        if (!(d(f32(static_cast<double>(dmg))) / f32(static_cast<double>(hull)) > 0.9))
+            return;
+        game.rng.draw(6, 0, 2); // a cry on the screen
+        return;
+    }
+    if (left < 0.0f || m.at<int32_t>(o + 0x18) > hull) {
+        for (int k = 0; k < count; k++)
+            remove_ship_from_battle(game, battle, o, 0, 0, 1);
+        return;
+    }
+    if (hull == 0 || m.at<int32_t>(o + 0x1b4) == 0 || count == 0)
+        return;
+    const float per = f32(d(f32(static_cast<double>(hull))) / f32(static_cast<double>(m.at<int32_t>(o + 0x1b4))));
+    if (per == 0.0f)
+        return;
+    const int n = ftol(d(f32(static_cast<double>(hits))) / per);
+    if (n < 1) {
+        const double ratio = d(f32(static_cast<double>(m.at<int32_t>(o + 0x18)))) / f32(static_cast<double>(hull));
+        if (1.5 / static_cast<double>(count) < ratio)
+            remove_ship_from_battle(game, battle, o, i, 1, 1);
+    } else if (n == 1) {
+        remove_ship_from_battle(game, battle, o, i, 1, 1);
+    } else {
+        for (int k = 0; k < n; k++)
+            remove_ship_from_battle(game, battle, o, 0, 0, 1);
+    }
+}
+
+// Projectile_HitTarget (0x57c240)(shot), thiscall on the battle: the shot (+0x18 target
+// object) hits a ship that is alive and not retreating (+0x1d4); the 9 and 10 weapons do
+// nothing to a structure (kind +8 >= 8). One of the object's ships is drawn (0..count-1,
+// stream 6). The damage is ftol(float(record[+8 + kind * 4] * level) * shot damage),
+// divided by (4 - |facing - direction|^2) / 4 + 1 (the facing +0x110 against the shot's
+// normalized direction +0x4c: from behind does up to double), at least 1. A beam (record
+// +0x5a) stops on the target (velocity and speed 0, stuck, at its position, stick tick
+// +0xc4c); other shots make an explosion (rand(), the screen's). Weapon 9 stuns
+// (+0x1c0 = life +0x4c - age, the turn +0x154..+0x15c zeroed) unless it already is (the
+// shot loses its source); weapon 10 takes the ship over (owner = the shot's empire,
+// unselected when it was the player's and selected; +0x1c4 the same way; +0x15c = 1).
+// A planet gun's shot (kind 2) counts a hit on its gun (+0x10, +0x88). The damage is
+// applied with the killer when a ship shot it (kind 0). A shot that is not a beam is
+// spent (+0x14 = 0).
+void projectile_hit_target(Game& game, uint32_t battle, uint32_t s)
+{
+    auto& m = game.mem;
+    const uint32_t o = m.at<uint32_t>(s + 0x18);
+    const uint32_t rec = m.at<uint32_t>(s + 0x6c);
+    if (!m.at<uint8_t>(o) || m.at<uint8_t>(o + 0x1d4)) {
+        if (!m.at<uint8_t>(rec + 0x5a))
+            m.at<uint32_t>(s + 0x14) = 0;
+        return;
+    }
+    if (m.at<int32_t>(o + 8) >= 8 && (m.at<int32_t>(s) == 9 || m.at<int32_t>(s) == 0xa)) {
+        m.at<uint32_t>(s + 0x14) = 0;
+        return;
+    }
+    const int ship = game.rng.draw(6, 0, m.at<int32_t>(o + 0x1b0) - 1);
+    const int raw = m.at<int32_t>(rec + 8 + static_cast<uint32_t>(m.at<int32_t>(o + 8)) * 4) * m.at<int32_t>(s + 8);
+    const int damage = ftol(d(f32(static_cast<double>(raw))) * m.at<float>(s + 0xc));
+    float dir[4], facing[4], diff[3];
+    std::memcpy(dir, &m.at<float>(s + 0x4c), sizeof dir);
+    std::memcpy(facing, &m.at<float>(o + 0x110), sizeof facing);
+    vector_normalize(dir);
+    subtract(dir, facing, diff);
+    const float sq = f32(magnitude_sq(diff));
+    int hits = ftol(d(f32(static_cast<double>(damage))) / ((4.0 - sq) / 4.0 + 1.0));
+    if (hits < 1)
+        hits = 1;
+    if (!m.at<uint8_t>(rec + 0x5a)) {
+        // the explosion: four rand() for its place and size, the screen's
+    } else {
+        m.at<float>(s + 0x3c) = 0.0f;
+        m.at<float>(s + 0x40) = 0.0f;
+        m.at<float>(s + 0x44) = 0.0f;
+        m.at<float>(s + 0x60) = 0.0f;
+        m.at<uint8_t>(s + 0x65) = 1;
+        std::memcpy(&m.at<float>(s + 0x2c), &m.at<float>(o + 0x44), 16);
+        m.at<int32_t>(s + 0x68) = m.at<int32_t>(battle + 0xc4c);
+    }
+    if (m.at<int32_t>(s) == 9) {
+        if (m.at<int32_t>(o + 0x1c0) != 0) {
+            m.at<uint32_t>(s + 0x14) = 0;
+        } else {
+            m.at<int32_t>(o + 0x15c) = 0;
+            m.at<int32_t>(o + 0x154) = 0;
+            m.at<int32_t>(o + 0x158) = 0;
+            m.at<int32_t>(o + 0x1c0) = m.at<int32_t>(rec + 0x4c) - m.at<int32_t>(s + 0x10);
+        }
+    }
+    if (m.at<int32_t>(s) == 0xa) {
+        if (m.at<int32_t>(o + 0x1c4) != 0) {
+            m.at<uint32_t>(s + 0x14) = 0;
+        } else {
+            if (m.at<int32_t>(o + 0x14) == m.at<int32_t>(battle + 0xc3c) && m.at<uint8_t>(o + 0x181))
+                toggle_ship_selection(game, battle, static_cast<int>((o - m.at<uint32_t>(battle + 0xc20)) / 600));
+            m.at<int32_t>(o + 0x14) = m.at<int32_t>(s + 4);
+            m.at<int32_t>(o + 0x1c4) = m.at<int32_t>(rec + 0x4c) - m.at<int32_t>(s + 0x10);
+        }
+        m.at<int32_t>(o + 0x15c) = 1;
+        m.at<int32_t>(o + 0x154) = 0;
+        m.at<int32_t>(o + 0x158) = 0;
+    }
+    const uint32_t src = m.at<uint32_t>(s + 0x14);
+    if (m.at<int32_t>(s + 0x1c) == 2 && src != 0) {
+        m.at<int32_t>(src + 0x10)++;
+        m.at<uint8_t>(src + 0x88) = 1;
+    }
+    apply_damage_to_ship(game, battle, o, ship, hits, m.at<int32_t>(s + 0x1c) == 0 ? src : 0);
+    // the hit's sound and rand(): the screen's
+    if (!m.at<uint8_t>(rec + 0x5a))
+        m.at<uint32_t>(s + 0x14) = 0;
 }
 
 // FighterGroup_Service (0x580fe0)(battle): a retreating wing (+0x88) counts its time
