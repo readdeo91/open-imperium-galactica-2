@@ -452,6 +452,23 @@ Still open:
       +0x334 (the self-destruct timer, -1 when none) is not 0.
     - `update_unit_position` had +0x150 from the wrong element of the slope matrix.
 - Still open on the way:
+  - **Tick 105,875 (the third played battle, planet 87, step 7):** six of the enemy
+    (empire 5) wings, 9, 13, 14, 38, 45 and 56, are idle in the original (they draw
+    0..99 at 0x57f8b9) and still on the player's ship 28 in the port. They are exactly
+    the six wings closest to it (64.2..67.5; the next at 68.8). Steps 2..6 draw nothing
+    but the wings' fire counters, so no wing reached state 2, and only
+    `Fighter_AI_Update`'s drop (the target retreating, dead or hidden) can have made them
+    idle. The ship pick, the reach, `FighterGroup_TryFire`, the ships' fire at fighters
+    and the wings' sides were checked and match. Between steps 6 and 7 the player
+    switched weapons off on ships 0x16..0x1d (command 0x44f, three times). The
+    original's battle data is needed: a replay from the tick-105,538 autosave opens
+    the battle screen with an empty battle (the save was written as the battle was
+    being entered) and crashes on the first 0x44f (`SpaceBattle_SetWeaponMask`,
+    0x588df6); one from 102,293 crashes at 103,240 in the ground battle (0x463259,
+    `ProcessColonyViewCommands` on a group the replay does not have), with or without
+    the recording's state saves (`IG2REC_SNAPSHOT_OFFSET`). So the replay's ground
+    battle on planet 87 goes another way than the recording's; that is the next thing
+    to fix to get the dumps.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

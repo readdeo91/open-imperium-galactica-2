@@ -8,6 +8,9 @@
  * Environment (Wine passes the Unix environment through):
  *   IG2REC_OUT             output file (default recordings\ig2rec-<date>-<time>.bin)
  *   IG2REC_SNAPSHOT_EVERY  ticks between raw .data snapshots (default 6000, 0 = only at game start)
+ *   IG2REC_SNAPSHOT_OFFSET added to the tick before IG2REC_SNAPSHOT_EVERY applies: a replay
+ *                          from a save takes its snapshots (and IG2REC_STATE's side effects)
+ *                          on the recording's ticks (offset = the save's tick - 1)
  *   IG2REC_RNG             0 = do not log random draws
  *   IG2REC_DISABLE         1 = forward Bink only, record nothing
  *   IG2REPLAY              replay script to play back (tools/ig2rec.py script)
@@ -55,6 +58,7 @@ static uint32_t g_page_hash[PAGE_COUNT];
 static RecPage g_changed[PAGE_COUNT];
 static uint32_t g_tick;
 static uint32_t g_snapshot_every = 6000;
+static uint32_t g_snapshot_offset; /* IG2REC_SNAPSHOT_OFFSET */
 static uint32_t g_copy_from, g_copy_to; /* IG2REC_COPY_FROM, IG2REC_COPY_TO */
 static uint32_t g_battle_from, g_battle_to; /* IG2REC_BATTLE_FROM, IG2REC_BATTLE_TO */
 static int g_snapshot_pending = 1;
@@ -1783,8 +1787,11 @@ static void __cdecl on_net_advance_step(HookRegs *r)
         write_held();
         g_held_quiet = 0;
     }
-    if (g_snapshot_pending || (g_snapshot_every && g_tick % g_snapshot_every == 0)) {
-        write_state(); /* first: its side effects are part of what the next tick starts from */
+    if (g_snapshot_pending || (g_snapshot_every && (g_tick + g_snapshot_offset) % g_snapshot_every == 0)) {
+        /* first: its side effects are part of what the next tick starts from; with an
+           offset (a replay from a save) only on the recording's own snapshot ticks */
+        if (!g_snapshot_offset || (g_snapshot_every && (g_tick + g_snapshot_offset) % g_snapshot_every == 0))
+            write_state();
         write_snapshot();
         write_heap_copies();
         g_snapshot_pending = 0;
@@ -2525,6 +2532,7 @@ static void start(void)
     uint32_t timestamp = exe_timestamp();
 
     g_snapshot_every = (uint32_t)env_int("IG2REC_SNAPSHOT_EVERY", (int)g_snapshot_every);
+    g_snapshot_offset = (uint32_t)env_int("IG2REC_SNAPSHOT_OFFSET", 0);
     g_state = env_int("IG2REC_STATE", 0);
     g_stack_fill = env_int("IG2REC_STACK_FILL", 0);
     g_copy_from = (uint32_t)env_int("IG2REC_COPY_FROM", 0);
