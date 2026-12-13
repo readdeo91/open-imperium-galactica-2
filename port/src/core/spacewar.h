@@ -60,6 +60,14 @@ void space_battle_clear_slot(Game& game, uint32_t battle);
 // editor: the object's destination (+0x64..) snapped to its cell (+0x74..), copied to
 // +0xb4..+0xd0; nothing for an object with +0x1c0 set.
 void space_battle_order_move(Game& game, uint32_t battle, float z, float x, float y, int object);
+void space_battle_order_ship_attack(Game& game, uint32_t battle, int ship, int target);
+void space_battle_process_retreat(Game& game, uint32_t battle, int empire);
+void space_battle_order_attack_defence(Game& game, uint32_t battle, int ship, int defence);
+void space_battle_set_defence_target(Game& game, uint32_t battle, int defence, int target);
+void space_battle_remove_object(Game& game, uint32_t battle, int object);
+void init_space_battle_data(Game& game, uint32_t battle);
+void space_battle_finish(Game& game, uint32_t battle);
+void space_battle_leave_view(Game& game);
 
 // SpaceBattle_SetWeaponMask (0x588de0)(object, and, or), thiscall on the battle: a live
 // object's weapon mask +0x1bc = (+0x1bc & and) | or (network message 0x44f, the battle

@@ -20,6 +20,12 @@
 | `replay_parallel.sh N SCRIPT ORIGINAL ARGS` | N replays at once in separate folders, then diffs |
 | `compare_runs.py A B ...` | replays of one script against each other: frames, clock, `rand()` |
 | `profile.py FILE --names ...` | names the hot spots of an `IG2REC_PROFILE` sample file |
+| `battle_diff.py ORIGINAL.bin PORT.dump [--from STEP --to STEP --max N --all]` | a played space battle's objects and shots, the original's (a recording made with `IG2REC_BATTLE_FROM`/`_TO`) against the port's (`setup_check` with `IG2_BATTLE_DUMP`), lined up by the battle's step count: the first step that differs, word by word. Words that differ from the first step on (the scene's set-up) are a baseline; the sound and drawing fields are left out (`IGNORE`). Streams both files |
+
+`setup_check` options added 2026-12-13: `IG2_BATTLE_DUMP=FILE[:FROM:TO]` (the current
+battle's record, objects and shot lists at each tick start in that tick range, for
+`battle_diff.py`) and `IG2_PEEK=addr[:len],...` (those image bytes at each snapshot, the
+port's and the original's).
 
 Script-building details in `ig2rec.py`: `SCREEN_SIM_RANGES` (what screens may write
 into the simulation, each with its reason), `START_OPTION_RANGES`,

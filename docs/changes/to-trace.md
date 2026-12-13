@@ -312,9 +312,11 @@ Still open:
   match (the asteroid field, one planetary gun, 13 ships with their weapons' first
   reloads, 30 fighter wings). At 98,353 the player unpauses and the first
   `SpaceBattle_RunStep` comes. The step is ported as far as the battle has needed
-  it, and the checker now runs to tick 98,616 (55,077 steps), the first ship
-  explosion (`Ship_UpdateAndExplosions`, not ported). On the way it notes command
-  0x71 from the player at 98,583 (not ported). While a battle is played no day runs
+  it. The battle (steps 1..13,204) matches the original object by object and shot by
+  shot (`battle_diff.py` over replay dumps to tick 102,120), ends at tick 101,844
+  (empire 7 wins) and finishes when its screen closes at 101,925. A second battle
+  follows at 102,591 and ends at 102,804 with the player invading; the checker now
+  stops at tick 103,154, the ground war that starts there. While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
   (`IsPlanetOccupiedByPlayer`); the port's step now has that branch and reads the
@@ -401,6 +403,18 @@ Still open:
     `(scale * 1024 / cell + cell) / 2 + 1` and `(... + cell height) / 2`
     (`AddShipToSpaceBattle` 0x573241); the port had left out the `+ cell`, which made
     every box empty in height, so nothing blocked.
+  - Ticks 98,616..103,154 (2026-12-13, all found with the battle dumps): a ship's
+    explosion only counts steps (+0x17c) for the simulation; commands 0x71 (attack a
+    ship), 0x72 (retreat, `SpaceBattle_ProcessRetreat` with `Fleet_StepTowardHome`),
+    0x73, 0x74, 0x76, 0x77; a retreating ship leaves by `RemoveShipFromSpaceBattle`.
+    A single-player played battle does not set `g_Net_SpaceBattleActive` (the port did,
+    which stopped the days after it). The step that ends the battle on its screen
+    calls `ResumeNormalGameSpeed`, which cuts that tick's run of steps short; the
+    checker had taken the T line's speed 1 for a button press before the step and run
+    one step where the original ran two. The end on the screen (`SpaceBattle_CheckEnd`'s
+    scene branch: ships sent to the planet; the request back to the starmap; the
+    invasion) and `SpaceBattle_LeaveView`/`SpaceBattle_Finish`/`InitSpaceBattleData`
+    when the checker sees the view leave 0xb. Command 0x18 (a satellite over a planet).
 - Still open on the way:
   - The colony screen's part of `GrWar_Tick` (`GrWarAI_Update`,
     `GrWar_UpdateProjectiles` for the shown planet, about 1,600 lines; without a

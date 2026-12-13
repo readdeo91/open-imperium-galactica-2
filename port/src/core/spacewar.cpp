@@ -2,6 +2,9 @@
 #include "core/spacewar.h"
 #include "core/fleets.h"
 #include "core/ai_daily.h"
+#include "core/battles.h"
+#include "core/story.h"
+#include "core/session.h"
 #include "core/designs.h"
 #include "core/espionage.h"
 
@@ -1659,14 +1662,7 @@ void ai_form_groups(Game& game, uint32_t battle, int side, int per)
     }
 }
 
-// SpaceBattle_ProcessRetreat (0x58c930)(empire), thiscall on the battle
-void process_retreat(Game& game, uint32_t battle, int empire)
-{
-    (void)game;
-    (void)battle;
-    (void)empire;
-    throw std::logic_error("SpaceBattle_ProcessRetreat is not ported");
-}
+void process_retreat(Game& game, uint32_t battle, int empire); // below
 
 // SpaceBattleAI_CheckRetreat (0x585860)(battle): a side (+0x1424) with more than two
 // ships retreats when its strength (+0x54) is below 0.6 of its start (+0x58) and below
@@ -2362,8 +2358,29 @@ bool check_end(Game& game, uint32_t battle)
                 return false;
         }
     }
-    if (m.at<uint8_t>(battle + 0x1f7c))
-        throw std::logic_error("SpaceBattle_CheckEnd with a scene is not ported");
+    // with a scene (the battle on screen), a battle at a planet (+0x2054) that the
+    // planet's owner (+0xc8c) is at odds with the winner over: +0x1f80 = 1 (+0x1f84 the
+    // wall clock, GetTickCount: the screen's; the port leaves it) and every live ship
+    // moves (order 1) to the point +0x84c..+0x854, as its waypoint too
+    if (m.at<uint8_t>(battle + 0x1f7c) && left != 0) {
+        const int owner = m.at<int32_t>(battle + 0xc8c);
+        if (owner >= 0 && m.at<uint8_t>(battle + 0xca0 + static_cast<uint32_t>(owner * 0x13 + first)) &&
+            m.at<uint8_t>(battle + 0x2054)) {
+            m.at<int32_t>(battle + 0x1f80) = 1;
+            for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+                const uint32_t o = object_at(game, battle, k);
+                if (!m.at<uint8_t>(o))
+                    continue;
+                m.at<int32_t>(o + 0x15c) = 1;
+                m.at<float>(o + 0x174) = -1.0f;
+                for (uint32_t a = 0; a < 3; a++)
+                    m.at<float>(o + 0x64 + a * 4) = static_cast<float>(m.at<int32_t>(battle + 0x84c + a * 4));
+                m.at<uint8_t>(o + 0x180) = 0;
+                std::memcpy(m.ptr(o + 0xb4, 16), m.ptr(o + 0x64, 16), 16);
+                std::memcpy(m.ptr(o + 0xc4, 16), m.ptr(o + 0x54, 16), 16);
+            }
+        }
+    }
     m.at<int32_t>(battle + 0xc48) = left == 0 ? 0 : first;
     return true;
 }
@@ -3369,6 +3386,98 @@ void remove_ship_from_battle(Game& game, uint32_t battle, uint32_t o, int i, int
     }
     reset_battle_state(game, battle);
 }
+
+namespace {
+
+// Fleet_StepTowardHome (0x5c1e60)(fleet): a fleet of an empire (+0x15 not 0xff) moves 6
+// toward its empire's home (g_AI_HomeX/Y): the offsets as floats, their ftol squares'
+// sum's square root plus 0.001 as the length.
+void fleet_step_toward_home(Game& game, int fleet)
+{
+    auto& m = game.mem;
+    uint8_t* F = game.fleet(fleet); // g_Fleets
+    const uint8_t e = F[0x15];
+    if (e == 0xff)
+        return;
+    const float dx = f32(d(static_cast<float>(m.at<int32_t>(0x9ff6e8 + e * 4u))) - field<float>(F, 0x30));
+    const float dy = f32(d(static_cast<float>(m.at<int32_t>(0x9ff734 + e * 4u))) - field<float>(F, 0x34));
+    const int ix = ftol(dx), iy = ftol(dy);
+    const float len = f32(std::sqrt(static_cast<double>(iy * iy + ix * ix)) + 0.001);
+    field<float>(F, 0x30) = f32(d(dx) * 6.0 / len + field<float>(F, 0x30));
+    field<float>(F, 0x34) = f32(d(dy) * 6.0 / len + field<float>(F, 0x34));
+}
+
+// SpaceBattle_ProcessRetreat (0x58c930)(empire), thiscall on the battle. Unless it is the
+// player's side in a story battle that forbids it (g_StoryBattle_NoPlayerRetreat), a side
+// that may retreat (+0x68) does:
+//  - each of its live ships (+0x1c8) that is not a carried one (+0x1c0), not already
+//    retreating (+0x1d4) and not held (+0x1c4), and whose model can move (+0x14), starts
+//    retreating: +0x1d4 = 1, +0x1d0 = (0..2 on stream 6) == 0 (it may jump away); it
+//    leaves the selection;
+//  - each of its fighter wings (+0xc24, 0xa8 each; owner +0x70) not yet leaving (+0x88)
+//    flies 600 away from the battle's centre (+0x1fb4; along x when on it), state 3
+//    (+0x60), +0x89 = (0..2 on stream 6) == 0;
+//  - either marks +0x2de0 (the player's side) or +0x2de1 (another); then each of the
+//    side's fleets in the battle (+0xe9c, 0x30 each, +0x1420 of them) not yet at state 2
+//    steps toward its home and gets state 2. The speech that follows is the screen's.
+void process_retreat(Game& game, uint32_t battle, int empire)
+{
+    auto& m = game.mem;
+    const int player_side = m.at<int32_t>(battle + 0xc3c);
+    if ((empire == player_side && m.at<int32_t>(0xba1430) != 0) || !m.at<uint8_t>(battle + 0x68 + static_cast<uint32_t>(empire) * 0x6c))
+        return;
+    auto mark = [&] { m.at<uint8_t>(battle + (empire == player_side ? 0x2de0 : 0x2de1)) = 1; };
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (!m.at<uint8_t>(o) || m.at<int32_t>(o + 0x1c8) != empire || m.at<int32_t>(o + 0x1c0) != 0 || m.at<uint8_t>(o + 0x1d4) ||
+            m.at<int32_t>(o + 0x1c4) != 0 || m.at<float>(m.at<uint32_t>(o + 0x214) + 0x14) == 0.0f)
+            continue;
+        m.at<uint8_t>(o + 0x1d4) = 1;
+        m.at<int32_t>(o + 0x1d0) = game.rng.draw(6, 0, 2) < 1 ? 1 : 0;
+        if (m.at<uint8_t>(o + 0x181)) {
+            m.at<int32_t>(battle + 0x15ac)--;
+            m.at<uint8_t>(o + 0x181) = 0;
+            m.at<int32_t>(battle + 0x15b0)--;
+            if (m.at<int32_t>(o + 0x14) == player_side)
+                m.at<int32_t>(battle + 0x15c0)--;
+            if (m.at<int32_t>(battle + 0x15bc) == 1 && m.at<int32_t>(battle + 0x15b8) == m.at<int32_t>(o + 0x19c))
+                count_selection(game, battle);
+        }
+        mark();
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (!m.at<uint8_t>(w) || m.at<int32_t>(w + 0x70) != empire || m.at<uint8_t>(w + 0x88))
+            continue;
+        float dir[3];
+        subtract(&m.at<float>(battle + 0x1fb4), &m.at<float>(w + 4), dir);
+        if (magnitude(dir) == 0.0f) {
+            dir[0] = 1.0f;
+            dir[1] = dir[2] = 0.0f;
+        }
+        vector_normalize(dir);
+        zero(game, w + 0x34, 8);
+        m.at<int32_t>(w + 0x60) = 3;
+        m.at<uint8_t>(w + 0x88) = 1;
+        for (uint32_t a = 0; a < 3; a++)
+            m.at<float>(w + 0x14 + a * 4) = f32(d(dir[a]) * 600.0 + m.at<float>(w + 4 + a * 4));
+        m.at<uint8_t>(w + 0x89) = game.rng.draw(6, 0, 2) < 1 ? 1 : 0;
+        m.at<int32_t>(w + 0x8c) = 0;
+        mark();
+    }
+    if (m.at<uint8_t>(battle + 0x2de0) || m.at<uint8_t>(battle + 0x2de1)) {
+        for (int k = 0; k < m.at<int32_t>(battle + 0x1420); k++) {
+            const uint32_t e = battle + 0xe9c + static_cast<uint32_t>(k) * 0x30;
+            const int fleet = m.at<int32_t>(e + 4);
+            if (game.fleet(fleet)[0x15] == static_cast<uint8_t>(empire) && m.at<int32_t>(e) != 2) {
+                fleet_step_toward_home(game, fleet);
+                m.at<int32_t>(e) = 2;
+            }
+        }
+    }
+}
+
+} // namespace
 
 // ApplyDamageToShip (0x57bd30)(object, i, hits, killer), thiscall on the battle. Unless
 // the battle's +0xc54 is set (then nothing is taken), the shield (+0x20 taken of +0x24)
@@ -4514,7 +4623,8 @@ void move_ships(Game& game, uint32_t battle)
 // more (+0x148 by the fraction of k * 1.23 / 0.015, times 0.015, plus 0.005) and are
 // placed again; a retreating ship counts its steps (+0x1cc) and leaves the battle once
 // it may jump (+0x1d0) faster than 3, or once it is farther from the centre than
-// +0x834. A destroyed ship's explosion (+0x17c counting up) sounds and throws debris.
+// +0x834. A destroyed ship's explosion (+0x17c counting up) sounds and throws debris
+// (the scene's).
 void ship_update_and_explosions(Game& game, uint32_t battle)
 {
     auto& m = game.mem;
@@ -4529,13 +4639,20 @@ void ship_update_and_explosions(Game& game, uint32_t battle)
             if (m.at<uint8_t>(o) && m.at<uint8_t>(o + 0x1d4)) {
                 m.at<int32_t>(o + 0x1cc)++;
                 if (m.at<int32_t>(o + 0x1d0) != 0 && m.at<float>(o + 0x108) > 3.0f)
-                    unported_step("RemoveShipFromSpaceBattle (a ship jumping away)");
+                    remove_ship_from_battle(game, battle, o, 0, 1, 1); // jumps away
                 if (vec3_distance(&m.at<float>(o + 0x44), &m.at<float>(battle + 0x1fb4)) > m.at<float>(battle + 0x834))
-                    unported_step("RemoveShipFromSpaceBattle (a ship leaving the field)");
+                    remove_ship_from_battle(game, battle, o, 0, 0, 0); // has left the field
             }
         }
-        if (!m.at<uint8_t>(o) && m.at<int32_t>(o + 0x17c) > 0)
-            unported_step("Ship_UpdateAndExplosions (a ship's explosion)");
+        // a destroyed ship's explosion: +0x17c counts the steps; its flashes, sounds and
+        // debris (PlayExplosionSound, SpaceBattle_SpawnDebris) are the scene's, with
+        // rand() only. A ship destroyed while retreating (+0x1d4) keeps counting; any
+        // other is done after 45 steps (+0x17c back to 0).
+        if (!m.at<uint8_t>(o) && m.at<int32_t>(o + 0x17c) > 0) {
+            const int n = ++m.at<int32_t>(o + 0x17c);
+            if (!m.at<uint8_t>(o + 0x1d4) && n > 0x2d)
+                m.at<int32_t>(o + 0x17c) = 0;
+        }
     }
 }
 
@@ -4610,8 +4727,28 @@ void space_battle_run_step(Game& game, uint32_t battle)
     animate_scene(game, battle);
     if (!m.at<uint8_t>(0xad2564) && !m.at<uint8_t>(battle + 0x2008) && check_end(game, battle)) {
         m.at<uint8_t>(battle + 0x200a) = 1;
-        if (m.at<int32_t>(0x99c008) == 0xb || game.screen_view == 0xb)
-            throw std::logic_error("SpaceBattle_RunStep: the battle's end on the battle screen is not ported");
+        const int view = game.screen_view >= 0 ? game.screen_view : m.at<int32_t>(0x99c008);
+        if (view == 0xb) {
+            int32_t& requested = m.at<int32_t>(0x98fd50); // g_RequestedViewMode
+            if (m.at<uint8_t>(0x96e40c)) { // g_UI_AnimInProgress
+                requested = 2;
+                return;
+            }
+            if (m.at<uint8_t>(battle + 0x1f7c) && requested != 3) {
+                requested = 2; // back to the starmap
+                set_game_speed(game, 1, false); // ResumeNormalGameSpeed
+                // a battle at a planet (+0x2054) not yet invading (+0x2055): the side's
+                // (+0xe98) ships left and its fleet (+0xea0) carrying troops (+0x5c) invade
+                // the planet (+0x1f78)
+                const int fleet = m.at<int32_t>(battle + 0xea0);
+                if (m.at<uint8_t>(battle + 0x2054) && !m.at<uint8_t>(battle + 0x2055) &&
+                    m.at<int32_t>(battle + 0x2b90 + static_cast<uint32_t>(m.at<int32_t>(battle + 0xe98)) * 4) > 0 &&
+                    field<int32_t>(game.fleet(fleet), 0x5c) > 0) {
+                    start_planet_invasion(game, fleet, m.at<int32_t>(battle + 0x1f78));
+                    m.at<uint8_t>(battle + 0x2055) = 1;
+                }
+            }
+        }
     }
 }
 
@@ -4675,6 +4812,130 @@ void space_battle_set_weapon_mask(Game& game, uint32_t battle, int object, uint3
     const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(object) * 600;
     if (m.at<uint8_t>(o))
         m.at<uint32_t>(o + 0x1bc) = (and_mask & m.at<uint32_t>(o + 0x1bc)) | or_mask;
+}
+
+// The battle screen's orders as the commands 0x71..0x77 give them (Net_ProcessSpaceBattleCommands)
+void space_battle_order_ship_attack(Game& game, uint32_t battle, int ship, int target)
+{
+    order_ship_attack(game, battle, ship, target);
+}
+
+void space_battle_process_retreat(Game& game, uint32_t battle, int empire)
+{
+    process_retreat(game, battle, empire);
+}
+
+// SpaceBattle_OrderAttackDefence (0x5797d0)(ship, defence): a ship with weapons attacks
+// a planet defence (+0xc94, 0xa8 each): +0x158 = 2, +0x15c = 3, +0x154 the defence.
+void space_battle_order_attack_defence(Game& game, uint32_t battle, int ship, int defence)
+{
+    auto& m = game.mem;
+    if (defence == -1)
+        return;
+    const uint32_t o = object_at(game, battle, ship);
+    if (m.at<float>(o + 0x168) == 0.0f)
+        return;
+    m.at<int32_t>(o + 0x158) = 2;
+    m.at<int32_t>(o + 0x15c) = 3;
+    m.at<uint32_t>(o + 0x154) = m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(defence) * 0xa8;
+}
+
+// SpaceBattle_SetDefenceTarget (0x579840)(defence, target): the defence's +0x98.
+void space_battle_set_defence_target(Game& game, uint32_t battle, int defence, int target)
+{
+    if (target != -1)
+        game.mem.at<int32_t>(game.mem.at<uint32_t>(battle + 0xc94) + 0x98 + static_cast<uint32_t>(defence) * 0xa8) = target;
+}
+
+// Command 0x76: every ship of the object leaves the battle as killed
+void space_battle_remove_object(Game& game, uint32_t battle, int object)
+{
+    auto& m = game.mem;
+    for (int n = m.at<int32_t>(object_at(game, battle, object) + 0x1b0); n > 0; n--)
+        remove_ship_from_battle(game, battle, m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(object) * 600, 0, 1, 1);
+}
+
+// InitSpaceBattleData (0x573ea0)(battle): a running battle's (+0x1f7e) heap blocks
+// freed: every used shot type's lists (+0x3c sprites, +0x74 shots), each object's unit
+// list (+0x28), +0x1ca4, +0xc1c, the objects (+0xc20), the five particle lists
+// (+0x142c, 0x38 apart) and each of the 19 sides' group lists (+8, 0x1c each with its
+// +0x18 member list) and +0x5c; then +0x1f7e and +0x1f7c cleared.
+void init_space_battle_data(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(battle + 0x1f7e))
+        return;
+    auto release = [&](uint32_t slot) {
+        if (m.at<uint32_t>(slot))
+            m.free(m.at<uint32_t>(slot));
+        m.at<uint32_t>(slot) = 0;
+    };
+    for (uint32_t t = 0x7020e0; t < 0x7033a0; t += 0x78)
+        if (m.at<uint8_t>(t)) {
+            release(t + 0x3c);
+            release(t + 0x74);
+        }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++)
+        release(m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(k) * 600 + 0x28);
+    release(battle + 0x1ca4);
+    release(battle + 0xc1c);
+    release(battle + 0xc20);
+    for (uint32_t k = 0; k < 5; k++)
+        release(battle + 0x142c + k * 0x38);
+    for (uint32_t e = 0; e < 19; e++) {
+        const uint32_t sr = battle + e * 0x6c;
+        for (int g = 0; g < m.at<int32_t>(sr + 4); g++)
+            release(m.at<uint32_t>(sr + 8) + static_cast<uint32_t>(g) * 0x1c + 0x18);
+        release(sr + 8);
+        release(sr + 0x5c);
+    }
+    m.at<uint8_t>(battle + 0x1f7e) = 0;
+    m.at<uint8_t>(battle + 0x1f7c) = 0;
+}
+
+// SpaceBattle_Finish (0x580730)(battle): the winner (+0xc48) to g_SpaceBattle_Winner,
+// Story_OnSpaceBattleEnd (0x5dc871)(the battle's fleet table +0xe80, its +0x1420
+// entries, with a story pass), then InitSpaceBattleData.
+void space_battle_finish(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    m.at<uint8_t>(0x993a21) = 0; // g_SpaceBattle_FinishClearedByte_NeverRead
+    m.at<int32_t>(0x96e320) = m.at<int32_t>(battle + 0xc48); // g_SpaceBattle_Winner
+    const int n = m.at<int32_t>(battle + 0x1420);
+    m.at<uint8_t>(0xba137c) = 0; // g_StoryTrig_SpaceBattlePlayerSide_Unused
+    for (int i = 0; i < n; i++)
+        if (m.at<int32_t>(battle + 0xe80 + 0x18 + static_cast<uint32_t>(i) * 0x30) == m.at<int32_t>(0x6d2c68)) // g_Player_EmpireID
+            m.at<uint8_t>(0xba137c) = 1;
+    m.at<uint32_t>(0xba426c) = battle + 0xe80; // g_StoryActiveObjectPtr
+    m.at<int32_t>(0xba1378) = n;               // g_StoryActiveObjectType
+    m.at<uint8_t>(0xba24ab) = 1;               // g_StoryTrig_SpaceBattleEnded
+    m.at<int32_t>(0xba1420) = 0;               // g_StoryBattle_NoWarDeclaration
+    update_story_state(game, true);
+    init_space_battle_data(game, battle);
+}
+
+// SpaceBattle_LeaveView (0x56a1b0; the view change away from the battle screen),
+// single player. Its first call (+0x2008 clear) only starts the zoom-out
+// (SpaceBattle_StartLeaving: +0x2008 = 1, the camera's) and pauses the game; the second,
+// once the zoom-out is over, frees the scene and, for an ended battle (+0x200a),
+// finishes it (SpaceBattle_Finish). The checker calls this when the recording's view
+// leaves 0xb: both calls have happened by then.
+void space_battle_leave_view(Game& game)
+{
+    auto& m = game.mem;
+    const uint32_t battle = 0xa9e6c8 + static_cast<uint32_t>(m.at<int32_t>(0xabb210)) * 0x2dec;
+    m.at<uint32_t>(0x6f1490) = battle;
+    if (!m.at<uint8_t>(battle + 0x1f7c))
+        return;
+    m.at<uint8_t>(battle + 0x2008) = 1;
+    if (m.at<uint8_t>(battle + 0x200a)) {
+        if (m.at<uint8_t>(0x99c582))
+            throw std::logic_error("SpaceBattle_LeaveView: a network game's end (message 0x44d) is not ported");
+        space_battle_finish(game, battle);
+        m.at<int32_t>(0x99c690) = 0; // g_SpaceBattle_SpeedLocked
+    } else {
+        m.at<int32_t>(0x99c690) = 1;
+    }
 }
 
 } // namespace ig2

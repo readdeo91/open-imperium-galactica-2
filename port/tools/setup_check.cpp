@@ -115,6 +115,36 @@ template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
 // (the state is the game after that tick's step; its commands step comes next)
 static int g_ticks_from = 0;
 
+// one record of IG2_BATTLE_DUMP: tick, kind (7 record, 8 objects, 9 shots), owner (the
+// shot type), the battle's step, the length, then the bytes
+void write_battle_record(std::FILE* f, ig2::Game& game, int tick, uint32_t kind, uint32_t owner, uint32_t step,
+                         uint32_t addr, uint32_t len)
+{
+    const uint32_t head[5] = {static_cast<uint32_t>(tick), kind, owner, step, len};
+    std::fwrite(head, sizeof head, 1, f);
+    std::fwrite(game.mem.ptr(addr, len), 1, len, f);
+}
+
+void write_battle_dump(ig2::Game& game, std::FILE* f, int tick)
+{
+    auto& m = game.mem;
+    const uint32_t battle = m.at<uint32_t>(0x6f1490);
+    if (battle < 0xa9e6c8 || !m.at<uint32_t>(battle + 0xc20))
+        return;
+    const uint32_t step = m.at<uint32_t>(battle + 0xc4c);
+    write_battle_record(f, game, tick, 7, 0, step, battle, 0x2dec);
+    const int n = m.at<int32_t>(battle + 0xc28);
+    if (n > 0)
+        write_battle_record(f, game, tick, 8, 0, step, m.at<uint32_t>(battle + 0xc20), 600u * static_cast<uint32_t>(n));
+    uint32_t t = 0;
+    for (uint32_t type = 0x7020e0; type < 0x7033a0; type += 0x78, t++) {
+        const int c = m.at<int32_t>(type + 0x14);
+        if (m.at<uint8_t>(type) && c > 0 && m.at<uint32_t>(type + 0x74))
+            write_battle_record(f, game, tick, 9, t, step, m.at<uint32_t>(type + 0x74), 0xa8u * static_cast<uint32_t>(c));
+    }
+    std::fflush(f);
+}
+
 static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const char* game_dir)
 {
     struct RecDraw {
@@ -128,6 +158,19 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
         return 2;
     }
     const bool keep = std::getenv("IG2_TICKS_KEEP") != nullptr;
+    // IG2_BATTLE_DUMP=FILE[:FROM:TO]: at each T line in the range, the current space
+    // battle's record, objects and shot lists as the recorder's IG2REC_BATTLE_* writes
+    // them (tools/battle_diff.py compares the two)
+    std::FILE* battle_dump = nullptr;
+    int battle_from = 0, battle_to = 1 << 30;
+    if (const char* bd = std::getenv("IG2_BATTLE_DUMP")) {
+        std::string path = bd;
+        if (const auto c = path.find(':'); c != std::string::npos) {
+            std::sscanf(path.c_str() + c + 1, "%d:%d", &battle_from, &battle_to);
+            path.resize(c);
+        }
+        battle_dump = std::fopen(path.c_str(), "wb");
+    }
     const char* dump_dir = std::getenv("IG2_TICKS_DUMP");
     auto& m = game.mem;
     std::vector<RecDraw> pending;
@@ -256,6 +299,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int pos = 0;
             std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);
             last_tick = tick;
+            if (battle_dump && tick >= battle_from && tick <= battle_to)
+                write_battle_dump(game, battle_dump, tick);
             uint32_t streams[ig2::RandomTable::kStreams];
             const char* q = line + pos;
             for (auto& x : streams) {
@@ -283,6 +328,9 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             // with the colony screen open GrWar_Tick runs GrWarAI_Update and
             // GrWar_UpdateProjectiles for the shown planet (not ported), so the port's
             // view stays as the start state left it. Only the paused tick takes it.
+            // the battle screen closed (SpaceBattle_LeaveView): an ended battle finishes
+            if (game.screen_view == 0xb && view != 0xb)
+                ig2::space_battle_leave_view(game);
             game.screen_view = view; // the colony screen's markers; the battle screen's scene
             if (view == 0xb)
                 ig2::space_battle_enter_view(game);
@@ -347,8 +395,18 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 // a played battle's steps leave the clock where it is: the speed buttons
                 // pressed on its screen show only in the T line's speed (the battle runs
                 // g_BattleSpeedMultiplier steps a tick by it)
-                if (step_speed == 0)
+                // One exception: the step that ends the battle on its screen sets speed 1
+                // itself (ResumeNormalGameSpeed), which also cuts its tick's run of steps
+                // short; so a change to 1 while the battle's end check comes within this
+                // tick's steps (its countdown +0xc50 below the steps a tick, or checked
+                // every step, +0x1f80) is left to the step.
+                if (step_speed == 0) {
                     step_speed = speed;
+                    const uint32_t b = m.at<uint32_t>(0x6f1490); // g_pCurrentSpaceBattleData
+                    if (speed == 1 && view == 0xb && m.at<uint8_t>(b + 0x1f7e) && !m.at<uint8_t>(b + 0x2008) &&
+                        (m.at<int32_t>(b + 0x1f80) != 0 || m.at<int32_t>(b + 0xc50) < m.at<int32_t>(0x96e434)))
+                        step_speed = m.at<int32_t>(0x98ffc4);
+                }
                 // (0: no day ran, a battle being played or the colony screen of a taken planet)
                 if (step_speed != 0 && step_speed != m.at<int32_t>(0x98ffc4) && !m.at<uint8_t>(0x99c582)) { // g_IsNetworkGame
                     const int setting = step_speed == 1 ? 1 : step_speed == 4 ? 2 : step_speed == 16 ? 3 : 0;
@@ -476,6 +534,24 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             for (std::size_t i = 0; i < want.size(); i++)
                 diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];
             std::printf("snapshot at tick %d (%d steps): %d bytes differ\n", tick, sim, diff);
+            // IG2_PEEK=addr[:len],...: those bytes at each snapshot, port then original
+            if (const char* pk = std::getenv("IG2_PEEK"))
+                for (const char* q = pk; *q;) {
+                    char* e = nullptr;
+                    const uint32_t a = static_cast<uint32_t>(std::strtoul(q, &e, 16));
+                    uint32_t len = 4;
+                    if (*e == ':')
+                        len = static_cast<uint32_t>(std::strtoul(e + 1, &e, 16));
+                    std::printf("  peek %x:", a);
+                    for (uint32_t k = 0; k < len; k++)
+                        std::printf(" %02x", m.ptr(a + k)[0]);
+                    std::printf("  original:");
+                    for (uint32_t k = 0; k < len; k++)
+                        std::printf(a + k >= base && a + k - base < want.size() ? " %02x" : " --",
+                                    a + k >= base && a + k - base < want.size() ? want[a + k - base] : 0);
+                    std::printf("\n");
+                    q = *e ? e + 1 : e;
+                }
             // the fleet records against the recording's copy (PATH.fleetsT), slot by slot
             if (std::ifstream ff(std::string(path) + ".fleets" + std::to_string(tick), std::ios::binary); ff) {
                 const std::vector<uint8_t> fw((std::istreambuf_iterator<char>(ff)), {});

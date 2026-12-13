@@ -647,6 +647,7 @@ void start_fleet_battle(Game& game, int attacker, int defender, int planet)
             if (!net) {
                 set_game_speed(game, 1, false);
                 set_game_paused(game, true, false);
+                return; // a network game's only from here
             }
             m.at<int32_t>(0x99ec48) = 1; // g_Net_SpaceBattleActive
             for (uint32_t k = 0; k < 8; k++)

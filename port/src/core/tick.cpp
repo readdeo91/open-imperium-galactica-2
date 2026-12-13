@@ -285,6 +285,23 @@ void starmap_commands(Game& game, StepCommands& cmds)
                 game.not_ported("command 0x15 in the tutorial");
             break;
         }
+        case 0x18: { // (planet, level): a satellite (1) or spy satellite (2) of the empire over the
+            // planet (+0xc4 + empire), paid from pool 0 (g_Satellite_DeployCost[level]) if
+            // the empire has the money; the player's terraform/satellite mode ends either way
+            const int planet = c.arg<int32_t>(0), level = c.arg<int32_t>(1);
+            const int cost = m.at<int32_t>(0x6d3b10 + static_cast<uint32_t>(level) * 4);
+            if (get_empire_money(game, c.empire, 0) < static_cast<double>(cost)) {
+                if (c.empire != m.at<int32_t>(0x6d2c68))
+                    break; // (the player's: a status line)
+            } else {
+                add_empire_money(game, c.empire, 0, static_cast<double>(-cost));
+                m.at<uint8_t>(0x96f520 + static_cast<uint32_t>(planet) * 0x188 + 0xc4 + static_cast<uint32_t>(c.empire)) =
+                    static_cast<uint8_t>(level); // g_Planet_SatelliteLevel
+            }
+            if (c.empire == m.at<int32_t>(0x6d2c68))
+                m.at<uint8_t>(0xb7bb78) = 0; // g_UI_TerraformProjectActive
+            break;
+        }
         case 0x19: { // (planet, what, value): the planet's tax level, auto-build mode or priority
             const uint32_t R = 0x96f520 + static_cast<uint32_t>(c.arg<int32_t>(0)) * 0x188; // the planet record
             uint8_t& tax = m.at<uint8_t>(R + 0x34);      // g_Planet_TaxLevel 0..7
@@ -541,6 +558,39 @@ void space_battle_commands(Game& game, StepCommands& cmds)
             m.at<uint32_t>(0x6f1490) = battle;
             space_battle_order_move(game, battle, c.arg<float>(0), c.arg<float>(1), c.arg<float>(2), c.arg<int32_t>(3));
             m.at<int32_t>(0xabb210) = saved;
+        } else if (t >= 0x71 && t <= 0x74) {
+            // (a, b, battle), 0x72 (battle): the battle given made current (its pointer
+            // stays; only the index is put back)
+            const int saved = m.at<int32_t>(0xabb210);
+            const int b = c.arg<int32_t>(t == 0x72 ? 0 : 2);
+            m.at<int32_t>(0xabb210) = b;
+            const uint32_t battle = 0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec;
+            m.at<uint32_t>(0x6f1490) = battle;
+            if (t == 0x71)
+                space_battle_order_ship_attack(game, battle, c.arg<int32_t>(0), c.arg<int32_t>(1));
+            else if (t == 0x72)
+                space_battle_process_retreat(game, battle, c.empire);
+            else if (t == 0x73)
+                space_battle_order_attack_defence(game, battle, c.arg<int32_t>(0), c.arg<int32_t>(1));
+            else
+                space_battle_set_defence_target(game, battle, c.arg<int32_t>(0), c.arg<int32_t>(1));
+            m.at<int32_t>(0xabb210) = saved;
+        } else if (t == 0x76) {
+            // (battle, object): its ships all leave the battle, killed; index and pointer put back
+            const int saved = m.at<int32_t>(0xabb210);
+            const int b = c.arg<int32_t>(0);
+            m.at<int32_t>(0xabb210) = b;
+            const uint32_t battle = 0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec;
+            m.at<uint32_t>(0x6f1490) = battle;
+            space_battle_remove_object(game, battle, c.arg<int32_t>(1));
+            m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(saved) * 0x2dec;
+            m.at<int32_t>(0xabb210) = saved;
+        } else if (t == 0x77) {
+            // (value, side, battle): the side's fighter orders (+0x40); the current
+            // battle's pointer set from its index
+            m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(m.at<int32_t>(0xabb210)) * 0x2dec;
+            m.at<int32_t>(0xa9e708 + static_cast<uint32_t>(c.arg<int32_t>(1)) * 0x6c + static_cast<uint32_t>(c.arg<int32_t>(2)) * 0x2dec) =
+                c.arg<int32_t>(0);
         } else {
             unported(game, c);
         }
