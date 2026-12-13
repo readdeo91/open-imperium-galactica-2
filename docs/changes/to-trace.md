@@ -215,3 +215,21 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 - The save's file-side globals (`g_CompressedData_Size`, `g_Save_BufferSize`,
   `g_Save_BufferOffset`) depend on the original's zlib output; the port does not set
   them.
+
+### 21. Checking human-played sessions (played battles, stories)
+
+- Every new-game recording so far is computer-played, so no played battle (the
+  battle screen, view 0xb; the colony view's ground battle), story script or player
+  command has been checked. The human sessions (slot 1 and slot 2 plays, slot 6, ...)
+  have all of them, but start from a save, which the port does not load.
+- Plan: start the checker from a snapshot of such a session instead of a new game.
+  The snapshot's `.data` is complete; of the heap the recorder copies only fleets,
+  ground objects (with member hit points and paths) and building tables
+  (`REC_HEAP_COPY`, `HELD_*`). Missing for a start: the fleet-unit list
+  (`g_FleetUnits`), each empire's unit designs (`g_EmpireUnitDesigns`), the
+  proximity grids, the battle loss lists, and the lists `Game` keeps from files
+  (diplomacy specials, mafia names, info strings). Steps: the recorder copies those
+  with a start snapshot; `ig2rec.py` writes them as a port save (core/save.h); the
+  checker loads it and checks the ticks after it. The sessions can be recorded again
+  with the new recorder by replaying their scripts (`IG2_REPLAY`), which match the
+  original.
