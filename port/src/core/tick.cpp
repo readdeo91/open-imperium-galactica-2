@@ -523,6 +523,30 @@ void budget_commands(Game& game, StepCommands& cmds)
     }
 }
 
+// Net_ProcessSpaceBattleCommands (0x56b940), messages 0x6e..0x77 in arrival order.
+// 0x70 (the player's move order: z, x, y, object, battle) makes the message's battle
+// current (g_CurrentSpaceBattleIndex 0xabb210, g_pCurrentSpaceBattleData 0x6f1490)
+// for SpaceBattle_OrderMove; only the index is restored afterwards, the data pointer
+// keeps the message's battle.
+void space_battle_commands(Game& game, StepCommands& cmds)
+{
+    auto& m = game.mem;
+    for (int t; (t = cmds.next_in_range(0x6e, 0x77)) > 0;) {
+        const Command& c = *cmds.take(t);
+        if (t == 0x70) {
+            const int saved = m.at<int32_t>(0xabb210);
+            const int b = c.arg<int32_t>(4);
+            m.at<int32_t>(0xabb210) = b;
+            const uint32_t battle = 0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec;
+            m.at<uint32_t>(0x6f1490) = battle;
+            space_battle_order_move(game, battle, c.arg<float>(0), c.arg<float>(1), c.arg<float>(2), c.arg<int32_t>(3));
+            m.at<int32_t>(0xabb210) = saved;
+        } else {
+            unported(game, c);
+        }
+    }
+}
+
 } // namespace
 
 void net_step_commands(Game& game, StepCommands& cmds)
@@ -536,7 +560,7 @@ void net_step_commands(Game& game, StepCommands& cmds)
     budget_commands(game, cmds);            // Net_ReceiveBudgetCommands
     unported_range(game, cmds, 0x65, 0x6d); // Net_ProcessStoryCommands
     trade_buy_commands(game, cmds);
-    unported_range(game, cmds, 0x6e, 0x77); // Net_ProcessSpaceBattleCommands
+    space_battle_commands(game, cmds);      // Net_ProcessSpaceBattleCommands
     unported_range(game, cmds, 0x44c, 0x456);
     // what no processor polls (e.g. 0x400, polled by the starmap's register-ranged call)
     for (auto& c : cmds.list)

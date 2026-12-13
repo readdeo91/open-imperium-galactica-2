@@ -1,5 +1,6 @@
 #include <cstdio>
 #include "core/spacewar.h"
+#include "core/fleets.h"
 
 #include "core/game.h"
 #include "core/globals.h"
@@ -2967,6 +2968,9 @@ void fighter_ai_update(Game& game, uint32_t battle, uint32_t wing)
             }
         }
     } else if (state == 1) {
+        if (std::getenv("IG2_DBGW") && m.at<int32_t>(battle + 0xc4c) >= std::atoi(std::getenv("IG2_DBGW")) && m.at<int32_t>(wing + 0x38) == 1)
+            std::fprintf(stderr, "bt %d wing %x t %x d %.9g last %.9g reach %.9g\n", m.at<int32_t>(battle + 0xc4c), wing, m.at<uint32_t>(wing + 0x34),
+                         d(m.at<float>(wing + 0x58)), d(m.at<float>(wing + 0x5c)), d(m.at<float>(m.at<uint32_t>(m.at<uint32_t>(wing + 0x34) + 0x214) + 0x10)) * 1024.0 + 20.0);
         if (closing) {
             const int kind = m.at<int32_t>(wing + 0x38);
             const uint32_t t = m.at<uint32_t>(wing + 0x34);
@@ -3086,6 +3090,11 @@ void fighter_group_update(Game& game, uint32_t battle)
     for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
         const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
         if (m.at<uint8_t>(w)) {
+            if (std::getenv("IG2_DBGF") && k == 0)
+                std::fprintf(stderr, "F bt %d st %d pos %g %g %g head %g %g %g sp %g dest %g %g %g d %g t %x/%d\n", m.at<int32_t>(battle + 0xc4c), m.at<int32_t>(w + 0x60),
+                             d(m.at<float>(w + 4)), d(m.at<float>(w + 8)), d(m.at<float>(w + 0xc)), d(m.at<float>(w + 0x40)), d(m.at<float>(w + 0x44)),
+                             d(m.at<float>(w + 0x48)), d(m.at<float>(w + 0x54)), 
+                             d(m.at<float>(w + 0x14)), d(m.at<float>(w + 0x18)), d(m.at<float>(w + 0x1c)), d(m.at<float>(w + 0x58)), m.at<uint32_t>(w + 0x34), m.at<int32_t>(w + 0x38));
             fighter_ai_update(game, battle, w);
             fighter_steer(game, w);
             float t = f32(d(static_cast<float>(k % 5)) * 0.025f + 0.5f);
@@ -3146,7 +3155,35 @@ void animate_debris(Game& game, uint32_t battle)
         throw std::logic_error("SpaceBattle_AnimateDebris with a scene is not ported");
 }
 
-void remove_ship_group(Game&, uint32_t, uint32_t, int, int, int) { unported_step("RemoveShipGroupFromSpaceBattle"); }
+// RemoveShipGroupFromSpaceBattle (0x57c7b0)(wing, n, sound, remove_units), thiscall on
+// the battle: n fighters of the wing die (the explosion sound only in the scene); with
+// remove_units the owner fleet (+0x7c) loses n of the wing's design (+0x6c) and is
+// deleted once it has neither ships nor tanks (+0x54, +0x58). A wing left without
+// fighters (+0x80) dies and drops its beam effect (+0x90, +0x94). The list of present
+// empires is rebuilt.
+void remove_ship_group(Game& game, uint32_t battle, uint32_t wing, int n, int sound, int remove_units)
+{
+    (void)sound;
+    auto& m = game.mem;
+    if (remove_units) {
+        const int fleet = m.at<int32_t>(wing + 0x7c);
+        if (fleet < 0)
+            unported_step("RemoveShipGroupFromSpaceBattle (a planet's wing: the fleet record at a negative index)");
+        tanks_delete(game, fleet, m.at<int32_t>(wing + 0x6c), n);
+        if (field<int32_t>(game.fleet(fleet), 0x54) == 0 && field<int32_t>(game.fleet(fleet), 0x58) == 0)
+            fleet_delete(game, fleet);
+    }
+    const int left = m.at<int32_t>(wing + 0x80) - n;
+    m.at<int32_t>(wing + 0x80) = left;
+    if (left == 0) {
+        m.at<uint8_t>(wing) = 0;
+        if (m.at<uint32_t>(wing + 0x90) != 0) {
+            m.at<uint32_t>(wing + 0x90) = 0;
+            m.at<uint32_t>(wing + 0x94) = 0;
+        }
+    }
+    reset_battle_state(game, battle);
+}
 
 // FighterGroup_Service (0x580fe0)(battle): a retreating wing (+0x88) counts its time
 // (+0x8c); one that may jump (+0x89) leaves when a 20..260 draw is below its time and a
