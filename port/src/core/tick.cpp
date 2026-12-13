@@ -8,6 +8,7 @@
 #include "core/empires.h"
 #include "core/espionage.h"
 #include "core/game.h"
+#include "core/grwar.h"
 #include "core/research.h"
 #include "core/starmap_sim.h"
 #include "core/trade.h"
@@ -73,7 +74,10 @@ void sim_tick(Game& game)
     starmap_update_simulation(game);
     game_check_victory(game);
     m.at<int32_t>(0x993f0c)++; // g_GameTotalMonths (the simulated tick count)
-    game.not_ported("GrWar_Tick, Colony_TickBattleEffects");
+    if (m.at<int32_t>(0x99ec48) == 0 && (m.at<int32_t>(0x99c008) != 0xb || m.at<uint8_t>(0x99c582))) {
+        grwar_tick(game); // not while a space battle is shown (single player)
+        colony_tick_battle_effects(game);
+    }
     game.not_ported("SpaceBattles_UpdateAll");
     m.at<uint8_t>(0x999f58) = 0; // g_IsGameSimulationPaused
 }

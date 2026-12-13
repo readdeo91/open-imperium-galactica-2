@@ -1831,4 +1831,72 @@ void simulate_ground_battle(Game& game, int planet)
     m.at<uint8_t>(b + 0x88c) = 0;
 }
 
+namespace {
+
+// GrWar_TrimObjectLists (0x438980), thiscall on a planet's battle struct: each
+// list shrinks to its last used entry + 1 (CRT_realloc; an empty list's pointer
+// becomes 0). The unit list's last used slot is by the used flags (+0x188), not
+// the pointers. The lists at +0 (+4/+8 counts), +0xd4 (+0xe0) and +0xd8 (+0xe8)
+// are only filled by the colony view's battle, which the port does not run.
+void trim_object_lists(Game& game, int planet)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    if (m.at<int32_t>(b + 0xe8) > 0 || m.at<int32_t>(b + 0xe0) > 0 || m.at<int32_t>(b + 4) > 0)
+        throw std::logic_error("GrWar_TrimObjectLists: the colony battle's object lists (not ported)");
+    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+    int last = -1;
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+        if (g.used.at(static_cast<std::size_t>(i)))
+            last = i;
+    const int count = last + 1;
+    g.units.resize(static_cast<std::size_t>(count));
+    g.used.resize(static_cast<std::size_t>(count));
+    game.heap_pointer(b + 0x330, count > 0);
+    game.heap_pointer(b + 0x188, count > 0);
+    m.at<int32_t>(b + 0x180) = count;
+    for (const uint32_t off : {0xd4u, 0xd8u, 0x0u})
+        m.at<uint32_t>(b + off) = 0;
+    m.at<int32_t>(b + 0xe0) = 0;
+    m.at<int32_t>(b + 0xe8) = 0;
+    m.at<int32_t>(b + 4) = 0;
+    m.at<int32_t>(b + 8) = 0;
+}
+
+} // namespace
+
+void grwar_tick(Game& game)
+{
+    auto& m = game.mem;
+    const int ticks = ++m.at<int32_t>(0x830454); // g_GrWar_TickCounter
+    for (int p = 1; p <= m.at<int32_t>(0x993f04); p++) { // g_ScenarioNumPlanets
+        const uint32_t timer = grwar_battle(p) + 0x334; // g_PlanetSelfDestructTimer_Planet1
+        for (int k = 0; k < m.at<int32_t>(0x96e434); k++) { // g_BattleSpeedMultiplier
+            if (m.at<int32_t>(timer) > -1)
+                m.at<int32_t>(timer)--;
+            if (m.at<int32_t>(timer) == 0)
+                throw std::logic_error("GrWar_Tick: a colony's self-destruct (DestroyColonyBuildings, not ported)");
+        }
+        if (ticks % 300 == 0)
+            trim_object_lists(game, p);
+    }
+    if (m.at<uint8_t>(0x99c582) ? m.at<int32_t>(0x99ec70) != 0 // g_Net_GroundBattleActive
+                                : m.at<int32_t>(0x99c008) == 3) // the colony view
+        throw std::logic_error("GrWar_Tick: the colony view's ground battle (not ported)");
+    m.at<int32_t>(0xba42b8) = 0; // g_GrWar_SkipUpdatePlanet
+}
+
+void colony_tick_battle_effects(Game& game)
+{
+    auto& m = game.mem;
+    for (int i = 0; i < m.at<int32_t>(0x6d2cf4); i++) { // g_MaxPlanets_Global
+        const uint32_t r = 0x822db0 + static_cast<uint32_t>(i) * 0x24; // the planet's path maps
+        if (m.at<uint8_t>(r + 0x20) && ++m.at<int32_t>(r + 0x1c) > 599)
+            throw std::logic_error("Colony_TickBattleEffects: freeing a path map (not ported)");
+    }
+    if (m.at<int32_t>(0x802ae4) > 0 || m.at<int32_t>(0x8249dc) > 0 || m.at<uint32_t>(0x821e04) != 0)
+        throw std::logic_error("Colony_TickBattleEffects: effects and projectiles (not ported)");
+    m.at<float>(0x830498) += 1.0f; // g_ColonyBattleTicks_NeverRead
+}
+
 } // namespace ig2

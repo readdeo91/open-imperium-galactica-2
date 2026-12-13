@@ -151,4 +151,17 @@ void simulate_ground_battle(Game& game, int planet);
 // played battle (not ported) it also hands the planet to the winner.
 void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated);
 
+// GrWar_Tick (0x426e60), once per simulated tick unless a space battle is shown:
+// counts g_GrWar_TickCounter; each planet's self-destruct timer (battle +0x334,
+// -1 off) runs down g_BattleSpeedMultiplier times and at 0 destroys the colony
+// (DestroyColonyBuildings: not ported); every 300th tick each planet's object
+// lists are trimmed (GrWar_TrimObjectLists). The colony view's ground battle (AI,
+// projectiles) is not ported.
+void grwar_tick(Game& game);
+
+// Colony_TickBattleEffects (0x4647c0): path maps unused for 600 ticks are freed,
+// effects and projectiles advance (not ported while there are none), and the
+// never-read float counter g_ColonyBattleTicks_NeverRead grows by 1.
+void colony_tick_battle_effects(Game& game);
+
 } // namespace ig2
