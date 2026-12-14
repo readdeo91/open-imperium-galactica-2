@@ -119,6 +119,8 @@ private:
     void generate_stars_and_clouds(); // Starmap_GenerateStarsAndClouds (0x5a13f0)
     void light_clouds(float x, float y, float z, float power, int r, int g, int b); // Starmap_LightClouds (0x5a0e40)
     void twinkle_stars();       // Starmap_TwinkleStars (0x5a8400)
+    void pulse_planet_sprites(); // Starmap_PulsePlanetSprites (0x5a8670)
+    void drift_clouds();         // Starmap_DriftClouds (0x5a1190)
     void update_3d();           // Starmap_Update3D (0x5a3680)
     void update_scene_objects(); // Starmap_UpdateSceneObjects (0x5a9f20), the parts ported
     void draw_overlay();        // Starmap_DrawOverlay (0x5bcf10)

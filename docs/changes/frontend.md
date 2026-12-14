@@ -870,3 +870,16 @@ from 30 to 29.
   them; the port wraps the index.
 - **Checked on save14:** red planet coverage and blue fleet rings, each with its
   dotted outline.
+
+## Drifting clouds, the planet sprites' pulse, the pad's glow state (2026-12-14)
+
+- **Starmap_DriftClouds** (0x5a1190), from Starmap_Tick while no switch is under way:
+  - Every 5th tick of g_Starmap_CloudClock, each cloud sprite of sets 8 and 9 drifts.
+  - x, y, z and size move by sines and cosines of the clock. Each cloud's periods
+    grow with its number.
+- **Starmap_PulsePlanetSprites** (0x5a8670), each frame after the stars' twinkle:
+  - **Known planets** (or all, with the cheat): the sprite's size becomes
+    (sin(g_Starmap_AnimClock / 4 / 13 + i) / 2.5 + size) × g_Starmap_GlobalScale.
+  - **Every planet's sprite** is set to white, including the colour it returns to.
+- **The pad's glow state:** a mouse release sets g_CameraPad_GlowState to 2.
+  - Only the space battle's SpaceBattleUI_Tick animates the glow itself.

@@ -105,7 +105,7 @@ other view and back, through the original's switch.
   - ~~radar range rings~~ (done: Radar_BuildOutline, the outline sprites and the ring
     models);
   - wormhole sprites (set 7, Starmap_SyncWormholeSprites);
-  - drifting clouds, Starmap_PulsePlanetSprites and the pad's glow;
+  - ~~drifting clouds, Starmap_PulsePlanetSprites and the pad's glow~~ (done);
   - orbit-base models (Starmap_LoadOrbitBaseModels);
   - space-battle groups (g_SpaceBattle_SceneGroupObject).
 - [ ] **Starmap_ObjectCallback** (the story triangle). It calls `rand()`, so its

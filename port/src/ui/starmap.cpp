@@ -268,6 +268,63 @@ void Starmap::light_clouds(float x, float y, float z, float power, int r, int g,
     }
 }
 
+// Starmap_PulsePlanetSprites (0x5a8670), each frame: a planet the player knows (or
+// with the cheat) has its sprite sized (sin(g_Starmap_AnimClock / 4 / 13 + i) / 2.5
+// + its size) x g_Starmap_GlobalScale; every planet's sprite goes white (+0xc and
+// the colour to return to, +0x48).
+void Starmap::pulse_planet_sprites()
+{
+    Memory& m = game_.mem;
+    const int player = m.at<int32_t>(0x6d2c68);
+    const float gs = m.at<float>(0xb776a4);
+    for (int i = 0; i < m.at<int32_t>(0x6d2cf4); i++) { // g_MaxPlanets_Global
+        const uint32_t P = planet(i + 1);
+        const int k = surface_set(m.at<uint8_t>(P + 0x22));
+        if (k < 0)
+            continue; // (the original reads the record before the first set)
+        const int idx = m.at<int32_t>(kPlanetSpriteIndex + static_cast<uint32_t>(i) * 4);
+        const uint32_t pt = set_points(m, kPlanetSprites + static_cast<uint32_t>(k) * 0x38) + static_cast<uint32_t>(idx) * 0x4c;
+        if (m.at<int16_t>(P + 0xd8 + static_cast<uint32_t>(player) * 2) > 0 || m.at<uint8_t>(0x99c68c)) {
+            const long double a = static_cast<long double>(m.at<float>(0xb821f8)) / 4.0L / 13.0L + static_cast<long double>(i);
+            const long double v = static_cast<long double>(std::sin(static_cast<double>(a))) / 2.5L;
+            m.at<float>(pt + 0x14) = static_cast<float>((v + m.at<float>(kPlanetSpriteSize + static_cast<uint32_t>(i) * 4)) * gs);
+        }
+        m.at<uint32_t>(pt + 0xc) = 0xffffff;
+        m.at<uint32_t>(pt + 0x48) = 0xffffff;
+    }
+}
+
+// Starmap_DriftClouds (0x5a1190), each tick on the starmap: every 5th tick (of
+// g_Starmap_CloudClock) each cloud of sets 8 and 9 drifts a little in x, y, z and
+// size, by sines and cosines of the clock over periods that grow with its number.
+void Starmap::drift_clouds()
+{
+    Memory& m = game_.mem;
+    const int clock = ++m.at<int32_t>(0xb82250); // g_Starmap_CloudClock
+    if (clock % 5 != 0)
+        return;
+    const int n = m.at<int32_t>(0x70b728); // g_CloudTexture_Count
+    const auto wave = [&](bool cosine, int i, double period) {
+        const double a = static_cast<double>(static_cast<long double>(clock) / (static_cast<long double>(i) + period) + static_cast<long double>(i));
+        return static_cast<long double>(cosine ? std::cos(a) : std::sin(a));
+    };
+    const auto add = [&](uint32_t p, long double d) { m.at<float>(p) = static_cast<float>(d + m.at<float>(p)); };
+    for (int i = 0; i < n; i++) {
+        const uint32_t p = m.at<uint32_t>(0xaece70) + static_cast<uint32_t>(i) * 0x4c; // g_Starmap_Sprites8
+        add(p, wave(true, i, 319.0) / 40.0L);
+        add(p + 4, wave(false, i, 210.0) / 40.0L);
+        add(p + 8, wave(false, i, 250.0) / 40.0L);
+        add(p + 0x14, wave(true, i, 400.0) / 70.0L);
+    }
+    for (int i = 0; i < n; i++) {
+        const uint32_t p = m.at<uint32_t>(0xaecea8) + static_cast<uint32_t>(i) * 0x4c; // g_Starmap_Sprites9
+        add(p, wave(false, i, 279.0) / 9.0L);
+        add(p + 4, wave(true, i, 210.0) / 9.0L);
+        add(p + 8, wave(false, i, 150.0) / 9.0L);
+        add(p + 0x14, wave(false, i, 220.0) / 20.0L);
+    }
+}
+
 // Starmap_TwinkleStars (0x5a8400), each frame: a quarter of the 2,500 stars (every
 // fourth from g_Starmap_TwinklePhase) take the alpha
 // sine[(speed[i] x (i + AnimClock / 10)) & 0xff] + base[i]. The tables are made once:
@@ -626,8 +683,8 @@ void Starmap::update_3d()
 // the screen centre (W - 1) x 320 / 639, (H - 1) x 250 / 479, near plane 0.4), the
 // planets' and clouds' spin, the pad's lights, the sets' size 100, the camera glide,
 // the stars' twinkle, the build panel's animation, the selection ring's (set 3) and
-// the wormhole marks' (set 6) sweeps. Not yet: the build panel's frame model,
-// Starmap_PulsePlanetSprites, the pad's glow.
+// the wormhole marks' (set 6) sweeps, the build panel's frame model and preview
+// models, Starmap_PulsePlanetSprites, the pad's glow state.
 void Starmap::update_scene_objects()
 {
     Memory& m = game_.mem;
@@ -820,9 +877,14 @@ void Starmap::update_scene_objects()
             I(0xb82244) = 0;
             Scene::set_hidden(production_model_, true);
         }
+        // a mouse release lets the pad's glow die down (only the space battle's
+        // SpaceBattleUI_Tick animates it)
+        if (B(0xa03b50)) // g_Mouse_AnyButtonReleased
+            I(0xb8222c) = 2; // g_CameraPad_GlowState
     }
     update_production_panel();
     twinkle_stars();
+    pulse_planet_sprites();
     // (0x5aafd0) the fleet panel's cursor model turns: its spin about z, then 1.3
     // about x, at (150 + panel 2's +0x4dc, panel 2's +0x554 - 150) (both cleared by
     // each panel draw, so (150, -150))
@@ -3715,8 +3777,10 @@ void Starmap::tick()
     if (I(0x99c008) != 2)
         return;
     I(0xb82248)++; // g_Starmap_GridSweepTimer
-    // Starmap_DriftClouds and Starmap_UpdateWormholeEffects (no switch under way):
-    // not ported
+    // Starmap_DriftClouds, then Starmap_UpdateWormholeEffects (not ported), while
+    // no switch is under way
+    if (!B(0x990a61) && !B(0x96e40c)) // g_ViewSwitchPending, g_UI_AnimInProgress
+        drift_clouds();
     // the speech queue's delays counted down every 10th tick (no sound yet)
     I(0xb822a0)++; // g_Starmap_SpeechTick
     if ((B(0xb821e8) && B(0xb821e6) && B(0xb821e4)) || (B(0x96f4f0) && (!B(0x99c580) || B(0xad2bb0)) && B(0xb821db)) || B(0xb800a1)) {
