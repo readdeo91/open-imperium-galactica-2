@@ -1,0 +1,226 @@
+# Front end roadmap
+
+What is left to build for a playable front end (`port/src/app`, `port/src/ui`), in
+the order that gets to a playable game soonest. `docs/changes/frontend.md` records
+what each step did once it is done.
+
+## Rules for every step
+
+- **Port the original's code exactly.** Follow its logic exactly, bugs included. Name
+  the original function and its address in a comment.
+- **Screen state lives in the memory image.** It stays in the original's globals, so
+  the simulation reads what it expects.
+- **Use the core's code.** Where the screen does something the simulation also does,
+  call the core's version instead of writing a second one.
+- **Port missing core paths in the core.** When a screen reaches a path the core
+  doesn't have, port it there, in a small commit of its own. Then run the checker: it
+  must still reach tick 161,998.
+- **Sources:** ig2source (`src/*.c`, `names/names.csv`, `docs/`). Where Ghidra's
+  output is unreadable, decompile headless (`tools/ghidra/`) or read the disassembly.
+- **Check every step on screen:** take `IG2_SHOT` screenshots. Where it helps, compare
+  with the original running through `tools/run.sh` (check `ps` first that it isn't
+  already running).
+
+Sizes below are the original's machine code in bytes (from the name table). They are
+a rough guide to the work involved.
+
+## Where it stands (2026-12-14)
+
+- **Done:**
+  - The starmap's 3D scene, camera, time and speeds.
+  - Fleet icons, picking a fleet or planet, planet names, and the starmap lines:
+    orders, waypoints, redirects and wormholes.
+  - The overlay panels and UI boxes, and the text drawing.
+  - The top bar (time buttons, money, date, status icons) and the mouse UI element
+    table.
+  - The notification ticker, and the core's AddGameMessage / ShowNotification.
+- **Only screen:** the starmap. The app starts in it, straight from a save given on
+  the command line.
+
+## Phase 0: loose ends
+
+- [ ] Fix the stale header comment of `Starmap::draw_overlay` (`ui/starmap.cpp`,
+      around line 660). It still says the planet names and the lines are "not yet".
+- [ ] Try the time buttons with the mouse in a live window.
+- [ ] Look at the waypoint dashes and wormhole lines on screen. No save has shown
+      them yet, so a save with them needs to be made or found.
+- [ ] grwar.cpp and empires.cpp each carry a one-line notification change. Merge
+      them with the other session's work on those files when it lands.
+
+## Phase 1: the program around the screens
+
+Nothing past the starmap can work until the main loop switches screens as the
+original's does.
+
+- [ ] **The frame dispatcher.** Port Game_DrawFrame 0x4b9f20 (1.9 KB) and the screen
+      switch in MainGameLoop_Update 0x4c1140 (1.5 KB):
+  - g_RequestedViewMode → g_CurrentViewMode;
+  - g_ViewSwitchPending and g_UI_AnimInProgress;
+  - each screen's enter and leave hooks and its `_EnterStep3`;
+  - View_LoadUIImages / View_UnloadUIImages;
+  - the overlay screens' return views (help, messages, options).
+
+  The view numbers are in ig2source `docs/debug.md` ("View numbers").
+- [ ] **The input pass.** Input_HandleKeys (7 KB): the F-keys and screen keys, Esc,
+      Pause, +/-.
+  - Mouse_UpdateState, as a port of the original's snapshot and edge flags, in place
+    of the app's direct SDL handling.
+  - The held-button loop and g_UI_HoverLocked, from the main loop's input pass.
+- [ ] **Click masks.** g_UI_MaskResource / g_UI_MaskPixels, so that
+      `find_ui_element_at_mouse` hits mask elements. Many screens are mostly mask
+      elements.
+- [ ] **The mouse cursor.** MOUSE.BMP, with the shape and animation rules in
+      ig2source `docs/rendering.md`.
+- [ ] **Tooltips.** The element tooltip text and its timing.
+- [ ] **The rest of the frame:** the version text, the cheat profiler grid, and the
+      three blink flags (100, 200 and 300 ticks).
+- [ ] **Program start (InitializeApplication, 5 KB):** ig2.ini, the language (the core
+      already sets g_Language), and Options_LoadFromRegistry as a settings file.
+
+Done when the app can move between the starmap and an empty placeholder for any
+other view and back, through the original's switch.
+
+## Phase 2: a playable starmap
+
+- [ ] **Starmap_HandleMouse** 0x5af320 (20 KB, the biggest single piece):
+  - selecting, the radial menu, and orders (move, attack, waypoints, redirect);
+  - zoom with the pad buttons;
+  - the minimap clicks.
+
+  It replaces the stand-in `Starmap::click`. The orders go through the core's
+  Fleet_SetOrder and the commands queue.
+- [ ] **Starmap_HandleInput** 0x5b7c50 (3 KB): the rest of the starmap's keys.
+- [ ] **The fleet panel** (Starmap_FleetCallback 0x5bee60, 5 KB, and set 0xb80158's
+      update). **The planet panel** (Starmap_PlanetCallback 0x5c0100, 3 KB).
+- [ ] **The minimap** (Starmap_DrawMinimap 0x5c1210, 2.6 KB).
+- [ ] **Selection markers** (sprite sets 3 and 6), and
+      Starmap_RefreshProductionPreview with the production model.
+- [ ] **The remaining visuals:**
+  - radar range rings;
+  - wormhole sprites (set 7, Starmap_SyncWormholeSprites);
+  - drifting clouds, Starmap_PulsePlanetSprites and the pad's glow;
+  - orbit-base models (Starmap_LoadOrbitBaseModels);
+  - space-battle groups (g_SpaceBattle_SceneGroupObject).
+- [ ] **Starmap_ObjectCallback** (the story triangle). It calls `rand()`, so its
+      draws must be in the right place once a story triangle is active.
+- [ ] **The cheat's texts** in Starmap_DrawOverlay.
+- [ ] **InitGameVariables after a camera glide.** It is named in `game.missing`.
+
+Done when a game can be played on the starmap alone: fleets moved, planets attacked,
+invasions run (simulated), time passed.
+
+## Phase 3: the rest of the top bar
+
+- [ ] **The drop-down lists:**
+  - TopBar_HandleMenus 0x5594f0: the screen list (element 6), the message list
+    (element 7) and the research list (element 8);
+  - TopBar_DrawMenuTexts 0x558de0 and MessageList_DrawLines 0x55aec0.
+
+  The screen list is the main way to reach the other screens, so it needs Phase 1.
+- [ ] **Text editing in the bar.** The g_TextEdit_* fields with field 1, and the
+      cursor box (DrawColoredBox_Thunk).
+- [ ] **UI_DrawOverlayPanels** 0x55a0f0: the panels drawn over every screen
+      (tooltip, drop-down boxes, the tutorial text box).
+
+## Phase 4: the other screens
+
+Ordered by how much a game needs them. Each screen is a full port: enter and leave,
+tick, draw, mouse and keys, and its own UI images.
+
+| order | view | screen | functions (bytes) | notes |
+|---|---|---|---|---|
+| 1 | 3 | colony | ColonyView_ 23 K, ColonyUI_ 14 K, Colony_ 66 K, colony3d.c | building, the 3D colony scene; the core has `colony.cpp`. The ground battle is drawn here (Phase 5). |
+| 2 | 4 | research | ResearchUI_ 30 K | 3D research scene (UpdateResearch3DScene_Internal), the scrn01ki in/out animations |
+| 3 | 10 | messages | MessagesUI_ 18 K | the message list and the story conversations; needs the story text and animations (anim.c) |
+| 4 | 9 | info | InfoUI_ 43 K | charts; the core has `charts.cpp` and `infotext.cpp` |
+| 5 | 5 | design | DesignUI_ 33 K | ship and tank designs; the core has `designs.cpp` |
+| 6 | 6 | diplomacy | DiplomacyUI_ 47 K | conversations; the core has `diplomacy.cpp` |
+| 7 | 7 | spies | SpyUI_ 34 K | the core has `espionage.cpp` / `spies.cpp` |
+| 8 | 8 | trade | TradeUI_ 13 K | the core has `trade.cpp` |
+| 9 | 13 | options | OptionsUI_ 17 K | the settings switches (Options_ReadSwitchValues), saved as the port's settings file |
+| 10 | 1 | help | HelpUI_ 11 K | HELP.DAT |
+
+Done for each screen when it is reachable from the top bar, it looks like the
+original's in screenshots, and its actions change the game through the core.
+
+## Phase 5: the battles
+
+This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
+`grwar_engine.inc`. Agree with that session first: they are being changed there.
+
+- [ ] **The space battle screen** (view 11). SpaceBattle_ 104 K and SpaceBattleUI_
+      4 K.
+  - The core still lacks SpaceBattle_SetupScene / SpaceBattle_FreeScene and the
+    battle's script objects (+0x2de4).
+  - A played battle is the one the app enters through g_RequestedViewMode 0xb.
+- [ ] **The ground battle** (in the colony view). GrWar 115 K.
+  - The core lacks the waypoint lists, the effects and projectiles
+    (Colony_TickBattleEffects), the colony self-destruct, and GrWar_TrimObjectLists'
+    colony list.
+
+## Phase 6: outside the game
+
+- [ ] **The main menu** (view 15, MainMenuUI_ 14 K). ig2source
+      `docs/main-menu.md`.
+- [ ] **New game setup** (start.c). ig2source `docs/game-setup.md`. The core's
+      `session.cpp` / `galaxy.cpp` set the game up.
+- [ ] **Load and save screens** (save.c, Save* 102 K, Load* 16 K). The core reads and
+      writes saves already.
+- [ ] **The videos** (Mpeg 20 K): the intro and story films. They need an MPEG-1
+      decoder, either a port of the original's or a library. Decide which.
+- [ ] **The tutorial** (Tutorial_ 5 K, tutorial.c). The core has
+      Tutorial_SignalEvent's click wait missing.
+- [ ] **The story's presentation:** the conversations, animations and timed events.
+  - It depends on the core's story scripts. UpdateStoryState lists several "not
+    ported" paths (the scripts, the virus check, the research queue).
+- [ ] **Winning and losing:** Game_Win (not ported in the core), and the defeat
+      screens.
+
+## Phase 7: sound
+
+- [ ] **The sound and music layer** (Sound* 9 K, Music_, sound.c, speech.c) on SDL3
+      audio. ig2source `docs/sound.md`.
+- [ ] **What each screen plays:** click sounds (PlayClickSound), the notifications'
+      spoken lines (SOUNDS\SCROLL_HUMAN/BRUTAL_<id>.WAV), music tracks and ducking,
+      and the race start speech.
+
+## Phase 8: network (optional)
+
+- [ ] **The lobby** (view 14, MPLobby 9 K), **connect** (view 16, MPConnect 6 K), and
+      SyncMultiplayerState for the time buttons.
+- [ ] The core's network paths: Desync_HostBattleCheck, network ground battles, and
+      network defeat.
+
+Only if a network game is wanted at all.
+
+## Core work the front end will run into
+
+These are the core's own gaps that block screens. Each is ported in the core when its
+screen needs it.
+
+- Planet_ChangeOwner (economy.cpp throws), including curing a virus.
+- Game_Win and Story_Start 0x195 (Game_CheckVictory).
+- The story scripts (StoryScript_story_01/02 and others), StoryMsg_RemoveExpired,
+  Story_TickTimers' earthquake end, and the story mission lookup tables.
+- Ground units in ClearAllPlanetCombatStates, and UpdateGlobalCombatStatus' ground
+  war winners.
+- FireSpecialWeapon for a computer player.
+- Planet_AddBuilding's Story_GetVar.
+
+## Port-side differences to keep in mind
+
+- **Windowed.** The original runs full screen at a fixed mode. The port's window can
+  be resized: g_ScreenWidth/Height follow it every frame, and the cursor counts as
+  centred while it is outside the window.
+- **No registry.** The options are defaults (`ui/options.cpp`) until a settings file
+  stands in for Options_LoadFromRegistry.
+- **Debugging switches:** IG2_SHOT, IG2_CHEAT, IG2_NOTIFY and IG2_VERBOSE.
+
+## Suggested milestones
+
+1. **Phases 0 and 1.** Screens switch; cursor, tooltips and click masks work.
+2. **Phase 2 and the screen list from Phase 3.** A game playable on the starmap.
+3. **Colony, research, messages and info.** A game playable without cheats.
+4. **The rest of Phase 4, and the battles.** A complete single-player game.
+5. **Main menu, setup, load/save, sound, then videos and the tutorial.** The whole
+   program.
