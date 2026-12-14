@@ -1,0 +1,573 @@
+#include "ui/scene.h"
+
+#include "core/memory.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace ig2::ui {
+
+namespace {
+
+// row-major 3x3 acting on column vectors: out = a * b
+void mul(const float a[9], const float b[9], float out[9])
+{
+    float r[9];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+    std::memcpy(out, r, sizeof r);
+}
+
+void apply(const float m[9], const float v[3], float out[3])
+{
+    const float x = m[0] * v[0] + m[1] * v[1] + m[2] * v[2];
+    const float y = m[3] * v[0] + m[4] * v[1] + m[5] * v[2];
+    const float z = m[6] * v[0] + m[7] * v[1] + m[8] * v[2];
+    out[0] = x;
+    out[1] = y;
+    out[2] = z;
+}
+
+void apply_t(const float m[9], const float v[3], float out[3]) // transpose
+{
+    const float x = m[0] * v[0] + m[3] * v[1] + m[6] * v[2];
+    const float y = m[1] * v[0] + m[4] * v[1] + m[7] * v[2];
+    const float z = m[2] * v[0] + m[5] * v[1] + m[8] * v[2];
+    out[0] = x;
+    out[1] = y;
+    out[2] = z;
+}
+
+// Add24BitSaturated (0x401000)
+uint32_t add_sat(uint32_t a, uint32_t b)
+{
+    uint32_t r = 0;
+    for (int s = 0; s < 24; s += 8)
+        r |= std::min<uint32_t>(((a >> s) & 255) + ((b >> s) & 255), 255) << s;
+    return r | (a & 0xff000000);
+}
+
+uint32_t scale_rgb(uint32_t c, uint32_t k) // each channel * k >> 8
+{
+    uint32_t r = 0;
+    for (int s = 0; s < 24; s += 8)
+        r |= ((((c >> s) & 255) * k) >> 8) << s;
+    return r;
+}
+
+} // namespace
+
+void rotation_from_euler(float a, float b, float c, float m[9])
+{
+    const float s1 = std::sin(a), c1 = std::cos(a), s2 = std::sin(b), c2 = std::cos(b), s3 = std::sin(c), c3 = std::cos(c);
+    m[6] = s2;
+    m[0] = c3 * c2;
+    m[1] = -(c3 * s2 * s1) - s3 * c1;
+    m[2] = s3 * s1 - c3 * s2 * c1;
+    m[3] = s3 * c2;
+    m[4] = c3 * c1 - s3 * s2 * s1;
+    m[5] = -(s3 * s2 * c1) - c3 * s1;
+    m[7] = c2 * s1;
+    m[8] = c2 * c1;
+}
+
+struct Scene::Node {
+    float M[9];   // object space (with scale) to view space
+    float Rot[9]; // rotation only
+    float t[3];   // view-space position
+    uint32_t flags = 0x1000f;
+    float transparency = 0;
+    int anim_frame = -1;
+    std::vector<Light> lights; // in view space
+};
+
+void Scene::reset()
+{
+    top_ = std::make_shared<Model>();
+    world_model_ = std::make_shared<Model>();
+    top_->name = "top";
+    world_model_->name = "world";
+    Object w;
+    w.model = world_model_;
+    top_->objects.push_back(std::move(w));
+}
+
+std::shared_ptr<Model> Scene::from_xv(const std::shared_ptr<XvModel>& xv)
+{
+    if (!xv)
+        return nullptr;
+    auto m = std::make_shared<Model>();
+    m->name = xv->name;
+    std::memcpy(m->S, xv->S, sizeof m->S);
+    m->radius = xv->radius;
+    for (const XvNode& n : xv->nodes) {
+        Object o;
+        std::memcpy(o.pos, n.pos, sizeof o.pos);
+        std::memcpy(o.scale, n.M, sizeof o.scale);
+        if (n.mesh) {
+            auto mm = std::make_shared<Model>();
+            mm->name = n.name;
+            mm->mesh = n.mesh;
+            mm->radius = n.mesh->radius;
+            o.model = mm;
+        } else if (n.sub)
+            o.model = from_xv(n.sub);
+        m->objects.push_back(std::move(o));
+    }
+    if (xv->next)
+        m->next = from_xv(xv->next);
+    return m;
+}
+
+std::shared_ptr<Model> Scene::load_model(const std::string& name)
+{
+    auto m = from_xv(assets_.load_model(name));
+    if (!m)
+        m = std::make_shared<Model>(); // a missing file: an empty model (the original asserts)
+    return m;
+}
+
+std::shared_ptr<Model> Scene::create_empty_model()
+{
+    return std::make_shared<Model>();
+}
+
+Handle Scene::create_scaled(const std::shared_ptr<Model>& model, Model* parent, float scale)
+{
+    // Object_CreateScaled (0x403ad0): scale matrix diag(S / max S) * scale; the model's
+    // own size factor (+0x44) is taken as 1 (S x unit vertices = model units)
+    Object o;
+    o.model = model;
+    float s[3] = {1024, 1024, 1024};
+    if (model && !model->mesh)
+        std::memcpy(s, model->S, sizeof s);
+    const float mx = std::max({s[0], s[1], s[2], 1e-6f});
+    const float k = model && !model->mesh ? mx / 1024.0f : 1.0f;
+    o.scale[0] = s[0] / mx * scale * k;
+    o.scale[4] = s[1] / mx * scale * k;
+    o.scale[8] = s[2] / mx * scale * k;
+    parent->objects.push_back(std::move(o));
+    return {parent, static_cast<int>(parent->objects.size()) - 1};
+}
+
+Handle Scene::create_empty(Model* parent)
+{
+    // Object_CreateEmpty: identity scale, flags 0x1000f, mask all ones
+    Object o;
+    o.own = 0x1000f;
+    o.mask = 0xffffffff;
+    parent->objects.push_back(std::move(o));
+    return {parent, static_cast<int>(parent->objects.size()) - 1};
+}
+
+Handle Scene::sub_object(Handle h, int i)
+{
+    Model* m = h.obj().model.get();
+    if (!m || i < 0 || i >= static_cast<int>(m->objects.size()))
+        return {};
+    return {m, i};
+}
+
+void Scene::set_position(Handle h, float x, float y, float z)
+{
+    if (!h)
+        return;
+    h->pos[0] = x / 1024.0f;
+    h->pos[1] = y / 1024.0f;
+    h->pos[2] = z / 1024.0f;
+}
+
+void Scene::set_rotation(Handle h, float a, float b, float c)
+{
+    if (!h)
+        return;
+    h->euler[0] = a;
+    h->euler[1] = b;
+    h->euler[2] = c;
+    rotation_from_euler(a, b, c, h->rot);
+}
+
+void Scene::set_scale(Handle h, float x, float y, float z)
+{
+    if (!h)
+        return;
+    const float s[9] = {x, 0, 0, 0, y, 0, 0, 0, z};
+    std::memcpy(h->scale, s, sizeof s);
+}
+
+void Scene::force_off(Handle h, uint32_t f)
+{
+    if (!h)
+        return;
+    h->own &= ~f;
+    h->mask &= ~f;
+}
+
+void Scene::force_on(Handle h, uint32_t f)
+{
+    if (!h)
+        return;
+    h->own |= f;
+    h->mask &= ~f;
+}
+
+void Scene::set_lit(Handle h, bool on)
+{
+    if (!h)
+        return;
+    if (on)
+        h->own |= 1;
+    else
+        h->own &= ~1u;
+    h->mask &= ~1u;
+}
+
+int Scene::add_light(Handle h, int type, uint32_t colour, const float v[3])
+{
+    if (!h)
+        return -1;
+    Light l;
+    l.type = type;
+    l.colour = colour;
+    if (v) {
+        std::memcpy(l.v, v, sizeof l.v);
+        if (type == 1) {
+            const float n = std::sqrt(l.v[0] * l.v[0] + l.v[1] * l.v[1] + l.v[2] * l.v[2]);
+            if (n > 0)
+                for (float& c : l.v)
+                    c /= n;
+        }
+    }
+    h->lights.push_back(l);
+    return static_cast<int>(h->lights.size()) - 1;
+}
+
+void Scene::set_light_vector(Handle h, int light, const float v[3])
+{
+    if (!h || light < 0 || light >= static_cast<int>(h->lights.size()))
+        return;
+    Light& l = h->lights[static_cast<std::size_t>(light)];
+    std::memcpy(l.v, v, sizeof l.v);
+    if (l.type != 2) {
+        const float n = std::sqrt(l.v[0] * l.v[0] + l.v[1] * l.v[1] + l.v[2] * l.v[2]);
+        if (n > 0)
+            for (float& c : l.v)
+                c /= n;
+    }
+}
+
+void Scene::to_view(const float p[3], float out[3]) const
+{
+    apply(view_rot, p, out);
+    for (int i = 0; i < 3; i++)
+        out[i] += view_origin[i];
+}
+
+bool Scene::project(const float v[3], float& sx, float& sy) const
+{
+    if (v[2] > -near_z)
+        return false;
+    const float k = -(focal / v[2]);
+    sx = half_w + v[0] * k;
+    sy = half_h + v[1] * k;
+    return true;
+}
+
+void Scene::render()
+{
+    // Scene_RenderView (0x510fd0): Camera_SetEuler, the view origin (where the world
+    // origin lands in view space), then Render_DrawObject on the top model with the
+    // matrix diag(1024) x the view rotation, flags 0x1000f.
+    rotation_from_euler(angles[0], angles[1], angles[2], view_rot);
+    float np[3] = {-pivot[0], -pivot[1], -pivot[2]};
+    apply(view_rot, np, view_origin);
+    for (int i = 0; i < 3; i++)
+        view_origin[i] -= offset[i];
+    focal = 600.0f * static_cast<float>(dev_.width()) / 640.0f; // g_FocalLength: 600 x g_Render_ScreenScale
+    dev_.clear_z();
+    Node root;
+    for (int i = 0; i < 9; i++) {
+        root.M[i] = view_rot[i] * 1024.0f;
+        root.Rot[i] = view_rot[i];
+    }
+    std::memcpy(root.t, view_origin, sizeof root.t);
+    root.flags = 0x1000f;
+    draw_model(top_.get(), root, 0);
+}
+
+void Scene::draw_model(Model* model, const Node& parent, int depth)
+{
+    if (!model || depth > 16)
+        return;
+    // pick the level of detail: walk the chain while the model's size, seen from here,
+    // is above g_Render_LodThreshold (x30 a level); starmap 1600
+    for (std::size_t i = 0; i < model->objects.size(); i++) {
+        Object& o = model->objects[i];
+        if (o.hidden)
+            continue;
+        Node n;
+        n.flags = (o.own & ~o.mask) | (o.mask & parent.flags);
+        n.anim_frame = o.anim_frame < 0 ? parent.anim_frame : o.anim_frame;
+        float comb[9];
+        mul(o.scale, o.rot, comb);
+        if (o.world) {
+            mul(parent.M, comb, n.M);
+            mul(parent.Rot, o.rot, n.Rot);
+            apply(parent.M, o.pos, n.t);
+            for (int k = 0; k < 3; k++)
+                n.t[k] += parent.t[k];
+        } else {
+            std::memcpy(n.M, comb, sizeof n.M);
+            std::memcpy(n.Rot, o.rot, sizeof n.Rot);
+            std::memcpy(n.t, o.pos, sizeof n.t);
+        }
+        n.transparency = 1.0f - (1.0f - parent.transparency) * (1.0f - o.transparency);
+        if (!(n.flags & 0x40000))
+            n.lights = parent.lights;
+        for (const Light& l : o.lights) {
+            if (l.type < 0 || n.lights.size() >= 15)
+                continue;
+            Light v = l;
+            if (l.type == 1)
+                apply(parent.Rot, l.v, v.v); // the parent's rotation (Render_DrawObject)
+            n.lights.push_back(v);
+        }
+        if (Model* m = o.model.get()) {
+            if (m->mesh)
+                draw_mesh(*m->mesh, n);
+            else {
+                // level of detail: the projected size against 1600, 6.25e4.. (x30 a level)
+                Model* use = m;
+                const float z = std::min(n.t[2], -0.001f);
+                const float px = std::sqrt(n.M[0] * n.M[0] + n.M[3] * n.M[3] + n.M[6] * n.M[6]) * focal / -z;
+                float thr = 1600.0f;
+                while (use->next && ((n.flags & 0x4000000) || px * px * 4.0f > thr)) {
+                    use = use->next.get();
+                    thr *= 30.0f;
+                }
+                draw_model(use, n, depth + 1);
+            }
+        }
+        if (o.sprite_set_count > 0)
+            draw_sprite_sets(o.sprite_sets, o.sprite_set_count, n);
+        if (o.callback)
+            o.callback();
+    }
+}
+
+void Scene::draw_mesh(const XvMesh& mesh, const Node& n)
+{
+    // vertex colours: lights in force (flag 1), else white; then the fade
+    const int fade = std::clamp(static_cast<int>(255.0f - 255.0f * n.transparency), 0, 255);
+    std::vector<uint32_t> col(mesh.v.size(), 0xffffff);
+    if (n.flags & 1) {
+        float inv[9];
+        // lights into object space: the transposed rotation of the node
+        std::fill(col.begin(), col.end(), 0u);
+        for (const Light& l : n.lights) {
+            if (l.type == 0) {
+                for (auto& c : col)
+                    c = add_sat(c, l.colour);
+            } else if (l.type == 1) {
+                float L[3];
+                apply_t(n.Rot, l.v, L);
+                (void)inv;
+                for (std::size_t i = 0; i < mesh.v.size(); i++) {
+                    const XvVertex& v = mesh.v[i];
+                    // the original compares (nx, ny, -nz) with the light (its z flip)
+                    const float dx = v.nx - L[0], dy = v.ny - L[1], dz = -v.nz - L[2];
+                    const float d2 = dx * dx + dy * dy + dz * dz;
+                    const float k = std::clamp(1.0f - d2 / 2.0f, 0.0f, 1.0f);
+                    col[i] = add_sat(col[i], scale_rgb(l.colour, static_cast<uint32_t>(k * 256.0f)));
+                }
+            }
+        }
+    }
+    for (auto& c : col) {
+        if (!(n.flags & 8))
+            c = scale_rgb(c, static_cast<uint32_t>(fade)) | 0xff000000u;
+        else
+            c = (c & 0xffffff) | (static_cast<uint32_t>(fade) << 24);
+    }
+    // transform
+    const float near = near_z * 1.05f; // g_Render_NearClipDist
+    struct VV {
+        float x, y, z;
+    };
+    std::vector<VV> vv(mesh.v.size());
+    for (std::size_t i = 0; i < mesh.v.size(); i++) {
+        const float p[3] = {mesh.v[i].x, mesh.v[i].y, mesh.v[i].z};
+        float o[3];
+        apply(n.M, p, o);
+        vv[i] = {o[0] + n.t[0], o[1] + n.t[1], o[2] + n.t[2]};
+    }
+    RenderState rs;
+    rs.blend = true;
+    rs.src = (n.flags & 8) ? kSrcAlpha : kOne;
+    rs.dst = (n.flags & 8) ? kInvSrcAlpha : kOne;
+    rs.z_enable = (n.flags & 2) != 0;
+    rs.z_write = (n.flags & 4) != 0;
+    rs.linear = !(n.flags & 0x200000);
+    auto out = [&](const VV& p, uint32_t c, float u, float v) {
+        TLVertex t;
+        const float k = focal / -p.z;
+        t.x = half_w + p.x * k;
+        t.y = half_h + p.y * k;
+        t.rhw = near_z / -p.z;
+        t.z = 1.0f - t.rhw;
+        t.diffuse = c;
+        t.u = u;
+        t.v = v;
+        verts_.push_back(t);
+    };
+    // faces by material, clipped at the near plane
+    std::size_t start = 0;
+    while (start < mesh.f.size()) {
+        const int mat = mesh.f[start].material;
+        std::size_t end = start;
+        verts_.clear();
+        for (; end < mesh.f.size() && mesh.f[end].material == mat; end++) {
+            const XvFace& f = mesh.f[end];
+            const uint16_t id[3] = {f.a, f.b, f.c};
+            struct CV {
+                VV p;
+                float r, g, b, a, u, v;
+            };
+            CV poly[8];
+            int np = 0;
+            CV tri[3];
+            for (int k = 0; k < 3; k++) {
+                const uint32_t c = col[id[k]];
+                tri[k] = {vv[id[k]], static_cast<float>((c >> 16) & 255), static_cast<float>((c >> 8) & 255),
+                          static_cast<float>(c & 255), static_cast<float>(c >> 24), mesh.v[id[k]].u, mesh.v[id[k]].v};
+            }
+            for (int k = 0; k < 3; k++) {
+                const CV& a = tri[k];
+                const CV& b = tri[(k + 1) % 3];
+                const bool ain = a.p.z <= -near, bin = b.p.z <= -near;
+                if (ain)
+                    poly[np++] = a;
+                if (ain != bin) {
+                    const float s = (-near - a.p.z) / (b.p.z - a.p.z);
+                    CV c;
+                    c.p = {a.p.x + (b.p.x - a.p.x) * s, a.p.y + (b.p.y - a.p.y) * s, -near};
+                    c.r = a.r + (b.r - a.r) * s;
+                    c.g = a.g + (b.g - a.g) * s;
+                    c.b = a.b + (b.b - a.b) * s;
+                    c.a = a.a + (b.a - a.a) * s;
+                    c.u = a.u + (b.u - a.u) * s;
+                    c.v = a.v + (b.v - a.v) * s;
+                    poly[np++] = c;
+                }
+            }
+            for (int k = 1; k + 1 < np; k++)
+                for (const CV* c : {&poly[0], &poly[k], &poly[k + 1]}) {
+                    const uint32_t cc = (static_cast<uint32_t>(c->a) << 24) | (static_cast<uint32_t>(c->r) << 16) |
+                                        (static_cast<uint32_t>(c->g) << 8) | static_cast<uint32_t>(c->b);
+                    out(c->p, cc, c->u, c->v);
+                }
+        }
+        const TextureRecord* tr = mat < static_cast<int>(mesh.materials.size()) ? mesh.materials[static_cast<std::size_t>(mat)]
+                                  : mesh.materials.empty()                      ? nullptr
+                                                                                : mesh.materials[0];
+        if (!verts_.empty())
+            dev_.draw(rs, tr ? &tr->tex : nullptr, verts_.data(), static_cast<int>(verts_.size()));
+        start = end;
+    }
+}
+
+void Scene::draw_sprite_sets(uint32_t sets, int count, const Node& n)
+{
+    // ProcessDrawCommands (rotate.c): each set record (0x38 bytes) +0 points (0x4c
+    // bytes each), +4 texture, +0xc skip flag, +0x10 count, +0x14 size. Points move by
+    // the node's rotation (not its scale) and position. Untextured: one dot each (a
+    // triangle of g_Render_DotSize), additive. Textured: a square of half size
+    // focal / -z x the point's size (+0x14), additive without Z writes, or (set size
+    // 99.0) alpha-blended with Z writes. Colours are darkened by their alpha byte.
+    const float near_plane = -(near_z * 1.05f);
+    for (int s = 0; s < count; s++) {
+        const uint32_t rec = sets + static_cast<uint32_t>(s) * 0x38;
+        const uint32_t pts = mem_.at<uint32_t>(rec);
+        const uint32_t tex_id = mem_.at<uint32_t>(rec + 4);
+        const int n_pts = mem_.at<int32_t>(rec + 0x10);
+        if (mem_.at<uint8_t>(rec + 0xc) != 0 || !pts || n_pts <= 0)
+            continue;
+        const TextureRecord* tr = tex_id ? texture_by_id(tex_id) : nullptr;
+        verts_.clear();
+        for (int i = 0; i < n_pts; i++) {
+            const uint32_t p = pts + static_cast<uint32_t>(i) * 0x4c;
+            const float w[3] = {mem_.at<float>(p), mem_.at<float>(p + 4), mem_.at<float>(p + 8)};
+            uint32_t colour = mem_.at<uint32_t>(p + 0xc);
+            const float size = mem_.at<float>(p + 0x14);
+            float v[3];
+            apply(n.Rot, w, v);
+            for (int k = 0; k < 3; k++)
+                v[k] += n.t[k];
+            if (!(v[2] < near_plane))
+                continue;
+            const float k = -(focal / v[2]);
+            const float sx = half_w + v[0] * k, sy = half_h + v[1] * k;
+            const uint32_t keep = 255 - (colour >> 24);
+            colour = scale_rgb(colour, keep) | 0xff000000u;
+            TLVertex t;
+            t.rhw = near_z / -v[2];
+            t.z = 1.0f - t.rhw;
+            t.diffuse = colour;
+            if (!tr) {
+                if (sx < 0 || sy < 0 || sx >= static_cast<float>(dev_.width()) || sy >= static_cast<float>(dev_.height()))
+                    continue;
+                const float d = 1.0f; // g_Render_DotSize (the card test's result; 1.0 on a usual card)
+                const float fx = std::floor(sx), fy = std::floor(sy);
+                t.x = fx;
+                t.y = fy;
+                verts_.push_back(t);
+                t.x = fx + d + d;
+                verts_.push_back(t);
+                t.x = fx;
+                t.y = fy + d + d;
+                verts_.push_back(t);
+                continue;
+            }
+            if (!(colour & 0xffffff) && !mem_.at<uint32_t>(p + 0xc))
+                continue;
+            if (!(size > 0))
+                continue;
+            const float h = k * size;
+            if (sx + h < 0 || sx - h >= static_cast<float>(dev_.width()) || sy + h < 0 || sy - h >= static_cast<float>(dev_.height()))
+                continue;
+            int frame = static_cast<int>(mem_.at<float>(p + 0x18));
+            frame = std::clamp(frame, 0, std::max(0, static_cast<int>(tr->frame_uv.size()) - 1));
+            const float u0 = tr->frame_uv.empty() ? 0 : tr->frame_uv[static_cast<std::size_t>(frame)][0];
+            const float v0 = tr->frame_uv.empty() ? 0 : tr->frame_uv[static_cast<std::size_t>(frame)][1];
+            TLVertex q[4];
+            for (auto& e : q)
+                e = t;
+            q[0].x = sx - h, q[0].y = sy - h, q[0].u = u0, q[0].v = v0;
+            q[1].x = sx + h, q[1].y = sy - h, q[1].u = u0 + tr->frame_w, q[1].v = v0;
+            q[2].x = sx + h, q[2].y = sy + h, q[2].u = u0 + tr->frame_w, q[2].v = v0 + tr->frame_h;
+            q[3].x = sx - h, q[3].y = sy + h, q[3].u = u0, q[3].v = v0 + tr->frame_h;
+            for (int k2 : {0, 2, 3, 0, 1, 2})
+                verts_.push_back(q[k2]);
+        }
+        if (verts_.empty())
+            continue;
+        RenderState rs;
+        rs.blend = true;
+        rs.z_enable = true;
+        if (tr && mem_.at<float>(rec + 0x14) == 99.0f) {
+            rs.src = kSrcAlpha;
+            rs.dst = kInvSrcAlpha;
+            rs.z_write = true;
+        } else {
+            rs.src = kOne;
+            rs.dst = kOne;
+            rs.z_write = false;
+        }
+        rs.linear = tr != nullptr;
+        dev_.draw(rs, tr ? &tr->tex : nullptr, verts_.data(), static_cast<int>(verts_.size()));
+    }
+}
+
+} // namespace ig2::ui

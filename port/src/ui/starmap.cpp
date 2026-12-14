@@ -1,0 +1,969 @@
+#include "ui/starmap.h"
+
+#include "core/game.h"
+#include "core/memory.h"
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <tuple>
+#include <utility>
+
+namespace ig2::ui {
+
+namespace {
+
+// globals of the starmap screen (addresses in the original)
+constexpr uint32_t kStarmapSprites = 0xaeccb0;      // g_Starmap_Sprites0..10: 11 sprite set records
+constexpr uint32_t kPlanetSprites = 0xb80b78;       // g_Starmap_PlanetSprites0..7: 8 records
+constexpr uint32_t kPlanetSpritePoints = 0xb58a88;  // g_Starmap_PlanetSpritePoints: 200 points a set
+constexpr uint32_t kStarPoints = 0xb18f10;          // g_Starmap_Sprites0Points (2,500)
+constexpr uint32_t kSprites2Points = 0xad9258;
+constexpr uint32_t kSprites3Points = 0xad5bf8;
+constexpr uint32_t kSprites6Points = 0xaed508;
+constexpr uint32_t kSprites8Points = 0xb79c18;
+constexpr uint32_t kSprites9Points = 0xb77ce8;
+constexpr uint32_t kSprites10Points = 0xb10518;
+constexpr uint32_t kPlanetSpriteIndex = 0xb49cb8;   // int per planet object
+constexpr uint32_t kPlanetSpriteSize = 0xad5570;    // float per planet object
+constexpr uint32_t kPlanetObjX = 0xad42a4;          // float per planet object (0)
+constexpr uint32_t kOrbitTable = 0xaebb44;          // g_PlanetOrbit_Table: 0x14 a planet
+constexpr uint32_t kPlanets = 0x96f520;             // planet records (0x188 bytes), planet 1 at +0x188
+constexpr uint32_t kStarmapSpriteTable = 0x70b450;  // g_StarmapUI_SpriteTable
+
+// one sprite set record's fields
+uint32_t& set_points(Memory& m, uint32_t rec) { return m.at<uint32_t>(rec); }
+uint32_t& set_texture(Memory& m, uint32_t rec) { return m.at<uint32_t>(rec + 4); }
+uint8_t& set_skip(Memory& m, uint32_t rec) { return m.at<uint8_t>(rec + 0xc); }
+int32_t& set_count(Memory& m, uint32_t rec) { return m.at<int32_t>(rec + 0x10); }
+float& set_size(Memory& m, uint32_t rec) { return m.at<float>(rec + 0x14); }
+
+uint32_t planet(int p) { return kPlanets + static_cast<uint32_t>(p) * 0x188; }
+
+int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+
+// the surface type's model / sprite set: (surface - 1) % 8 as the original's signed
+// remainder (a surface of 0, asserted against, gives -1)
+int surface_set(int surface) { return (surface - 1) % 8; }
+
+} // namespace
+
+// ---------------------------------------------------------------------------------
+// Starmap_GenerateStarsAndClouds (0x5a13f0): once a game (g_Starmap_BackgroundGenerated)
+// the stars of set 0 and the clouds of sets 8, 9 and 10, drawn from the C runtime's
+// rand() after srand(1). The simulation's later rand() calls see the state this
+// leaves, as in the original.
+//
+// Points (0x4c bytes): +0 x, +4 y, +8 z, +0xc colour, +0x14 size, +0x48 the colour to
+// return to. The loops write past their sets as the original does:
+//   stars 0..1749 the spiral arms, then 1500..2499 a disc (overwriting arms 1500..1749),
+//   1750..2499 a thick disc, 1950..2499 a far shell; the colour's alpha is 0 (stars
+//   show once Starmap_TwinkleStars sets it);
+//   sets 8 and 9: 105 clouds each (the loops stop at byte 0x1f2c), however many
+//   g_Option_FogResolution x 50 the sets count;
+//   five lights (Starmap_LightClouds) at arm positions written into set 9's first
+//   five points;
+//   set 10: 30 groups of 10; the colour to return to (+0x48) is written only for the
+//   first 30 points (a group's index, not its points), so the copy at the end of
+//   Starmap_Initialize3D leaves points 30..299 black.
+void Starmap::generate_stars_and_clouds()
+{
+    Memory& m = game_.mem;
+    uint8_t& generated = m.at<uint8_t>(0xb8224c); // g_Starmap_BackgroundGenerated
+    if (generated)
+        return;
+    generated = 1;
+    CrtRand& crt = game_.crt;
+    crt.srand(1);
+    const double rmax = std::sqrt(180000.0); // sqrt(0x4105f900'00000000)
+
+    // a point of the spiral arms: (z-ish height, x, y)
+    struct Arm {
+        float h, x, y;
+        float dist;
+    };
+    const auto arm = [&](bool colour_draw, int* colour_rand) {
+        float a, b;
+        if ((crt.rand() & 1) == 0) {
+            a = 1.0f;
+            b = 0.0f;
+        } else {
+            a = 0.0f;
+            b = 1.0f;
+        }
+        const int h = crt.rand();
+        const int r1 = crt.rand(), r2 = crt.rand();
+        const float x = (static_cast<float>(r1 % 600 - 300) * a + static_cast<float>(r2 % 50)) - 25.0f;
+        const int r3 = crt.rand(), r4 = crt.rand();
+        const float y = (static_cast<float>(r3 % 600 - 300) * b + static_cast<float>(r4 % 50)) - 25.0f;
+        if (colour_draw)
+            *colour_rand = crt.rand();
+        const double d2 = static_cast<double>(x * x + y * y);
+        const double d = std::sqrt(d2);
+        const float r100 = static_cast<float>(d / 100.0);
+        const int span = ftol(static_cast<double>(r100) * 100.0f);
+        int k = 0;
+        if (span >= 1)
+            k = crt.rand() % span;
+        const float ang = static_cast<float>(((static_cast<double>(k) / 100.0 - static_cast<double>(r100) / 2.0) / 2.5) + r100);
+        const double c = std::cos(static_cast<double>(ang)), s = std::sin(static_cast<double>(ang));
+        Arm p;
+        p.h = static_cast<float>(((1.0 - d / rmax) + 0.3) * static_cast<double>(h % 30 - 15));
+        p.x = static_cast<float>(c * x - s * y);
+        p.y = static_cast<float>(s * x + c * y);
+        p.dist = static_cast<float>(d);
+        return p;
+    };
+    const auto put = [&](uint32_t base, int i, float x, float y, float z) {
+        const uint32_t p = base + static_cast<uint32_t>(i) * 0x4c;
+        m.at<float>(p) = x;
+        m.at<float>(p + 4) = y;
+        m.at<float>(p + 8) = z;
+        return p;
+    };
+    const auto grey = [](int v) { return static_cast<uint32_t>((v << 8 | v) << 8 | v); };
+    const uint32_t stars = set_points(m, kStarmapSprites);
+
+    for (int i = 0; i < 1750; i++) { // the arms (to 0x20788)
+        int c = 0;
+        const Arm a = arm(true, &c);
+        const uint32_t p = put(stars, i, a.h, a.x, a.y);
+        m.at<uint32_t>(p + 0xc) = m.at<uint32_t>(p + 0x48) = grey(c % 100);
+    }
+    for (int i = 1500; i < 2500; i++) { // a disc (0x1bd50 to 190,000)
+        const int r = crt.rand() % 600 - 300;
+        const double ang = static_cast<double>((static_cast<float>(crt.rand() % 400) / 400.0f) * 6.283f);
+        const int c = crt.rand();
+        const uint32_t p = put(stars, i, 0.0f, static_cast<float>(-(std::sin(ang) * r)), static_cast<float>(std::cos(ang) * r));
+        m.at<uint32_t>(p + 0xc) = m.at<uint32_t>(p + 0x48) = grey(c % 100);
+    }
+    for (int i = 1750; i < 2500; i++) { // a thick disc (0x20788 to 190,000)
+        const int r = crt.rand() % 1800 - 900;
+        const int a = crt.rand() % 400;
+        const int h = crt.rand();
+        const double ang = static_cast<double>((static_cast<float>(a) / 400.0f) * 6.283f);
+        const int c = crt.rand();
+        const uint32_t p = put(stars, i, static_cast<float>(h % 600 - 300), static_cast<float>(-(std::sin(ang) * r)),
+                               static_cast<float>(std::cos(ang) * r));
+        m.at<uint32_t>(p + 0xc) = m.at<uint32_t>(p + 0x48) = grey(c % 100);
+    }
+    for (int i = 1950; i < 2500; i++) { // a far shell (0x251c0 to 190,000)
+        float v[3];
+        v[0] = static_cast<float>(crt.rand() % 100 - 50);
+        v[1] = static_cast<float>(crt.rand() % 100 - 50);
+        v[2] = static_cast<float>(crt.rand() % 100 - 50);
+        // VectorNormalize
+        const float len = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (len > 0)
+            for (float& e : v)
+                e /= len;
+        const float r = static_cast<float>(crt.rand() % 500 + 900);
+        const int c = crt.rand();
+        const uint32_t p = put(stars, i, r * v[0], r * v[1], r * v[2]);
+        m.at<uint32_t>(p + 0xc) = m.at<uint32_t>(p + 0x48) = grey(c % 100);
+    }
+    // the clouds of sets 8 and 9
+    for (const auto& [rec, size_mod, size_add] : {std::tuple{kStarmapSprites + 8 * 0x38, 6, 5}, std::tuple{kStarmapSprites + 9 * 0x38, 20, 12}}) {
+        const uint32_t pts = set_points(m, rec);
+        for (int i = 0; i < 105; i++) { // to byte 0x1f2c
+            int extra = 0;
+            const Arm a = arm(true, &extra);
+            const uint32_t p = put(pts, i, a.h, a.x, a.y);
+            m.at<float>(p + 0x14) = static_cast<float>(crt.rand() % size_mod + size_add);
+            const int g = crt.rand(), r = crt.rand(), b = crt.rand();
+            // green from the first draw, blue from the third, red from the second plus
+            // the arm's extra draw
+            const uint32_t col = static_cast<uint32_t>((g % 50 + 50) * 0x100) |
+                                 static_cast<uint32_t>(r % 100 + extra % 50 + 0x69) |
+                                 static_cast<uint32_t>((b % 50 + 50) * 0x10000) | 0xc8000000u;
+            m.at<uint32_t>(p + 0xc) = m.at<uint32_t>(p + 0x48) = col;
+        }
+    }
+    // five lights, at arm points written into set 9's first five points
+    {
+        const uint32_t pts = set_points(m, kStarmapSprites + 9 * 0x38);
+        for (int i = 0; i < 5; i++) { // to byte 0x17c
+            const Arm a = arm(false, nullptr);
+            put(pts, i, a.h, a.x, a.y);
+            const int b = crt.rand() % 50; // the arguments are evaluated last first
+            const int g = crt.rand() % 50;
+            const int r = crt.rand() % 50;
+            light_clouds(a.h, a.x, a.y, 25.0f, r, g, b);
+        }
+    }
+    // set 10: 30 groups of 10 cloud puffs
+    {
+        const uint32_t pts = set_points(m, kStarmapSprites + 10 * 0x38);
+        int i = 0;
+        for (int grp = 0; grp < 30; grp++) {
+            const int gx = crt.rand() % 900 - 450;
+            const int gy = crt.rand() % 900 - 450;
+            float gz = static_cast<float>(crt.rand() % 300) * 1.5f;
+            if ((crt.rand() & 1) != 0)
+                gz = -gz;
+            const int cg = crt.rand(), cr = crt.rand();
+            const int cb = crt.rand() % 100 + 50;
+            for (int k = 0; k < 10; k++, i++) {
+                const uint32_t p = pts + static_cast<uint32_t>(i) * 0x4c;
+                m.at<float>(p) = (static_cast<float>(crt.rand() % 100) + static_cast<float>(gx) * 1.5f) - 50.0f;
+                m.at<float>(p + 4) = (static_cast<float>(crt.rand() % 100) + static_cast<float>(gy) * 1.5f) - 50.0f;
+                m.at<float>(p + 8) = (static_cast<float>(crt.rand() % 100) + gz) - 50.0f;
+                m.at<float>(p + 0x14) = static_cast<float>(crt.rand() % 25 + 25);
+                const int a = crt.rand(), b = crt.rand(), c = crt.rand();
+                m.at<uint32_t>(p + 0xc) = static_cast<uint32_t>((a % 50 + cr % 100 + 50) * 0x100) |
+                                          static_cast<uint32_t>((b % 50 + cg % 100 + 50) * 0x10000) |
+                                          static_cast<uint32_t>(c % 50 + cb) | 0xc8000000u;
+                // the bug: +0x48 of point `grp` (not of this point) takes point grp's colour
+                const uint32_t q = pts + static_cast<uint32_t>(grp) * 0x4c;
+                m.at<uint32_t>(q + 0x48) = m.at<uint32_t>(q + 0xc);
+            }
+        }
+    }
+}
+
+// Starmap_LightClouds (0x5a0e40)(x, y, z, power, r, g, b): each of the 105 clouds of
+// sets 8 and 9 gains f x (r, g, b), f = (1 - distance / sqrt(720900))^power, on its
+// colour (each channel capped at 255, not floored: a far cloud's negative f can carry
+// into the bits above), alpha 0xc8.
+void Starmap::light_clouds(float x, float y, float z, float power, int r, int g, int b)
+{
+    Memory& m = game_.mem;
+    for (uint32_t rec : {kStarmapSprites + 8 * 0x38, kStarmapSprites + 9 * 0x38}) {
+        const uint32_t pts = set_points(m, rec);
+        for (int i = 0; i < 105; i++) {
+            const uint32_t p = pts + static_cast<uint32_t>(i) * 0x4c;
+            const float dz = z - m.at<float>(p + 8), dy = y - m.at<float>(p + 4), dx = x - m.at<float>(p);
+            const float d = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy + dz * dz)));
+            const float f = static_cast<float>(std::pow(1.0 - static_cast<double>(d) / std::sqrt(720900.0), static_cast<double>(power)));
+            const uint32_t old = m.at<uint32_t>(p + 0xc);
+            int cr = ftol(static_cast<double>(static_cast<float>(r) * f + static_cast<float>((old >> 16) & 0xff)));
+            int cg = ftol(static_cast<double>(static_cast<float>(g) * f + static_cast<float>((old >> 8) & 0xff)));
+            int cb = ftol(static_cast<double>(static_cast<float>(b) * f + static_cast<float>(old & 0xff)));
+            if (cr > 0xff)
+                cr = 0xff;
+            if (cg > 0xff)
+                cg = 0xff;
+            if (cb > 0xff)
+                cb = 0xff;
+            const uint32_t col = ((static_cast<uint32_t>(cr) | 0xffffc800u) << 8 | static_cast<uint32_t>(cg)) << 8 | static_cast<uint32_t>(cb);
+            m.at<uint32_t>(p + 0xc) = col;
+            m.at<uint32_t>(p + 0x48) = col;
+        }
+    }
+}
+
+// Starmap_TwinkleStars (0x5a8400), each frame: a quarter of the 2,500 stars (every
+// fourth from g_Starmap_TwinklePhase) take the alpha
+// sine[(speed[i] x (i + AnimClock / 10)) & 0xff] + base[i]. The tables are made once:
+// speed[i] = ((sin(82 i) / 3 + 1) / 4) x 180 / 3.1415, base[i] = sin(415 i) x 30 + 120,
+// sine[k] = sin(k / 128 x 3.141592) x 90. Zoomed out (g_Starmap_ZoomOutLevel <= 0.99)
+// the alpha is 255 - (255 - a) x the level, into both colours.
+void Starmap::twinkle_stars()
+{
+    Memory& m = game_.mem;
+    const int t = ftol(static_cast<double>(m.at<float>(0xb821f8) / 10.0f)); // g_Starmap_AnimClock
+    int32_t* speed = &m.at<int32_t>(0xb15e68); // g_Starmap_StarTwinkleSpeed
+    int32_t* base = &m.at<int32_t>(0xad6b18);  // g_Starmap_StarTwinkleBase
+    int32_t* sine = &m.at<int32_t>(0xb8075c);  // g_Starmap_TwinkleSine
+    if (m.at<int32_t>(0x70bcb0) != 0) { // g_Starmap_TwinkleTablesPending
+        m.at<int32_t>(0x70bcb0) = 0;
+        for (int i = 0; i < 2500; i++)
+            speed[i] = ftol(((std::sin(static_cast<double>(static_cast<float>(i) * 82.0f)) / 3.0 + 1.0) / 4.0) * 180.0 / 3.1415);
+        for (int i = 0; i < 2500; i++)
+            base[i] = ftol(std::sin(static_cast<double>(static_cast<float>(i) * 415.0f)) * 30.0 + 120.0);
+        for (int i = 0; i < 256; i++)
+            sine[i] = ftol(std::sin(static_cast<double>(static_cast<float>(i) / 128.0f) * 3.141592) * 90.0);
+    }
+    uint8_t& phase = m.at<uint8_t>(0xb82260); // g_Starmap_TwinklePhase
+    const uint32_t stars = set_points(m, kStarmapSprites);
+    const float level = m.at<float>(0x70bcbc); // g_Starmap_ZoomOutLevel
+    const int first = phase;
+    if (first < 2500) {
+        for (int i = first; i < 2500; i += 4) {
+            const uint32_t p = stars + static_cast<uint32_t>(i) * 0x4c;
+            const int a = sine[(static_cast<uint32_t>(speed[i]) * static_cast<uint32_t>(i + t)) & 0xff] + base[i];
+            if (level <= 0.99f) {
+                const int v = ftol(static_cast<double>(255.0f - (255.0f - static_cast<float>(a)) * level));
+                m.at<uint32_t>(p + 0xc) = m.at<uint32_t>(p + 0x48) = static_cast<uint32_t>(v) << 24 | 0x646464u;
+            } else
+                m.at<uint32_t>(p + 0xc) = static_cast<uint32_t>(a) << 24 | 0x646464u;
+        }
+    }
+    phase = static_cast<uint8_t>((phase + 1) & 3);
+}
+
+// ---------------------------------------------------------------------------------
+// Starmap_Initialize3D (0x5a2910). Not built yet (their screens are not ported): the
+// space battle groups, the production model and its callback, the radar range rings,
+// the status icon and UI layer objects, the orbit base models, the wormhole sprites.
+void Starmap::init()
+{
+    Memory& m = game_.mem;
+    m.at<float>(0x70bcbc) = 1.0f;  // g_Starmap_ZoomOutLevel
+    m.at<float>(0xb776a4) = 1.0f;  // g_Starmap_GlobalScale
+    m.at<uint8_t>(0xb8226c) = 0;   // g_Starmap_ZoomedInHide
+    m.at<float>(0xb47ce0) = 0;     // g_Starmap_Origin_X
+    m.at<float>(0xb47ce4) = 0;     // g_Starmap_Origin_Y
+    m.at<float>(0xb47ce8) = 0;     // g_Starmap_Origin_Z
+    m.at<int32_t>(0x70b728) = m.at<int32_t>(0xa08cfc) * 50; // g_CloudTexture_Count = g_Option_FogResolution x 50
+    assets_.vector_folder = "vector\\starmap\\";
+    assets_.texture_folder = "textures\\starmap\\";
+    assets_.clear_texture_cache();
+    scene_.reset();
+    Model* world = scene_.world_model();
+
+    const float ambient_none[3] = {0, 0, 0};
+    Scene::add_light(scene_.world_object(), 0, 0x404040, ambient_none);
+    const float sun[3] = {10, 10, -10};
+    Scene::add_light(scene_.world_object(), 1, 0x808080, sun);
+
+    // the galaxy's core
+    Handle core = scene_.create_scaled(scene_.load_model("gomb.xvb"), world, 2.0f);
+    Scene::force_on(core, 0xc0000);
+    Scene::force_off(core, 6);
+    for (int k = 0; k < 2; k++)
+        if (Handle a = Scene::sub_object(core, k))
+            if (Handle b = Scene::sub_object(a, 0))
+                Scene::add_light(b, 0, 0x404040, ambient_none);
+
+    // the planets: a model by surface type, two cloud shells, a sprite in the type's set
+    std::shared_ptr<Model> models[8];
+    for (int k = 0; k < 8; k++)
+        models[k] = scene_.load_model("b" + std::to_string(k) + "0.xvb");
+    const std::shared_ptr<Model> cloud = scene_.load_model("felhoo_0.xvb");
+    for (int s = 0; s < 8; s++) {
+        const uint32_t rec = kPlanetSprites + static_cast<uint32_t>(s) * 0x38;
+        set_points(m, rec) = kPlanetSpritePoints + static_cast<uint32_t>(s) * 0x3b60;
+        set_count(m, rec) = 0;
+        set_skip(m, rec) = 0;
+        char name[16];
+        std::snprintf(name, sizeof name, "n%d.bmp", s + 1);
+        set_texture(m, rec) = scene_.texture_id(assets_.load_texture(name));
+    }
+    for (uint32_t s = 1; s <= 10; s++)
+        if (s == 1) {
+            const uint32_t rec = kStarmapSprites + 0x38;
+            set_points(m, rec) = 0;
+            set_count(m, rec) = 0;
+            set_skip(m, rec) = 0;
+            set_texture(m, rec) = 0;
+        }
+    planets_.clear();
+    clouds_.clear();
+    clouds2_.clear();
+    const int n = m.at<int32_t>(0x993f04); // g_ScenarioNumPlanets
+    for (int i = 0; i < n; i++) {
+        const uint32_t P = planet(i + 1);
+        const uint8_t surface = m.at<uint8_t>(P + 0x22);
+        const int k = surface_set(surface);
+        const float sc = static_cast<float>(m.at<uint8_t>(P + 0x180)) / 200000.0f + 0.002f;
+        const auto& model = k >= 0 ? models[k] : nullptr;
+        planets_.push_back(scene_.create_scaled(model, world, sc / 8.0f));
+        clouds_.push_back(scene_.create_scaled(cloud, world, (sc + 0.0001f) / 8.0f));
+        clouds2_.push_back(scene_.create_scaled(cloud, world, (sc + 0.0002f) / 8.0f));
+        Scene::force_off(clouds_.back(), 8);
+        Scene::force_off(clouds2_.back(), 8);
+        m.at<float>(kPlanetObjX + static_cast<uint32_t>(i) * 4) = 0;
+        if (k >= 0) {
+            const uint32_t rec = kPlanetSprites + static_cast<uint32_t>(k) * 0x38;
+            const int idx = set_count(m, rec);
+            m.at<int32_t>(kPlanetSpriteIndex + static_cast<uint32_t>(i) * 4) = idx;
+            set_count(m, rec) = idx + 1;
+            const uint32_t p = set_points(m, rec) + static_cast<uint32_t>(idx) * 0x4c;
+            m.at<float>(p) = 0;
+            m.at<float>(p + 4) = m.at<float>(P + 0x18);
+            m.at<float>(p + 8) = m.at<float>(P + 0x1c);
+            m.at<uint32_t>(p + 0xc) = m.at<uint32_t>(P + 0x17c);
+            m.at<uint32_t>(p + 0x48) = m.at<uint32_t>(P + 0x17c);
+            m.at<float>(p + 0x14) = static_cast<float>(m.at<uint8_t>(P + 0x181));
+        }
+        m.at<float>(kPlanetSpriteSize + static_cast<uint32_t>(i) * 4) = static_cast<float>(m.at<uint8_t>(P + 0x181) >> 1);
+        clouds_.back()->transparency = 0.5f;
+        clouds2_.back()->transparency = 0.5f;
+        const uint32_t o = kOrbitTable + static_cast<uint32_t>(i) * 0x14;
+        m.at<float>(o) = static_cast<float>(m.at<uint8_t>(P + 0x182)) / 100.0f;
+        m.at<float>(o + 4) = static_cast<float>(m.at<uint8_t>(P + 0x183)) / 50.0f - 1.0f;
+        m.at<float>(o + 8) = static_cast<float>(m.at<uint8_t>(P + 0x184)) / 20.0f + 2.0f;
+        m.at<float>(o + 0xc) = static_cast<float>(m.at<uint8_t>(P + 0x185)) / 100.0f + 0.1f;
+    }
+
+    scene_.create_empty(world); // g_Starmap_CallbackObject (Starmap_ObjectCallback: the story's triangle, not ported)
+    Handle selection = scene_.create_empty(world); // g_Starmap_SelectionObject: the planet sprites
+    Handle particles = scene_.create_empty(world); // g_Starmap_ParticleObject: sets 0..10
+    scene_.create_empty(world); // g_Starmap_OverlayObject (Starmap_DrawOverlay 0x5bcf10: not ported)
+
+    // the camera pad, in view space
+    pad_ = scene_.create_scaled(scene_.load_model("kezel.xvb"), world, 0.17f);
+    Scene::force_off(pad_, 6);
+    Scene::force_on(pad_, 0x80000);
+    pad_->world = false;
+    Scene::force_on(pad_, 0x2000000);
+    Scene::set_position(pad_, 0, 170.0f, -600.0f);
+    Scene::set_rotation(pad_, 0, 0, 0);
+
+    // sprite sets 0..10
+    const auto set = [&](int s, uint32_t pts, int count, TextureRecord* tex) {
+        const uint32_t rec = kStarmapSprites + static_cast<uint32_t>(s) * 0x38;
+        set_points(m, rec) = pts;
+        set_count(m, rec) = count;
+        set_skip(m, rec) = 0;
+        if (tex || s == 0)
+            set_texture(m, rec) = scene_.texture_id(tex);
+    };
+    set(0, kStarPoints, 2500, nullptr);
+    set(2, kSprites2Points, m.at<int32_t>(0xb7bb58), assets_.load_texture("radar.bmp")); // g_RadarOutline_SpriteCount
+    set(3, kSprites3Points, 40, assets_.load_texture("select.bmp"));
+    set(4, 0, 0, nullptr);
+    set_texture(m, kStarmapSprites + 4 * 0x38) = 0;
+    set(5, 0, 0, nullptr);
+    set_texture(m, kStarmapSprites + 5 * 0x38) = 0;
+    set(6, kSprites6Points, 0, assets_.load_texture("select.bmp"));
+    const int clouds_n = m.at<int32_t>(0x70b728);
+    set(8, kSprites8Points, clouds_n, assets_.load_texture("felho3.bmp"));
+    set(9, kSprites9Points, clouds_n, assets_.load_texture("felho2.bmp"));
+    set(10, kSprites10Points, 300, assets_.load_texture("felho2.bmp"));
+    // set 7: the wormholes (Starmap_SyncWormholeSprites, not ported): drawn as none
+    set_skip(m, kStarmapSprites + 7 * 0x38) = 0;
+    set_count(m, kStarmapSprites + 7 * 0x38) = 0;
+    particles->sprite_sets = kStarmapSprites;
+    particles->sprite_set_count = 11;
+    selection->sprite_sets = kPlanetSprites;
+    selection->sprite_set_count = 8;
+
+    generate_stars_and_clouds();
+
+    const float pad_dir[3] = {200, 0, 0};
+    pad_orange_ = Scene::add_light(pad_, 1, 0x7f5d00, pad_dir);
+    pad_blue_ = Scene::add_light(pad_, 1, 0x004e7f, pad_dir);
+
+    Handle fleets = scene_.create_empty(world); // g_Starmap_FleetCallbackObject
+    fleets->callback = [this] { draw_fleet_icons(); };
+    scene_.create_empty(world); // g_Starmap_PlanetCallbackObject (Starmap_PlanetCallback: names, not ported)
+
+    // every point takes its colour to return to (+0x48)
+    for (uint32_t rec = kStarmapSprites; rec < 0xaecf28; rec += 0x38) {
+        const int c = set_count(m, rec);
+        const uint32_t pts = set_points(m, rec);
+        for (int i = 0; i < c && pts; i++)
+            m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0xc) = m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0x48);
+    }
+    for (uint32_t rec = kPlanetSprites; rec < 0xb80d48; rec += 0x38) {
+        const int c = set_count(m, rec);
+        const uint32_t pts = set_points(m, rec);
+        for (int i = 0; i < c && pts; i++)
+            m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0xc) = m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0x48);
+    }
+}
+
+// Starmap_Update3D (0x5a3680): the planets on their orbits about their map point
+// (radius g_PlanetOrbit_Table +8, period +0xc, angle g_StarmapSimulationTime / period),
+// placed at (0, x, y); planets the player does not know (and no cheat) are hidden and
+// their sprite takes size 0. (Radar_UpdateEmpireRanges and the radar rings: not
+// ported.)
+void Starmap::update_3d()
+{
+    Memory& m = game_.mem;
+    const int max_planets = m.at<int32_t>(0x6d2cf4); // g_MaxPlanets_Global
+    const float t = m.at<float>(0x993148);           // g_StarmapSimulationTime
+    const float scale = m.at<float>(0xb776a4);
+    const float ox = m.at<float>(0xb47ce0), oy = m.at<float>(0xb47ce4), oz = m.at<float>(0xb47ce8);
+    for (int i = 0; i < max_planets && i < static_cast<int>(planets_.size()); i++) {
+        const uint32_t P = planet(i + 1);
+        const uint32_t o = kOrbitTable + static_cast<uint32_t>(i) * 0x14;
+        const float radius = m.at<float>(o + 8), period = m.at<float>(o + 0xc);
+        const double s = std::sin(static_cast<double>(t / period)), c = std::cos(static_cast<double>(t / period));
+        const float x0 = m.at<float>(kPlanetObjX + static_cast<uint32_t>(i) * 4);
+        const float y = m.at<float>(P + 0x18) + static_cast<float>(-(s * radius));
+        const float z = m.at<float>(P + 0x1c) + static_cast<float>(c * radius);
+        for (Handle h : {planets_[static_cast<std::size_t>(i)], clouds_[static_cast<std::size_t>(i)], clouds2_[static_cast<std::size_t>(i)]})
+            Scene::set_position(h, (x0 - ox) * scale, (y - oy) * scale, (z - oz) * scale);
+    }
+    const int player = m.at<int32_t>(0x6d2c68);
+    const bool cheat = m.at<uint8_t>(0x99c68c) != 0;
+    const int n = m.at<int32_t>(0x993f04);
+    for (int p = 1; p <= n && p <= static_cast<int>(planets_.size()); p++) {
+        const uint32_t P = planet(p);
+        const int k = surface_set(m.at<uint8_t>(P + 0x22));
+        const std::size_t i = static_cast<std::size_t>(p - 1);
+        const int idx = m.at<int32_t>(kPlanetSpriteIndex + static_cast<uint32_t>(i) * 4);
+        const uint32_t pts = set_points(m, kPlanetSprites + static_cast<uint32_t>(k) * 0x38);
+        const bool unknown = (m.at<int16_t>(P + 0xd8 + static_cast<uint32_t>(player) * 2) < 1 && !cheat) || max_planets < p;
+        planets_[i]->hidden = unknown;
+        clouds_[i]->hidden = unknown;
+        clouds2_[i]->hidden = unknown;
+        if (k < 0)
+            continue;
+        m.at<float>(pts + 0x14 + static_cast<uint32_t>(idx) * 0x4c) =
+            unknown ? 0.0f : scale * m.at<float>(kPlanetSpriteSize + static_cast<uint32_t>(i) * 4);
+    }
+}
+
+// The parts of Starmap_UpdateSceneObjects (0x5a9f20) ported: the view (pivot
+// (0, camera x, -camera y), offset (0, 0, 600 - zoom), angles (rotation, tilt, pi/2),
+// the screen centre (W - 1) x 320 / 639, (H - 1) x 250 / 479, near plane 0.4), the
+// planets' and clouds' spin, the pad's lights, the sets' size 100, the camera glide,
+// the stars' twinkle. Not yet: the selection markers (sets 3, 6), the production
+// panel, Starmap_PulsePlanetSprites, the pad's glow.
+void Starmap::update_scene_objects()
+{
+    Memory& m = game_.mem;
+    float& zoom = m.at<float>(0x992c6c);
+    float& cam_x = m.at<float>(0x990a5c);
+    float& cam_y = m.at<float>(0x993a24);
+    float& rotation = m.at<float>(0x990b00);
+    float& tilt = m.at<float>(0x993f00);
+    scene_.pivot[0] = 0;
+    scene_.pivot[1] = cam_x;
+    scene_.pivot[2] = -cam_y;
+    scene_.offset[0] = 0;
+    scene_.offset[1] = 0;
+    scene_.offset[2] = 600.0f - zoom;
+    scene_.angles[0] = rotation;
+    scene_.angles[1] = tilt;
+    scene_.angles[2] = 1.5707963f; // 0x3fc90e56
+    Device& dev = scene_.dev();
+    scene_.half_w = (static_cast<float>(dev.width() - 1) * 320.0f) / 639.0f;
+    scene_.half_h = (static_cast<float>(dev.height() - 1) * 250.0f) / 479.0f;
+    const float spin = m.at<float>(0xb82218); // g_Starmap_PlanetSpinClock
+    const int max_planets = m.at<int32_t>(0x6d2cf4);
+    for (int i = 0; i < max_planets && i < static_cast<int>(planets_.size()); i++) {
+        const float o = m.at<float>(kOrbitTable + static_cast<uint32_t>(i) * 0x14);
+        Scene::set_rotation(planets_[static_cast<std::size_t>(i)], 0, 0, spin * o * 6.0f);
+        Scene::set_rotation(clouds_[static_cast<std::size_t>(i)], spin * o * -2.0f, 5.0f, 0);
+        Scene::set_rotation(clouds2_[static_cast<std::size_t>(i)], spin * o * 3.0f, 0, 0);
+    }
+    scene_.near_z = 0.4f;
+    for (int s = 0; s < 7; s++)
+        set_size(m, kStarmapSprites + static_cast<uint32_t>(s) * 0x38) = 100.0f;
+    for (int s = 0; s < 8; s++)
+        set_size(m, kPlanetSprites + static_cast<uint32_t>(s) * 0x38) = 100.0f;
+    // the pad's two lights turn
+    const float slow = m.at<float>(0xb776a0); // g_Starmap_SlowClock
+    if (pad_ && pad_orange_ >= 0) {
+        const float a[3] = {static_cast<float>(std::sin(static_cast<double>(slow * 20.0f)) * 300.0),
+                            static_cast<float>(std::cos(static_cast<double>(slow * 20.0f)) * 200.0), 0};
+        Scene::set_light_vector(pad_, pad_orange_, a);
+        const float b[3] = {static_cast<float>(std::sin(static_cast<double>(slow * 20.0f) + 1.57075) * 300.0),
+                            static_cast<float>(std::cos(static_cast<double>(slow * 20.0f) + 1.57075) * 200.0), 0};
+        Scene::set_light_vector(pad_, pad_blue_, b);
+    }
+    if (m.at<uint8_t>(0xb821e9)) { // g_Starmap_CameraGliding
+        int32_t& ticks = m.at<int32_t>(0xb0e25c);
+        ticks--;
+        zoom = (m.at<float>(0xb47cf0) - zoom) / 2.0f + zoom;
+        cam_x = (m.at<float>(0xaffde8) - cam_x) / 2.0f + cam_x;
+        cam_y = (m.at<float>(0xb0d8cc) - cam_y) / 2.0f + cam_y;
+        rotation = (m.at<float>(0xad4214) - rotation) / 2.0f + rotation;
+        tilt = (m.at<float>(0xb80b5c) - tilt) / 2.0f + tilt;
+        if (ticks < 0) {
+            m.at<uint8_t>(0xb821e9) = 0;
+            // InitGameVariables and g_Game_InitializationComplete = 0: not ported
+            game_.not_ported("InitGameVariables (camera glide end)");
+        }
+    }
+    twinkle_stars();
+}
+
+void Starmap::draw_frame()
+{
+    update_3d();
+    update_scene_objects();
+    scene_.render();
+}
+
+bool Starmap::map_to_screen(float x, float y, float& sx, float& sy) const
+{
+    // (0, x, y) into view space, WorldToScreen (0x4fc7d0), to 640x480 units
+    const float p[3] = {0, x, y};
+    float v[3];
+    scene_.to_view(p, v);
+    const float f = scene_.focal / v[2];
+    sx = -f * v[0] + scene_.half_w;
+    sy = -f * v[1] + scene_.half_h;
+    sx = (sx * 639.0f) / static_cast<float>(scene_.dev().width() - 1);
+    sy = (sy * 479.0f) / static_cast<float>(scene_.dev().height() - 1);
+    return v[2] < 0.0f;
+}
+
+// Starmap_DrawFleetIcons (0x5a43b0): each fleet the player sees (an owner, the
+// player's sight +0x19, not hidden +0x18 bit 0, or always shown +0x53 bit 0, the
+// seer, the cheat; not +0x53 bit 2) in front of the camera: sprite 5 of the starmap's
+// table (STAR_PL.BMP), frame (step % 48) x 17 + owner at (x - 10, y - 14), where the
+// step is AnimClock / 5 % 48 + 5 for each fleet before it. A +0x53 bit 6 fleet: frame
+// (step % 48 + 1) x 17; a +0x52 bit 5 fleet: sprite 7, frame (step % 48) x 16 + owner
+// at (x - 5, y - 7). Not yet: the fleet names (+0x53 bit 3), the cheat's numbers and
+// the +0x52 bits 2, 7 mark.
+void Starmap::draw_fleet_icons()
+{
+    Memory& m = game_.mem;
+    const int clock = ftol(static_cast<double>(m.at<float>(0xb821f8)));
+    int step = (clock / 5) % 48;
+    const int count = m.at<int32_t>(0x993a58);
+    const int player = m.at<int32_t>(0x6d2c68);
+    const bool seer = m.at<int32_t>(0xba3400) != 0, cheat = m.at<uint8_t>(0x99c68c) != 0;
+    const float scale = m.at<float>(0xb776a4);
+    for (int f = 1; f <= count; f++) {
+        step += 5;
+        uint8_t* F = game_.fleet(f);
+        const uint8_t owner = F[0x15];
+        if (owner == 0xff)
+            continue;
+        const bool seen = (F[player + 0x19] != 0 && (F[0x18] & 1) == 0) || (F[0x53] & 1) != 0 || seer || cheat;
+        if (!seen || (F[0x53] & 4) != 0)
+            continue;
+        float sx, sy;
+        const float x = (field<float>(F, 0x30) - m.at<float>(0xb47ce4)) * scale;
+        const float y = (field<float>(F, 0x34) - m.at<float>(0xb47ce8)) * scale;
+        if (!map_to_screen(x, y, sx, sy))
+            continue;
+        if (m.at<uint8_t>(0xb8226c)) // g_Starmap_ZoomedInHide
+            continue;
+        if (F[0x53] & 0x40)
+            draw_.sprite_frame(kStarmapSpriteTable, 5, (step % 48 + 1) * 17, ftol(sx - 10.0f), ftol(sy - 14.0f));
+        else if ((F[0x52] & 0x20) == 0)
+            draw_.sprite_frame(kStarmapSpriteTable, 5, (step % 48) * 17 + owner, ftol(sx - 10.0f), ftol(sy - 14.0f));
+        else
+            draw_.sprite_frame(kStarmapSpriteTable, 7, (step % 48) * 16 + owner, ftol(sx - 5.0f), ftol(sy - 7.0f));
+    }
+}
+
+// Starmap_Tick (0x5c7120) on the starmap (g_CurrentViewMode 2): the clocks. Not yet:
+// the drifting clouds, the wormholes, the speech bubbles, the panels, the build
+// panel's close, InitGameVariables after a glide.
+void Starmap::ui_tick()
+{
+    Memory& m = game_.mem;
+    if (m.at<int32_t>(0x99c008) == 2) {
+        m.at<int32_t>(0xb82248)++;            // g_Starmap_GridSweepTimer
+        m.at<float>(0xb82218) += 0.006666667f; // g_Starmap_PlanetSpinClock
+        m.at<float>(0xb776a0) += 0.0002f;      // g_Starmap_SlowClock
+        m.at<float>(0xb821f8) += 1.0f;         // g_Starmap_AnimClock
+    }
+    camera_keys();
+    edge_scroll();
+}
+
+// Starmap_UpdateCameraKeys (0x5b87b0): zoom (numpad + / -, held or 20 ticks of = / -)
+// by (640 - zoom) / 50 a tick within 2..580, rotation 0.02 a tick (arrows left /
+// right, kept in 0..6.283), tilt 0.00628318 a tick (arrows up / down) within
+// -1.560795..-0.2.
+void Starmap::camera_keys()
+{
+    Memory& m = game_.mem;
+    float& zoom = m.at<float>(0x992c6c);
+    int32_t& in_ticks = m.at<int32_t>(0xb49fd8);
+    uint8_t& out_ticks = m.at<uint8_t>(0xb7bba9);
+    const auto clamp_zoom = [&] {
+        if (zoom <= 580.0f) {
+            if (zoom < 2.0f)
+                zoom = 2.0f;
+        } else
+            zoom = 580.0f;
+    };
+    if (in_ticks != 0 || out_ticks != 0) {
+        if (in_ticks != 0)
+            zoom = ((640.0f - zoom) / 10.0f) / 5.0f + zoom;
+        else
+            zoom = zoom - ((640.0f - zoom) / 10.0f) / 5.0f;
+        clamp_zoom();
+        if (out_ticks != 0)
+            out_ticks--;
+        if (in_ticks != 0)
+            in_ticks--;
+    }
+    if (m.at<uint8_t>(0xb4a01c)) { // g_Starmap_ZoomInHeld
+        zoom = ((640.0f - zoom) / 10.0f) / 5.0f + zoom;
+        clamp_zoom();
+    } else if (m.at<uint8_t>(0xb768b0)) { // g_Starmap_ZoomOutHeld
+        zoom = zoom - ((640.0f - zoom) / 10.0f) / 5.0f;
+        clamp_zoom();
+    }
+    float& rotation = m.at<float>(0x990b00);
+    const bool left = m.at<uint8_t>(0xb7bb5c) != 0, right = m.at<uint8_t>(0xb821c8) != 0;
+    if (left || right) {
+        if (left)
+            rotation = rotation - 0.02f;
+        else
+            rotation = rotation + 0.02f;
+        if (rotation < 0.0f)
+            rotation = rotation + 6.283f;
+        rotation = static_cast<float>(std::fmod(static_cast<double>(rotation), 6.283));
+    }
+    float& tilt = m.at<float>(0x993f00);
+    const bool up = m.at<int32_t>(0xb7fd50) != 0, down = m.at<uint8_t>(0xad4211) != 0;
+    if (!up && !down)
+        return;
+    if (up && !down)
+        tilt = tilt - 0.00628318f;
+    else
+        tilt = tilt + 0.00628318f;
+    if (-0.2f < tilt)
+        tilt = -0.2f;
+    if (tilt < -1.560795f)
+        tilt = -1.560795f;
+}
+
+// Starmap_EdgeScroll (0x5b4b40): the mouse at the screen's edge (no button down) moves
+// the camera, speed up to 30 (the second component normalized with the first's new
+// value, as the original does), eased by 5 a tick; each axis tries smaller steps until
+// the camera stays within -300..300.
+void Starmap::edge_scroll()
+{
+    Memory& m = game_.mem;
+    if (m.at<int32_t>(0x99c008) != 2 || m.at<uint8_t>(0xad6b00) || m.at<uint8_t>(0xb4a014) || m.at<uint8_t>(0x96e40c) ||
+        m.at<uint8_t>(0x990a61))
+        return;
+    const int mx = m.at<int32_t>(0xa03b7c), my = m.at<int32_t>(0xa03b78);
+    int vy = 0, vx = 0;
+    if (!m.at<uint8_t>(0xa03b40)) { // g_Mouse_AnyButtonDown
+        if ((mx < 1 || 0x27b < mx) && my < 0x47)
+            vy = ((my * 3 - 0xd2) * 10) / 0x46;
+        if ((mx < 1 || 0x27b < mx) && 0x199 < my)
+            vy = ((my * 3 - 0x4ce) * 10) / 0x46;
+        if ((my < 1 || 0x1d9 < my) && mx < 0x47)
+            vx = ((mx * 3 - 0xd2) * 10) / 0x46;
+        if ((my < 1 || 0x1d9 < my) && 0x239 < mx)
+            vx = ((mx * 3 - 0x6ae) * 10) / 0x46;
+        if (mx < 1)
+            vx = -30;
+        if (0x27b < mx)
+            vx = 30;
+        if (my < 1)
+            vy = -30;
+        if (0x1d9 < my)
+            vy = 30;
+    }
+    const int yy = vy * vy;
+    if (vx * vx + yy != 0)
+        vx = ftol(static_cast<double>(vx * 30) / std::sqrt(static_cast<double>(static_cast<float>(vx) * static_cast<float>(vx) + static_cast<float>(yy))));
+    if (vx * vx + yy != 0)
+        vy = ftol(static_cast<double>(vy * 30) / std::sqrt(static_cast<double>(static_cast<float>(vx) * static_cast<float>(vx) + static_cast<float>(yy))));
+    int32_t& ex = m.at<int32_t>(0xb82280);
+    int32_t& ey = m.at<int32_t>(0xb82284);
+    if (ex < vx)
+        ex += 5;
+    if (vx < ex)
+        ex -= 5;
+    if (ey < vy)
+        ey += 5;
+    if (vy < ey)
+        ey -= 5;
+    if (ex == 0 && ey == 0)
+        return;
+    float& cx = m.at<float>(0x990a5c);
+    float& cy = m.at<float>(0x993a24);
+    const float zoom = m.at<float>(0x992c6c), rot = m.at<float>(0x990b00);
+    float ly = static_cast<float>(ey) / 5.0f;
+    float lx = static_cast<float>(ex) / 5.0f;
+    const auto inside = [&] { return cx <= 300.0f && -300.0f <= cx && cy <= 300.0f && -300.0f <= cy; };
+    while (std::fabs(lx) > 0.0f) {
+        const float sx = cx, sy = cy;
+        const float a = static_cast<float>(std::cos(static_cast<double>(rot))) * lx;
+        const float b = static_cast<float>(std::sin(static_cast<double>(rot)) * static_cast<double>(lx));
+        cx = cx - static_cast<float>(((600.0f - zoom) * a) / 600.0f * 0.85);
+        cy = cy - static_cast<float>(((600.0f - zoom) * b) / 600.0f * 0.85);
+        if (inside())
+            break;
+        cx = sx;
+        cy = sy;
+        lx = static_cast<float>(static_cast<double>(lx) - std::fabs(static_cast<double>(lx)) / static_cast<double>(lx));
+    }
+    while (std::fabs(ly) > 0.0f) {
+        const float sx = cx, sy = cy;
+        const float a = static_cast<float>(-(std::sin(static_cast<double>(rot)) * static_cast<double>(ly)));
+        const float b = static_cast<float>(std::cos(static_cast<double>(rot)) * static_cast<double>(ly));
+        cx = cx - static_cast<float>(((600.0f - zoom) * a) / 600.0f * 0.85);
+        cy = cy - static_cast<float>(((600.0f - zoom) * b) / 600.0f * 0.85);
+        if (inside())
+            return;
+        cx = sx;
+        cy = sy;
+        ly = static_cast<float>(static_cast<double>(ly) - std::fabs(static_cast<double>(ly)) / static_cast<double>(ly));
+    }
+}
+
+// Starmap_HandleInput (0x5b7c50)'s camera keys (Windows virtual-key codes): numpad +
+// (0x6b) / - (0x6d) zoom while held, arrows rotate (0x25, 0x27) and tilt (0x26, 0x28);
+// the characters '=' and '-' zoom for 20 ticks. (Not while the fleet panel is open;
+// it is not ported.)
+void Starmap::key(int vk, int ch, bool down)
+{
+    Memory& m = game_.mem;
+    if (m.at<uint8_t>(0xad6b00) || m.at<uint8_t>(0xb4a014))
+        return;
+    switch (vk) {
+    case 0x6b:
+        m.at<uint8_t>(0xb4a01c) = down;
+        m.at<int32_t>(0xb49fd8) = 0;
+        break;
+    case 0x6d:
+        m.at<uint8_t>(0xb768b0) = down;
+        m.at<uint8_t>(0xb7bba9) = 0;
+        break;
+    case 0x25: m.at<uint8_t>(0xb7bb5c) = down; break;
+    case 0x27: m.at<uint8_t>(0xb821c8) = down; break;
+    case 0x26: m.at<int32_t>(0xb7fd50) = down; break;
+    case 0x28: m.at<uint8_t>(0xad4211) = down; break;
+    default: break;
+    }
+    if (ch == '=') {
+        if (!m.at<uint8_t>(0xb4a01c))
+            m.at<int32_t>(0xb49fd8) = down ? 20 : 0;
+    } else if (ch == '-' && !m.at<uint8_t>(0xb768b0))
+        m.at<uint8_t>(0xb7bba9) = down ? 20 : 0;
+}
+
+void Starmap::mouse_move(int x, int y)
+{
+    game_.mem.at<int32_t>(0xa03b7c) = x; // g_LastMouseX
+    game_.mem.at<int32_t>(0xa03b78) = y; // g_LastMouseY
+}
+
+void Starmap::mouse_button(bool down)
+{
+    mouse_down_ = down;
+    game_.mem.at<uint8_t>(0xa03b40) = down; // g_Mouse_AnyButtonDown
+}
+
+// Starmap_PickObjectAt (0x5a4a40)(x, y, scale, current, &kind, skip_current, enemies):
+// the fleets and known planets within max(zoom / 20, 15)^2 x scale^2 (squared, in
+// 640x480 units) of (x, y), at most 10, ranked by key (fleets: (own x 10,000 + +0x54)
+// x 10,000 + number; planets 1); the planets measured at their map point (not where
+// their orbit has them). With a current object (fleet > 0, planet < 0) near enough,
+// the next lower key is taken, so clicking again cycles; else the first candidate
+// within 1.1 x the nearest distance in rank order. kind: 1 planet, 2 fleet.
+int Starmap::pick_object_at(float x, float y, float scale, int current, int* kind, bool skip_current, bool enemies)
+{
+    Memory& m = game_.mem;
+    const float zoom = m.at<float>(0x992c6c);
+    float r2 = (zoom / 20.0f) * (zoom / 20.0f);
+    if (r2 <= 225.0f)
+        r2 = 225.0f;
+    const float limit = r2 * scale * scale;
+    float nearest = limit;
+    int n = 0;
+    int type[12] = {}, id[12] = {}, key[12] = {};
+    const int player = m.at<int32_t>(0x6d2c68);
+    const bool seer = m.at<int32_t>(0xba3400) != 0, cheat = m.at<uint8_t>(0x99c68c) != 0;
+    const int count = m.at<int32_t>(0x993a58);
+    const auto dist = [&](float px, float py) {
+        float sx, sy;
+        map_to_screen(px, py, sx, sy);
+        return (y - sy) * (y - sy) + (x - sx) * (x - sx);
+    };
+    for (int f = 1; f <= count; f++) {
+        uint8_t* F = game_.fleet(f);
+        const uint8_t o = F[0x15];
+        if (o == 0xff || (skip_current && m.at<int32_t>(0x990c24) == f) || (enemies && (o == player || (F[0x53] & 2))))
+            continue;
+        if (!((F[player + 0x19] != 0 && (F[0x18] & 1) == 0) || (F[0x53] & 1) || seer || cheat))
+            continue;
+        const float d = dist(field<float>(F, 0x30), field<float>(F, 0x34));
+        if (d < nearest)
+            nearest = d;
+        if (d < limit && n < 10) {
+            n++;
+            type[n] = 2;
+            id[n] = f;
+            key[n] = ((o == player ? 10000 : 0) + field<int32_t>(F, 0x54)) * 10000 + f;
+        }
+    }
+    const int max_planets = m.at<int32_t>(0x6d2cf4);
+    for (int p = 1; p <= max_planets; p++) {
+        const uint32_t P = planet(p);
+        const uint8_t o = m.at<uint8_t>(P + 0x20);
+        if (enemies && !(o != player && o != 0 && m.at<uint8_t>(P + 0x20 + 0x9c) == 0))
+            continue;
+        if (!(m.at<int16_t>(P + 0xd8 + static_cast<uint32_t>(player) * 2) > 0 || cheat))
+            continue;
+        const float d = dist(m.at<float>(P + 0x18), m.at<float>(P + 0x1c));
+        if (d < nearest)
+            nearest = d;
+        if (d < limit && n < 10) {
+            n++;
+            type[n] = 1;
+            id[n] = p;
+            key[n] = 1;
+        }
+    }
+    // sort by key, highest first
+    for (int a = 1; a <= n; a++)
+        for (int b = a; b <= n; b++)
+            if (key[a] < key[b]) {
+                std::swap(type[a], type[b]);
+                std::swap(id[a], id[b]);
+                std::swap(key[a], key[b]);
+            }
+    int cur_key = 900000000;
+    if (current < 0)
+        cur_key = 1;
+    if (current > 0) {
+        uint8_t* F = game_.fleet(current);
+        cur_key = ((F[0x15] == player ? 10000 : 0) + field<int32_t>(F, 0x54)) * 10000 + current;
+    }
+    float cur_d = 0;
+    if (current < 0) {
+        const uint32_t P = planet(-current);
+        cur_d = dist(m.at<float>(P + 0x18), m.at<float>(P + 0x1c));
+    }
+    if (current > 0) {
+        uint8_t* F = game_.fleet(current);
+        cur_d = dist(field<float>(F, 0x30), field<float>(F, 0x34));
+    }
+    if (limit < cur_d)
+        cur_key = 900000000;
+    int chosen = 0, best = 0;
+    for (int a = 1; a <= n; a++)
+        if (key[a] < cur_key && best < key[a]) {
+            best = key[a];
+            chosen = a;
+        }
+    if (chosen == 0) {
+        int top = 0;
+        for (int a = 1; a <= n; a++)
+            if (top < key[a]) {
+                float d;
+                if (type[a] == 1) {
+                    const uint32_t P = planet(id[a]);
+                    d = dist(m.at<float>(P + 0x18), m.at<float>(P + 0x1c));
+                } else {
+                    uint8_t* F = game_.fleet(id[a]);
+                    d = dist(field<float>(F, 0x30), field<float>(F, 0x34));
+                }
+                if (d < nearest * 1.1f) {
+                    top = key[a];
+                    chosen = a;
+                }
+            }
+    }
+    if (chosen) {
+        *kind = type[chosen];
+        return id[chosen];
+    }
+    *kind = 0;
+    return 0;
+}
+
+// Starmap_HandleMouse (0x5af320): a click on the map picks with the current fleet (in
+// fleet view) or minus the current planet; a pick sets g_Starmap_CurrentViewMode to
+// its kind and g_CurrentPlanetID or g_Starmap_CurrentFleet. Not yet: the build panel's
+// own-planet pick, the menu that opens there, the race's speech,
+// Starmap_RefreshProductionPreview.
+void Starmap::click(int x, int y)
+{
+    Memory& m = game_.mem;
+    int current = m.at<int32_t>(0x990c24);
+    if (m.at<int32_t>(0x999f5c) != 2)
+        current = -m.at<int32_t>(0x982960);
+    int kind = 0;
+    const int id = pick_object_at(static_cast<float>(x), static_cast<float>(y), 1.0f, current, &kind, false, false);
+    if (kind > 0) {
+        m.at<int32_t>(0x999f5c) = kind;
+        if (kind == 1)
+            m.at<int32_t>(0x982960) = id;
+        else
+            m.at<int32_t>(0x990c24) = id;
+    }
+}
+
+} // namespace ig2::ui

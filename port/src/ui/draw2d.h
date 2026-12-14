@@ -1,0 +1,45 @@
+// The 2D drawing of the screens: pictures of the UI image table drawn as textured
+// quads (DrawTiledBackground 0x5103e0) and the sprite tables' frames
+// (Sprite_DrawFrameClippedBlend 0x497970). Coordinates are the original's 640x480
+// units, scaled to the screen.
+#pragma once
+
+#include "ui/assets.h"
+#include "ui/device.h"
+
+#include <cstdint>
+
+namespace ig2 {
+class Memory;
+}
+
+namespace ig2::ui {
+
+class Draw2D {
+public:
+    Draw2D(Device& dev, Assets& assets, Memory& mem) : dev_(dev), assets_(assets), mem_(mem) {}
+
+    // DrawTiledBackground(image, sx, sy, dx, dy, w, h, _, blend, colour): the w x h
+    // rectangle at (sx, sy) of UI image `image` to (dx, dy). Z off; with blend the
+    // texture's black is keyed out and it is alpha-blended (SRCALPHA / INVSRCALPHA);
+    // `colour` is the vertices' diffuse colour. The original cuts the picture into
+    // 64x64 textures; one quad over the whole picture draws the same pixels.
+    void tiled(int image, int sx, int sy, int dx, int dy, int w, int h, bool blend, uint32_t colour = 0xffffffff);
+
+    // Sprite_DrawFrameClippedBlend(id, frame, x, y): frame `frame` (from 1) of sprite
+    // `id` of the screen's sprite table `table` (ids from 1000 on: the shared table,
+    // g_SharedSpriteTable 0x6d2d08). Table records (0x38 bytes): +0 x, +4 y of the first
+    // frame, +0x10 width, +0x14 height, +0x18 / +0x1c step to the next frame across /
+    // down, +0x20 frames a row, +0x24 UI image. Clipped to the viewport, blended.
+    void sprite_frame(uint32_t table, int id, int frame, int x, int y);
+
+    // the viewport (g_Viewport_Left..Bottom) in screen pixels; the whole screen here
+    int view_left = 0, view_top = 0, view_right = 639, view_bottom = 479;
+
+private:
+    Device& dev_;
+    Assets& assets_;
+    Memory& mem_;
+};
+
+} // namespace ig2::ui

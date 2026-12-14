@@ -63,8 +63,21 @@ target_link_libraries(ig2core PUBLIC ZLIB::ZLIB)
 # the tests are built.
 find_package(SDL3 CONFIG)
 if(SDL3_FOUND)
+    # The screens (src/ui): the original's Direct3D drawing on OpenGL 2.1.
+    find_package(OpenGL REQUIRED)
+    add_library(ig2ui
+        src/ui/bmp.cpp
+        src/ui/device.cpp
+        src/ui/assets.cpp
+        src/ui/scene.cpp
+        src/ui/draw2d.cpp
+        src/ui/starmap.cpp
+        src/ui/options.cpp
+    )
+    target_include_directories(ig2ui PUBLIC src)
+    target_link_libraries(ig2ui PUBLIC ig2core SDL3::SDL3 OpenGL::GL)
     add_executable(ig2 src/app/main.cpp)
-    target_link_libraries(ig2 PRIVATE ig2core SDL3::SDL3)
+    target_link_libraries(ig2 PRIVATE ig2ui)
 else()
     message(STATUS "SDL3 not found: building the core and tests only")
 endif()

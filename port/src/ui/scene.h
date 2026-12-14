@@ -1,0 +1,162 @@
+// The 3D scene of the original's screens: models made of object records, lights,
+// sprite sets, callbacks, and the draw of one frame (Scene_RenderView 0x510fd0,
+// Render_DrawObject 0x5050e0, ProcessDrawCommands).
+//
+// A model (the original's model record) holds object records (0x140 bytes each). An
+// object refers to a model: a scene (.xvb, more objects) or a mesh (.xvo); an empty
+// object refers to none and only carries callbacks, sprite sets or lights. A handle is
+// (model, index), as the original's 8-byte {object, index} pairs.
+//
+// The flags of an object (+0x4c, mask +0x50) combine with its parent's when drawn:
+// (own & ~mask) | (mask & parent). The root draws with 0x1000f. The bits read here:
+//   1        light the vertices from the lights in force (else plain white)
+//   2, 4     Z test, Z write
+//   8        blend SRCALPHA / INVSRCALPHA, the fade in alpha (else ONE / ONE, the fade
+//            scales the colour)
+//   0x10     a second black pass of clipped triangles (not drawn here, see scene.cpp)
+//   0x40000  do not take the parent's lights
+//   0x200000 point filtering
+//   0x4000000 always the finest level of detail
+// The original's SetObjectFlags clears bits (own and mask) and ClearObjectFlags sets
+// them (own set, mask cleared): the names say the opposite of what they do. Here they
+// are force_off and force_on.
+#pragma once
+
+#include "ui/assets.h"
+#include "ui/device.h"
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace ig2 {
+class Memory;
+}
+
+namespace ig2::ui {
+
+struct Model;
+
+struct Light {
+    int type = -1; // 0 ambient, 1 directional, 2 point, -1 free
+    uint32_t colour = 0; // 0xRRGGBB
+    float v[3] = {0, 0, 0}; // direction (normalised) or position
+    float range = 0;
+};
+
+struct Object {
+    std::shared_ptr<Model> model; // null: an empty object
+    float pos[3] = {0, 0, 0};     // +0: SetObjectPosition's value / 1024
+    float scale[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; // +0x10
+    float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // +0x5c
+    float euler[3] = {0, 0, 0};                   // +0xa4
+    uint32_t own = 0xf, mask = 0xfffeffff;        // +0x4c, +0x50
+    float transparency = 0; // +0x58 (0 = shown, 1 = gone)
+    bool hidden = false;    // +0x48
+    bool world = true;      // +0xe0: placed in its parent's space (0: in view space)
+    int anim_frame = -1;    // +0xdc (frame, -1 = the parent's)
+    std::vector<Light> lights; // +0xe4 / +0xe8
+    std::function<void()> callback; // +0xfc
+    uint32_t sprite_sets = 0; // +0xf0: address of sprite set records (0x38 bytes) in the image
+    int sprite_set_count = 0; // +0xec
+};
+
+struct Model {
+    std::string name;
+    std::shared_ptr<XvMesh> mesh; // a mesh model; else a scene of objects
+    float S[3] = {1024, 1024, 1024};
+    float radius = 0;
+    std::vector<Object> objects;
+    std::shared_ptr<Model> next; // the next finer level of detail
+};
+
+struct Handle {
+    Model* model = nullptr;
+    int index = -1;
+    Object* operator->() const { return &model->objects.at(static_cast<std::size_t>(index)); }
+    Object& obj() const { return model->objects.at(static_cast<std::size_t>(index)); }
+    explicit operator bool() const { return model && index >= 0; }
+};
+
+// CreateRotationMatrixFromEuler (0x401580)
+void rotation_from_euler(float a, float b, float c, float out[9]);
+
+class Scene {
+public:
+    Scene(Device& dev, Assets& assets, Memory& mem) : dev_(dev), assets_(assets), mem_(mem) {}
+
+    // InitializeModelCache / InitializeGlobalObjectPools: g_Scene_TopModel holding
+    // g_Scene_WorldObject, an instance of g_Scene_WorldModel.
+    void reset();
+    Model* world_model() { return world_model_.get(); }
+    Handle world_object() { return {top_.get(), 0}; }
+
+    // LoadModelXVB: a new model from the file (each call its own copy).
+    std::shared_ptr<Model> load_model(const std::string& name);
+    std::shared_ptr<Model> create_empty_model(); // Model_CreateEmpty
+
+    Handle create_scaled(const std::shared_ptr<Model>& model, Model* parent, float scale); // Object_CreateScaled
+    Handle create_empty(Model* parent);                                                     // Object_CreateEmpty
+    static Handle sub_object(Handle h, int i);                                              // GetSubObject
+
+    static void set_position(Handle h, float x, float y, float z); // SetObjectPosition (/1024)
+    static void set_rotation(Handle h, float a, float b, float c); // SetObjectRotation
+    static void set_scale(Handle h, float x, float y, float z);    // SetObjectScaleNonUniform
+    static void force_off(Handle h, uint32_t f);                   // SetObjectFlags
+    static void force_on(Handle h, uint32_t f);                    // ClearObjectFlags
+    static void set_lit(Handle h, bool on);                        // SetObjectVisibility_Alt
+    static int add_light(Handle h, int type, uint32_t colour, const float v[3]); // Light_Add*
+    static void set_light_vector(Handle h, int light, const float v[3]);         // Light_SetVector
+
+    // The camera (Camera_SetEuler): view = R(angles) * (p - pivot) - offset.
+    float pivot[3] = {0, 0, 0}, offset[3] = {0, 0, 0}, angles[3] = {0, 0, 0};
+    float near_z = 0.4f; // g_Render_NearZ
+    float half_w = 320, half_h = 240; // g_ScreenWidthHalf / Height (screen pixels)
+
+    // Scene_RenderView: draws the top model.
+    void render();
+
+    // the view of the frame being drawn (for callbacks and the 2D screens)
+    float view_rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; // g_ViewRotation_M00..
+    float view_origin[3] = {0, 0, 0};                // g_View_OriginX..
+    float focal = 600;                                // g_FocalLength
+    // view-space point to screen; false when behind the near plane
+    bool project(const float v[3], float& sx, float& sy) const;
+    void to_view(const float p[3], float out[3]) const;
+
+    Device& dev() { return dev_; }
+    Assets& assets() { return assets_; }
+
+    // Sprite set records in the image hold a texture record pointer (+4); the port
+    // writes a number for it instead (0 = none).
+    uint32_t texture_id(TextureRecord* t)
+    {
+        if (!t)
+            return 0;
+        for (std::size_t i = 0; i < textures_.size(); i++)
+            if (textures_[i] == t)
+                return static_cast<uint32_t>(i + 1);
+        textures_.push_back(t);
+        return static_cast<uint32_t>(textures_.size());
+    }
+    TextureRecord* texture_by_id(uint32_t id) const
+    {
+        return id >= 1 && id <= textures_.size() ? textures_[id - 1] : nullptr;
+    }
+
+private:
+    struct Node;
+    void draw_model(Model* model, const Node& parent, int depth);
+    void draw_mesh(const XvMesh& mesh, const Node& node);
+    void draw_sprite_sets(uint32_t sets, int count, const Node& node);
+    std::shared_ptr<Model> from_xv(const std::shared_ptr<XvModel>& xv);
+
+    Device& dev_;
+    Assets& assets_;
+    Memory& mem_;
+    std::shared_ptr<Model> top_, world_model_;
+    std::vector<TLVertex> verts_;
+    std::vector<TextureRecord*> textures_;
+};
+
+} // namespace ig2::ui

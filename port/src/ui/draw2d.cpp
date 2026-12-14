@@ -1,0 +1,71 @@
+#include "ui/draw2d.h"
+
+#include "core/memory.h"
+
+namespace ig2::ui {
+
+void Draw2D::tiled(int image, int sx, int sy, int dx, int dy, int w, int h, bool blend, uint32_t colour)
+{
+    Assets::UIImage* u = assets_.ui_image(mem_, image);
+    if (!u || !u->img.w || !u->img.h || w <= 0 || h <= 0)
+        return;
+    const Texture& t = blend ? u->keyed : u->opaque;
+    // 640x480 units to screen pixels (g_Render_ScreenScale)
+    const float kx = static_cast<float>(dev_.width()) / 640.0f, ky = static_cast<float>(dev_.height()) / 480.0f;
+    const float x0 = static_cast<float>(static_cast<int>(static_cast<float>(dx) * kx));
+    const float y0 = static_cast<float>(static_cast<int>(static_cast<float>(dy) * ky));
+    const float x1 = static_cast<float>(static_cast<int>(static_cast<float>(dx + w) * kx));
+    const float y1 = static_cast<float>(static_cast<int>(static_cast<float>(dy + h) * ky));
+    const float iw = static_cast<float>(u->img.w), ih = static_cast<float>(u->img.h);
+    const float u0 = static_cast<float>(sx) / iw, v0 = static_cast<float>(sy) / ih;
+    const float u1 = static_cast<float>(sx + w) / iw, v1 = static_cast<float>(sy + h) / ih;
+    TLVertex q[4];
+    for (auto& v : q) {
+        v.z = 0.5f;
+        v.rhw = 0.5f;
+        v.diffuse = colour;
+    }
+    q[0].x = x0, q[0].y = y0, q[0].u = u0, q[0].v = v0;
+    q[1].x = x1, q[1].y = y0, q[1].u = u1, q[1].v = v0;
+    q[2].x = x1, q[2].y = y1, q[2].u = u1, q[2].v = v1;
+    q[3].x = x0, q[3].y = y1, q[3].u = u0, q[3].v = v1;
+    const TLVertex tri[6] = {q[0], q[1], q[2], q[0], q[2], q[3]};
+    RenderState rs;
+    rs.blend = blend;
+    rs.src = kSrcAlpha;
+    rs.dst = kInvSrcAlpha;
+    rs.z_enable = false;
+    rs.z_write = false;
+    rs.linear = true;
+    rs.clamp = true;
+    dev_.draw(rs, &t, tri, 6);
+}
+
+void Draw2D::sprite_frame(uint32_t table, int id, int frame, int x, int y)
+{
+    const uint32_t r = id < 1000 ? table + static_cast<uint32_t>(id) * 0x38 : 0x6d2d08u + static_cast<uint32_t>(id - 1000) * 0x38;
+    const auto f = [&](int k) { return mem_.at<int32_t>(r + static_cast<uint32_t>(k) * 4); };
+    const int per_row = f(8);
+    if (per_row == 0)
+        return;
+    const int sx = ((frame - 1) % per_row) * f(6) + f(0);
+    const int sy = ((frame - 1) / per_row) * f(7) + f(1);
+    int x1 = f(4) - 1 + x, y1 = f(5) - 1 + y;
+    // the viewport in 640x480 units: left * 639 / (W - 1), ...
+    const int l = view_left, t = view_top, rr = view_right, b = view_bottom;
+    if (x1 < l || x > rr || y1 < t || y > b)
+        return;
+    const int image = f(9);
+    if (x >= l && x1 <= rr && y >= t && y1 <= b) {
+        tiled(image, sx, sy, x, y, f(4), f(5), true);
+        return;
+    }
+    const int cx = x < l ? l : x, cy = y < t ? t : y;
+    if (rr < x1)
+        x1 = rr;
+    if (b < y1)
+        y1 = b;
+    tiled(image, cx - x + sx, cy - y + sy, cx, cy, x1 - cx + 1, y1 - cy + 1, true);
+}
+
+} // namespace ig2::ui
