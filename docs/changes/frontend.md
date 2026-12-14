@@ -425,3 +425,27 @@ from 30 to 29.
   (element 11, at 422, 432) clicked. The panel slides in and stays open.
 - **Not yet:** the panel's texts, buttons and models (PlanetInfo_DrawTexts, the
   production part of Starmap_HandleMouse).
+
+## The selection's info box (2026-12-14)
+
+- **SelectionInfo_Draw (0x5bafd0)** fills the box at the bottom left:
+  - **a fleet:** its name, race and order, its ships, tanks and capacity (shorter
+    forms past 19 characters), and its speed. These are shown by ownership, the
+    cheat and the player's radar level (radar_update_empire_ranges, the core's).
+  - **a planet:** its name, the production percent and growth rate at the left, the
+    satellite level, its race and population; and for the player's own, its
+    problems in turn every 30 ticks and what it builds (the ship and the tank in
+    turn).
+- **Starmap_BuildPlanetProblemList (0x5b9db0)** is ported.
+- **Starmap_FleetCallback** now also draws:
+  - the fleet's state icon;
+  - the transfer and production buttons (sprite 9), sinking with the space
+    battle's entry;
+  - the blinking redirect icon.
+- **The name tables** LoadGameTextFiles fills (g_Empire_RaceNames_Array,
+  g_MoraleBandNames, g_ProblemNames) are not in the port's memory. They are read from
+  their texts (0x11/1 from 0x22, 0x11/4 from 0x29 and from 0x15), and race 0 is
+  empty. The order message's empire name is fixed the same way.
+- Checked on save14: fleet 30 shows "Conqueror", its race, "Mozgás: űrbe", its
+  units and its speed. Planet Nebulae 1 shows its owner, population and satellite
+  level. The player's Centaury 3 shows its morale.

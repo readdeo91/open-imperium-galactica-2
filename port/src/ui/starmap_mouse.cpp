@@ -759,7 +759,7 @@ void Starmap::frame()
                                 mem_strcat(m, 0xad4218, mem_cstr(m, planet(obj), 0x20));
                             else if (kind == 2) {
                                 uint8_t* T = game_.fleet(obj);
-                                mem_strcat(m, 0xad4218, mem_cstr(m, m.at<uint32_t>(0x9939c8 + static_cast<uint32_t>(T[0x15]) * 4), 100));
+                                mem_strcat(m, 0xad4218, T[0x15] == 0 ? std::string() : game_.text.get(0x11, 1, T[0x15] + 0x21)); // g_Empire_RaceNames_Array
                                 mem_strcat(m, 0xad4218, str(2, 4, (T[0x53] & 4) ? 0xd : 0xe));
                             }
                             I(0xad3848) = 100;           // g_Starmap_OrderMessageTimer

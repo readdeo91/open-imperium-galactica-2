@@ -918,9 +918,246 @@ void Starmap::production_callback()
 // from the menu's corner, once the menu is 30 ticks open. The loop runs while the
 // byte offset is below 0xd: items 0..3. Not yet: the popups, the side panel and tank
 // info titles, the minimap, the fleet panel's groups and the tank list.
+// Starmap_BuildPlanetProblemList (0x5b9db0): the current planet's problems 1..19
+// with a level above 99999 (every one with the cheat), sorted by level, the 4
+// worst, from g_Starmap_ProblemList[1]; [0] stays 0.
+void Starmap::build_planet_problem_list()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const uint32_t list = 0xb80dac; // g_Starmap_ProblemList
+    I(0xb0e250) = 0;                // g_Starmap_ProblemCount
+    I(list) = 0;
+    const uint32_t r = planet(I(0x982960));
+    const auto level = [&](int k) { return I(r + 0x118 + static_cast<uint32_t>(k) * 4); };
+    uint32_t end = list; // puVar6: the list's last entry
+    for (int k = 1; k <= 0x13; k++) {
+        const int v = level(k);
+        if (v <= 99999 && !m.at<uint8_t>(0x99c68c))
+            continue;
+        int i = I(0xb0e250);
+        while (i > 0) {
+            if (v <= level(I(list + static_cast<uint32_t>(i) * 4)))
+                break;
+            i--;
+        }
+        if (i + 1 < 5) {
+            if (end < 0xb80dbc) {
+                I(0xb0e250)++;
+                end += 4;
+            }
+            if (i + 2 <= I(0xb0e250))
+                for (uint32_t a = end, n = static_cast<uint32_t>(I(0xb0e250) - (i + 2) + 1); n != 0; n--, a -= 4)
+                    I(a) = I(a - 4);
+            I(list + static_cast<uint32_t>(i + 1) * 4) = k;
+        }
+    }
+}
+
+// SelectionInfo_Draw (0x5bafd0)(x, y, flags): the selection's lines in the box at the
+// bottom left (drawn at 50, 424, flags 0). Faded by the space battle's entry
+// (g_ColorIntensityMultiplier = (1 - g_SpaceBattle_EnterProgress) * 100).
+// - A fleet: its name (colour 3; 6 when it is a monster group (+0x53 & 4), 1 when
+//   +0x53 & 0x40), its race, its order ("Mozgás: ..." / "Támadás: ..." with the
+//   target's name; for the player's own, or with the cheat), its ships, tanks and
+//   capacity (shorter forms past 19 characters; shown when it is the player's, with
+//   the cheat, or with radar level 2), and its speed (with radar level 3).
+// - A planet: its name; with knowledge of it (the player's, a satellite, empire 7's
+//   special case, the cheat) the production percent and the growth rate at the left;
+//   the satellite level's name for another's planet; its race; the population; and
+//   for the player's own (or the cheat) its problems in turn every 30 ticks (the
+//   morale first) and what it builds (ship and tank in turn every 30 ticks).
+// (The space battle's and the colony screen's versions are not ported.)
+void Starmap::selection_info(int x, int y, int flags)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const auto txt = [&](int i) { return game_.text.get(2, 3, i); };
+    const int saved = I(0x6ca1f0);
+    I(0x6ca1f0) = ftol(static_cast<double>((1.0L - m.at<float>(0xb821f4)) * 100.0L));
+    const int player = I(0x6d2c68);
+    const bool cheat = B(0x99c68c);
+    const int radar = radar_update_empire_ranges(game_);
+    const int fl = flags + 0xc;
+    char buf[0x200];
+    const auto draw = [&](const std::string& t, int dx, int dy, int len, int font, int f, int colour) {
+        text_.draw(t.c_str(), dx, dy, len, font, f, colour);
+    };
+    const auto done = [&] { I(0x6ca1f0) = saved; };
+    // the name tables LoadGameTextFiles fills: g_Empire_RaceNames_Array (text 0x11/1,
+    // from 0x22; entry 0 empty), g_MoraleBandNames (0x11/4 from 0x29) and
+    // g_ProblemNames (0x11/4 from 0x15)
+    const auto race = [&](int e) { return e == 0 ? std::string() : game_.text.get(0x11, 1, e + 0x21); };
+    if (I(0x999f5c) != 1) {
+        const int fleet = I(0x990c24);
+        if (fleet < 1)
+            return done();
+        uint8_t* C = game_.fleet(fleet);
+        if (C[0x15] == 0xff)
+            return done();
+        int c = 3, c2 = 0x21;
+        if (C[0x53] & 4) {
+            c = 6;
+            c2 = 6;
+        } else if (C[0x53] & 0x40) {
+            c = 1;
+            c2 = 1;
+        }
+        const auto cstr = [](const uint8_t* p, std::size_t n) {
+            std::string r;
+            for (std::size_t i = 0; i < n && p[i]; i++)
+                r += static_cast<char>(p[i]);
+            return r;
+        };
+        draw(cstr(C, 0x80), x, y + 3, 0x13, 2, fl, c);
+        if (flags == 1)
+            y++;
+        draw(race(C[0x15]), x, y + 0xf, 0x13, 1, fl, c2);
+        if (C[0x15] == player || cheat) {
+            const int16_t order = field<int16_t>(C, 0x40), kind = field<int16_t>(C, 0x42);
+            if (order == 0)
+                draw(txt(3), x, y + 0x18, 0x13, 1, fl, c2);
+            else {
+                std::string target;
+                if (kind == 0)
+                    target = txt(4);
+                if (kind == 1)
+                    target = mem_cstr(m, planet(ftol(field<float>(C, 0x44))), 0x20);
+                if (kind == 2)
+                    target = cstr(game_.fleet(ftol(field<float>(C, 0x44))), 0x80);
+                if (order == 1 || order == 2) {
+                    std::snprintf(buf, sizeof buf, (txt(order == 1 ? 5 : 6) + ":%s").c_str(), target.c_str());
+                    draw(buf, x, y + 0x18, 0x13, 1, fl, c2);
+                }
+            }
+        }
+        const int ships = field<int32_t>(C, 0x54), tanks = field<int32_t>(C, 0x58);
+        if ((C[0x15] == player || cheat || radar > 1) && (C[0x53] & 0x44) == 0) {
+            std::snprintf(buf, sizeof buf, (txt(7) + ":%d " + txt(8) + ":%d " + txt(9) + ":%d/%d").c_str(), ships - tanks,
+                          tanks, field<int32_t>(C, 0x5c), field<int32_t>(C, 0x78));
+            if (std::strlen(buf) > 0x13)
+                std::snprintf(buf, sizeof buf, (txt(10) + ":%d " + txt(11) + ":%d " + txt(12) + ":%d/%d").c_str(),
+                              ships - tanks, tanks, field<int32_t>(C, 0x5c), field<int32_t>(C, 0x78));
+            if (std::strlen(buf) > 0x13)
+                std::snprintf(buf, sizeof buf, (txt(10) + ":%d " + txt(11) + ":%d " + txt(12) + ":%d").c_str(),
+                              ships - tanks, tanks, field<int32_t>(C, 0x5c));
+            draw(buf, x, y + 0x21, 0x13, 1, fl, c2);
+        }
+        if (C[0x15] != player && !cheat && radar < 3)
+            return done();
+        if (C[0x53] & 4)
+            return done();
+        std::snprintf(buf, sizeof buf, (txt(0xd) + ": %d").c_str(),
+                      ftol(static_cast<double>(static_cast<long double>(field<float>(C, 0x38)) * 100.0L + 0.5L)));
+        draw(buf, x, y + 0x2a, 0x13, 1, fl, c2);
+        return done();
+    }
+    // a planet
+    const int cur = I(0x982960);
+    const uint32_t P = planet(cur);
+    const uint8_t owner = m.at<uint8_t>(P + 0x20);
+    draw(mem_cstr(m, P, 0x20), x, y + 3, 0x13, 2, fl, 0x22);
+    if (flags == 1)
+        y++;
+    const uint8_t sat = m.at<uint8_t>(P + 0xc4 + static_cast<uint32_t>(player));
+    const bool seen = owner == player || (player == 7 && m.at<uint8_t>(P + 0xcb) == 0) || sat != 0;
+    if (seen || cheat) {
+        draw("\x03:", x - 0x2a, y + 3, 8, 2, 0xc, 1);
+        draw(std::to_string(planet_get_production_percent(game_, cur)) + "%", x - 0x20, y + 4, 8, 1, 0xc, 1);
+    }
+    if (seen || cheat) {
+        const uint32_t race = owner != 0 ? m.at<uint8_t>(P + 0x21) : static_cast<uint32_t>(player);
+        draw("\x01:", x - 0x2a, y + 0x2a, 8, 2, 0xc, 1);
+        draw(std::to_string(I(0x6d3c50 + (m.at<uint8_t>(P + 0x22) + race * 9) * 4)) + "%", x - 0x20, y + 0x2b, 8, 1, 0xc, 1);
+    }
+    if (owner != player) {
+        int level = -1;
+        if (player == 7 && m.at<uint8_t>(P + 0xcb) == 0)
+            level = 1;
+        else if (sat != 0)
+            level = sat;
+        if (level >= 0)
+            draw(mem_cstr(m, 0x983c50 + static_cast<uint32_t>(level) * 0x114, 0x40), x, y + 0x21, 0x13, 1, fl, 0x23);
+    }
+    draw(race(owner), x, y + 0xf, 0x13, 1, fl, 0x23);
+    if (owner != 0 && (seen || cheat)) {
+        std::snprintf(buf, sizeof buf, (txt(1) + ": %d (%+d)").c_str(), I(P + 0x28), I(P + 0x2c));
+        draw(buf, x, y + 0x18, 0x13, 1, fl, 0x23);
+    }
+    if (owner != player && (!cheat || owner == 0))
+        return done();
+    // the problems in turn, every 30 ticks
+    const int tick = I(0x98fff0); // g_GameTotalTickCount
+    if (cur != I(0xb82298)) {
+        I(0xb82290) = tick;
+        I(0xb82294) = 0;
+        I(0xb82298) = cur;
+    }
+    for (int d = tick - I(0xb82290); 0x1d < d; d -= 0x1e) {
+        I(0xb82290) += 0x1e;
+        I(0xb82294)++;
+        if (I(0xb0e250) < I(0xb82294))
+            I(0xb82294) = 0;
+    }
+    if (I(0xb0e250) < I(0xb82294))
+        I(0xb82294) = 0;
+    I(0xb8229c) = I(0xb80dac + static_cast<uint32_t>(I(0xb82294)) * 4);
+    if (I(0xb82294) < 1)
+        std::snprintf(buf, sizeof buf, (txt(2) + ": %s").c_str(),
+                      game_.text.get(0x11, 4, I(P + 0x30) / 100 + 0x29).c_str());
+    else
+        std::snprintf(buf, sizeof buf, "%d%% %s", I(P + 0x118 + static_cast<uint32_t>(I(0xb8229c)) * 4) / 10000,
+                      game_.text.get(0x11, 4, I(0xb8229c) + 0x15).c_str());
+    draw(buf, x, y + 0x21, 0x13, 1, fl, 0x23);
+    // what it builds: the ship and the tank in turn every 30 ticks
+    int q = -1;
+    if (m.at<int16_t>(P + 0x78) > 0)
+        q = 0;
+    if (m.at<int16_t>(P + 0x80) >= 1 && !((tick / 0x1e) % 2 != 0 && q != -1))
+        q = 1;
+    if (q < 0)
+        return done();
+    const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(owner) * 4);
+    const uint32_t d = designs + static_cast<uint32_t>(m.at<int16_t>(P + 0x78 + static_cast<uint32_t>(q) * 8)) * 0x84;
+    const int pct = 100 - (I(P + 0xa0 + static_cast<uint32_t>(q) * 4) * 100) / I(d + 0x20);
+    const std::string name = mem_cstr(m, d, 0x20);
+    for (const char* f : {"%s - %d%%", "%s-%d%%", "%s%d%%"}) {
+        std::snprintf(buf, sizeof buf, f, name.c_str(), pct);
+        if (std::strlen(buf) <= 0x13)
+            break;
+    }
+    draw(buf, x, y + 0x2a, 0x13, 1, fl, 1);
+    done();
+}
+
 void Starmap::fleet_callback()
 {
     Memory& m = game_.mem;
+    if (m.at<uint8_t>(0x99c580) && !m.at<uint8_t>(0xad2bb0))
+        return;
+    build_planet_problem_list();
+    // (the cheat's colony map name, the space battle's unit panel and the close-up's
+    // PlanetInfo_DrawTexts: not yet)
+    // the fleet's state icon: sprite 0xb for +0x53 & 0x40, 3 for & 4
+    if (m.at<int32_t>(0x999f5c) != 1 && m.at<int32_t>(0x990c24) > 0) {
+        const uint8_t st = game_.fleet(m.at<int32_t>(0x990c24))[0x53];
+        if (st & 0x40)
+            draw_.sprite_frame(kStarmapSpriteTable, 0xb, 1, 6, 0x1ae); // Sprite_DrawFirstFrameAt
+        else if (st & 4)
+            draw_.sprite_frame(kStarmapSpriteTable, 3, 1, 6, 0x1ad);
+    }
+    selection_info(0x32, 0x1a8, 0);
+    // the transfer and production buttons (sinking with the space battle's entry)
+    const int by = ftol(static_cast<double>(static_cast<long double>(m.at<float>(0xb821f4)) * 400.0L + 430.0L));
+    if (m.at<uint8_t>(0xb80d78))
+        draw_.sprite_frame(kStarmapSpriteTable, 9, m.at<int32_t>(0x70b3ac), 0xab, by);
+    if (m.at<uint8_t>(0xad2bb8))
+        draw_.sprite_frame(kStarmapSpriteTable, 9, m.at<int32_t>(0x70b3b0), 0x1a3, by);
+    // the redirect being picked: its icon blinks
+    if (m.at<int32_t>(0xad45c4) && m.at<uint8_t>(0x99c55d))
+        draw_.sprite_frame(kStarmapSpriteTable, 9, m.at<int32_t>(0x70b3b4), 0x1d7, 0x1ae);
+    // (the text edit, the transfer and fleet panels' texts: not yet)
     if (m.at<uint8_t>(0xb47540) && 30.0f <= m.at<float>(0xb82224) && m.at<uint8_t>(0xb821d9) &&
         (!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0))) {
         for (uint32_t i = 0; i * 4 < 0xd; i++) {
