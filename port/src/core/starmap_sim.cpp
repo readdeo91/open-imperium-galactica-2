@@ -1,3 +1,4 @@
+#include "core/notify.h"
 #include "core/starmap_sim.h"
 #include "core/story.h"
 
@@ -305,7 +306,7 @@ void Sim::radar_pass()
             const int t = static_cast<int>(field<float>(F, 0x44));
             const bool mine = (kind == 1 && owner(t) == pl) || (kind == 2 && game.fleet(t)[0x15] == pl);
             if (mine && F[0x15] > 0 && field<int16_t>(F, 0x16) != 0x1f88) {
-                game.not_ported("AddGameMessage 0xe (an enemy fleet comes into sight)");
+                add_game_message(game, 0xe, mem_string(game, 0xb82300), false, false); // g_Message_FleetArrived (never written)
                 set_game_speed(game, 1, false); // ResumeNormalGameSpeed (0x526080)
             }
         }
@@ -707,7 +708,7 @@ void Sim::fleets_pass()
                 if (fo <= 8 && unseen(fo) && !m.at<uint8_t>(0x99c68c)) { // g_CheatMode
                     fleet_set_order(game, f, 1, 0, field<uint32_t>(T, 0x30), field<uint32_t>(T, 0x34));
                     if (fo == player())
-                        game.not_ported("AddGameMessage (g_Message_FleetAmbush)");
+                        add_game_message(game, 4, mem_string(game, 0xb82304), false, false); // g_Message_FleetAmbush (never written)
                 }
             } else
                 game.not_ported("Starmap_UpdateSimulation: network games");

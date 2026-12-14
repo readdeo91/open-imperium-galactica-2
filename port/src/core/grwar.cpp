@@ -1,3 +1,4 @@
+#include "core/notify.h"
 #include "core/grwar.h"
 #include "core/x87vec.h"
 #include "core/starmap_sim.h"
@@ -1618,9 +1619,9 @@ void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated
     if (!simulated && m.at<uint8_t>(rec + 0x20) != winner) { // after a played battle the winner takes it
         const int player = m.at<int32_t>(0x6d2c68);
         if (m.at<uint8_t>(rec + 0x20) == player)
-            game.not_ported("AddGameMessage 0xb (a planet lost)");
+            add_game_message(game, 0xb, planet_name(game, planet), true, false);
         if (winner == player && planet != m.at<int32_t>(0xba13d8)) // g_Temp_SelectedID_or_InvalidID
-            game.not_ported("AddGameMessage 0xc (a planet taken)");
+            add_game_message(game, 0xc, planet_name(game, planet), true, false);
         planet_change_owner(game, planet, winner);
         m.at<int32_t>(0x962080 + static_cast<uint32_t>(winner) * 4)++; // g_Empire_BattlesWon (from empire 1)
     }

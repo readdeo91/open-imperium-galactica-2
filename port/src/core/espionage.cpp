@@ -1,3 +1,4 @@
+#include "core/notify.h"
 #include "core/espionage.h"
 
 #include "core/commands.h"
@@ -167,14 +168,14 @@ void Spies::handle_captured_spy(int captor, int fate, int own, int slot)
         state(own, slot) = 1;
         if (mine) {
             log(fate == 1 ? 0xf : 0x12, slot, 0, 0, 0, 0, captor, 0, 0, 0, 0);
-            message("AddGameMessage 0x65 (a captured spy is let go)");
+            add_game_message(game, 0x65, "", false, false);
         }
         return;
     case 2:
         if (move_to_empire(captor, own, slot) >= 0) {
             if (mine) {
                 log(0x10, slot, 0, 0, 0, 0, captor, 0, 0, 0, 0);
-                message("AddGameMessage 0x71 (a captured spy is turned)");
+                add_game_message(game, 0x71, "", false, false);
             }
             return;
         }
@@ -184,7 +185,7 @@ void Spies::handle_captured_spy(int captor, int fate, int own, int slot)
         double_agent_for(own, slot) = static_cast<uint8_t>(captor);
         if (mine) {
             log(0x12, slot, 0, 0, 0, 0, captor, 0, 0, 0, 0);
-            message("AddGameMessage 0x65 (a captured spy is let go)");
+            add_game_message(game, 0x65, "", false, false);
         }
         return;
     case 4:
@@ -196,7 +197,7 @@ void Spies::handle_captured_spy(int captor, int fate, int own, int slot)
     state(own, slot) = 0;
     if (mine) {
         log(0x11, slot, 0, 0, 0, 0, captor, 0, 0, 0, 0);
-        message("AddGameMessage 0x6a (a captured spy is killed)");
+        add_game_message(game, 0x6a, "", false, false);
     }
     if (m.at<int32_t>(0x99c008) == 7 && captor == player()) // g_CurrentViewMode: the spy screen
         keep_selected_spy(player());
@@ -465,7 +466,7 @@ void Spies::mission_end(int e, int s)
             A = x;
             add_empire_money(game, e, 0, static_cast<double>(x));
             if (e == player())
-                message("AddGameMessage 0x87 (money stolen)");
+                add_game_message(game, 0x87, "", true, false);
             break;
         }
         case 6: { // sabotage a building (param1 the planet, param2 the kind)
@@ -486,7 +487,7 @@ void Spies::mission_end(int e, int s)
             C = game.buildings.at(static_cast<std::size_t>(pl)).at(static_cast<std::size_t>(slot)).type();
             remove_building_from_planet(game, pl, slot);
             if (tgt == player())
-                message("AddGameMessage_TwoParams 0x88 (a building sabotaged)");
+                add_game_message2(game, 0x88, item_name(game, m.at<uint8_t>(0x6a2288 + static_cast<uint32_t>(C) * 0x24)), planet_name(game, pl), true, false); // g_BuildingTypeData
             break;
         }
         case 7: { // sabotage a unit (param1 the item kind, 0 any)
@@ -522,7 +523,7 @@ void Spies::mission_end(int e, int s)
             std::memcpy(&B, game.design(tgt, design) + 0x48, 4);
             fleet_remove_unit(game, A);
             if (tgt == player())
-                message("AddGameMessage 0x89 (a unit sabotaged)");
+                add_game_message(game, 0x89, item_name(game, B), true, false);
             break;
         }
         case 8: // steal a technology (param1 the item, 0 any)
@@ -556,7 +557,7 @@ void Spies::mission_end(int e, int s)
             }
             planet_resolve_revolt(game, A, e, true);
             if (tgt == player())
-                message("AddGameMessage 0x8b (a revolt)");
+                add_game_message(game, 0x8b, planet_name(game, A), true, false);
             break;
         case 10: { // kill a spy
             game.pick.reset();
@@ -578,7 +579,7 @@ void Spies::mission_end(int e, int s)
             A = rank(tgt, k);
             if (tgt == player()) {
                 log(6, k, 0, 0, 0, 0, e, s, 0, 0, 0);
-                message("AddGameMessage 0x8c (a spy killed)");
+                add_game_message(game, 0x8c, "", true, false);
             }
             break;
         }
@@ -593,7 +594,7 @@ void Spies::mission_end(int e, int s)
             m.at<int32_t>(kHostageHolder + static_cast<uint32_t>(tgt) * 4) = e;
             kind = r;
             if (tgt == player())
-                message("AddGameMessage 0x8d (a hostage taken)");
+                add_game_message(game, 0x8d, game.text.get(0x11, 3, r + 9), true, false); // g_SpyKidnapVictimNames
             break;
         }
         case 12: { // revolts
@@ -612,7 +613,7 @@ void Spies::mission_end(int e, int s)
                 } while (k <= game.rng.draw(4, 2, 4)); // a new bound each round
             }
             if (tgt == player())
-                message("AddGameMessage 0x8e (revolts)");
+                add_game_message(game, 0x8e, "", true, false);
             break;
         }
         default:
@@ -676,7 +677,7 @@ void Spies::service_spy(int e, int s)
     if (state(e, s) == 2) {
         state(e, s) = 1;
         if (e == player())
-            message("AddGameMessage 0x82 (a spy is ready)");
+            add_game_message(game, 0x82, "", false, false);
     }
     if (time_left(e, s) <= 0 && state(e, s) == 3)
         mission_end(e, s);
@@ -729,8 +730,12 @@ void espionage_add_log_message(Game& game, int what, int spy, int code, int succ
     m.at<int32_t>(r + 0x24) = p3;
     m.at<int32_t>(r + 0x28) = p4;
     m.at<int32_t>(r + 0x2c) = p5;
-    if (what <= 6 && code != 2)
-        game.not_ported("AddGameMessage (a spy report)");
+    if (what <= 6 && code != 2) {
+        if (code == 4 && success == 0)
+            add_game_message(game, 100, "", false, false);
+        else
+            add_game_message(game, what + 100, "", false, false);
+    }
 }
 
 void remove_building_from_planet(Game& game, int planet, int slot)

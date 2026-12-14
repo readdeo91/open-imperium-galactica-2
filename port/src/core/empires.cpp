@@ -1,3 +1,4 @@
+#include "core/notify.h"
 #include "core/empires.h"
 
 #include <cmath>
@@ -126,7 +127,7 @@ void handle_empire_defeat(Game& game, int e)
     auto& m = game.mem;
     const int player = m.at<int32_t>(0x6d2c68);
     if (e < 9 && e != player)
-        game.not_ported("AddGameMessage 3 (an empire is defeated)");
+        add_game_message(game, 3, race_name(game, e), false, false);
     for (int f = 1; f <= m.at<int32_t>(0x993a58); f++)
         if (game.fleet(f)[0x15] == e)
             fleet_delete(game, f);

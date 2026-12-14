@@ -1,3 +1,4 @@
+#include "core/notify.h"
 #include "core/research.h"
 #include "core/story.h"
 
@@ -162,7 +163,7 @@ void update_research(Game& game)
         const double goal = static_cast<double>(static_cast<float>(m.at<int32_t>(r + 0x38))) * pmult;
         if (goal <= static_cast<float>(cur) || status(m, it, e) == 5) {
             if (e == g::Player_EmpireID(m)) {
-                game.not_ported("AddGameMessage 2 (research finished)");
+                add_game_message(game, 2, item_name(game, it), false, false);
                 set_game_speed(game, 1, false); // ResumeNormalGameSpeed (0x526080)
                 if (g::CurrentViewMode(m) == 4) {
                     m.at<int32_t>(0x6e8a48) = 0xcc; // g_ResearchUI_PressedButton

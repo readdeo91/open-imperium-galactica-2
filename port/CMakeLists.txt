@@ -44,6 +44,7 @@ add_library(ig2core
     src/core/ai_strategy.cpp
     src/core/economy.cpp
     src/core/espionage.cpp
+    src/core/notify.cpp
     src/core/tick.cpp
     src/core/save.cpp
     src/core/original_save.cpp

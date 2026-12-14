@@ -1,3 +1,4 @@
+#include "core/notify.h"
 #include "core/planets.h"
 #include "core/story.h"
 
@@ -236,7 +237,7 @@ int planet_resolve_revolt(Game& game, int planet, int spy_empire, bool no_morale
         to = 10;
     planet_change_owner(game, planet, to);
     if (to == m.at<int32_t>(0x6d2c68)) // g_Player_EmpireID
-        game.not_ported("AddGameMessage 0x13 (a planet joins the player)");
+        add_game_message(game, 0x13, planet_name(game, planet), true, false);
     if (to == spy_empire && spy_empire > 0)
         result = 1;
     return result;
@@ -299,7 +300,7 @@ void planet_change_owner(Game& game, int planet, int owner)
         m.at<uint8_t>(0x982d7d + at) = 5;
         research_update_unlocks(game);
         if (owner == m.at<int32_t>(0x6d2c68))
-            game.not_ported("AddGameMessage 7 (a technology from a captured building)");
+            add_game_message(game, 7, item_name(game, item), false, false);
     }
     m.at<int32_t>(0x992944 + static_cast<uint32_t>(planet) * 4) = 0; // g_Planet_LastNearestFleet_NeverRead
     m.at<int32_t>(0x996620 + static_cast<uint32_t>(planet) * 4) = 0; // g_Planet_RevoltCounter

@@ -1,3 +1,4 @@
+#include "core/notify.h"
 #include "core/diplomacy.h"
 #include "core/story.h"
 
@@ -408,7 +409,7 @@ void Diplo::send_message(int from, int to, uint8_t flag, int category, int kind1
     std::memcpy(msg, m.ptr(M, sizeof msg), sizeof msg);
     deliver(msg);
     if (to == m.at<int32_t>(0x6d2c68))
-        game.not_ported("AddGameMessage 0xa (a diplomatic message)");
+        add_game_message(game, 0xa, race_name(game, from), true, false);
 }
 
 // Diplomacy_DeliverMessage (0x481bf0)(message): the player meets the sender; both
@@ -1258,7 +1259,7 @@ void diplomacy_on_empire_met(Game& game, int e, bool notify)
         m.at<int32_t>(E) = e;
         n++;
         if (notify)
-            game.not_ported("AddGameMessage 0x1a (an empire met)");
+            add_game_message(game, 0x1a, race_name(game, e), true, false);
     }
 }
 
@@ -1352,7 +1353,7 @@ void diplomacy_declare_war(Game& game, int a, int b, bool declared, int skip)
     m.at<uint8_t>(rec(b, a) + kTradeAgreement) = 0;
     const int player = m.at<int32_t>(0x6d2c68);
     if ((disc(player, a) || disc(player, b) || m.at<uint8_t>(0x99c68c)) && a < 9 && b < 9)
-        game.not_ported("AddGameMessage_TwoParams 6 (a war declared)");
+        add_game_message2(game, 6, race_name(game, a), race_name(game, b), true, false);
     const auto has_event = [&](int e) {
         for (int k = 0; k < m.at<int32_t>(0x834504); k++)
             if (m.at<int32_t>(0x8aa638 + static_cast<uint32_t>(k) * 0xc4) == e)
@@ -1485,14 +1486,14 @@ void diplomacy_commands(Game& game, StepCommands& cmds)
         }
     }
     // 0x3e (the 13-dword message): delivered (Diplomacy_DeliverMessage); a message to
-    // the player also goes on its message list (AddGameMessage 0xa)
+    // the player also goes on its message list (AddGameMessage 0xa, the sender's race)
     while (Command* c = cmds.take(0x3e)) {
         uint32_t msg[13] = {};
         if (!c->args.empty())
             std::memcpy(msg, c->args[0].data(), std::min(sizeof msg, c->args[0].size()));
         d.deliver(msg);
         if (static_cast<int32_t>(msg[3]) == player)
-            game.not_ported("AddGameMessage 0xa (a diplomatic message)");
+            add_game_message(game, 0xa, race_name(game, c->empire), true, false);
     }
     // 0x3f (the 12-dword answer): Diplomacy_ProcessReceivedMessage
     while (Command* c = cmds.take(0x3f)) {

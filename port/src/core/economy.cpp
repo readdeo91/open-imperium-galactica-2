@@ -1,3 +1,4 @@
+#include "core/notify.h"
 #include "core/economy.h"
 
 #include "core/ai_daily.h"
@@ -395,10 +396,10 @@ void recalculate_empire_economy(Game& game, bool full, int only)
                     revolt = 0;
                 if (morale_was < 200) {
                     if (revolt < 30 && revolt % 5 == 0 && owner == player)
-                        game.not_ported("AddGameMessage (revolt warning)");
+                        add_game_message(game, 9, planet_name(game, p), true, false);
                     if (revolt > 30) {
                         if (owner == player)
-                            game.not_ported("AddGameMessage (revolt)");
+                            add_game_message(game, 8, planet_name(game, p), true, true);
                         const int r = planet_resolve_revolt(game, p, 0, true);
                         if (r == 2)
                             story_trigger_special(game, 0x15, p);
@@ -764,7 +765,7 @@ void recalculate_empire_economy(Game& game, bool full, int only)
                     if (game.rng.draw(3, 1, kOdds[defence + sat * 5] / 6) == 1) {
                         sat = 0;
                         if (e == player)
-                            game.not_ported("AddGameMessage (satellite shot down)");
+                            add_game_message(game, 0xd, planet_name(game, p), false, false);
                     }
                 }
         }
@@ -815,7 +816,7 @@ void recalculate_empire_economy(Game& game, bool full, int only)
                 ab_planet[owner] = 0;
             }
             if (owner == player)
-                game.not_ported("AddGameMessage (colony lost)");
+                add_game_message(game, 5, planet_name(game, p), true, false);
             throw std::logic_error("Planet_ChangeOwner is not ported yet");
         }
     }
@@ -858,9 +859,9 @@ void recalculate_empire_economy(Game& game, bool full, int only)
                 m.at<int32_t>(0x992cec + i * 4) = 0;
                 if (static_cast<int>(i) + 1 == player) {
                     if (m.at<int32_t>(0x99bef4 + i * 4) > 0)
-                        game.not_ported("AddGameMessage (yearly taxes)");
+                        add_game_message(game, 0x14, std::to_string(m.at<int32_t>(0x99bef4 + i * 4)), false, false);
                     if (m.at<int32_t>(0x99000c + i * 4) > 0)
-                        game.not_ported("AddGameMessage (yearly report)");
+                        add_game_message(game, 0x15, std::to_string(m.at<int32_t>(0x99000c + i * 4)), false, false);
                 }
             }
         }

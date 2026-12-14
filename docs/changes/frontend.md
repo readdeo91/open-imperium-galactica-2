@@ -202,3 +202,27 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
     yet), text editing in the bar, and the network game's speed line.
 - Checked in screenshots of save14 and save3 (with the cheat). The clicks were not
   tried in a window.
+
+## The notifications in the core (2026-12-14)
+
+- New `core/notify`:
+  - AddGameMessage and AddGameMessage_TwoParams: the numbered line of
+    text\uzenet.txt from column 5, with %1 and %2 filled in.
+  - String_CreateLocalized and String_FixHungarianArticles: for g_Language 4, the
+    0x95 / 0xB0 markers become "a" or "az" before a vowel. When a marker has fewer
+    than two characters after it, the original cuts the text there; the port does the
+    same.
+  - ShowNotification: the 10-line message list, and the status bar queue with its
+    urgent ordering, duplicate check and cut-short rules.
+- Every core call site that was stubbed now makes the original's call, with the
+  original's arguments read from the disassembly where Ghidra lost them:
+  - research, planets, diplomacy, the starmap (fleet sighted, ambush), economy
+    (revolts, satellites, colony lost, yearly taxes and trade), espionage (the spy
+    fates, the sabotage results, the spy reports), battles (invasion results and space
+    battle results);
+  - grwar.cpp (a planet lost or taken) and empires.cpp (an empire defeated). These two
+    files are being worked on by another session; each change is the one line that
+    replaces the stub.
+- Checked: the checker still reaches tick 161,998. At the tick-160,800 snapshot the
+  message list (0xa9d608..) matches the original line for line. The snapshot
+  difference fell from 200,579 to 200,511 bytes.

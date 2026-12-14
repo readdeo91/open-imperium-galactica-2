@@ -1,3 +1,4 @@
+#include "core/notify.h"
 #include "core/battles.h"
 #include "core/spacewar.h"
 #include "core/story.h"
@@ -273,8 +274,26 @@ void start_planet_invasion(Game& game, int fleet, int planet)
     const bool won = field<int32_t>(game.fleet(fleet), 0x5c) > 0;
     story_on_ground_battle_end(game, fleet, planet, won);
     const int player = m.at<int32_t>(0x6d2c68);
-    if ((overrun || won) && (planet_owner(game, planet) == player || attacker == player))
-        game.not_ported("AddGameMessage (an invasion's result)");
+    // the result to the player (the owner is the one before the planet changes hands)
+    const std::string name = planet_name(game, planet);
+    if (overrun) {
+        if (!won) {
+            if (planet_owner(game, planet) == player)
+                add_game_message(game, 0x18, name, true, false);
+            if (attacker == player)
+                add_game_message(game, 0x19, name, true, false);
+        } else {
+            if (planet_owner(game, planet) == player)
+                add_game_message(game, 0x17, name, true, false);
+            if (attacker == player)
+                add_game_message(game, 0x16, name, true, false);
+        }
+    } else if (won) {
+        if (planet_owner(game, planet) == player)
+            add_game_message(game, 0xb, name, true, false);
+        if (attacker == player && planet != m.at<int32_t>(0xba13d8)) // g_Temp_SelectedID_or_InvalidID
+            add_game_message(game, 0xc, name, true, false);
+    }
     if (won) {
         planet_change_owner(game, planet, attacker);
         m.at<int32_t>(0x962080 + static_cast<uint32_t>(attacker) * 4)++; // g_Empire_BattlesWon (from empire 1)
@@ -657,8 +676,14 @@ void start_fleet_battle(Game& game, int attacker, int defender, int planet)
     }
     const int winner = simulate_space_battle(game, attacker, defender, target);
     m.at<int32_t>(0x962080 + static_cast<uint32_t>(winner) * 4)++; // g_Empire_BattlesWon (from empire 1)
-    if (has_player)
-        game.not_ported("AddGameMessage 0xf-0x12 (a space battle's result)");
+    if (has_player) {
+        // the empty strings g_Str_Empty_b822f0..fc for %1
+        const bool me = winner == m.at<int32_t>(0x6d2c68);
+        if (lopsided && !net)
+            add_game_message(game, me ? 0xf : 0x10, mem_string(game, me ? 0xb822f0 : 0xb822f4), false, false);
+        else
+            add_game_message(game, me ? 0x11 : 0x12, mem_string(game, me ? 0xb822f8 : 0xb822fc), false, false);
+    }
     A = game.fleet(attacker);
     if (field<int32_t>(A, 0x54) > 0 && field<int32_t>(A, 0x5c) > 0 && planet > 0)
         start_planet_invasion(game, attacker, planet);
