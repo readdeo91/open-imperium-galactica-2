@@ -105,6 +105,9 @@ struct Game {
     StoryLists story_lists;
     // time(0) for the original's srand(time(0)) calls (a check sets it to the
     // recording's).
+    // DesignUI_BuildDesignList: the design screen's list, rebuilt by the design commands
+    // when the player's design screen is up (set by the front end)
+    std::function<void()> design_list_rebuild;
     std::function<uint32_t()> wall_clock = [] { return static_cast<uint32_t>(std::time(nullptr)); };
 
     // Where the game writes its saves (the half-year autosave: save24.ig2save); with

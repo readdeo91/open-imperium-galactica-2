@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <utility>
 #include <vector>
 
 namespace ig2 {
@@ -25,6 +26,7 @@ struct CommandArg {
     CommandArg(int32_t v) : bytes(4) { std::memcpy(bytes.data(), &v, 4); }
     CommandArg(float v) : bytes(4) { std::memcpy(bytes.data(), &v, 4); }
     CommandArg(double v) : bytes(8) { std::memcpy(bytes.data(), &v, 8); } // size 8 (the budget's 0x5b, 0x5c)
+    CommandArg(std::vector<uint8_t> b) : bytes(std::move(b)) {} // a record (the design's 0x84 bytes)
     // a one-byte argument (size 1)
     struct Byte {
         uint8_t v;

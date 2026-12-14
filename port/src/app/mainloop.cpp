@@ -693,8 +693,8 @@ void MainLoop::input_handle_keys()
                 }
             } else if (code == 0x0d) {
                 // Enter: the console's line run (field 1); the save name, the lobby's
-                // chat, the main menu's and IRC's fields and the design name are their
-                // screens' (not ported); on the starmap the planet's (0x15) and fleet's
+                // chat, the main menu's and IRC's fields are their screens' (not ported),
+                // the design name ends with DesignUI_EndNameEdit; on the starmap the planet's (0x15) and fleet's
                 // (0x16) names signal the tutorial (3, 4) and the edit ends, as on the
                 // colony screen
                 m.at<uint8_t>(0x9828ec) = 0; // g_TextEdit_ReplaceOnType
@@ -704,8 +704,10 @@ void MainLoop::input_handle_keys()
                     if (m.at<uint8_t>(0x9a2f24) != 0) // g_Console_Line
                         game_.not_ported("Console_ProcessCommand");
                 } else {
-                    if (view == 0xd || view == 0xe || view == 0xf || view == 0x10 || view == 5)
+                    if (view == 0xd || view == 0xe || view == 0xf || view == 0x10)
                         game_.not_ported("Input_HandleKeys: Enter in the text edit of view " + std::to_string(view));
+                    if (view == 5 && design_end_name_edit)
+                        design_end_name_edit(); // DesignUI_EndNameEdit
                     if (view == 2) {
                         if (field == 0x16)
                             tutorial_signal_event(game_, 4);
@@ -720,12 +722,15 @@ void MainLoop::input_handle_keys()
                 // Escape, when no screen switch is under way: the console closed; the
                 // lobby back to the main menu; on the starmap the text saved when the
                 // edit began (0x990b18) put back; elsewhere (not the options, main menu,
-                // IRC and design screens, not ported) the edit ends
+                // IRC screens, not ported; the design screen's DesignUI_CancelEdit) the edit ends
                 m.at<uint8_t>(0x9828ec) = 0;
                 if (!m.at<uint8_t>(kPending) && !m.at<uint8_t>(kAnim) && m.at<int32_t>(kRequested) < 1) {
                     if (m.at<int32_t>(0x99658c) == 1)
                         m.at<uint8_t>(kTextEditActive) = 0;
-                    else if (view == 0xd || view == 0xf || view == 5)
+                    else if (view == 5) {
+                        if (design_cancel_edit)
+                            design_cancel_edit(); // DesignUI_CancelEdit
+                    } else if (view == 0xd || view == 0xf)
                         game_.not_ported("Input_HandleKeys: Escape in the text edit of view " + std::to_string(view));
                     else if (view == 0xe)
                         m.at<int32_t>(kRequested) = 0xf;

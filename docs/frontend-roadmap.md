@@ -148,7 +148,7 @@ tick, draw, mouse and keys, and its own UI images.
 | 2 | 4 | research | ResearchUI_ 30 K | **done**; 3D research scene (UpdateResearch3DScene_Internal), the scrn01ki in/out animations |
 | 3 | 10 | messages | MessagesUI_ 18 K | **done** (not the videos or the map); the message list and the story conversations; needs the story text and animations (anim.c) |
 | 4 | 9 | info | InfoUI_ 43 K | **done** (not DrawPolygon); charts; the core has `charts.cpp` and `infotext.cpp` |
-| 5 | 5 | design | DesignUI_ 33 K | ship and tank designs; the core has `designs.cpp` |
+| 5 | 5 | design | DesignUI_ 33 K | **done** (not the opening's laser boxes and sparks, the demo mode); ship and tank designs; the core has `designs.cpp` |
 | 6 | 6 | diplomacy | DiplomacyUI_ 47 K | conversations; the core has `diplomacy.cpp` |
 | 7 | 7 | spies | SpyUI_ 34 K | the core has `espionage.cpp` / `spies.cpp` |
 | 8 | 8 | trade | TradeUI_ 13 K | the core has `trade.cpp` |

@@ -27,6 +27,14 @@ template <class T> T get(const uint8_t* p, uint32_t off)
 template <class T> void put(uint8_t* p, uint32_t off, T v) { std::memcpy(p + off, &v, sizeof v); }
 uint32_t item(int i) { return 0x982d38 + static_cast<uint32_t>(i) * 0x114; } // g_Item_Name: item records
 int race_slot_set(Memory& m, int race) { return m.at<int32_t>(0x6c7730 + static_cast<uint32_t>(race) * 4); }
+void build_design_list(Game& game) // DesignUI_BuildDesignList
+{
+    if (game.design_list_rebuild)
+        game.design_list_rebuild();
+    else
+        game.not_ported("DesignUI_BuildDesignList (the design screen's list)");
+}
+
 uint32_t layout(Memory& m, int race, int chassis, int slot) // g_DesignSlotLayout_Base: {type, capacity}
 {
     return 0x6bd988 + static_cast<uint32_t>(slot + (chassis + race_slot_set(m, race) * 0x1b) * 0xc) * 8;
@@ -507,7 +515,7 @@ void design_delete_units(Game& game, int e, int design, int holder, bool mark)
         std::memcpy(game.design(e, design) + 0x16, &gone, 2);
         if (e == m.at<int32_t>(0x6d2c68) && m.at<int32_t>(0x99c008) == 5 && m.at<int32_t>(0x833a38) == 0 &&
             !m.at<uint8_t>(0x833a20))
-            game.not_ported("DesignUI_BuildDesignList (the design screen's list)");
+            build_design_list(game);
     }
 }
 
@@ -586,7 +594,7 @@ void design_scrap(Game& game, int e, int slot, int mode, int holder)
 //   price: left = clamp(total - (total - left) x old price / new price, 0, total);
 //   with `replace` the queued design ids move to the new slot.
 // - Another mode: the design goes to a new slot.
-// The design screen's list (DesignUI_BuildDesignList) is screen state, not ported.
+// The design screen's list (DesignUI_BuildDesignList) is the front end's: Game::design_list_rebuild.
 void design_commands(Game& game, StepCommands& cmds)
 {
     auto& m = game.mem;
@@ -633,7 +641,7 @@ void design_commands(Game& game, StepCommands& cmds)
         if (mode != 3) {
             write_slot(unit_design_allocate_slot(game, e, 0));
             if (design_screen(e))
-                game.not_ported("DesignUI_BuildDesignList (the design screen's list)");
+                build_design_list(game);
             continue;
         }
         int32_t new_price_i;
@@ -651,7 +659,7 @@ void design_commands(Game& game, StepCommands& cmds)
                 add_empire_money(game, e, 0, static_cast<double>(-cost)); // AddEmpireMoney_Logged
                 write_slot(slot);
                 if (design_screen(e))
-                    game.not_ported("DesignUI_BuildDesignList (the design screen's list)");
+                    build_design_list(game);
                 finalize_design_process(game, e, 0, slot);
                 now = slot;
                 if (slot > 0)
@@ -673,7 +681,7 @@ void design_commands(Game& game, StepCommands& cmds)
                     std::memcpy(d + 0x1c, &now, 4);
             }
             if (design_screen(e))
-                game.not_ported("DesignUI_BuildDesignList (the design screen's list)");
+                build_design_list(game);
         }
         for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) { // g_MaxPlanets_Global
             const uint32_t R = 0x96f520 + static_cast<uint32_t>(p) * 0x188;

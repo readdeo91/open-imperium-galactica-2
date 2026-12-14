@@ -56,6 +56,14 @@ public:
     // queue is emptied after layer 3 (and after every layer on screens above 11).
     void draw_layer(int layer);
 
+    // DrawPolygon (0x4a1360)(x, y, w, h, r, g, b, a, .., t, .., kind): a panel's effect
+    // lines in 640 x 480 units, drawn at once (additive): kind 0 a band of lines
+    // sweeping down at t; 1 a cross hair walking round the box; 2 the box's edges
+    // stretched over the screen; 3 the corners closing in; 4 the edges flying in; 5
+    // the box growing from the last one. Only with g_UIPanel_Effects, and not when r,
+    // g and b are all below 2. The other colour arguments are not read.
+    void draw_polygon(int x, int y, int w, int h, int r, int g, int b, int a, float t, int kind);
+
 private:
     struct Prim {
         float x, y, w, h;

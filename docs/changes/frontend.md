@@ -1156,3 +1156,34 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - another empire's button shows its fleet with its flag model;
   - the charts are drawn.
 - No core change.
+
+## The design screen (view 5)
+
+- `ui/design.{h,cpp}`, `ui/design_draw.cpp`, `ui/design_globals.h`. The screen's state stays in the original's globals (g_DesignUI_*). The C++ side holds only the design list, the scene's objects and the lights.
+- **Ported**:
+  - EnterScreen / Step2 / Step3, LeaveScreen (the closing loop and the capture), Frame, OnKey, Tick;
+  - EndNameEdit and CancelEdit, called from Input_HandleKeys' Enter and Escape in view 5;
+  - BuildDesignList, StartNewVersion;
+  - LoadScene, LoadChassisModel, UnloadChassisModels;
+  - the pods: UpdatePods, ColourPod, UpdatePodVisibility, UpdatePodPicking;
+  - UpdateButtonTextures;
+  - the item carousel: LoadCarouselModels, UpdateItemCarousel, UpdateCarouselHover, ShowCarouselTooltip, FitCarouselItem;
+  - IsRightPressOnModel, UpdateScene (the panels, the button presses, the model drag and spin, the DrawPolygon lines), Draw (the list's scroll bar);
+  - DrawTexts (decoded from the asm: there is no decompile), DrawMenus.
+- **Commands**: 0x33 (a design kept) and 0x34 (units sold) go through sync_multiplayer_state, and the core's design_commands acts on them.
+- **The original's bugs kept**:
+  - the slot type's name is read from the wanted model's layout;
+  - the pods' and the carousel's screen points are scaled by the width on both axes;
+  - the carousel's point is the stored position x 16384 through the camera, not where the item is drawn;
+  - FitCarouselItem recalculates the selected design's stats every frame of the fly-in;
+  - the tooltip element 0x55 is hidden and shown again in the same frame.
+- **Core**: `Game::design_list_rebuild` is set by the front end. The design commands call it for DesignUI_BuildDesignList when the player's design screen is up; before, that call was logged as not ported.
+- **Scene**: `Object::drawn` (+0xc0, the object's view-space place as last drawn) is set in draw_model. This is an approximation: the original's writer was not found.
+- **uibox**: DrawUIBox_Type3 (`draw_ui_box_type3`) shares DrawUIBox_Type2's body with its own globals and no snap.
+- **uiprim**: DrawPolygon (`draw_polygon`).
+- **Not ported** (logged): UI_DrawLaserBox and UISpark_Draw (the opening's panel outlines and sparks), DrawBoxOutline_NoCorners (the carousel hover's row), the demo mode, the sounds.
+- **Checked** on save14:
+  - F5 opens the screen, with the list, the values, the slots and the chassis model;
+  - r makes a copy: edit mode, the OK / cancel / auto-design / empty buttons, the pods lit, the name's edit;
+  - Escape drops the edit;
+  - setup_check still stops at tick 161998.

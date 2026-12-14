@@ -51,6 +51,10 @@ struct Object {
     float scale[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; // +0x10
     float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // +0x5c
     float euler[3] = {0, 0, 0};                   // +0xa4
+    // +0xc0: the object's place in view space as last drawn (GetObjectProperties reads
+    // it). The original's writer was not found; the port sets it from the draw's node,
+    // an approximation.
+    float drawn[3] = {0, 0, 0};
     uint32_t own = 0xf, mask = 0xfffeffff;        // +0x4c, +0x50
     float transparency = 0; // +0x58 (0 = shown, 1 = gone)
     bool hidden = false;    // +0x48

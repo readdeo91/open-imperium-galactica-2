@@ -156,31 +156,39 @@ void ui_box_tick(Game& game)
 // - an outline of 18 pieces (the top and bottom in quarters, the sides, the cut
 //   corners), piece k pulsing fmod((sin(g_UIBox_PulsePhase + k x 6.283 / 18) + 1) / 2,
 //   1) times f in the colour.
-void draw_ui_box_type2(Game& game, Device& dev, int x, int y, int w, int h, int colour)
+namespace {
+// a box's globals: target x, y, w, h; shown x, y, w, h; fade angle and its target
+struct BoxGlobals {
+    uint32_t tx, ty, tw, th, sx, sy, sw, sh, fade, fade_target;
+};
+constexpr BoxGlobals kBox2{0x8b60b0, 0x8b60b4, 0x8f6e88, 0x8f6e7c, 0x934dc4, 0x934dc8, 0x6d171c, 0x6d1720, 0x934ddc, 0x6d1734};
+constexpr BoxGlobals kBox3{0x8e60e4, 0x8e60e0, 0x90e5ec, 0x90e59c, 0x934dcc, 0x934dd0, 0x6d1724, 0x6d1728, 0x934de0, 0x6d1738};
+
+void draw_ui_box(Game& game, Device& dev, int x, int y, int w, int h, int colour, const BoxGlobals& g, bool with_snap)
 {
     Memory& m = game.mem;
     const int sw = dev.width() - 1, sh = dev.height() - 1;
     const int tx = sw * x / 0x27f, ty = sh * y / 0x1df, tw = sw * w / 0x27f, th = sh * h / 0x1df;
-    if (tx != m.at<int32_t>(0x8b60b0) || ty != m.at<int32_t>(0x8b60b4) || tw != m.at<int32_t>(0x8f6e88) ||
-        th != m.at<int32_t>(0x8f6e7c)) {
-        m.at<int32_t>(0x8b60b0) = tx;
-        m.at<int32_t>(0x8b60b4) = ty;
-        m.at<int32_t>(0x8f6e88) = tw;
-        m.at<int32_t>(0x8f6e7c) = th;
-        if (m.at<uint8_t>(0x934de8)) { // g_UIBox2_Snap
-            m.at<int32_t>(0x934dc4) = tx;
-            m.at<int32_t>(0x934dc8) = ty;
-            m.at<int32_t>(0x6d171c) = tw;
-            m.at<int32_t>(0x6d1720) = th;
+    if (tx != m.at<int32_t>(g.tx) || ty != m.at<int32_t>(g.ty) || tw != m.at<int32_t>(g.tw) || th != m.at<int32_t>(g.th)) {
+        m.at<int32_t>(g.tx) = tx;
+        m.at<int32_t>(g.ty) = ty;
+        m.at<int32_t>(g.tw) = tw;
+        m.at<int32_t>(g.th) = th;
+        if (with_snap && m.at<uint8_t>(0x934de8)) { // g_UIBox2_Snap
+            m.at<int32_t>(g.sx) = tx;
+            m.at<int32_t>(g.sy) = ty;
+            m.at<int32_t>(g.sw) = tw;
+            m.at<int32_t>(g.sh) = th;
         } else
-            m.at<uint32_t>(0x6d1734) = 0x3fc90e56; // g_UIBox2_FadeTarget 1.57075
+            m.at<uint32_t>(g.fade_target) = 0x3fc90e56; // 1.57075
     }
-    m.at<uint8_t>(0x934de8) = 0;
-    if (m.at<int32_t>(0x6d171c) == 1 && m.at<int32_t>(0x6d1720) == 1)
+    if (with_snap)
+        m.at<uint8_t>(0x934de8) = 0;
+    if (m.at<int32_t>(g.sw) == 1 && m.at<int32_t>(g.sh) == 1)
         return;
-    const int bx = m.at<int32_t>(0x934dc4), by = m.at<int32_t>(0x934dc8) - 1;
-    const int bw = m.at<int32_t>(0x6d171c), bh = m.at<int32_t>(0x6d1720) + 1;
-    const float f = static_cast<float>(1.0 - std::sin(static_cast<double>(m.at<float>(0x934ddc))));
+    const int bx = m.at<int32_t>(g.sx), by = m.at<int32_t>(g.sy) - 1;
+    const int bw = m.at<int32_t>(g.sw), bh = m.at<int32_t>(g.sh) + 1;
+    const float f = static_cast<float>(1.0 - std::sin(static_cast<double>(m.at<float>(g.fade))));
     const int k100 = m.at<int32_t>(0x6ca1f0); // g_ColorIntensityMultiplier
     const uint32_t ce = 0x6bb328 + static_cast<uint32_t>(colour) * 4;
     const float R = static_cast<float>(static_cast<int>(m.at<uint8_t>(ce) * static_cast<uint32_t>(k100)) / 100);
@@ -249,6 +257,20 @@ void draw_ui_box_type2(Game& game, Device& dev, int x, int y, int w, int h, int 
                  static_cast<float>(seg[k][3]), c);
     }
     draw_roto_sprite(dev, rects);
+}
+
+} // namespace
+
+void draw_ui_box_type2(Game& game, Device& dev, int x, int y, int w, int h, int colour)
+{
+    draw_ui_box(game, dev, x, y, w, h, colour, kBox2, true);
+}
+
+void draw_ui_box_type3(Game& game, Device& dev, int x, int y, int w, int h, int colour)
+{
+    // DrawUIBox_Type3 (0x49ef20): DrawUIBox_Type2's code on box 3's globals, without
+    // the snap
+    draw_ui_box(game, dev, x, y, w, h, colour, kBox3, false);
 }
 
 } // namespace ig2::ui

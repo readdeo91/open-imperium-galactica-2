@@ -596,6 +596,7 @@ void Scene::draw_model(Model* model, const Node& parent, int depth)
             std::memcpy(n.t, o.pos, sizeof n.t);
         }
         n.transparency = 1.0f - (1.0f - parent.transparency) * (1.0f - o.transparency);
+        std::memcpy(o.drawn, n.t, sizeof o.drawn); // (a view-space object's own units: SetObjectPosition's / 1024)
         if (!(n.flags & 0x40000))
             n.lights = parent.lights;
         for (const Light& l : o.lights) {

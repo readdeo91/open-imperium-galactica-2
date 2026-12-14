@@ -22,5 +22,7 @@ void ui_box_tick(Game& game);
 // DrawUIBox_Type2 (0x49dcf0)(x, y, w, h, colour index), in 640 x 480 units: the box
 // slides to a new place (or snaps, g_UIBox2_Snap) and is drawn there at once.
 void draw_ui_box_type2(Game& game, Device& dev, int x, int y, int w, int h, int colour);
+// DrawUIBox_Type3 (0x49ef20): the same on box 3's globals (g_UIBox3_*), without the snap.
+void draw_ui_box_type3(Game& game, Device& dev, int x, int y, int w, int h, int colour);
 
 } // namespace ig2::ui

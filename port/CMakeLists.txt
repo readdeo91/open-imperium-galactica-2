@@ -78,6 +78,8 @@ if(SDL3_FOUND)
         src/ui/colony_draw.cpp
         src/ui/research.cpp
         src/ui/research_draw.cpp
+        src/ui/design.cpp
+        src/ui/design_draw.cpp
         src/ui/info.cpp
         src/ui/info_draw.cpp
         src/ui/messages.cpp

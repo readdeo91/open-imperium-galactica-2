@@ -56,6 +56,8 @@ public:
     // Starmap_UpdateCameraKeys, then (unless a switch or animation is pending)
     // Starmap_EdgeScroll
     std::function<void()> camera_keys, edge_scroll;
+    // the design screen's text edit: Enter (DesignUI_EndNameEdit), Escape (DesignUI_CancelEdit)
+    std::function<void()> design_end_name_edit, design_cancel_edit;
 
     // for the screens' own loops (the starmap's close-up zoom): UpdateGameLogic
     // (0x4c1110) and Game_DrawFrame (0x4b9f20) once each
