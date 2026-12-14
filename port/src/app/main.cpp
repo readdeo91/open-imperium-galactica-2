@@ -145,6 +145,8 @@ int main(int argc, char** argv)
         }
     loop.camera_keys = [&] { starmap.camera_keys(); };
     loop.edge_scroll = [&] { starmap.edge_scroll(); };
+    starmap.update_game_logic = [&] { loop.nested_update_game_logic(); };
+    starmap.draw_frame = [&] { loop.nested_draw_frame(); };
     loop.set_shot(std::getenv("IG2_SHOT"));
     loop.set_input(std::getenv("IG2_INPUT"));
     // g_Startup_InitialViewMode (the starmap unless ig2.ini's startscreen says otherwise)

@@ -15,6 +15,7 @@
 #include "ui/topbar.h"
 #include "ui/uiprim.h"
 
+#include <functional>
 #include <vector>
 
 namespace ig2 {
@@ -25,6 +26,10 @@ namespace ig2::ui {
 
 class Starmap : public Screen {
 public:
+    // UpdateGameLogic and Game_DrawFrame, for the loops the starmap runs inside a
+    // click (the close-up's zoom in and out); set by the program
+    std::function<void()> update_game_logic, draw_frame;
+
     Starmap(Game& game, Scene& scene, Assets& assets, Draw2D& draw, UIPrims& prims, Text& text, TopBar& top_bar)
         : game_(game), scene_(scene), assets_(assets), draw_(draw), prims_(prims), text_(text), top_bar_(top_bar)
     {
@@ -71,6 +76,8 @@ public:
     void fleet_callback();
     void build_planet_problem_list();
     void build_panel_texts();
+    void close_up_enter();                 // Starmap_HandleMouse 0x5b226e
+    void close_up_exit(int hover);         // Starmap_HandleMouse LAB_005af77a
     void planet_callback();                // Starmap_PlanetCallback 0x5c0100
     // g_EmpireUnitDesigns[empire][index]: the core keeps the arrays in
     // Game::unit_designs (the 0x990a00 slots only mark them)

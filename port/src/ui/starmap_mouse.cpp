@@ -7,6 +7,7 @@
 #include "core/designs.h"
 #include "core/fleets.h"
 #include "core/game.h"
+#include "core/starmap_sim.h"
 #include "core/memory.h"
 #include "ui/elements.h"
 #include "ui/outbox.h"
@@ -157,16 +158,12 @@ void Starmap::production_panel_mouse(int hover)
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
-    if (B(0xad6b00)) { // the close-up
-        if (hover == 8) {
-            if (!B(0xa03b6a)) // g_Mouse_LeftButtonDown
-                return;
-            game_.not_ported("Starmap_HandleMouse: the close-up's exit");
+    if (B(0xad6b00)) { // the close-up: element 8 held, 9 or 0xb leave it (0xb opens the build panel)
+        if (hover == 8 && !B(0xa03b6a)) // g_Mouse_LeftButtonDown
             return;
-        }
-        if (hover == 0xb || hover == 9) {
-            game_.not_ported("Starmap_HandleMouse: the close-up's exit");
-            return;
+        if (hover == 8 || hover == 0xb || hover == 9) {
+            close_up_exit(hover);
+            hover = I(0x990394);
         }
     }
     const int player = I(0x6d2c68);
@@ -627,10 +624,322 @@ void Starmap::later_commands(int cmd)
         game_.not_ported("Starmap command 0x12 (Story_TriggerSpecialEvent)");
 }
 
+// The planet's position on its orbit at the simulation time: the offset
+// (-sin(t / period) * radius, cos(t / period) * radius) from its coordinates, the
+// radius and period at g_Starmap_CloseUpReturnZoom 0xaebb38 + planet * 0x14 (+0, +4;
+// planet 0's radius slot is the return zoom itself).
+static std::pair<float, float> orbit_offset(Memory& m, int p)
+{
+    const uint32_t o = 0xaebb38 + static_cast<uint32_t>(p) * 0x14;
+    const float r = m.at<float>(o);
+    const double t = static_cast<double>(static_cast<long double>(m.at<float>(0x993148)) / m.at<float>(o + 4));
+    return {static_cast<float>(-(static_cast<long double>(std::sin(t)) * r)),
+            static_cast<float>(static_cast<long double>(std::cos(t)) * r)};
+}
+
+// Starmap_HandleMouse from 0x5b226e: into the planet close-up. The build panel goes,
+// the transfer closes; the zoom, camera and the planet's scale are kept to go back
+// to, and the camera zooms in (zoom += (600 - zoom) / 2 a frame, up to 599) onto the
+// planet, the planet growing from nothing, each step a whole game-loop frame
+// (UpdateGameLogic, Game_DrawFrame). A camera a panel had moved gives its saved view
+// as the one to go back to.
+void Starmap::close_up_enter()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    B(0x9965bc) = 0;
+    if (B(0x96f4f0))
+        transfer_close();
+    const int p = I(0x982960);
+    const uint32_t scale = 0xad556c + static_cast<uint32_t>(p) * 4; // g_Planet_VisualScale_Array
+    const float z0 = F(0x992c6c);
+    F(0xaebb38) = z0;           // g_Starmap_CloseUpReturnZoom
+    F(0xb80d7c) = F(scale);     // g_Starmap_CloseUpPlanetScale
+    I(0xb49fd8) = 0;            // g_Starmap_ZoomInTicks
+    I(0xb7fd50) = 0;            // g_Starmap_TiltUpKeyHeld
+    B(0xad4211) = 0;
+    B(0xb7bb5c) = 0;
+    B(0xb821c8) = 0;
+    B(0xad6b00) = 1;            // g_Starmap_PlanetCloseUp
+    B(0xad3f10) = 1;            // g_Starmap_CloseUpAnimating
+    const float cx0 = F(0x990a5c), cy0 = F(0x993a24);
+    F(0xb80750) = cx0;          // g_Starmap_CloseUpCameraX / Y
+    F(0xb820c0) = cy0;
+    B(0xb768b0) = 0;
+    B(0xb4a01c) = 0;
+    B(0xb7bba9) = 0;
+    const auto fade = [&] {     // g_Starmap_ZoomFade
+        F(0xb18578) = F(0x992c6c) <= 580.0f ? 1.0f : static_cast<float>((599.0L - F(0x992c6c)) / 20.0);
+    };
+    if (F(0x992c6c) < 599.0f) {
+        const float span = 599.0f - z0;
+        do {
+            fade();
+            if (update_game_logic)
+                update_game_logic();
+            const auto [ox, oy] = orbit_offset(m, I(0x982960));
+            F(0x992c6c) = static_cast<float>((600.0L - F(0x992c6c)) / 2.0f + F(0x992c6c));
+            if (F(0x992c6c) > 599.0f)
+                F(0x992c6c) = 599.0f;
+            const float rot = F(0x990b00);
+            const double a0 = std::cos(static_cast<double>(rot)) * 0.35 / 1.3;
+            const float a = static_cast<float>(a0 - std::sin(static_cast<double>(rot)) * 0.12 / 1.3);
+            const double b0 = std::sin(static_cast<double>(rot)) * 0.35 / 1.3;
+            const float b = static_cast<float>(std::cos(static_cast<double>(rot)) * 0.12 / 1.3 + b0);
+            const uint32_t P = planet(I(0x982960));
+            const float fx = static_cast<float>((static_cast<long double>(ox) + m.at<float>(P + 0x18)) - a);
+            const float fy = static_cast<float>((-static_cast<long double>(m.at<float>(P + 0x1c)) - oy) - b);
+            const float d = F(0x992c6c) - z0;
+            F(0x990a5c) = static_cast<float>(((static_cast<long double>(fx) - cx0) * d) / span + cx0);
+            F(0x993a24) = static_cast<float>(((static_cast<long double>(fy) - cy0) * d) / span + cy0);
+            F(0xad556c + static_cast<uint32_t>(I(0x982960)) * 4) =
+                static_cast<float>((1.0f - static_cast<long double>(d) / span) * F(0xb80d7c));
+            if (draw_frame)
+                draw_frame();
+        } while (F(0x992c6c) < 599.0f);
+    }
+    fade();
+    B(0xb80141) = 0;
+    B(0xad3f10) = 0;
+    if (B(0xb4a014)) { // g_Starmap_PanelCameraMoved
+        F(0xaebb38) = F(0xb80b70);
+        F(0xb80750) = F(0xb15e4c);
+        F(0xb820c0) = F(0xb10510);
+        B(0xb4a014) = 0;
+    }
+}
+
+// Starmap_HandleMouse's LAB_005af77a: out of the close-up (tutorial event 0x16), back
+// to the zoom and camera it was entered from: zoom -= (600 - zoom) / 2 a frame, down
+// to the return zoom, the planet shrinking back to its scale; from element 0xb the
+// build panel opens on the way. Then InitGameVariables.
+void Starmap::close_up_exit(int hover)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    B(0x9903b4) = 1;
+    tutorial_signal_event(game_, 0x16);
+    // PlayClickSound(5)
+    const float ret = F(0xaebb38), cx0 = F(0xb80750), cy0 = F(0xb820c0), z0 = F(0x992c6c);
+    B(0xad3f10) = 1;
+    B(0xb80141) = 1;
+    if (hover == 0xb) {
+        I(0xb82244) = 0;
+        B(0xb821d8) = 1;
+        B(0x70b730) = 1;
+        B(0x9903b4) = 1;
+    }
+    B(0xb768b0) = 0;
+    B(0xb4a01c) = 0;
+    B(0xb7bba9) = 0;
+    I(0xb49fd8) = 0;
+    I(0xb7fd50) = 0;
+    B(0xad4211) = 0;
+    B(0xb7bb5c) = 0;
+    B(0xb821c8) = 0;
+    const auto fade = [&] {
+        F(0xb18578) = F(0x992c6c) <= 580.0f ? 1.0f : static_cast<float>((600.0L - F(0x992c6c)) / 20.0);
+    };
+    if (ret < F(0x992c6c)) {
+        const float span = ret - z0, back = z0 - ret;
+        do {
+            fade();
+            if (update_game_logic)
+                update_game_logic();
+            const auto [ox, oy] = orbit_offset(m, I(0x982960));
+            F(0x992c6c) = static_cast<float>(F(0x992c6c) - (600.0L - F(0x992c6c)) / 2.0f);
+            if (F(0x992c6c) < ret)
+                F(0x992c6c) = ret;
+            const float rot = F(0x990b00);
+            const double a0 = std::cos(static_cast<double>(rot)) * 0.35;
+            const float a = static_cast<float>(a0 - std::sin(static_cast<double>(rot)) * 0.12);
+            const double b0 = std::sin(static_cast<double>(rot)) * 0.35;
+            const float b = static_cast<float>(std::cos(static_cast<double>(rot)) * 0.12 + b0);
+            const uint32_t P = planet(I(0x982960));
+            const float fx = static_cast<float>((static_cast<long double>(ox) + m.at<float>(P + 0x18)) - a);
+            const float fy = static_cast<float>((-static_cast<long double>(m.at<float>(P + 0x1c)) - oy) - b);
+            const float d = F(0x992c6c) - z0;
+            F(0x990a5c) = static_cast<float>(((static_cast<long double>(cx0) - fx) * d) / span + fx);
+            F(0x993a24) = static_cast<float>(((static_cast<long double>(cy0) - fy) * d) / span + fy);
+            F(0xad556c + static_cast<uint32_t>(I(0x982960)) * 4) =
+                static_cast<float>((1.0f - (static_cast<long double>(F(0x992c6c)) - ret) / back) * F(0xb80d7c));
+            if (draw_frame)
+                draw_frame();
+        } while (ret < F(0x992c6c));
+    }
+    fade();
+    B(0xad6b00) = 0;
+    B(0xad3f10) = 0;
+    F(0xad556c + static_cast<uint32_t>(I(0x982960)) * 4) = F(0xb80d7c);
+    I(0x993e68) = 0; // g_UI_HoverElementID
+    I(0x990394) = 0; // g_UI_HoverElement
+    init_game_variables(game_);
+    B(0x9903b4) = 0;
+}
+
+// Starmap_HandleMouse from LAB_005b204e, the selection's info box (element 8):
+// - planet view: let go on it (or command 0xf) for the close-up, right-click for the
+//   colony screen (not in the tutorial's wait for another planet); both buttons held
+//   renames the planet (the text edit: not ported). The build panel shuts first.
+// - fleet view (a fleet without flags 0x44): both buttons held renames an own fleet
+//   (not ported); else the fleet panel or the transfer shut, and let go (or 0xf)
+//   opens the fleet panel with the camera gliding to the fleet (zoom 590), a
+//   right-click splits an own fleet (command 0x14, once a step).
+// Held on it otherwise, the hover is locked. (The rest, from LAB_005b2c3a: not yet.)
 void Starmap::starmap_panels()
 {
-    // Starmap_HandleMouse from LAB_005b204e: the transfer, fleet panel, tank info and
-    // build panel rows. Not ported yet.
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const bool released = B(0xa03b50) != 0, both = B(0xa03b6a) && B(0xa03b5d);
+    const int player = I(0x6d2c68);
+    // the camera's glide to a fleet for a panel (the view saved unless already moved)
+    const auto glide_to_fleet = [&](uint8_t* f) {
+        const float x = field<float>(f, 0x30), y = field<float>(f, 0x34);
+        if (!B(0xb4a014)) {
+            F(0xb7bb64) = F(0x992c6c); // g_Starmap_GlideStartZoom
+            F(0xb15e4c) = F(0x990a5c);
+            F(0xb80b70) = F(0x992c6c);
+            F(0xb10510) = F(0x993a24);
+            F(0xb101e4) = F(0x990b00);
+            F(0xad2bbc) = F(0x993f00);
+            B(0x9903b4) = 1;
+            // PlayClickSound
+        }
+        F(0xb0d8cc) = -y;
+        B(0xb821e9) = 1;
+        I(0xb0e25c) = 8;
+        F(0xb47cf0) = bits_float(0x44138000); // 590
+        F(0xad4214) = F(0x990b00);
+        F(0xb80b5c) = F(0x993f00);
+        B(0xb4a014) = 1;
+        F(0xaffde8) = x;
+    };
+    const auto glide_back = [&] {
+        F(0xb7bb64) = F(0xb47cf0);
+        F(0xaffde8) = F(0xb15e4c);
+        F(0xb0d8cc) = F(0xb10510);
+        B(0xb821e9) = 1;
+        I(0xb0e25c) = 8;
+        F(0xb47cf0) = F(0xb80b70);
+        F(0xad4214) = F(0xb101e4);
+        F(0xb80b5c) = F(0xad2bbc);
+        B(0xb4a014) = 0;
+        B(0x9903b4) = 1;
+        // PlayClickSound
+    };
+    const int cmd = I(0xb82200);
+    if (I(0x999f5c) == 1) {
+        if (cmd == 0xf || (I(0x990394) == 8 && (released || both))) {
+            B(0x9903b4) = 1;
+            B(0xb800a1) = 0;
+            // PlayClickSound(5)
+            if (I(0x990394) == 8 && both) {
+                game_.not_ported("Starmap_HandleMouse: renaming the planet (the text edit)");
+            } else {
+                if (B(0x9965bc) || (B(0xb821d8) && B(0x70b730))) {
+                    B(0xb821d8) = 1;
+                    B(0x70b730) = 0;
+                    I(0xb82244) = 0x11;
+                    B(0x9965bc) = 0;
+                    B(0x9903b4) = 1;
+                    if (B(0xb0e258))
+                        B(0xad3e90) = 1;
+                    if (B(0xb49fe0))
+                        B(0xb7bb70) = 1;
+                }
+                if (cmd == 0xf || B(0xa08924)) // g_Mouse_LeftButtonReleased
+                    close_up_enter();
+                else if (!B(0xbc968f)) { // g_UI_ScreenLocked_Colony
+                    if (I(0xbca2b8) == 0x1c) { // the tutorial waits for this planet's colony
+                        if (mem_cstr(m, planet(I(0x982960)), 0x20) != mem_cstr(m, 0xbca2c0, 0x20))
+                            tutorial_signal_event(game_, 0x1c);
+                    }
+                    I(0x98fd50) = 3; // g_RequestedViewMode: the colony screen
+                }
+            }
+            I(0x993e68) = 0;
+            I(0x990394) = 0;
+            init_game_variables(game_);
+            B(0x9903b4) = 0;
+        } else if (I(0x990394) == 8) {
+            B(0xa03b6c) = 1;
+            return;
+        }
+    }
+    if (I(0x999f5c) == 2) {
+        if (cmd == 0xf || (I(0x990394) == 8 && (released || both))) {
+            uint8_t* f = game_.fleet(I(0x990c24));
+            if ((field<uint8_t>(f, 0x53) & 0x44) == 0) {
+                // PlayClickSound
+                B(0xb800a1) = 0;
+                if (B(0x96e31c) && I(0x99658c) / 10 == 2)
+                    cancel_text_edit();
+                int closed = 0;
+                if (I(0x990394) == 8 && both) {
+                    if (field<uint8_t>(f, 0x15) == player)
+                        game_.not_ported("Starmap_HandleMouse: renaming the fleet (the text edit)");
+                } else {
+                    if (B(0xb821e8)) { // g_FleetPanel_Open
+                        if (B(0xa08924) && B(0xb4a014))
+                            glide_back();
+                        if (B(0xb80758)) // g_FleetPanel_CursorModelShown
+                            game_.not_ported("Starmap_HandleMouse: the fleet panel's cursor model");
+                        B(0xb821e8) = 0;
+                        B(0xb821e7) = 1;
+                        I(0xb821e4) = 0;
+                        B(0xb821e6) = 0;
+                        B(0xa03b74) = 1; // g_Mouse_InUpdateLoop
+                        closed = 1;
+                    }
+                    if (B(0x96f4f0)) { // the transfer
+                        // PlayClickSound
+                        if (!B(0xa08924) && !B(0x96e3bc) && B(0xb4a014))
+                            glide_back();
+                        B(0xa03b74) = 1;
+                        closed = 2;
+                        transfer_close();
+                    }
+                    if (cmd == 0xf || B(0xa08924)) {
+                        radar_update_empire_ranges(game_);
+                        f = game_.fleet(I(0x990c24));
+                        if ((field<uint8_t>(f, 0x15) == player || B(0x99c68c)) && closed != 1) {
+                            if (closed == 0)
+                                glide_to_fleet(f);
+                            B(0xb821e8) = 1;   // g_FleetPanel_Open
+                            I(0x9965b8) = 0;   // g_FleetPanel_Scroll
+                            B(0xb80758) = 0;
+                            B(0xb821e6) = 0;
+                            I(0xb821e4) = 0;
+                            B(0xb821e7) = 0;
+                            I(0xb768ac) = -1;  // g_FleetPanel_OpenMinus1_Unused
+                        }
+                    } else {
+                        f = game_.fleet(I(0x990c24));
+                        if (field<uint8_t>(f, 0x15) == player && !B(0xbca325) && (closed != 2 || B(0x96e3bc)) &&
+                            (field<uint8_t>(f, 0x52) & 1) == 0) {
+                            if (closed == 0)
+                                glide_to_fleet(f);
+                            if (I(0xb821e0) == 0) { // g_NewFleetCreationCounter
+                                sync_multiplayer_state(game_, 0x14, player, {I(0x990c24)});
+                                I(0xb821e0)++;
+                            }
+                        }
+                    }
+                }
+                I(0x993e68) = 0;
+                I(0x990394) = 0;
+            }
+        } else if (I(0x990394) == 8)
+            B(0xa03b6c) = 1;
+    }
+    // LAB_005b2c3a: the transfer, fleet panel and tank info rows, the close-up's
+    // buttons and orbit units (not yet)
 }
 
 void Starmap::cancel_text_edit()

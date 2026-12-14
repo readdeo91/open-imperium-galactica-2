@@ -487,3 +487,22 @@ from 30 to 29.
   list.
 - Checked on save14: the design list opened on planet 16's first ship slot, and
   "Romboló" was queued with count 1, its price and the progress bar.
+
+## The planet close-up, and the info box's clicks (2026-12-14)
+
+- **Close-up in and out** are ported: Starmap_HandleMouse 0x5b226e (in) and
+  LAB_005af77a (out). Both run whole game-loop frames inside the click, as the
+  original does. `MainLoop` lends the starmap UpdateGameLogic and Game_DrawFrame for
+  this (`Starmap::update_game_logic` / `draw_frame`).
+- **The first part of LAB_005b204e** is ported, the info box (element 8):
+  - **Planet view:** let go on the box (or command 0xf) for the close-up; a
+    right-click for the colony screen, with the tutorial's check.
+  - **Fleet view:** let go to open the fleet panel, with the camera gliding to the
+    fleet; a right-click splits the fleet (command 0x14). Either way, the fleet panel
+    or the transfer shuts first.
+  - **Renaming** (both buttons held) needs the text edit, which is not ported, so it
+    is logged.
+- **In the close-up**, the build panel's buttons now go on working after the exit
+  check, as in the original.
+- Checked on save14: planet 16's close-up zoomed in, with its info panel frame; a
+  click on the box zoomed back out to the starmap.

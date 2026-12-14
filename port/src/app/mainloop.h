@@ -57,6 +57,11 @@ public:
     // Starmap_EdgeScroll
     std::function<void()> camera_keys, edge_scroll;
 
+    // for the screens' own loops (the starmap's close-up zoom): UpdateGameLogic
+    // (0x4c1110) and Game_DrawFrame (0x4b9f20) once each
+    void nested_update_game_logic() { update_game_logic(); }
+    void nested_draw_frame() { game_draw_frame(); }
+
 private:
     // the PeekMessage loops: the waiting events to window_proc; false once the window
     // is closed (g_GameExitRequested)
