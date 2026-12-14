@@ -70,11 +70,16 @@ public:
     void starmap_panels();
     void fleet_callback();
     void build_planet_problem_list();
-    void build_panel_texts();              // Starmap_FleetCallback's build panel part      // Starmap_BuildPlanetProblemList 0x5b9db0
+    void build_panel_texts();
+    void planet_callback();                // Starmap_PlanetCallback 0x5c0100
+    // g_EmpireUnitDesigns[empire][index]: the core keeps the arrays in
+    // Game::unit_designs (the 0x990a00 slots only mark them)
+    uint8_t* design(int empire, int index);
+    std::string design_name(int empire, int index);              // Starmap_FleetCallback's build panel part      // Starmap_BuildPlanetProblemList 0x5b9db0
     void selection_info(int x, int y, int flags); // SelectionInfo_Draw 0x5bafd0
     void production_callback();            // Starmap_ProductionCallback 0x5bd930
     std::string sell_line(int unit);
-    std::string production_line(uint32_t planet_rec, uint32_t designs, int design);                 // Starmap_FleetCallback 0x5bee60 (part)                 // Starmap_HandleMouse's panels (from 0x5b204e)
+    std::string production_line(uint32_t planet_rec, int empire, int design);                 // Starmap_FleetCallback 0x5bee60 (part)                 // Starmap_HandleMouse's panels (from 0x5b204e)
     void transfer_close();                 // Transfer_Close 0x5ade20
 
 private:

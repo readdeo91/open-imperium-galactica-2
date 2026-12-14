@@ -465,7 +465,8 @@ void Starmap::init()
     fleet_cb->callback = [this] { fleet_callback(); };
     Handle layer2 = scene_.create_empty(world); // UI_AddLayer2Object
     layer2->callback = [this] { prims_.draw_layer(2); };
-    scene_.create_empty(world); // g_Starmap_PlanetCallbackObject (Starmap_PlanetCallback: not ported)
+    Handle planet_cb = scene_.create_empty(world); // g_Starmap_PlanetCallbackObject
+    planet_cb->callback = [this] { planet_callback(); };
     Handle texts = scene_.create_empty(world); // UI_AttachStatusTextOverlay: g_UI_StatusTextsObject
     texts->callback = [this] { top_bar_.draw_status_texts(); };
     Handle layer3 = scene_.create_empty(world); // UI_AddLayer3Object
@@ -621,12 +622,10 @@ void Starmap::update_scene_objects()
             else {
                 B(0xb821d8) = 0;
                 B(0x9965bc) = 1;
-                const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(m.at<uint8_t>(r + 0x20)) * 4);
-                const auto progress = [&](uint32_t left, uint32_t design) {
+                const int owner = m.at<uint8_t>(r + 0x20);
+                const auto progress = [&](uint32_t left, uint32_t slot) {
                     return static_cast<float>(1.0L - static_cast<long double>(static_cast<float>(m.at<int32_t>(r + left))) /
-                                                         static_cast<float>(m.at<int32_t>(
-                                                             designs + 0x20 +
-                                                             static_cast<uint32_t>(m.at<int16_t>(r + design)) * 0x84)));
+                                                         static_cast<float>(field<int32_t>(design(owner, m.at<int16_t>(r + slot)), 0x20)));
                 };
                 if (m.at<int16_t>(r + 0x78) > 0) {
                     B(0xad6b08) = 1; // g_Starmap_ShipModelCreate
@@ -742,8 +741,7 @@ std::string Starmap::sell_line(int unit)
 {
     Memory& m = game_.mem;
     const int player = m.at<int32_t>(0x6d2c68);
-    const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(player) * 4);
-    const std::string name = mem_cstr(m, designs + static_cast<uint32_t>(unit) * 0x84, 0x20);
+    const std::string name = design_name(player, unit);
     char buf[256];
     std::snprintf(buf, sizeof buf, game_.text.get(0x11, 5, 0x2d).c_str(), name.c_str(),
                   unit_get_sell_value(game_, player, unit));
@@ -753,17 +751,103 @@ std::string Starmap::sell_line(int unit)
 // a planet list line's production part: the percent done (100 - work left * 100 /
 // the design's work, at most 99; one digit gets a space before it), "%-" and the
 // design's name
-std::string Starmap::production_line(uint32_t planet_rec, uint32_t designs, int design)
+std::string Starmap::production_line(uint32_t planet_rec, int empire, int index)
 {
     Memory& m = game_.mem;
-    const uint32_t d = designs + static_cast<uint32_t>(design) * 0x84;
-    int pct = 100 - (m.at<int32_t>(planet_rec + 0xa0) * 100) / m.at<int32_t>(d + 0x20);
+    int pct = 100 - (m.at<int32_t>(planet_rec + 0xa0) * 100) / field<int32_t>(design(empire, index), 0x20);
     if (pct > 99)
         pct = 99;
     std::string s = std::to_string(pct);
     if (s.size() <= 1)
         s = " " + s;
-    return s + "%-" + mem_cstr(m, d, 0x20);
+    return s + "%-" + design_name(empire, index);
+}
+
+// Starmap_PlanetCallback (0x5c0100): the popup lists' items, over the boxes drawn on
+// layer 2 (colour 6 for the item under the mouse, else 3):
+// - the design list: the player's designs of the line's kind (and design 0), in
+//   columns; with 8 or more +0x37 units counting the orbit and the line's queue, a
+//   +0x37 design is drawn in colour 1;
+// - the tax levels (text 17/5/22..29), the autobuild modes (17/5/30..36, and two
+//   more unless the player's race is 5), the priorities (17/5/42..44);
+// - the orbit unit's sell line;
+// - the planet list: each own planet's name, and its production line in font 1.
+// (The fleet panel's and tank info's unit menus: not yet.)
+void Starmap::planet_callback()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (B(0x99c580) && !B(0xad2bb0))
+        return;
+    const int player = I(0x6d2c68);
+    const uint32_t P = planet(I(0x982960));
+    const int px = I(0x70b398), py = I(0x70b39c), hover = I(0xb7bb6c);
+    if (B(0x98fffc)) { // the design list
+        const int kind = I(0x96f288);
+        int idx = 0;
+        for (int i = 0; i <= I(0x9828f0 + static_cast<uint32_t>(player) * 4); i++) {
+            uint8_t* d = design(player, i);
+            if (!((field<int16_t>(d, 0x16) == kind + 1 && field<uint8_t>(d, 0x18) != 0) || i == 0))
+                continue;
+            int big = I(P + 0x114);
+            for (int k = 0; k < 4; k++) {
+                const int q = m.at<int16_t>(P + 0x78 + static_cast<uint32_t>(kind) * 8 + static_cast<uint32_t>(k) * 2);
+                if (q > 0 && field<uint8_t>(design(player, q), 0x37))
+                    big++;
+            }
+            int colour = i == hover ? 6 : 3;
+            if (big > 7 && field<uint8_t>(d, 0x37))
+                colour = 1;
+            const int rows = I(0xb821d0);
+            text_.draw(design_name(player, i).c_str(), px + (idx / rows) * (I(0xb821cc) + 1) * 6, py + (idx % rows) * 0xd + 3,
+                       0x12, 2, 4, colour);
+            idx++;
+        }
+    }
+    if (B(0xb800a0)) // the tax levels
+        for (int k = 0; k < 8; k++)
+            text_.draw(game_.text.get(0x11, 5, 22 + k).c_str(), px, k * 0xd + 3 + py, 0x14, 2, 4, k == hover ? 6 : 3);
+    if (B(0xb49fe1)) { // the autobuild modes
+        const int last = (m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(player)) != 5 ? 2 : 0) + 6;
+        for (int k = 0; k <= last; k++)
+            text_.draw(game_.text.get(0x11, 5, 30 + k).c_str(), px, py + 3 + k * 0xd, 0x14, 2, 4, k == hover ? 6 : 3);
+    }
+    if (B(0xb80140)) // the priorities 1..3
+        for (int k = 1; k <= 3; k++)
+            text_.draw(game_.text.get(0x11, 5, 41 + k).c_str(), px, k * 0xd - 10 + py, 0x14, 2, 4, k == hover ? 6 : 3);
+    if (B(0xb7bb69)) { // the orbit unit's sell line
+        const int unit = m.at<int16_t>(0x96f556 + static_cast<uint32_t>(I(0x990394)) * 2 + static_cast<uint32_t>(I(0x982960)) * 0x188);
+        const std::string line = sell_line(unit);
+        text_.draw(line.c_str(), px, py + 3, static_cast<int>(line.size()), 2, 4, hover == 1 ? 6 : 3);
+    }
+    if (B(0xb7bb68)) { // the planet list
+        std::size_t name_max = 0, line_max = 0;
+        for (int p = 1; p <= I(0x6d2cf4); p++) {
+            const uint32_t r = planet(p);
+            if (m.at<uint8_t>(r + 0x20) != player)
+                continue;
+            name_max = std::max(name_max, mem_cstr(m, r, 0x20).size());
+            const int16_t d = m.at<int16_t>(r + 0x78);
+            if (d > 0)
+                line_max = std::max(line_max, production_line(r, player, d).size());
+        }
+        const int rows = I(0xb821d0);
+        const int w = static_cast<int>(line_max + name_max + 1);
+        int idx = 0;
+        for (int p = 1; p <= I(0x6d2cf4); p++) {
+            const uint32_t r = planet(p);
+            if (m.at<uint8_t>(r + 0x20) != player)
+                continue;
+            text_.draw(mem_cstr(m, r, 0x20).c_str(), px + (idx / rows) * w * 6, py + (idx % rows) * 0xd + 3,
+                       static_cast<int>(name_max), 2, 4, p == hover ? 6 : 3);
+            const int16_t d = m.at<int16_t>(r + 0x78);
+            if (d > 0)
+                text_.draw(production_line(r, player, d).c_str(), px + 2 + ((idx / rows) * w + static_cast<int>(name_max)) * 6,
+                           py + (idx % rows) * 0xd + 4, static_cast<int>(line_max), 1, 4, 1);
+            idx++;
+        }
+    }
 }
 
 void Starmap::production_callback()
@@ -851,7 +935,6 @@ void Starmap::production_callback()
     }
     if (B(0xb7bb68)) { // the planet list
         std::size_t name_max = 0, line_max = 0;
-        const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(player) * 4);
         for (int p = 1; p <= I(0x6d2cf4); p++) {
             const uint32_t r = planet(p);
             if (m.at<uint8_t>(r + 0x20) != player)
@@ -860,7 +943,7 @@ void Starmap::production_callback()
             const int16_t d = m.at<int16_t>(r + 0x78);
             if (d <= 0)
                 continue;
-            const std::string line = production_line(r, designs, d);
+            const std::string line = production_line(r, player, d);
             if (line_max <= line.size())
                 line_max = line.size();
         }
@@ -1118,10 +1201,9 @@ void Starmap::selection_info(int x, int y, int flags)
         q = 1;
     if (q < 0)
         return done();
-    const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(owner) * 4);
-    const uint32_t d = designs + static_cast<uint32_t>(m.at<int16_t>(P + 0x78 + static_cast<uint32_t>(q) * 8)) * 0x84;
-    const int pct = 100 - (I(P + 0xa0 + static_cast<uint32_t>(q) * 4) * 100) / I(d + 0x20);
-    const std::string name = mem_cstr(m, d, 0x20);
+    const int dq = m.at<int16_t>(P + 0x78 + static_cast<uint32_t>(q) * 8);
+    const int pct = 100 - (I(P + 0xa0 + static_cast<uint32_t>(q) * 4) * 100) / field<int32_t>(design(owner, dq), 0x20);
+    const std::string name = design_name(owner, dq);
     for (const char* f : {"%s - %d%%", "%s-%d%%", "%s%d%%"}) {
         std::snprintf(buf, sizeof buf, f, name.c_str(), pct);
         if (std::strlen(buf) <= 0x13)
@@ -1140,6 +1222,17 @@ void Starmap::selection_info(int x, int y, int flags)
 // unbuilt part pulses with g_UI_Pulse300 when there is no capacity), which also sets
 // g_Starmap_ShipModelProgress / g_Starmap_TankModelProgress. Then the design list's
 // box.
+uint8_t* Starmap::design(int empire, int index)
+{
+    return game_.unit_designs.at(static_cast<std::size_t>(empire)).at(static_cast<std::size_t>(index)).data();
+}
+
+std::string Starmap::design_name(int empire, int index)
+{
+    const uint8_t* d = design(empire, index);
+    return std::string(reinterpret_cast<const char*>(d), strnlen(reinterpret_cast<const char*>(d), 0x20));
+}
+
 void Starmap::build_panel_texts()
 {
     Memory& m = game_.mem;
@@ -1155,8 +1248,7 @@ void Starmap::build_panel_texts()
     else
         text_.draw(name.c_str(), 0x140, 0x32, 0x14, 2, 7, 1);
     const int ys[4] = {0x8d, 0xd6, 0x10f, 0x146};
-    const uint32_t player_designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(I(0x6d2c68)) * 4);
-    const uint32_t owner_designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(m.at<uint8_t>(P + 0x20)) * 4);
+    const int player = I(0x6d2c68), owner = m.at<uint8_t>(P + 0x20);
     for (int s = 0; s < 2; s++) {
         const uint32_t su = static_cast<uint32_t>(s);
         const int x = s * 500;
@@ -1171,8 +1263,7 @@ void Starmap::build_panel_texts()
             const int d = m.at<int16_t>(P + 0x78 + su * 8 + ku * 2);
             if (d <= 0)
                 continue;
-            const uint32_t du = static_cast<uint32_t>(d) * 0x84;
-            const int mult = m.at<uint8_t>(player_designs + du + 0x36) ? 5 : 1;
+            const int mult = field<uint8_t>(design(player, d), 0x36) ? 5 : 1;
             int count = m.at<uint8_t>(P + 0x88 + su * 4 + ku);
             if (k == 0)
                 count -= m.at<uint8_t>(P + 0xa8 + su);
@@ -1180,14 +1271,14 @@ void Starmap::build_panel_texts()
             if (m.at<uint8_t>(0x98fffc) && s == I(0x96f288) && k == I(0x99c0bc))
                 colour = 6;
             const int y = ys[k], ex = s * 0x1f5 + 0x1f;
-            text_.draw(mem_cstr(m, owner_designs + du, 0x20).c_str(), ex, y + 2, 0x12, 2, 4, colour);
+            text_.draw(design_name(owner, d).c_str(), ex, y + 2, 0x12, 2, 4, colour);
             draw_int(count * mult, s * 0x13b + 0xa3, y + 0xc, 3, 2, 7, 1);
-            const std::string price = "$" + std::to_string(I(owner_designs + du + 0x24) * count);
+            const std::string price = "$" + std::to_string(field<int32_t>(design(owner, d), 0x24) * count);
             text_.draw(price.c_str(), ex, y + 0x14 + (s == 0 ? 2 : 0), 10, 2, 4, 1);
         }
         const int16_t q = m.at<int16_t>(P + 0x78 + su * 8);
         if (q > 0) {
-            const int w = 0x4c - (I(P + 0xa0 + su * 4) * 0x4c) / I(owner_designs + 0x20 + static_cast<uint32_t>(q) * 0x84);
+            const int w = 0x4c - (I(P + 0xa0 + su * 4) * 0x4c) / field<int32_t>(design(owner, q), 0x20);
             m.at<float>(s == 0 ? 0xb80740 : 0xaecaf4) = static_cast<float>(static_cast<double>(w) / 76.0);
             draw_.colored_box(x + 0x20, 0x98, w, 4, 3, false);
             I(0x6ca1f0) = cap > 0 ? 0 : I(0x99314c); // g_UI_Pulse300
@@ -2007,8 +2098,7 @@ void Starmap::key(int vk, int ch, bool down)
                     for (uint32_t k = 0; k < 0x40; k++)
                         prod[k] = m.at<uint8_t>(planet(cur) + 0x78 + k);
                     const auto design_work = [&](int16_t d) {
-                        return m.at<int32_t>(m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(player) * 4) + 0x20 +
-                                             static_cast<uint32_t>(d) * 0x84);
+                        return field<int32_t>(design(player, d), 0x20);
                     };
                     int16_t d0, d1;
                     std::memcpy(&d0, &prod[0], 2);
@@ -2459,10 +2549,9 @@ void Starmap::enter3()
                         const uint32_t Q = planet(I(0x982960));
                         const int orbit = m.at<int32_t>(Q + 0x114); // g_Planet_OrbitCount
                         hide_ui_element_range(game_, 0x65, orbit + 100);
-                        const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(player) * 4);
                         for (int i = 1; i <= m.at<int32_t>(planet(I(0x982960)) + 0x114); i++) {
                             const int unit = m.at<int16_t>(planet(I(0x982960)) + 0xfe + static_cast<uint32_t>(i) * 2);
-                            set_ui_element_text(game_, i + 100, mem_cstr(m, designs + static_cast<uint32_t>(unit) * 0x84, 0x84).c_str());
+                            set_ui_element_text(game_, i + 100, design_name(player, unit).c_str());
                         }
                     }
                 } else {

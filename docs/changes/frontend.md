@@ -463,3 +463,27 @@ from 30 to 29.
 - **DrawColoredBox (0x46d750)** is in `Draw2D::colored_box`.
 - Checked on save14: planet 16 (Centaury 3) shows its name and "Kapacitás: NINCS" on
   both lines. It has no shipyard.
+
+## The build panel's buttons and the popup lists (2026-12-14)
+
+- **Starmap_HandleMouse from LAB_005af747** is ported for the build panel. All the
+  queue changes go out as command 0x1d:
+  - the previous / next own planet;
+  - the count buttons, which repeat while held;
+  - clearing a slot;
+  - the tank line's load toggle;
+  - the design slots: hold to open the design list, let go on a design to queue it.
+- **Not ported yet:** the planet list button (0x32) and the close-up's exit. They
+  are logged as not ported.
+- **Starmap_PlanetCallback (0x5c0100)** draws the popup lists' items:
+  - the design list;
+  - the tax levels, autobuild modes and priorities (texts 17/5/22.., 30.., 42..);
+  - the orbit unit's sell line;
+  - the planet list.
+  The fleet panel's and tank info's unit menus are not drawn yet.
+- **Design records:** the core keeps them in `Game::unit_designs`; the 0x990a00 slots
+  only mark the heap arrays. The front end's reads of designs went through those
+  slots and now use `Starmap::design()`. This fixed a crash when opening the design
+  list.
+- Checked on save14: the design list opened on planet 16's first ship slot, and
+  "Romboló" was queued with count 1, its price and the progress bar.

@@ -123,24 +123,203 @@ void Starmap::refresh_production_preview()
     if (m.at<uint8_t>(0xb0e258)) // g_Starmap_TankModelShown
         m.at<uint8_t>(0xad3e90) = 1;
     const uint32_t P = planet(m.at<int32_t>(0x982960));
-    const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(m.at<int32_t>(0x6d2c68)) * 4);
     if (m.at<int16_t>(P + 0x78) > 0) {
         m.at<uint8_t>(0xad6b08) = 1;
         m.at<float>(0xb80740) = 1.0f - static_cast<float>(m.at<int32_t>(P + 0xa0)) /
-                                           static_cast<float>(m.at<int32_t>(designs + 0x20 + static_cast<uint32_t>(m.at<int16_t>(P + 0x78)) * 0x84));
+                                           static_cast<float>(field<int32_t>(design(m.at<int32_t>(0x6d2c68), m.at<int16_t>(P + 0x78)), 0x20));
     }
     if (m.at<int16_t>(P + 0x80) > 0) {
         m.at<uint8_t>(0xb7bba8) = 1;
         m.at<float>(0xaecaf4) = 1.0f - static_cast<float>(m.at<int32_t>(P + 0xa4)) /
-                                           static_cast<float>(m.at<int32_t>(designs + 0x20 + static_cast<uint32_t>(m.at<int16_t>(P + 0x80)) * 0x84));
+                                           static_cast<float>(field<int32_t>(design(m.at<int32_t>(0x6d2c68), m.at<int16_t>(P + 0x80)), 0x20));
     }
 }
 
+// Starmap_HandleMouse from LAB_005af747: the build panel's buttons (in the close-up
+// only when its own buttons are not hit). All the queue changes are command 0x1d
+// {operation, planet, line (0 ships, 1 tanks), slot, the slot's entry id, value}:
+// - 0xc / 0xd: the previous / next own planet, the camera gliding there;
+// - 0x1a..0x29, the count buttons (line, slot and side from the element): 1 adds,
+//   2 takes away, on the press and then every tick from the 8th held, by
+//   (held - 8) / 8 + 1, at most 5; the left button's side is x <= 163 for ships,
+//   x < 479 for tanks. Designs with +0x37 are skipped.
+// - 0xe..0x15: operation 3 (the slot cleared);
+// - 0x16..0x19: operation 5 on the tank line;
+// - 0x2a..0x31, the design slots: held, the design list opens beside the button
+//   (columns of 32, the item under the mouse lit); let go on a design, operation 4
+//   sets it (not past 8 designs with +0x37 counting the orbit, unless the design
+//   has none or is 0). A design of kind 5 signals the tutorial (6).
+// Not yet: the planet list (0x32) and the close-up's exit (8 held, 9, 0xb), which
+// runs the game loop inside.
 void Starmap::production_panel_mouse(int hover)
 {
-    // Starmap_HandleMouse from LAB_005af747: the production panel, the planet list
-    // and the close-up. Not ported yet.
-    (void)hover;
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    if (B(0xad6b00)) { // the close-up
+        if (hover == 8) {
+            if (!B(0xa03b6a)) // g_Mouse_LeftButtonDown
+                return;
+            game_.not_ported("Starmap_HandleMouse: the close-up's exit");
+            return;
+        }
+        if (hover == 0xb || hover == 9) {
+            game_.not_ported("Starmap_HandleMouse: the close-up's exit");
+            return;
+        }
+    }
+    const int player = I(0x6d2c68);
+    const int max_planets = I(0x6d2cf4);
+    const auto rec = [&](int d) { return design(player, d); };
+    const auto zero = [&] { return I(0x99c684); }; // g_Sync_ZeroArg_NeverSet
+    // the previous / next own planet
+    const auto step_planet = [&](int delta) {
+        // PlayClickSound
+        do
+            I(0x982960) = (I(0x982960) + max_planets + delta) % max_planets + 1;
+        while (m.at<uint8_t>(planet(I(0x982960)) + 0x20) != player);
+        B(0xb821e9) = 1;
+        I(0xb0e25c) = 8;
+        F(0xb47cf0) = F(0x992c6c);
+        const uint32_t r = planet(I(0x982960));
+        F(0xaffde8) = m.at<float>(r + 0x18);
+        F(0xb0d8cc) = -m.at<float>(r + 0x1c);
+        F(0xad4214) = F(0x990b00);
+        F(0xb80b5c) = F(0x993f00);
+        refresh_production_preview();
+        return I(0x990394);
+    };
+    if (hover == 0xc)
+        hover = step_planet(-2);
+    if (hover == 0xd)
+        hover = step_planet(0);
+    const uint32_t P = planet(I(0x982960));
+    const auto entry = [&](int line, int slot) {
+        return static_cast<int>(m.at<uint8_t>(P + 0x98 + static_cast<uint32_t>(line) * 4 + static_cast<uint32_t>(slot)));
+    };
+    const auto slot_design = [&](int line, int slot) {
+        return static_cast<int>(m.at<int16_t>(P + 0x78 + static_cast<uint32_t>(line) * 8 + static_cast<uint32_t>(slot) * 2));
+    };
+    if (hover > 0x19 && hover < 0x2a && !B(0xa03b50)) {
+        if (B(0xa03b3b)) { // g_Mouse_AnyButtonPressed
+            // PlayClickSound
+            I(0xb82270) = 0; // g_Starmap_ProductionHoldTicks
+        }
+        const int u = hover - 0x1a;
+        const int ticks = I(0xb82270) + 1;
+        const int r = u % 8;
+        I(0x70b448) = u / 8 + r * 2; // g_Starmap_ProductionPressedPart
+        if (ticks == 1 || ticks > 7) {
+            const int line = r / 4, slot = r % 4;
+            int amount = (I(0xb82270) - 7) / 8 + 1;
+            if (amount > 5)
+                amount = 5;
+            const int mx = I(0xa03b7c);
+            int op;
+            if (line == 0)
+                op = mx > 0xa3 ? 2 : 1;
+            else
+                op = (line == 1 && mx < 0x1df) ? 1 : 2;
+            if (!field<uint8_t>(rec(slot_design(line, slot)), 0x37)) {
+                I(0xb82270) = ticks;
+                sync_multiplayer_state(game_, 0x1d, player, {op, I(0x982960), line, slot, entry(line, slot), amount});
+                hover = I(0x990394);
+            }
+        }
+        I(0xb82270) = ticks;
+        B(0xa03b6c) = 1; // g_UI_HoverLocked
+    }
+    if (hover > 0xd && hover < 0x16) {
+        // PlayClickSound
+        const int u = I(0x990394) - 0xe;
+        const int line = u / 4, slot = u % 4;
+        sync_multiplayer_state(game_, 0x1d, player, {3, I(0x982960), line, slot, entry(line, slot), zero()});
+        hover = I(0x990394);
+    }
+    if (hover > 0x29 && hover < 0x32) {
+        const int u = hover - 0x2a;
+        const int line = u / 4, slot = u % 4;
+        const int n = I(0x9828f0 + static_cast<uint32_t>(player) * 4); // g_EmpireNumUnitDesigns
+        const auto listed = [&](int i) {
+            return (field<int16_t>(rec(i), 0x16) == line + 1 && field<uint8_t>(rec(i), 0x18) != 0) || i == 0;
+        };
+        if (!B(0xa03b50)) {
+            int count = 0;
+            I(0xb821cc) = 0x14; // g_StarmapPopup_ColumnChars
+            for (int i = 0; i <= n; i++)
+                if (listed(i))
+                    count++;
+            if (!B(0x98fffc)) {
+                int cols = (count + 0x1f) / 32;
+                if (cols < 2)
+                    cols = 1;
+                I(0xb821d4) = cols;
+                I(0xb821d0) = (cols - 1 + count) / cols;
+                const int mx = I(0xa03b7c), my = I(0xa03b78);
+                I(0x70b39c) = my - 0xe;
+                I(0x70b398) = line == 0 ? mx + 0xc : mx + cols * -0x78 - 8;
+                if (I(0x70b398) - 6 < 0)
+                    I(0x70b398) = 6;
+                if (my - 0x10 < 0)
+                    I(0x70b39c) = 2;
+                if (0x280 < cols * 0x7e - 3 + I(0x70b398))
+                    I(0x70b398) = cols * -0x7e + 0x283;
+                if (0x1c2 < I(0x70b39c) + 2 + I(0xb821d0) * 0xd)
+                    I(0x70b39c) = I(0xb821d0) * -0xd + 0x1c0;
+                I(0xb820d0) = entry(line, slot); // g_StarmapPopup_QueueEntryID
+            }
+            I(0x99c0bc) = slot; // g_StarmapPopup_DesignListSlot
+            for (int j = 0; j < 4; j++)
+                if (entry(line, j) == I(0xb820d0))
+                    I(0x99c0bc) = j;
+            I(0xb7bb6c) = -1; // g_StarmapPopup_HoverItem
+            const int rows = I(0xb821d0), px = I(0x70b398), py = I(0x70b39c);
+            const int mx = I(0xa03b7c), my = I(0xa03b78);
+            int idx = 0;
+            for (int i = 0; i <= n; i++) {
+                if (!listed(i))
+                    continue;
+                const int col = idx / rows, row = idx % rows;
+                if (px + col * 0x7e <= mx && mx <= px + (col * 0x3f + 0x3c) * 2 && py + row * 0xd <= my &&
+                    my < row * 0xd + py + 0xd)
+                    I(0xb7bb6c) = i;
+                idx++;
+            }
+            B(0x98fffc) = 1; // g_StarmapPopup_DesignListOpen
+            B(0xa03b6c) = 1;
+            I(0x96f288) = line; // g_StarmapPopup_DesignListKind
+            hover = I(0x990394);
+        } else {
+            int big = I(P + 0x114); // the orbit's count, and the queue's +0x37 designs
+            for (int j = 0; j < 4; j++) {
+                const int d = slot_design(line, j);
+                if (d > 0 && field<uint8_t>(rec(d), 0x37)) {
+                    hover = I(0x990394);
+                    big++;
+                }
+            }
+            const int item = I(0xb7bb6c);
+            if (item >= 0 && (big < 8 || !field<uint8_t>(rec(item), 0x37) || item == 0) &&
+                slot_design(line, I(0x99c0bc)) != item) {
+                // PlayClickSound
+                if (field<int32_t>(rec(item), 0x48) == 5)
+                    tutorial_signal_event(game_, 6);
+                sync_multiplayer_state(game_, 0x1d, player, {4, I(0x982960), line, slot, I(0xb820d0), item});
+                hover = I(0x990394);
+            }
+            B(0x98fffc) = 0;
+        }
+    }
+    if (hover > 0x15 && hover < 0x1a) {
+        // PlayClickSound
+        const int slot = (I(0x990394) - 0x16) % 4;
+        sync_multiplayer_state(game_, 0x1d, player,
+                               {5, I(0x982960), 1, slot, static_cast<int>(m.at<uint8_t>(P + 0x9c + static_cast<uint32_t>(slot))), zero()});
+        hover = I(0x990394);
+    }
+    if (hover == 0x32 && (B(0xb7bb68) || B(0xa03b3b)))
+        game_.not_ported("Starmap_HandleMouse: the planet list");
 }
 
 // Transfer_Close (0x5ade20): the transfer panel shut; an emptied current fleet gives
