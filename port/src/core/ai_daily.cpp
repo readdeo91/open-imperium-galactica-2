@@ -120,6 +120,11 @@ int production_class(int percent)
 
 } // namespace
 
+bool can_colonize_planet(Game& game, int empire, int planet)
+{
+    return Ai(game).can_colonize_planet(empire, planet);
+}
+
 bool planet_has_info_tag(Game& game, int planet, int tag)
 {
     for (int k = 1; k <= 5; k++)

@@ -44,6 +44,10 @@ void ai_pick_research(Game& game, int empire);
 // 20, 0x1f42 10, 0x91b 15, the last one found counting), truncated.
 int planet_get_production_percent(Game& game, int planet);
 
+// CanColonizePlanet (0x51f160)(empire, planet): a colonizer or terraformer fleet of
+// the empire is already on its way there.
+bool can_colonize_planet(Game& game, int empire, int planet);
+
 // Planet_HasInfoTag (0x524b40): one of the planet's info tag slots 1..5 is `tag`.
 bool planet_has_info_tag(Game& game, int planet, int tag);
 
