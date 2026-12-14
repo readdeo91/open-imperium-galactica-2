@@ -2105,7 +2105,8 @@ void update_tank_position(GroundUnit& u, int x, int y)
 // (0x20000) only when visible (+0x28c) or spotted by the owner (battle +0x8d8 + e).
 // The hit points read are the target's member at the index of the searching group's
 // last member (its count - 1), over the target's own count when it has fewer: a read
-// past the target's list. 10000: none.
+// past the target's list. 10000: none. The port does not have that memory: it picks
+// with the value as 0 and as 0x7fffffff and stops when the two picks differ.
 static int find_enemy_in_range_with(Game& game, int p, int i, const int32_t* past);
 int find_enemy_in_range(Game& game, int p, int i)
 {
