@@ -5,6 +5,7 @@
 #include "core/memory.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -109,8 +110,11 @@ std::shared_ptr<Model> Scene::from_xv(const std::shared_ptr<XvModel>& xv)
     std::memcpy(m->S, xv->S, sizeof m->S);
     m->radius = xv->radius;
     m->fit_extent = xv->fit_extent;
+    m->frames = xv->frames;
+    m->keys = xv->keys;
     for (const XvNode& n : xv->nodes) {
         Object o;
+        o.name = n.name;
         std::memcpy(o.pos, n.pos, sizeof o.pos);
         std::memcpy(o.scale, n.M, sizeof o.scale);
         if (n.mesh) {
@@ -240,6 +244,39 @@ void Scene::set_world(Handle h, bool world)
 {
     if (h)
         h->world = world;
+}
+
+bool Scene::find_by_name(Handle h, const std::string& name, Handle& out)
+{
+    // the object's model must be a scene; each of its objects: the name (upper case)
+    // holds the name (upper case), else the search goes into it
+    if (!h || !h->model || h->model->mesh)
+        return false;
+    const auto upper = [](std::string v) {
+        for (char& c : v)
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return v;
+    };
+    const std::string want = upper(name);
+    Model* m = h->model.get();
+    for (int i = 0; i < static_cast<int>(m->objects.size()); i++) {
+        if (upper(m->objects[static_cast<std::size_t>(i)].name).find(want) != std::string::npos) {
+            out = {m, i};
+            return true;
+        }
+        if (find_by_name({m, i}, name, out))
+            return true;
+    }
+    return false;
+}
+
+void Scene::set_anim_frame(Handle h, float frame)
+{
+    // Object_SetAnimFrame (0x404960): ((f - floor f) + floor f) x 256, truncated (a
+    // change marks the object dirty: nothing to do here)
+    if (h)
+        h->anim_frame = static_cast<int>(((static_cast<double>(frame) - std::floor(static_cast<double>(frame))) +
+                                          std::floor(static_cast<double>(frame))) * 256.0);
 }
 
 void Scene::set_texture(Handle h, TextureRecord* t)
@@ -385,7 +422,39 @@ void Scene::draw_model(Model* model, const Node& parent, int depth)
         // which is rotation x scale, so the scale works in the object's own axes
         float comb[9];
         mul(o.rot, o.scale, comb);
-        if (o.world) {
+        if (o.world && n.anim_frame >= 0 && model->frames != 0 && model->keys) {
+            // Render_DrawObject (0x5050e0), a keyframed scene: frame >> 8 and the next
+            // (the last frame held), mixed by (frame & 0xff) / 256; the object's own
+            // matrix (+0x10) gives way to the key's; its position moves by the key's
+            // less the first frame's
+            const std::vector<float>& K = *model->keys;
+            const int count = static_cast<int>(model->objects.size());
+            const int f = n.anim_frame >> 8;
+            float w = static_cast<float>(n.anim_frame & 0xff) / 256.0f;
+            const float *k0, *k1;
+            if (f < model->frames - 1) {
+                k0 = &K[(static_cast<std::size_t>(f) * static_cast<std::size_t>(count) + i) * 21];
+                k1 = &K[(static_cast<std::size_t>(f + 1) * static_cast<std::size_t>(count) + i) * 21];
+            } else {
+                w = 0;
+                k0 = k1 = &K[(static_cast<std::size_t>(model->frames - 1) * static_cast<std::size_t>(count) + i) * 21];
+            }
+            float kv[21];
+            for (int j = 0; j < 21; j++)
+                kv[j] = (k1[j] - k0[j]) * w + k0[j];
+            const float* first = &K[i * 21];
+            float lp[3];
+            for (int j = 0; j < 3; j++)
+                lp[j] = (kv[0x12 + j] + o.pos[j]) - first[0x12 + j];
+            apply(parent.M, lp, n.t);
+            for (int k = 0; k < 3; k++)
+                n.t[k] += parent.t[k];
+            float a[9];
+            mul(parent.Rot, kv + 9, a);
+            mul(a, o.rot, n.Rot);
+            mul(parent.M, kv, a);
+            mul(a, o.rot, n.M);
+        } else if (o.world) {
             mul(parent.M, comb, n.M);
             mul(parent.Rot, o.rot, n.Rot);
             apply(parent.M, o.pos, n.t);

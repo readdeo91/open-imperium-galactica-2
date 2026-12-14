@@ -66,6 +66,10 @@ struct XvModel {
     float S[3] = {1024, 1024, 1024};
     int frames = 0;
     std::vector<XvNode> nodes;
+    // the keyframes after the nodes (Model_LoadXVFile, the model's +0x30): per frame,
+    // per node 21 floats (0x54 bytes): a 3x3 matrix (with scale), a rotation, a
+    // position; empty when the file has none
+    std::shared_ptr<const std::vector<float>> keys;
     std::shared_ptr<XvModel> next;
     float radius = 0; // in model units (S x node space)
     // Model_LoadXVFile (0x50c790): the largest of the bounds' half extents about the

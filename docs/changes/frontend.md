@@ -792,3 +792,45 @@ from 30 to 29.
   0..9.
   - The marks whose index % 10 equals it get size 2.5.
   - The others shrink by 0.3, down to 1.2.
+
+## The build panel's model and the queues' preview models (2026-12-14)
+
+- **Keyframed models** (Render_DrawObject 0x5050e0, XV_LoadScene's keyframes):
+  - The loader keeps the keyframes after a scene's objects: per frame, per object,
+    21 floats (a 3x3 matrix with scale, a rotation, a position).
+  - An object set to a frame (Object_SetAnimFrame 0x404960: frame x 256), or one
+    under such an object, is drawn from its scene's keys when the scene has frames.
+    Frame >> 8 and the next are mixed by (frame & 0xff) / 256; past the last, the
+    last is held.
+  - The key's matrix takes the place of the object's own. Its position moves the
+    object by the key's position less the first frame's.
+- **The build panel's model** (Starmap_Initialize3D): gyartas.xvb at 0.6336 in view
+  space at (0, -50, -600), with a dim ambient light.
+  - It is created in the original's order: the unit model group, the panel model,
+    the production callback object, then the camera pad.
+  - Starmap_UpdateSceneObjects shows it at g_Starmap_BuildPanelFrame (0..0x1e: the
+    parts fly in and out) and hides it at frame 0 and during a screen change.
+  - **Its parts** (Starmap_LoadProductionParts 0x5a0620): the 8 x 4 objects named
+    "GroupNN", found by LoadModel_ByName (0x405ea0: depth first, the name
+    contained, case ignored).
+    - The pressed part (g_Starmap_ProductionPressedPart) goes 40 back for one drawn
+      frame.
+    - **A bug kept:** the parts are sub-scenes, not meshes. So the material copies,
+      and Starmap_UpdateProductionPanel's texture swaps for the repeat and
+      load-into-fleet flags (gyart_gr*.bmp), change nothing.
+- **The preview models** (Starmap_UpdateProductionPanel 0x5a7710), asked for by the
+  panel's opening and by Starmap_RefreshProductionPreview:
+  - The queue design's chassis model, twice under the unit group: a fade-in at
+    z -1600 and a fade-out at -1595.
+    - The ship is at 0.375 at (-540, -350). The tank is at 0.28 at (540, -350).
+    - A tank chassis has its kind's texture in the planet owner's colour.
+    - **A bug kept:** a spacewar ship's fifth letter is g_Empire_Race[design +0x40]
+      + '0'.
+  - Each frame both turn 0.05 about (0, cos -0.5, sin -0.5). They cross-fade by the
+    queue's progress, held in 0.05..0.95.
+  - Removing one saves its turn for the next. 100.0 marks "none saved".
+  - A ship queue with no design leaves the create flag set (the original logs
+    "Valami szivas volt a PrShipAdd-dal").
+- **Checked on save14:** opening the build panel on Trantor 5 flies the parts in. The
+  Mega tank preview turns in the upper right.
+- **Not yet:** the radar ring models (rang.xvb, rrang2.xvb).

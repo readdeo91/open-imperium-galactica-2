@@ -98,8 +98,9 @@ other view and back, through the original's switch.
   - Left:
     - the selected row's box (DrawUIBox_Type2 0x49dcf0).
 - [x] **The minimap** (Starmap_DrawMinimap 0x5c1210, 2.6 KB).
-- [ ] **Selection markers** (sprite sets 3 and 6), and
-      Starmap_RefreshProductionPreview with the production model.
+- [x] **Selection markers** (sprite sets 3 and 6), and
+      Starmap_RefreshProductionPreview with the production model (gyartas.xvb,
+      keyframed, and Starmap_UpdateProductionPanel's preview models).
 - [ ] **The remaining visuals:**
   - radar range rings;
   - wormhole sprites (set 7, Starmap_SyncWormholeSprites);

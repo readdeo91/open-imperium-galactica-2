@@ -422,6 +422,43 @@ void Starmap::init()
     assets_.vector_folder = "vector\\starmap\\";
     assets_.texture_folder = "textures\\starmap\\";
 
+    // the build panel's textures (gyart_gr*.bmp: g_Starmap_ProductionTexture1, 2, 3)
+    production_tex_[0] = assets_.load_texture("gyart_gr.bmp");
+    production_tex_[1] = assets_.load_texture("gyart_gr_2.bmp");
+    production_tex_[2] = assets_.load_texture("gyart_gr_3.bmp");
+    // (the radar's ring models, rang.xvb and rrang2.xvb: not yet)
+    // g_Starmap_UnitModelGroup: an empty model at 1.0 under the world, for the build
+    // panel's preview models
+    unit_group_ = scene_.create_empty_model();
+    scene_.create_scaled(unit_group_, world, 1.0f); // g_Starmap_UnitModelGroupObject
+    // the build panel's model (gyartas.xvb) at 0.6336 in view space at (0, -50, -600),
+    // its parts (Starmap_LoadProductionParts 0x5a0620) and a dim ambient light
+    production_model_ = scene_.create_scaled(scene_.load_model("gyartas.xvb"), world, 0.6336f);
+    Scene::set_world(production_model_, false);
+    Scene::set_position(production_model_, 0, -50.0f, -600.0f);
+    {
+        // the parts: group g's four "GroupNN" objects. The original also gives each
+        // part's mesh its own copy of its first material (+0x48 cleared); the parts
+        // are sub-scenes, not meshes, so that (Get/SetSubObjectProperty) does nothing
+        static const int kGroup[8][4] = {{9, 8, 0xb, 10},          {0x11, 0x10, 0x13, 0x12}, {0x19, 0x18, 0x1b, 0x1a},
+                                         {0x21, 0x20, 0x23, 0x22}, {0xd, 0xc, 0xf, 0xe},     {0x15, 0x14, 0x17, 0x16},
+                                         {0x1d, 0x1c, 0x1f, 0x1e}, {0x25, 0x24, 0x27, 0x26}};
+        for (int g = 0; g < 8; g++)
+            for (int k = 0; k < 4; k++) {
+                char name[16];
+                std::snprintf(name, sizeof name, "Group%02d", kGroup[g][k]);
+                Handle part;
+                Scene::find_by_name(production_model_, name, part); // (not found: left as it was)
+                production_parts_[static_cast<std::size_t>(k + g * 4)] = part;
+            }
+    }
+    {
+        const float ambient_dim[3] = {0, 0, 0};
+        Scene::add_light(production_model_, 0, 0x0a0a0a, ambient_dim);
+    }
+    Handle production = scene_.create_empty(world); // g_Starmap_ProductionCallbackObject
+    production->callback = [this] { production_callback(); };
+
     // the camera pad, in view space
     pad_ = scene_.create_scaled(scene_.load_model("kezel.xvb"), world, 0.17f);
     Scene::force_off(pad_, 6);
@@ -430,9 +467,6 @@ void Starmap::init()
     Scene::force_on(pad_, 0x2000000);
     Scene::set_position(pad_, 0, 170.0f, -600.0f);
     Scene::set_rotation(pad_, 0, 0, 0);
-    // (the second pad model, 0x70c000: not yet)
-    Handle production = scene_.create_empty(world); // g_Starmap_ProductionCallbackObject
-    production->callback = [this] { production_callback(); };
 
     // sprite sets 0..10
     const auto set = [&](int s, uint32_t pts, int count, TextureRecord* tex) {
@@ -700,7 +734,7 @@ void Starmap::update_scene_objects()
     transfer_models();
     // the build panel's animation: 12 frames opening (then open, the queues' models
     // asked for, with their progress), 13 shutting (from 0x11 to 0x1e; then the models
-    // removed). (The frame model's sub-object shown at the frame: not yet.)
+    // removed).
     {
         auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
         auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
@@ -737,9 +771,21 @@ void Starmap::update_scene_objects()
                 }
             }
         }
-        if (B(0x99c580) && !B(0xad2bb0))
+        // the frame model: shown at the frame (Object_SetAnimFrame), hidden at frame 0
+        // and in a screen change (not while drawing for the capture: there the frame
+        // goes back to 0)
+        if (!B(0x99c580) || B(0xad2bb0)) {
+            if (I(0xb82244) != 0) {
+                Scene::set_hidden(production_model_, false);
+                Scene::set_anim_frame(production_model_, static_cast<float>(I(0xb82244)));
+            } else
+                Scene::set_hidden(production_model_, true);
+        } else {
             I(0xb82244) = 0;
+            Scene::set_hidden(production_model_, true);
+        }
     }
+    update_production_panel();
     twinkle_stars();
     // (0x5aafd0) the fleet panel's cursor model turns: its spin about z, then 1.3
     // about x, at (150 + panel 2's +0x4dc, panel 2's +0x554 - 150) (both cleared by
@@ -793,7 +839,21 @@ void Starmap::draw()
     }
     // (UI_DrawOverlayPanels: not yet)
     update_scene_objects();
+    // Starmap_UpdateSceneObjects: the pressed build panel part (group part / 2, part
+    // part % 2) goes 40 back for the frame, then returns
+    const int pressed = I(0x70b448); // g_Starmap_ProductionPressedPart
+    Handle part;
+    if (pressed != -1) {
+        part = production_parts_[static_cast<std::size_t>(pressed % 2 + (pressed / 2) * 4) & 31];
+        if (part)
+            part->pos[2] += -40.0f / 1024.0f; // AddObjectPosition
+    }
     scene_.render();
+    if (pressed != -1) {
+        if (part)
+            part->pos[2] += 40.0f / 1024.0f;
+        I(0x70b448) = -1;
+    }
 }
 
 // StarmapUI_Draw's transfer part: a new step of the fleets' contents regroups the
@@ -1436,6 +1496,169 @@ std::shared_ptr<Model> Starmap::place_unit_model(int chassis, int size, Handle& 
     const float axis[3] = {1, 0, 0};
     Scene::rotate_local(h, axis, -0.5f);
     return mdl;
+}
+
+// Starmap_UpdateProductionPanel's preview model for the current planet's ship (or
+// tank) queue: the queue's design's chassis model from its folder (a spacewar ship
+// below chassis 0xc gets g_Empire_Race[design +0x40] + '0' as its fifth letter, a
+// spacewar tank the player's race; capped at '8'), twice under the unit group: the
+// fade-in at z -1600 and the fade-out at -1595 (flag 0x40 forced on); a ship at 0.375
+// at x -540, a tank at 0.28 at x 540, both at y -350, turned 90 degrees then -0.5
+// about x; a tank (chassis above 0x12) with its kind's texture and the planet owner's
+// (capped at 10). Then the turn the last removal saved (100.0: none yet, so the
+// fade-in's own is saved).
+void Starmap::production_preview(bool tank)
+{
+    Memory& m = game_.mem;
+    const uint32_t r = planet(m.at<int32_t>(0x982960));
+    const int owner = m.at<uint8_t>(r + 0x20);
+    const int d = m.at<int16_t>(r + (tank ? 0x80 : 0x78));
+    uint8_t* rec = design(owner, d);
+    const int chassis = field<int32_t>(rec, 0x44);
+    if (tank)
+        m.at<int32_t>(0x70b3a0) = d; // g_Starmap_TankModelDesign_NeverRead
+    else
+        m.at<int32_t>(0x70b3a4) = chassis; // g_Starmap_ShipModelChassis_NeverRead
+    const int folder = m.at<int32_t>(0x70b76c + static_cast<uint32_t>(chassis) * 0x38); // g_ChassisModels_Folder
+    if (folder == 0 || folder == 2) {
+        assets_.texture_folder = "textures\\talalmanyok\\";
+        assets_.vector_folder = "vector\\talalmanyok\\";
+    }
+    if (folder == 1) {
+        assets_.vector_folder = "vector\\spacewar\\";
+        assets_.texture_folder = "textures\\spacewar\\";
+    }
+    if (folder == 3) {
+        assets_.texture_folder = "textures\\colony\\";
+        assets_.vector_folder = "vector\\colony\\";
+    }
+    std::string name = mem_cstr(m, 0x70b738 + static_cast<uint32_t>(chassis) * 0x38, 0x34); // g_ChassisModels
+    if (folder == 1 && (tank || chassis < 0xc) && name.size() > 4) {
+        const int who = tank ? m.at<int32_t>(0x6d2c68) : field<int16_t>(rec, 0x40);
+        int8_t c = static_cast<int8_t>(static_cast<int8_t>(m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(who))) + '0'); // g_Empire_Race
+        if (c > '8')
+            c = '8';
+        name[4] = static_cast<char>(c);
+    }
+    // LoadModelXVB_2 (the loaded model's +0x14 record, its +0x10 cleared: not modelled)
+    auto mdl = scene_.load_model(name);
+    const float scale = tank ? 0.28f : 0.375f;
+    const float x = tank ? 540.0f : -540.0f;
+    Handle& in = tank ? tank_fade_in_ : ship_fade_in_;
+    Handle& out = tank ? tank_fade_out_ : ship_fade_out_;
+    const float axis[3] = {1, 0, 0};
+    for (int k = 0; k < 2; k++) {
+        Handle& h = k == 0 ? in : out;
+        h = scene_.create_scaled(mdl, unit_group_.get(), scale);
+        if (tank && chassis > 0x12) {
+            const std::string saved = assets_.texture_folder;
+            assets_.texture_folder = "textures\\colony\\";
+            Handle sub = Scene::sub_object(h, 0);
+            int o = owner;
+            if (o >= 0xb)
+                o = 10;
+            static const char* const kTank[5] = {"kerekes", "kozep", "lebeg", "lanc", "aknarak"};
+            const int t = chassis - 0x13;
+            // (a chassis past 0x17 would format whatever the name buffer held)
+            if (t >= 0 && t < 5)
+                Scene::set_texture(sub, assets_.load_texture(std::string("tankok\\") + kTank[t] + std::to_string(o) + ".bmp"));
+            assets_.texture_folder = saved;
+        }
+        Scene::set_rotation(h, 1.5707963f, 0, 0);
+        Scene::set_world(h, false);
+        Scene::set_position(h, x, -350.0f, k == 0 ? -1600.0f : -1595.0f);
+        Scene::rotate_local(h, axis, -0.5f);
+        if (k == 1)
+            Scene::force_on(h, 0x40);
+        Scene::force_on(h, 0x1000);
+    }
+    const uint32_t saved = tank ? 0xad9234 : 0xb101c0; // g_Starmap_TankModelSavedMatrix / Ship
+    if (m.at<uint32_t>(saved) == 0x42c80000) {
+        for (int i = 0; i < 9; i++)
+            m.at<float>(saved + static_cast<uint32_t>(i) * 4) = in->rot[i]; // GetObjectMatrix
+    } else {
+        for (int i = 0; i < 9; i++) { // Object_SetRotationMatrix
+            in->rot[i] = m.at<float>(saved + static_cast<uint32_t>(i) * 4);
+            out->rot[i] = m.at<float>(saved + static_cast<uint32_t>(i) * 4);
+        }
+    }
+}
+
+// Starmap_UpdateProductionPanel (0x5a7710), each frame: the queue parts' textures
+// (the repeat flags, the tanks' load-into-fleet flags; the parts are sub-scenes, so
+// SetObjectTexture leaves them as they are), the preview models removed (their turn
+// saved) or made as asked, then each shown pair turns 0.05 about (0, cos -0.5, sin
+// -0.5) and cross-fades by its queue's progress (held in 0.05..0.95); in a screen
+// change (not while drawing for the capture) both are hidden.
+void Starmap::update_production_panel()
+{
+    Memory& m = game_.mem;
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const uint32_t r = planet(m.at<int32_t>(0x982960));
+    for (int i = 0; i < 2; i++)
+        for (int k = 0; k < 4; k++)
+            Scene::set_texture(production_parts_[static_cast<std::size_t>(3 + (k + i * 4) * 4)],
+                               production_tex_[m.at<uint8_t>(r + 0x90 + static_cast<uint32_t>(i * 4 + k)) ? 2 : 0]);
+    for (int i = 0; i < 4; i++)
+        Scene::set_texture(production_parts_[static_cast<std::size_t>(18 + i * 4)],
+                           production_tex_[m.at<uint8_t>(r + 0xb1 + static_cast<uint32_t>(i)) ? 2 : 1]);
+    const auto remove = [&](Handle& in, Handle& out, uint32_t saved) {
+        if (in)
+            for (int i = 0; i < 9; i++)
+                m.at<float>(saved + static_cast<uint32_t>(i) * 4) = in->rot[i]; // GetObjectMatrix
+        Scene::unregister(in);
+        Scene::unregister(out);
+        // (UnregisterObject_ByID on the mesh: the model goes with its objects)
+    };
+    if (B(0xb7bb70)) { // g_Starmap_ShipModelRemove
+        remove(ship_fade_in_, ship_fade_out_, 0xb101c0);
+        B(0xb7bb70) = 0;
+        B(0xb49fe0) = 0;                   // g_Starmap_ShipModelShown
+        m.at<int32_t>(0x70b3a4) = -1;      // g_Starmap_ShipModelChassis_NeverRead
+    }
+    if (B(0xad3e90)) { // g_Starmap_TankModelRemove
+        remove(tank_fade_in_, tank_fade_out_, 0xad9234);
+        B(0xad3e90) = 0;
+        B(0xb0e258) = 0;                   // g_Starmap_TankModelShown
+        m.at<int32_t>(0x70b3a0) = -1;      // g_Starmap_TankModelDesign_NeverRead
+    }
+    if (B(0xb7bba8) && m.at<int16_t>(r + 0x80) != 0) { // g_Starmap_TankModelCreate
+        production_preview(true);
+        B(0xb0e258) = 1;
+        B(0xb7bba8) = 0;
+    }
+    if (B(0xad6b08)) { // g_Starmap_ShipModelCreate
+        if (m.at<int16_t>(r + 0x78) == 0) {
+            // GameLog "Valami szivas volt a PrShipAdd-dal" (the flag stays)
+        } else {
+            production_preview(false);
+            B(0xad6b08) = 0;
+            B(0xb49fe0) = 1;
+        }
+    }
+    const bool hide = m.at<uint8_t>(0x99c580) && !m.at<uint8_t>(0xad2bb0);
+    const auto turn = [&](Handle& in, Handle& out, uint32_t progress) {
+        const float axis[3] = {0, static_cast<float>(std::cos(-0.5)), static_cast<float>(std::sin(-0.5))};
+        Scene::rotate_local(in, axis, 0.05f);
+        Scene::rotate_local(out, axis, 0.05f);
+        float& p = m.at<float>(progress);
+        if (p < 0.05)
+            p = 0.05f;
+        if (0.95 < p)
+            p = 0.95f;
+        Scene::set_transparency(in, static_cast<float>(1.0 - static_cast<double>(p)));
+        Scene::set_transparency(out, p);
+        if (hide) {
+            Scene::set_hidden(in, true);
+            Scene::set_hidden(out, true);
+        }
+    };
+    if (B(0xb49fe0))
+        turn(ship_fade_in_, ship_fade_out_, 0xb80740); // g_Starmap_ShipModelProgress
+    if (B(0xb0e258))
+        turn(tank_fade_in_, tank_fade_out_, 0xaecaf4); // g_Starmap_TankModelProgress
+    assets_.vector_folder = "vector\\starmap\\";
+    assets_.texture_folder = "textures\\starmap\\";
 }
 
 // FleetPanel_BuildDesignGroups (0x5a5b80): the current fleet's units by design (each

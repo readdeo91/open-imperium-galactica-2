@@ -151,6 +151,17 @@ private:
     std::vector<Handle> planets_, clouds_, clouds2_;
     Handle pad_;
     int pad_orange_ = -1, pad_blue_ = -1;
+    // the build panel: g_Starmap_UnitModelGroup (an empty model under the world, for
+    // the preview models), g_Starmap_ProductionModelObject (gyartas.xvb) and its parts
+    // (g_Starmap_ProductionParts: 8 groups of 4), the textures (g_Starmap_ProductionTexture1..3)
+    std::shared_ptr<Model> unit_group_;
+    Handle production_model_;
+    std::array<Handle, 32> production_parts_;
+    TextureRecord* production_tex_[3] = {nullptr, nullptr, nullptr};
+    // the queues' preview models: g_Starmap_ShipModel_FadeIn / _FadeOut and the tank's
+    Handle ship_fade_in_, ship_fade_out_, tank_fade_in_, tank_fade_out_;
+    void update_production_panel(); // Starmap_UpdateProductionPanel 0x5a7710
+    void production_preview(bool tank);
     // g_Transfer_DesignCountA / B (heap arrays; screen state)
     std::vector<int> transfer_a_, transfer_b_;
     // per transfer group: g_Transfer_GroupObjectA / B and g_Transfer_GroupModelData

@@ -46,6 +46,7 @@ struct Light {
 
 struct Object {
     std::shared_ptr<Model> model; // null: an empty object
+    std::string name;             // +0x34: the scene's name for it (loaded objects)
     float pos[3] = {0, 0, 0};     // +0: SetObjectPosition's value / 1024
     float scale[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; // +0x10
     float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // +0x5c
@@ -54,7 +55,7 @@ struct Object {
     float transparency = 0; // +0x58 (0 = shown, 1 = gone)
     bool hidden = false;    // +0x48
     bool world = true;      // +0xe0: placed in its parent's space (0: in view space)
-    int anim_frame = -1;    // +0xdc (frame, -1 = the parent's)
+    int anim_frame = -1;    // +0xdc (frame x 256, -1 = the parent's)
     std::vector<Light> lights; // +0xe4 / +0xe8
     std::function<void()> callback; // +0xfc
     uint32_t sprite_sets = 0; // +0xf0: address of sprite set records (0x38 bytes) in the image
@@ -67,6 +68,8 @@ struct Model {
     float S[3] = {1024, 1024, 1024};
     float radius = 0;
     float fit_extent = 0; // XvModel::fit_extent
+    int frames = 0;       // +0x24
+    std::shared_ptr<const std::vector<float>> keys; // +0x30: XvModel::keys
     std::vector<Object> objects;
     std::shared_ptr<Model> next; // the next finer level of detail
 };
@@ -99,6 +102,9 @@ public:
     Handle create_scaled(const std::shared_ptr<Model>& model, Model* parent, float scale); // Object_CreateScaled
     Handle create_empty(Model* parent);                                                     // Object_CreateEmpty
     static Handle sub_object(Handle h, int i);                                              // GetSubObject
+    // LoadModel_ByName (0x405ea0): depth first through h's scene, the first object
+    // whose name holds `name` (case ignored); false when none
+    static bool find_by_name(Handle h, const std::string& name, Handle& out);
 
     static void set_position(Handle h, float x, float y, float z); // SetObjectPosition (/1024)
     static void set_rotation(Handle h, float a, float b, float c); // SetObjectRotation
@@ -110,6 +116,7 @@ public:
     static void set_transparency(Handle h, float t);               // Object_SetTransparency
     static void set_hidden(Handle h, bool hidden);                 // SubObject_Hide / _Show
     static void set_world(Handle h, bool world);                   // SetObjectProperty_E0
+    static void set_anim_frame(Handle h, float frame);             // Object_SetAnimFrame
     static void set_texture(Handle h, TextureRecord* t);           // SetObjectTexture
     static void unregister(Handle& h);                             // UnregisterObject
     static int add_light(Handle h, int type, uint32_t colour, const float v[3]); // Light_Add*

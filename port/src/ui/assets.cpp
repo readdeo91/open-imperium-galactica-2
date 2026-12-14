@@ -176,6 +176,15 @@ std::shared_ptr<XvModel> Assets::load_xvb(const std::vector<uint8_t>& b, const s
         }
         model->nodes.push_back(std::move(n));
     }
+    // the keyframes: frames x nodes x 21 floats, straight after the nodes
+    if (model->frames > 0 && count > 0) {
+        const std::size_t nk = static_cast<std::size_t>(model->frames) * static_cast<std::size_t>(count) * 21;
+        if (p + nk * 4 <= b.size()) {
+            auto keys = std::make_shared<std::vector<float>>(nk);
+            std::memcpy(keys->data(), b.data() + p, nk * 4);
+            model->keys = keys;
+        }
+    }
     // the model's radius: each node's reach (position + scaled mesh or nested scene)
     for (const XvNode& n : model->nodes) {
         const float sc = std::max({std::fabs(n.M[0]) + std::fabs(n.M[1]) + std::fabs(n.M[2]),
