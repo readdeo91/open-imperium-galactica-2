@@ -578,6 +578,26 @@ bool MainLoop::pop_key_event()
     return true;
 }
 
+// Input_HandleKeys (0x4be0a0), Enter (0x4be4f0) and ` (0x4bf0b0): the console line.
+void MainLoop::open_console(uint32_t prefill)
+{
+    Memory& m = game_.mem;
+    if ((!m.at<uint8_t>(0x99c68d) && !m.at<uint8_t>(0x99c582)) || m.at<int32_t>(kView) >= 0xd) // g_DebugMode, g_IsNetworkGame
+        return;
+    m.at<uint8_t>(kTextEditActive) = 1;
+    const std::string pre = mem_cstr(m, prefill, 0x100);
+    m.at<int32_t>(0x99658c) = 1;         // g_TextEdit_FieldID
+    m.at<uint32_t>(0x996964) = 0x9a2f24; // g_TextEdit_Buffer: g_Console_Line
+    std::memcpy(m.ptr(0x9a2f24, pre.size() + 1), pre.c_str(), pre.size() + 1);
+    m.at<int32_t>(0x990064) = 0x34; // g_TextEdit_MaxLen
+    m.at<int32_t>(0x993a18) = static_cast<int32_t>(pre.size()); // g_TextEdit_Cursor
+    m.at<int32_t>(0x992ce0) = 0x112; // g_TextEdit_X
+    m.at<int32_t>(0x992ce4) = 6;     // g_TextEdit_Y
+    m.at<int32_t>(0x993e64) = 2;     // g_TextEdit_Font
+    m.at<int32_t>(0x990c18) = 3;     // g_TextEdit_Color
+    m.at<uint8_t>(0x9828ec) = 0;     // g_TextEdit_ReplaceOnType
+}
+
 void MainLoop::global_handle_input(int vk, int ch, bool down)
 {
     if (ui::Screen* s = screen(game_.mem.at<int32_t>(kView)))
@@ -642,8 +662,11 @@ void MainLoop::input_handle_keys()
             if (!m.at<uint8_t>(kTextEditActive)) {
                 switch (code) {
                 case 0x0d:
-                    // the console (debug mode or a network game; not ported); then the key
-                    // goes to the screen like any other
+                    if (view == 0xf && m.at<uint8_t>(0x9d36b8)) // g_MainMenu_NetErrorShown
+                        m.at<uint8_t>(0x9d36b8) = 0;
+                    // the console line opens (debug mode or a network game), with
+                    // g_Console_Prefill; then the key goes to the screen like any other
+                    open_console(0x9a30cc);
                     global_handle_input(code, 0, true);
                     break;
                 case 0x20: // Space: the pause
@@ -740,8 +763,10 @@ void MainLoop::input_handle_keys()
                             }
                         }
                     }
-                    if (!done && code == 0x60 && view < 0xe)
-                        done = true; // `: the console (debug mode or a network game): not ported
+                    if (!done && code == 0x60 && view < 0xe) {
+                        open_console(0x9a30d4); // g_Console_PrefillBacktick
+                        done = true;
+                    }
                     if (!done)
                         global_handle_input(0, code, true);
                 }

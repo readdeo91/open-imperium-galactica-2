@@ -116,6 +116,8 @@ int main(int argc, char** argv)
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
+    if (std::getenv("IG2_DEBUG")) // debugging: g_DebugMode (the console line, the version text)
+        m.at<uint8_t>(0x99c68d) = 1;
     if (const char* n = std::getenv("IG2_NOTIFY")) // debugging: AddGameMessage(n) of uzenet.txt, %1 "TEST"
         ig2::add_game_message(*game, std::atoi(n), "TEST", true, false);
     if (std::getenv("IG2_VERBOSE"))

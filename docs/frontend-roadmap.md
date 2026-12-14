@@ -128,8 +128,10 @@ invasions run (simulated), time passed.
   The screen list is the main way to reach the other screens, so it needs Phase 1.
   Done; ResearchUI_GoToTech (the research screen's page) waits for the research
   screen in Phase 4.
-- [ ] **Text editing in the bar.** The g_TextEdit_* fields with field 1, and the
-      cursor box (DrawColoredBox_Thunk).
+- [x] **Text editing in the bar.** The g_TextEdit_* fields with field 1, and the
+      cursor box (DrawColoredBox_Thunk). Done: the console line opens with Enter or `
+      in debug mode (IG2_DEBUG) or a network game; Console_ProcessCommand is not
+      ported (debug commands).
 - [x] **UI_DrawOverlayPanels** 0x55a0f0: the panels drawn over every screen
       (tooltip, drop-down boxes, the tutorial text box). Done and called from the
       starmap; each later screen calls it from its draw. The tutorial text box waits

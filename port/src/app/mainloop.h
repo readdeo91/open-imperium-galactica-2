@@ -78,6 +78,9 @@ private:
     void input_handle_keys();
     bool pop_key_event();
     void global_handle_input(int vk, int ch, bool down); // Global_HandleInput (0x4bd9b0)
+    // Input_HandleKeys' console opening (Enter or `): in debug mode or a network game,
+    // below view 13, field 1 is edited in the bar from the prefill text at `prefill`
+    void open_console(uint32_t prefill);
     void starmap_process_pending_screen_switch();       // 0x5c7410
     void game_draw_frame();
     void after_frame();

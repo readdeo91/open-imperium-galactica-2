@@ -969,3 +969,14 @@ from 30 to 29.
   - save5: the research list while researching, with the progress line, the Állj (stop) button and the money line.
   - save1: the research list, with the hovered item picked; it is drawn unlit because the labs are short.
   - save14 has no researchable item, so its list stays shut, as in the original.
+
+## The console line in the top bar
+
+- **Opening it.** Input_HandleKeys' Enter and ` cases open the console line (field 1, g_Console_Line) in debug mode or a network game, below view 13.
+  - It starts from g_Console_Prefill or g_Console_PrefillBacktick.
+  - Settings: 0x34 characters at (0x112, 6), font 2, colour 3.
+  - Enter also clears g_MainMenu_NetErrorShown on view 15, as in the original.
+- **Drawing it.** TopBar_Draw now draws the edited line, and its blinking cursor through DrawColoredBox_Thunk, which passes its arguments straight on.
+- **Not ported.** Running a line (Console_ProcessCommand) is still logged as not ported.
+- **IG2_DEBUG** sets g_DebugMode, for testing.
+- **Checked** on save14 with IG2_DEBUG: pressing ` and typing "ab" shows the text in the bar.

@@ -7,6 +7,7 @@
 #include "core/designs.h"
 #include "ui/elements.h"
 #include "ui/outbox.h"
+#include "ui/textedit.h"
 
 #include <cmath>
 #include <cstdio>
@@ -328,8 +329,19 @@ void TopBar::draw()
     text_.draw(number(m.at<int32_t>(0x993284)).c_str(), 0xd7, 4, 2, 3, 6, 0x21); // g_Game_CurrentMonth
     text_.draw(":", 0xe9, 4, 1, 3, 6, 2);
     text_.draw(number(m.at<int32_t>(0x993f08)).c_str(), 0xf3, 4, 2, 3, 6, 0x21); // g_Game_CurrentDay
-    // the text field being edited in the bar (g_TextEdit_Active, field 1) and its
-    // cursor: no text editing yet
+    // the text field being edited in the bar (g_TextEdit_Active, field 1: the console
+    // line) and, while g_UI_Blink200 is on, its cursor: a 2-pixel bar in colour 1 under
+    // the character at the cursor (the last place once it reaches MaxLen)
+    if (m.at<uint8_t>(0x96e31c) && m.at<int32_t>(0x99658c) == 1) {
+        const int font = m.at<int32_t>(0x993e64), x = m.at<int32_t>(0x992ce0), y = m.at<int32_t>(0x992ce4); // g_TextEdit_Font, X, Y
+        const int max = m.at<int32_t>(0x990064);                                                          // g_TextEdit_MaxLen
+        text_.draw(text_edit_buffer(game_), x, y, max, font, 4, m.at<int32_t>(0x990c18));                // g_TextEdit_Color
+        if (m.at<uint8_t>(0x99c55d)) {
+            const int cur = m.at<int32_t>(0x993a18); // g_TextEdit_Cursor
+            const int cw = m.at<int32_t>(0x6d2c7c + static_cast<uint32_t>(font) * 4), ch = m.at<int32_t>(0x6d2c90 + static_cast<uint32_t>(font) * 4);
+            draw_.colored_box(cw * (cur < max ? cur : max - 1) + x, ch + y, cw, 2, 1, false); // DrawColoredBox_Thunk
+        }
+    }
 }
 
 void TopBar::draw_status_bar()
