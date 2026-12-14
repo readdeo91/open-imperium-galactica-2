@@ -114,8 +114,6 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
   shown. The simulation reads those flags, so this screen code changes the game. The
   checker still reaches tick 161,998; it does not run screen code.
 
-Not yet: the redirect lines (0x5a3f40) and the fleet paths, which need DrawLine3D
-(0x5abda0, decompiled).
 
 ## Text (2026-12-14)
 
@@ -140,9 +138,32 @@ Not yet: the redirect lines (0x5a3f40) and the fleet paths, which need DrawLine3
   - fading beyond zoom 590;
   - a blinking planet pulses with g_UI_Pulse300;
   - an attacked planet gets sprite 4's frames.
-  The wormhole lines are not yet drawn.
+  Then a line each way for each wormhole whose two ends the player has seen.
 - **The fleet order message** at (6, 412), faded by g_Starmap_OrderMessageTimer, which
   Starmap_Tick counts down. Nothing in the port writes the message yet: the order menu
   that does is not ported, so this has not been seen on screen.
 - The main loop now keeps g_CurrentTickCount (GetTickCount). Game_DrawFrame's
   g_UI_Pulse300 and SetupViewport's g_Viewport_* (the whole screen) are kept too.
+
+## The starmap's lines (2026-12-14)
+
+- **DrawLine3D** (0x5abda0, `Starmap::draw_line_3d`):
+  - Mode 1 moves the points by the map origin and scale.
+  - The RGB fades with g_Starmap_ZoomOutLevel; alpha stays.
+  - An end behind the near plane is moved onto it (Vertex_LerpToNearPlane). The
+    original's lost "- 2.0" in one branch is kept: the copy after it overwrites it.
+  - Both ends are pulled 0.0001 nearer, then projected to the screen.
+  - It draws a shaft quad (nyilszar.bmp) and a head triangle (nyilhegy.bmp).
+  - Additive, with the colour premultiplied by its alpha (DrawTexturedTriangles_Blend
+    mode 1). Z is tested at 0.5 and not written.
+- **0x5a3f40**: the player's planets' redirect lines (+0xac) to their target planets.
+- **0x5a4000**: each visible fleet's order line to its target (point, planet or
+  fleet): red for an attack order, else grey-blue.
+  - The current fleet's waypoints get dashed lines, with the dash clock moving every
+    second frame.
+  - The line's end is a local the original never resets: a fleet whose target kind is
+    none of 0..2, and the first waypoint segment, start from whatever it held last.
+    The port keeps it in a member, so the same happens.
+  - It still clears set 6's count and marks the wormhole fleets.
+- Checked in screenshots of the saves in `run/game/Saves`: order arrows and redirect
+  lines show. Waypoints and wormhole lines were in none of them, so those are unseen.

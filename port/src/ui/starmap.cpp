@@ -430,6 +430,8 @@ void Starmap::init()
     set(8, kSprites8Points, clouds_n, assets_.load_texture("felho3.bmp"));
     set(9, kSprites9Points, clouds_n, assets_.load_texture("felho2.bmp"));
     set(10, kSprites10Points, 300, assets_.load_texture("felho2.bmp"));
+    arrow_head_ = assets_.load_texture("nyilhegy.bmp");
+    arrow_shaft_ = assets_.load_texture("nyilszar.bmp");
     // set 7: the wormholes (Starmap_SyncWormholeSprites, not ported): drawn as none
     set_skip(m, kStarmapSprites + 7 * 0x38) = 0;
     set_count(m, kStarmapSprites + 7 * 0x38) = 0;
@@ -667,16 +669,9 @@ void Starmap::draw_overlay()
     Memory& m = game_.mem;
     m.at<float>(0xad6b0c) = 0; // g_Starmap_SidePanelSlide
     draw_planet_names();
-    // 0x5a3f40, the redirect lines from the player's planets: not yet (DrawLine3D)
+    draw_redirect_lines();
     draw_fleet_icons();
-    if (!m.at<uint8_t>(0xb8226c)) { // g_Starmap_ZoomedInHide
-        // 0x5a4000: the path dashes' clock (0xb82258) moves every second frame; the
-        // paths themselves are not drawn yet
-        if (++m.at<int32_t>(0xb8225c) % 2 == 0)
-            m.at<int32_t>(0xb82258)++;
-        m.at<int32_t>(0xaece10) = 0; // g_Starmap_Sprites6_Count
-        starmap_mark_seen_wormholes(game_);
-    }
+    draw_fleet_paths();
     const bool shown = !m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0); // g_UI_TransitionActive, g_Starmap_DrawingForCapture
     const float zoom = m.at<float>(0x992c6c);                              // g_Starmap_Zoom
     const auto brightness = [&](int i) { return m.at<float>(kStarmapPanels + 0x168 + static_cast<uint32_t>(i) * 4); };
@@ -798,6 +793,225 @@ void Starmap::draw_planet_names()
         }
     }
     m.at<int32_t>(0x6ca1f0) = saved;
+    // the wormholes both of whose ends the player has seen (or the cheat): a line each
+    // way in the wormhole's colour
+    if (m.at<uint8_t>(0xb8226c))
+        return;
+    const int n = m.at<int32_t>(0x990b14); // g_WormholeCount
+    for (int w = 1; w <= n; w++) {
+        const uint32_t r = 0x99c4a0 + static_cast<uint32_t>(w) * 0x1c; // g_Wormhole_X1 ...
+        if (!((m.at<uint8_t>(r + 8) && m.at<uint8_t>(r + 0x14)) || m.at<uint8_t>(0x99c68c)))
+            continue;
+        const float a[3] = {0, m.at<float>(r), m.at<float>(r + 4)};
+        const float b[3] = {0, m.at<float>(r + 0xc), m.at<float>(r + 0x10)};
+        const uint32_t colour = ((static_cast<uint32_t>(m.at<uint8_t>(r + 0x18)) | 0x4000u) << 8 | m.at<uint8_t>(r + 0x19)) << 8 |
+                                m.at<uint8_t>(r + 0x1a);
+        draw_line_3d(a, b, colour, 0.7f, 1);
+        draw_line_3d(b, a, colour, 0.7f, 1);
+    }
+}
+
+// 0x5a3f40: unless g_Starmap_ZoomedInHide, a line from each of the player's planets
+// that sends its new units elsewhere (+0xac, a planet) to that planet.
+void Starmap::draw_redirect_lines()
+{
+    Memory& m = game_.mem;
+    if (m.at<uint8_t>(0xb8226c))
+        return;
+    const int n = m.at<int32_t>(0x6d2cf4); // g_MaxPlanets_Global
+    const uint32_t player = static_cast<uint32_t>(m.at<int32_t>(0x6d2c68));
+    for (int p = 1; p <= n; p++) {
+        const uint32_t P = planet(p);
+        const uint8_t to = m.at<uint8_t>(P + 0xac);
+        if (m.at<uint8_t>(P + 0x20) != player || to == 0)
+            continue;
+        const uint32_t T = planet(to);
+        const float a[3] = {0, m.at<float>(P + 0x18), m.at<float>(P + 0x1c)};
+        const float b[3] = {0, m.at<float>(T + 0x18), m.at<float>(T + 0x1c)};
+        draw_line_3d(a, b, 0x40643287, 0.7f, 1);
+    }
+}
+
+// 0x5a4000: unless g_Starmap_ZoomedInHide. The dash clock (0xb82258) moves every second
+// call. Each fleet the player sees (as the fleet icons) and not +0x53 bits 2 and 6:
+// when it is the player's (or the cheat's foreign-fleet switches allow, or it is the
+// story's fleet 0x1f88) and it has an order (+0x40 > 0) and is not +0x52 bit 5, a line
+// to its target (+0x42 kind 0: the point +0x44 / +0x48, 1: planet +0x44, 2: fleet
+// +0x44), red (0x80ff0000) for an attack order (2), else 0x80464b5f. The current fleet
+// on the fleet view, while g_UI_RefreshNeeded, also gets its waypoints (+0x50, then
+// each waypoint's +8) as dashed lines. Then the set 6 count is cleared and the
+// wormhole ends' fleets the player sees are marked (starmap_mark_seen_wormholes).
+void Starmap::draw_fleet_paths()
+{
+    Memory& m = game_.mem;
+    if (m.at<uint8_t>(0xb8226c))
+        return;
+    if (++m.at<int32_t>(0xb8225c) % 2 == 0)
+        m.at<int32_t>(0xb82258)++;
+    path_dash_ = 0;
+    const int count = m.at<int32_t>(0x993a58);
+    const int player = m.at<int32_t>(0x6d2c68);
+    const bool cheat = m.at<uint8_t>(0x99c68c) != 0;
+    const bool info = m.at<int32_t>(0x9a3000) != 0, info_all = m.at<int32_t>(0x9a3004) != 0; // g_Debug_ForeignFleetInfo(All)
+    const auto foreign_ok = [&](uint8_t owner) {
+        if (owner == player)
+            return true;
+        if (owner <= 8 && cheat && info)
+            return true;
+        return cheat && info_all;
+    };
+    for (int f = 1; f <= count; f++) {
+        uint8_t* F = game_.fleet(f);
+        if (F[0x15] == 0xff)
+            continue;
+        const bool seen = (F[0x19 + player] != 0 && (F[0x18] & 1) == 0) || (F[0x53] & 1) || m.at<int32_t>(0xba3400) != 0 || cheat;
+        if (!seen || (F[0x53] & 0x44))
+            continue;
+        float start[4] = {0, field<float>(F, 0x30), field<float>(F, 0x34), 0};
+        if ((foreign_ok(F[0x15]) || field<int16_t>(F, 0x16) == 0x1f88) && field<int16_t>(F, 0x40) > 0 && !(F[0x52] & 0x20)) {
+            const int16_t kind = field<int16_t>(F, 0x42);
+            if (kind == 0) {
+                path_end_[0] = 0;
+                path_end_[1] = field<float>(F, 0x44);
+                path_end_[2] = field<float>(F, 0x48);
+            }
+            if (kind == 2) {
+                uint8_t* T = game_.fleet(ftol(static_cast<double>(field<float>(F, 0x44))));
+                path_end_[0] = 0;
+                path_end_[1] = field<float>(T, 0x30);
+                path_end_[2] = field<float>(T, 0x34);
+            }
+            if (kind == 1) {
+                const uint32_t T = planet(ftol(static_cast<double>(field<float>(F, 0x44))));
+                path_end_[0] = 0;
+                path_end_[1] = m.at<float>(T + 0x18);
+                path_end_[2] = m.at<float>(T + 0x1c);
+            }
+            const uint32_t colour = field<int16_t>(F, 0x40) != 2 ? 0x80464b5fu : 0x80ff0000u;
+            draw_line_3d(start, path_end_, colour, 1.5f, 1);
+        }
+        if (f != m.at<int32_t>(0x990c24) || m.at<int32_t>(0x999f5c) != 2 || !m.at<uint8_t>(0xb80141))
+            continue;
+        if (!foreign_ok(F[0x15]))
+            continue;
+        int wp = field<int16_t>(F, 0x50);
+        while (wp > 0 && static_cast<std::size_t>(wp) < game_.fleet_waypoints.size()) {
+            for (int k = 0; k < 4; k++)
+                start[k] = path_end_[k];
+            uint8_t* W = game_.fleet_waypoints[static_cast<std::size_t>(wp)].data();
+            path_end_[0] = 0;
+            path_end_[1] = field<float>(W, 0);
+            path_end_[2] = field<float>(W, 4);
+            const int dash = (m.at<int32_t>(0xb82258) + path_dash_) % 15;
+            draw_line_3d(start, path_end_, dash != 0 ? 0x80464b5fu : 0x808c96beu, 1.5f, 1);
+            path_dash_--;
+            wp = field<int16_t>(W, 8);
+        }
+    }
+    m.at<int32_t>(0xaece10) = 0; // g_Starmap_Sprites6_Count
+    starmap_mark_seen_wormholes(game_);
+}
+
+// DrawLine3D (0x5abda0). Mode 1 moves both points by the map origin and scale. The
+// colour's RGB fades with g_Starmap_ZoomOutLevel (mode 1: times the level while it is
+// below 1; mode 2: times 1 - level while it is above 0). Both ends to view space; when
+// one is behind the near plane it is moved onto it (the second end's 2.0 step back
+// is lost to the copy after it, as in the original), both are pulled 0.0001 nearer,
+// and to the screen: a shaft (nyilszar.bmp) `width` to each side that stops 10 pixels
+// short of b, and a head (nyilhegy.bmp) 2.5 widths to each side ending at b. Additive
+// with the colour times its alpha (DrawTexturedTriangles_Blend mode 1), Z tested at
+// 0.5, not written. Nothing when both ends are behind the camera.
+void Starmap::draw_line_3d(const float a[3], const float b[3], uint32_t colour, float width, int mode)
+{
+    Memory& m = game_.mem;
+    float p[3] = {a[0], a[1], a[2]}, q[3] = {b[0], b[1], b[2]};
+    if (mode == 1) {
+        const float sc = m.at<float>(0xb776a4);
+        const float o[3] = {m.at<float>(0xb47ce0), m.at<float>(0xb47ce4), m.at<float>(0xb47ce8)};
+        for (int k = 0; k < 3; k++) {
+            p[k] = (p[k] - o[k]) * sc;
+            q[k] = (q[k] - o[k]) * sc;
+        }
+    }
+    float vp[3], vq[3];
+    scene_.to_view(p, vp);
+    scene_.to_view(q, vq);
+    const float level = m.at<float>(0x70bcbc); // g_Starmap_ZoomOutLevel
+    const auto fade = [&](float k) {
+        const uint32_t r = static_cast<uint32_t>(ftol(static_cast<float>((colour >> 16) & 0xff) * k));
+        const uint32_t al = static_cast<uint32_t>(ftol(static_cast<float>(colour >> 24)));
+        const uint32_t g = static_cast<uint32_t>(ftol(static_cast<float>((colour >> 8) & 0xff) * k));
+        const uint32_t bl = static_cast<uint32_t>(ftol(static_cast<float>(colour & 0xff) * k));
+        colour = (((r | al << 8) << 8 | g) << 8) | bl;
+    };
+    if (mode == 2) {
+        if (0.0f < level)
+            fade(1.0f - level);
+    } else if (mode == 1 && level < 1.0f)
+        fade(level);
+    if (!(vp[2] < 0.0f) && !(vq[2] < 0.0f))
+        return;
+    const float near = -(scene_.near_z * 1.05f); // g_NearClipPlane = -g_Render_NearClipDist
+    const auto lerp = [&](const float* s, const float* e, float* out) { // Vertex_LerpToNearPlane
+        const float t = (near - s[2]) / (e[2] - s[2]);
+        out[0] = (e[0] - s[0]) * t + s[0];
+        out[1] = (e[1] - s[1]) * t + s[1];
+        out[2] = near;
+    };
+    float o[3];
+    if (vp[2] <= 0.0f) {
+        if (0.0f < vq[2]) {
+            lerp(vp, vq, o);
+            vq[0] = o[0], vq[1] = o[1], vq[2] = o[2]; // (the - 2.0 is overwritten)
+        }
+    } else {
+        lerp(vp, vq, o);
+        vp[0] = o[0], vp[1] = o[1], vp[2] = o[2] - 2.0f;
+    }
+    vp[2] = static_cast<float>(vp[2] - 0.0001);
+    vq[2] = static_cast<float>(vq[2] - 0.0001);
+    const auto screen = [&](const float* v, float& sx, float& sy) { // WorldToScreen
+        const float f = scene_.focal / v[2];
+        sx = -f * v[0] + scene_.half_w;
+        sy = -f * v[1] + scene_.half_h;
+    };
+    float x1, y1, x2, y2;
+    screen(vp, x1, y1);
+    screen(vq, x2, y2);
+    const float dx = x2 - x1, dy = y2 - y1;
+    const float len = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
+    const float px = -((dy / len) * width), py = (dx / len) * width;
+    const float fx = (dx / len) * 10.0f, fy = (dy / len) * 10.0f;
+    // mode 1 of DrawTexturedTriangles_Blend: the colour times its alpha, alpha 255
+    const uint32_t al = colour >> 24;
+    const uint32_t c = 0xff000000u | ((((colour >> 16) & 0xff) * al >> 8) << 16) | ((((colour >> 8) & 0xff) * al >> 8) << 8) |
+                       ((colour & 0xff) * al >> 8);
+    const auto vert = [&](float x, float y, float u, float v) {
+        TLVertex t;
+        t.x = x;
+        t.y = y;
+        t.z = 0.5f;
+        t.rhw = 0.5f;
+        t.diffuse = c;
+        t.u = u;
+        t.v = v;
+        return t;
+    };
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kOne;
+    rs.dst = kOne;
+    rs.z_enable = true;
+    rs.z_write = false;
+    rs.linear = true;
+    rs.clamp = false;
+    const TLVertex shaft[6] = {vert(x1 - px, y1 - py, 0, 0),           vert(x1 + px, y1 + py, 1, 0),
+                               vert(x2 - px - fx, y2 - py - fy, 0, 1), vert(x2 - px - fx, y2 - py - fy, 0, 1),
+                               vert(x2 + px - fx, y2 + py - fy, 1, 1), vert(x1 + px, y1 + py, 1, 0)};
+    scene_.dev().draw(rs, arrow_shaft_ && arrow_shaft_->loaded ? &arrow_shaft_->tex : nullptr, shaft, 6);
+    const TLVertex head[3] = {vert(x2, y2, 0.5f, 1), vert(x2 + px * 2.5f - fx, y2 + py * 2.5f - fy, 0, 0),
+                              vert(x2 - px * 2.5f - fx, y2 - py * 2.5f - fy, 1, 0)};
+    scene_.dev().draw(rs, arrow_head_ && arrow_head_->loaded ? &arrow_head_->tex : nullptr, head, 3);
 }
 
 // Starmap_Tick (0x5c7120) on the starmap (g_CurrentViewMode 2): the clocks. Not yet:

@@ -56,6 +56,11 @@ private:
     void update_scene_objects(); // Starmap_UpdateSceneObjects (0x5a9f20), the parts ported
     void draw_overlay();        // Starmap_DrawOverlay (0x5bcf10)
     void draw_planet_names();   // Starmap_DrawPlanetNames (0x5a3b00)
+    void draw_redirect_lines(); // 0x5a3f40
+    void draw_fleet_paths();    // 0x5a4000
+    // DrawLine3D (0x5abda0): an arrow from a to b (world points, mode 1: map points
+    // moved by the origin and scale), `width` wide
+    void draw_line_3d(const float a[3], const float b[3], uint32_t colour, float width, int mode);
     void draw_fleet_icons();    // Starmap_DrawFleetIcons (0x5a43b0)
     void camera_keys();         // Starmap_UpdateCameraKeys
     void edge_scroll();         // Starmap_EdgeScroll
@@ -69,6 +74,13 @@ private:
     Draw2D& draw_;
     UIPrims& prims_;
     Text& text_;
+    TextureRecord* arrow_head_ = nullptr;  // g_Starmap_ArrowHeadTexture (nyilhegy.bmp)
+    TextureRecord* arrow_shaft_ = nullptr; // g_Starmap_ArrowShaftTexture (nyilszar.bmp)
+    // 0x5a4000's line end, a local the original never resets: a fleet whose target
+    // kind is none of 0..2, and the first waypoint segment, start from whatever it
+    // held last
+    float path_end_[4] = {0, 0, 0, 0};
+    int path_dash_ = 0; // the same function's dash counter (ebp)
     std::vector<Handle> planets_, clouds_, clouds2_;
     Handle pad_;
     int pad_orange_ = -1, pad_blue_ = -1;
