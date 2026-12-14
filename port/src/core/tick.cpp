@@ -40,6 +40,23 @@ void time_advance_clock(Game& game)
     m.at<int32_t>(0x993f08) = clock / 50 % 30 + 1;      // g_Game_CurrentDay
 }
 
+void game_save_effects(Game& game)
+{
+    auto& m = game.mem;
+    // ProcessGameSaveLoad(slot, title, 2) -> ProcessSaveData: writing the ground
+    // battles changes them (SaveGroundWarState, GrWar_SerializeUnitGroup: every
+    // group's turret rate back to 0.65, among others); the fleet and ship lists are
+    // resized to their counts + 100 on the way, and every save ends with
+    // InitGameVariables (UI timers only) and CleanupGameResources, which rebuilds the
+    // fleet and planet unit totals from the ship and tank lists. A fleet's tank
+    // strength (+0x68) is a sum of truncated terms, so the rebuild can differ from
+    // the running total.
+    save_write_effects(game);
+    game.resize_fleets(m.at<int32_t>(0x993a58) + 100);      // g_FleetCount
+    game.resize_fleet_units(m.at<int32_t>(0x990004) + 100); // g_FleetUnitCount
+    cleanup_game_resources(game);
+}
+
 bool game_day_began(Game& game)
 {
     auto& m = game.mem;
@@ -50,19 +67,7 @@ bool game_day_began(Game& game)
     last = day;
     if (day == 1 && m.at<int32_t>(0x993284) % 6 == 1 && !m.at<uint8_t>(0xbc806c) && !m.at<uint8_t>(0xbc8198) &&
         !m.at<uint8_t>(0x99c582) && m.at<uint8_t>(0xa08d01)) {
-        // ProcessGameSaveLoad(0x18, "Autosave year month 1", 2): ProcessSaveData
-        // resizes the fleet and ship lists to their counts + 100 on the way, and
-        // every save ends with InitGameVariables (UI timers only) and
-        // CleanupGameResources, which rebuilds the fleet and planet unit totals from
-        // the ship and tank lists. A fleet's tank strength (+0x68) is a sum of
-        // truncated terms, so the rebuild can differ from the running total by one.
-        // Writing the save also goes through SaveGroundWarState and
-        // GrWar_SerializeUnitGroup, which change the battles as they write them (every
-        // group's turret rate back to 0.65, among others).
-        save_write_effects(game);
-        game.resize_fleets(m.at<int32_t>(0x993a58) + 100);       // g_FleetCount
-        game.resize_fleet_units(m.at<int32_t>(0x990004) + 100);  // g_FleetUnitCount
-        cleanup_game_resources(game);
+        game_save_effects(game);
         // ProcessGameSaveLoad(0x18, "Autosave <year> <month> 1", 2): saves\save24.sav. The
         // port writes its own save of the state the game goes on with, after the
         // clean-up (the original's file is written before it; its load path is not

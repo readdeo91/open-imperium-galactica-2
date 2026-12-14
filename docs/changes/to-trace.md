@@ -616,6 +616,22 @@ Still open:
     left on the way is screen-side only (`AddGameMessage`, `PlayRaceSpeech`, the
     colony screen's lists and building blast). Command 0x14 from empire 7 (174,266)
     is still skipped as a non-fatal gap.
+  - **The player's saves.** Writing any save changes the game, not only the
+    half-year autosave: the ground battles' save effects, the fleet lists resized
+    and `CleanupGameResources` rebuilding the fleets' strengths (+0x68 is a sum of
+    truncated terms, so it can change). `ig2rec.py tick-vectors` now writes an
+    `F slot tick` line after the tick a save follows. The checker runs
+    `game_save_effects` for slots other than 24 (the port's step makes the autosave
+    itself). The freegame recording has player saves at 86,245, 97,903 and
+    142,785; the fleet strengths that differed from 98,400 to 102,000 and at
+    142,800 now match. (The three F lines were put into the existing
+    `run/vectors/freegame/ticks.txt` by hand.)
+  - **Open:** from the tick-1,200 start state, fleets 3, 25, 27 and 29 are a little
+    off in position (+0x30/+0x34) at the 66,000 to 68,400 snapshots and match
+    again from 69,600. From the 64,800 start state nothing differs, so the cause is
+    state from before 64,800 that the fleet records do not show.
+  - The checker now says when a snapshot file is missing (it is named after the
+    vector file: `ticks.txt.snapN`), instead of reporting 0 bytes differing.
   - Kind 0 effects (the lasers of `CreateLaserAttackEffect`) make three `rand()`
     calls per step for their trail in the original, which the port does not count.
     Kinds 1 and 2 count theirs. The checker sets the CRT state from each tick's C

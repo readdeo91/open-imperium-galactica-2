@@ -1647,6 +1647,7 @@ def cmd_tick_vectors(args):
     (`N tick` lines name them), up to --snapshots, from tick --snapshots-from on, at
     ticks that are multiples of --snapshots-every; their fleet records (the heap
     copies, recorder format 5+) to OUTPUT.fleets<tick> as slot (uint32) + 0x80 bytes.
+    `F slot tick`: a save written (after the T line of the tick it follows).
     `P step sender hex`: commands that arrived for a step (the player's actions,
     REC_COMMANDS with data). `W addr hex`: the screens' writes between ticks to what
     the simulation reads (CHECKER_SCREEN_RANGES). Streamed: any recording length."""
@@ -1702,6 +1703,12 @@ def cmd_tick_vectors(args):
                 tick_rand, _n_frames, n_states = FRAME_RAND.unpack_from(p)
                 frames = struct.unpack_from("<%dI" % n_states, p, FRAME_RAND.size)
                 out.write("C %08x%s\n" % (tick_rand, "".join(" %08x" % f for f in frames)))
+            elif rtype == REC_SAVE and ticks:
+                # `F slot tick`: the game wrote a save here (slot 24: the half-year
+                # autosave, which the port makes itself; others: the player's, from
+                # the save screen). Writing a save changes the game a little.
+                sv = Save(*SAVE.unpack(p))
+                out.write("F %d %d\n" % (sv.slot, sv.tick))
             elif rtype == REC_STRAY_READ and ticks:
                 # `S site ok index x y`: what a ground battle's read past a list gave
                 # (recorder/record.h RecStrayRead), in the order of the step's reads

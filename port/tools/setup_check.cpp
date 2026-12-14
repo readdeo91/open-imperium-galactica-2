@@ -332,6 +332,16 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 std::memcpy(game.buildings[static_cast<std::size_t>(planet)][static_cast<std::size_t>(slot)].raw.data() + 0x14, z, 4);
             continue;
         }
+        if (line[0] == 'F') {
+            // `F slot tick`: the game wrote a save. Slot 24 is the half-year autosave,
+            // which the port's step makes itself; another slot is the player's, from
+            // the save screen between steps.
+            int slot = 0;
+            std::sscanf(line, "F %d", &slot);
+            if (slot != 24)
+                ig2::game_save_effects(game);
+            continue;
+        }
         if (line[0] == 'S') {
             // a ground battle's read past a list (tick-vectors): GrWar_FindEnemyInRange's
             // (site 2: index the enemy, x the value, y the reader's member count)
@@ -788,6 +798,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int tick = 0;
             std::sscanf(line, "N %d", &tick);
             std::ifstream sf(std::string(path) + ".snap" + std::to_string(tick), std::ios::binary);
+            if (!sf) // compared as empty: nothing is reported as differing
+                std::printf("snapshot at tick %d: no file %s.snap%d\n", tick, path, tick);
             const std::vector<uint8_t> want((std::istreambuf_iterator<char>(sf)), {});
             // heap pointers: only whether they are null is compared (as after the set-up)
             for (uint32_t a : game.heap_slots)
