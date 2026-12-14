@@ -1,4 +1,5 @@
 #include "ui/starmap.h"
+#include "ui/uibox.h"
 
 #include "ui/elements.h"
 #include "ui/outbox.h"
@@ -1054,7 +1055,7 @@ void Starmap::fleet_tank_count(int x, int y, int f)
 // clicked row that is a group becomes the selection. With the models ready (and no
 // screen switch drawing): the fleet's name; the 8 groups from the scroll, each its
 // design's name (" (" text 2/4/1 ")" with +0x1c) in colour 2 when selected, else 1,
-// the selected one boxed (DrawUIBox_Type2: not yet), and its count; the fleet's
+// the selected one boxed (DrawUIBox_Type2), and its count; the fleet's
 // tanks. Then, with groups, the selected design: its slots (CountSlots of +0x40,
 // +0x44) from y 0xd4 by 0xc, each its item's name and count (a dash for none; the
 // count in colour 0x22 when it reaches the slot's limit, the item's per-slot maximum
@@ -1092,7 +1093,8 @@ void Starmap::fleet_panel_texts()
         const int col = i == sel ? 2 : 1;
         const int k = i - scroll, x = (k % 2) * 0x81, y = (k / 2) * 0x46;
         text_.draw(dname(rec(g.design), 1).c_str(), x + 0x5b, y + 0x7c, 0x19, 2, 7, col);
-        // (the selected row's DrawUIBox_Type2 (x + 0x27, y + 0x79, 0x78, 0xd, 0x22): not yet)
+        if (i == sel)
+            draw_ui_box_type2(game_, scene_.dev(), x + 0x27, y + 0x79, 0x78, 0xd, 0x22);
         text_.draw(std::to_string(g.members.size()).c_str(), x + 0x5b, y + 0x70, 0xe, 2, 7, col);
     }
     fleet_tank_count(0x6e, 0x15b, cur);
@@ -4359,7 +4361,7 @@ void Starmap::key(int vk, int ch, bool down)
         F(0xb0d8cc) = -y;
         F(0xb47cf0) = F(0x992c6c);
         F(0xb80b5c) = F(0x993f00);
-        game_.not_ported("RefreshCurrentPlanetUI");
+        refresh_current_planet_ui(game_);
         cur = I(0x982960);
     };
     // the glide to the new fleet (LAB_005b8243)
@@ -4374,7 +4376,7 @@ void Starmap::key(int vk, int ch, bool down)
         F(0xb0d8cc) = -y;
         F(0xad4214) = F(0x990b00);
         F(0xb80b5c) = F(0x993f00);
-        game_.not_ported("RefreshCurrentPlanetUI");
+        refresh_current_planet_ui(game_);
         cur = I(0x982960);
     };
     const auto fleets_allowed = [&] {

@@ -922,3 +922,22 @@ from 30 to 29.
   - The "<text 2/5> %d" line the original formats there is never used, so it is left out.
 - **New in the scene:** `Scene::add_rotation` (AddObjectRotation 0x404550).
 - Checked on save23, planet 51 (Nebulae 4, one orbit unit): the base shows in front of the planet in the close-up.
+
+## The selection box (DrawUIBox_Type2) and UIBox_Tick
+
+- `ui/uibox.{h,cpp}` is new. It holds:
+  - **UIBox_Tick (0x4a2c40)**, run in the main loop's UI tick where the original runs it. It includes UISpark_Tick (0x49b800), which moves the 1500 sparks.
+    - On a view change, boxes 2–4 reset.
+    - Each box's fade angle moves 0.05 a tick towards its target; on arriving, the box takes its new place.
+    - g_UIBox_PulsePhase steps 0.02 a tick.
+  - **DrawUIBox_Type2 (0x49dcf0)**, drawn with DrawRotoSprite (0x4fdce0).
+    - The box slides to a new place unless g_UIBox2_Snap is set.
+    - It is widened by sin(fade).
+    - It has a row per pixel, fading in and out at both ends, in the colour × (1 − sin) / 2.
+    - It has an outline of 18 pieces, each pulsing with the phase.
+    - It is drawn additive, untextured, with Z off.
+  - The geometry was taken from the disassembly with a small symbolic trace, because the decompile of this function is unreadable.
+  - Quirk kept: DrawRotoSprite gives each rectangle's second corner the first colour. That is what makes the rows fade out at both ends.
+- **The fleet panel's selected group row** is now boxed: (x + 0x27, y + 0x79, 0x78, 0xd), colour 0x22.
+- **RefreshCurrentPlanetUI**: the next/previous object keys in Starmap_HandleInput now call the existing port of it, instead of logging it as not ported.
+- Checked on save14: fleet 30's panel, with the selected Cirkáló row boxed.

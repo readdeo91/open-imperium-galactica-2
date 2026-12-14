@@ -153,8 +153,8 @@ void Starmap::refresh_production_preview()
 //   (columns of 32, the item under the mouse lit); let go on a design, operation 4
 //   sets it (not past 8 designs with +0x37 counting the orbit, unless the design
 //   has none or is 0). A design of kind 5 signals the tutorial (6).
-// Not yet: the close-up's exit (8 held, 9, 0xb), which
-// runs the game loop inside.
+// In the close-up, element 8 (held), 9 or 0xb first leave it (close_up_exit, which
+// runs the game loop inside).
 void Starmap::production_panel_mouse(int hover)
 {
     Memory& m = game_.mem;
@@ -869,9 +869,9 @@ void Starmap::close_up_exit(int hover)
 // Starmap_HandleMouse from LAB_005b204e, the selection's info box (element 8):
 // - planet view: let go on it (or command 0xf) for the close-up, right-click for the
 //   colony screen (not in the tutorial's wait for another planet); both buttons held
-//   renames the planet (the text edit: not ported). The build panel shuts first.
-// - fleet view (a fleet without flags 0x44): both buttons held renames an own fleet
-//   (not ported); else the fleet panel or the transfer shut, and let go (or 0xf)
+//   renames the planet (the text edit). The build panel shuts first.
+// - fleet view (a fleet without flags 0x44): both buttons held renames an own fleet;
+//   else the fleet panel or the transfer shut, and let go (or 0xf)
 //   opens the fleet panel with the camera gliding to the fleet (zoom 590), a
 //   right-click splits an own fleet (command 0x14, once a step).
 // Held on it otherwise, the hover is locked. (The rest, from LAB_005b2c3a: not yet.)
@@ -1227,7 +1227,7 @@ void Starmap::cancel_text_edit()
 // pick the row: g_FleetPanel_ClickedRow (FleetPanel_DrawGroups makes it the
 // selection), the cursor group (when it is a group) and its model, twice the group's
 // scale, at (150, -150) in view space. On the player's fleet (or with the cheat) and
-// no ship selling disabled by the tutorial, the unit menu opens (not yet).
+// no ship selling disabled by the tutorial, the unit menu opens.
 void Starmap::fleet_rows_mouse(int hover)
 {
     Memory& m = game_.mem;

@@ -9,6 +9,7 @@
 #include "core/designs.h"
 #include "ui/device.h"
 #include "ui/elements.h"
+#include "ui/uibox.h"
 #include "ui/options.h"
 #include "ui/outbox.h"
 #include "ui/text.h"
@@ -833,7 +834,9 @@ void MainLoop::main_game_loop_update()
         // Lobby_CountDownNotReadyBlink, Tutorial_Update: not ported
         if (!m.at<uint8_t>(0xbc8198)) // g_TutorialWaitClickFlag
             m.at<int32_t>(0xbca2b0)++; // g_Tutorial_Tick
-        // MenuScreens_Update, ServiceSoundSystem, UIBox_Tick, OptionsUI_Tick: not ported
+        // MenuScreens_Update, ServiceSoundSystem: not ported
+        ui::ui_box_tick(game_);
+        // OptionsUI_Tick: not ported
         if (camera_keys)
             camera_keys();
         if (!m.at<uint8_t>(kPending) && !m.at<uint8_t>(kAnim)) {

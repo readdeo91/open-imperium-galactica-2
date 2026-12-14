@@ -95,8 +95,7 @@ other view and back, through the original's switch.
   - Done: the transfer panel; the fleet panel's groups, models, texts and rows; the
     tank info's models, list and rows; the unit and stack menus
     (commands 0x34 and 0x35).
-  - Left:
-    - the selected row's box (DrawUIBox_Type2 0x49dcf0).
+  - Also done: the selected row's box (DrawUIBox_Type2 0x49dcf0, with UIBox_Tick).
 - [x] **The minimap** (Starmap_DrawMinimap 0x5c1210, 2.6 KB).
 - [x] **Selection markers** (sprite sets 3 and 6), and
       Starmap_RefreshProductionPreview with the production model (gyartas.xvb,
@@ -110,7 +109,7 @@ other view and back, through the original's switch.
     before campaigns are;
   - ~~drifting clouds, Starmap_PulsePlanetSprites and the pad's glow~~ (done);
   - ~~orbit-base models (Starmap_LoadOrbitBaseModels)~~ (done);
-  - space-battle groups (g_SpaceBattle_SceneGroupObject).
+  - space-battle groups (g_SpaceBattle_SceneGroupObject): made by SpaceBattle_SetupScene, so they belong to Phase 5.
 - [x] **Starmap_ObjectCallback** (the story triangle), with ClipAndDrawTriangles.
       Not yet seen on screen: no save has the triangle.
 - [ ] **The cheat's texts** in Starmap_DrawOverlay.
