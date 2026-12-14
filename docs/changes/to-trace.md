@@ -626,10 +626,16 @@ Still open:
     142,785; the fleet strengths that differed from 98,400 to 102,000 and at
     142,800 now match. (The three F lines were put into the existing
     `run/vectors/freegame/ticks.txt` by hand.)
-  - **Open:** from the tick-1,200 start state, fleets 3, 25, 27 and 29 are a little
-    off in position (+0x30/+0x34) at the 66,000 to 68,400 snapshots and match
-    again from 69,600. From the 64,800 start state nothing differs, so the cause is
-    state from before 64,800 that the fleet records do not show.
+  - **Solved: the fleet positions at 66,000 to 68,400** (from the tick-1,200 start
+    state). The cause was research. When the player's research finishes,
+    `UpdateResearch` sets speed 1 (`ResumeNormalGameSpeed`) partway through its loop
+    over the empires, and it reads the speed again for each empire. The port read it
+    once before the loop. At tick 14,895 (speed 16) the player's research finished,
+    so empire 8 got 1 point instead of 16 on item 91. It finished 15 steps later and
+    started item 83 later, ending up 50 money and 15 points apart from the port.
+    That small difference later moved some of its fleets. Found with the checker's
+    new `IG2_WATCH_DOUBLE=addr,...`, which prints each change of those doubles per
+    tick. From 1,200 the whole run now has no fleet record differing.
   - The checker now says when a snapshot file is missing (it is named after the
     vector file: `ticks.txt.snapN`), instead of reporting 0 bytes differing.
   - Kind 0 effects (the lasers of `CreateLaserAttackEffect`) make three `rand()`

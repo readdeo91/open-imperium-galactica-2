@@ -29,6 +29,7 @@ port's and the original's). `IG2_GROUND_BIN=planet:tick` (added 2026-12-14): aft
 that step, the planet's used ground groups to `ground<planet>_<tick>.bin` in the
 current directory, each as its slot (u32) and the group's 0x290 bytes, to compare
 with the recording's held records (`REC_HELD` kind 1).
+- `IG2_WATCH_DOUBLE=addr,...`: prints each change of those doubles (8 bytes each) with the tick, e.g. an empire's money (`99c010 + empire*8`). The original's values are only in the snapshots, so this finds when the port's value moves, to compare with them.
 
 Script-building details in `ig2rec.py`: `SCREEN_SIM_RANGES` (what screens may write
 into the simulation, each with its reason), `START_OPTION_RANGES`,

@@ -96,8 +96,11 @@ void complete_research(Game& game, int empire, int it)
 void update_research(Game& game)
 {
     auto& m = game.mem;
-    const int32_t speed = m.at<int32_t>(0x98ffc4); // g_Game_SimulationSpeedMultiplier
     for (int e = 1; e <= 18; e++) {
+        // g_Game_SimulationSpeedMultiplier, read for each empire: the player's research
+        // finishing (below) sets speed 1 (ResumeNormalGameSpeed) for the empires after
+        // it in the same step, while the clock already moved at the old speed.
+        const int32_t speed = m.at<int32_t>(0x98ffc4);
         double& limit = m.at<double>(0x993328 + static_cast<uint32_t>(e - 1) * 0x30); // g_Empire_MoneyLimits research
         int32_t& active = m.at<int32_t>(0x9930d0 + static_cast<uint32_t>(e) * 4);    // g_EmpireActiveResearchID
         const int it = active;

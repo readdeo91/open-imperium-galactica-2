@@ -31,6 +31,7 @@
 #include <new>
 #include <string>
 #include <optional>
+#include <map>
 #include <vector>
 
 struct Draw {
@@ -518,6 +519,20 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int pos = 0;
             std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);
             last_tick = tick;
+            // IG2_WATCH_DOUBLE=addr,...: each change of those doubles, with the tick
+            if (const char* wd = std::getenv("IG2_WATCH_DOUBLE")) {
+                static std::map<uint32_t, double> seen;
+                for (const char* q = wd; *q;) {
+                    char* e = nullptr;
+                    const uint32_t a = static_cast<uint32_t>(std::strtoul(q, &e, 16));
+                    const double v = m.at<double>(a);
+                    if (auto it = seen.find(a); it == seen.end() || it->second != v) {
+                        std::printf("  watch %x tick %d: %.6f (%+.6f)\n", a, tick, v, it == seen.end() ? 0.0 : v - it->second);
+                        seen[a] = v;
+                    }
+                    q = *e ? e + 1 : e;
+                }
+            }
             if (battle_dump && tick >= battle_from && tick <= battle_to)
                 write_battle_dump(game, battle_dump, tick);
             uint32_t streams[ig2::RandomTable::kStreams];
