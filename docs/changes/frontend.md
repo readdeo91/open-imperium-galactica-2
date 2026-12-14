@@ -526,3 +526,21 @@ from 30 to 29.
   ids give "-".
 - Checked on save14: planet 16's close-up shows the full panel (Centaury 3, Füves
   50% Gyártás, ... "17% Magas adók").
+
+## The rest of HandleMouse's panels part (2026-12-14)
+
+- **From LAB_005b2c3a:**
+  - Element 9 shuts the build panel (the tutorial can keep it), and the transfer or
+    the fleet panel, gliding the camera back.
+  - The close-up panel's buttons send command 0x19. These are the "all", "-" and
+    "+" buttons, and the tax, autobuild and priority lists, which open while held
+    and set the item they are let go on.
+  - The orbit's units (elements 0x65..0x6e) open their sell line while held, and
+    sell on release (command 0x17).
+  - In the fleet view, a fleet the player may not see gives way to the first own
+    fleet, else to the first seen one, else to the planet view.
+  - The rotation is wrapped into 0..6.283.
+- **Not yet:** the fleet panel's and tank info's rows and buttons (0x43..0x57), which
+  need the fleet panel's groups. They are logged as not ported.
+- Checked on save14: in planet 16's close-up the tax list opened; letting go on
+  "Magas" set the tax.

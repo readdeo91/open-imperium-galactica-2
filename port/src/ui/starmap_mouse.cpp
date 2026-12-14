@@ -938,8 +938,145 @@ void Starmap::starmap_panels()
         } else if (I(0x990394) == 8)
             B(0xa03b6c) = 1;
     }
-    // LAB_005b2c3a: the transfer, fleet panel and tank info rows, the close-up's
-    // buttons and orbit units (not yet)
+    // LAB_005b2c3a: element 9 shuts the build panel (unless the tutorial keeps it);
+    // then the fleet panel's rows and buttons (0x43..0x57: not yet)
+    const int hover = I(0x990394);
+    if ((B(0x9965bc) || (B(0xb821d8) && B(0x70b730))) && hover == 9) {
+        if (!B(0xbca345)) { // g_Tutorial_ExitButtonDisabled
+            // PlayClickSound
+            B(0xb821d8) = 1;
+            B(0x70b730) = 0;
+            I(0xb82244) = 0x11;
+            B(0x9965bc) = 0;
+            B(0x9903b4) = 1;
+            if (B(0xb0e258))
+                B(0xad3e90) = 1;
+            if (B(0xb49fe0))
+                B(0xb7bb70) = 1;
+        }
+    } else if (hover > 0x42 && hover < 0x58 && (B(0xb821e8) || B(0xb800a1)))
+        game_.not_ported("Starmap_HandleMouse: the fleet panel's rows");
+    // element 9 shuts the transfer (the camera back) or the fleet panel
+    if ((B(0x96f4f0) || B(0xb821e8)) && I(0x990394) == 9) {
+        // PlayClickSound
+        if (!B(0xb821e8)) {
+            if (B(0xb4a014))
+                glide_back();
+            transfer_close();
+        } else {
+            B(0xb821e8) = 0;
+            B(0xb821e7) = 1;
+            I(0xb821e4) = 0;
+            B(0xb821e6) = 0;
+            if (B(0xb4a014))
+                glide_back();
+        }
+    }
+    // the close-up panel's buttons: command 0x19 {planet, operation, value}:
+    // 1 0x5c, 2 0x5d, 3 0x62, 4 0x63, 5 0x5b, 6 0x5f, 7 0x61 (the "all" and -/+
+    // buttons); the tax (0x5a), autobuild (0x5e) and priority (0x60) lists open
+    // while held beside the mouse and give 8, 9, 10 with the item let go on
+    int op = 0, value = 0;
+    const int h = I(0x990394);
+    const bool pressed = B(0xa03b3b) != 0, rel = B(0xa03b50) != 0;
+    for (const auto& [e, o] : {std::pair{0x5c, 1}, {0x5d, 2}, {0x62, 3}, {0x63, 4}, {0x5b, 5}, {0x5f, 6}, {0x61, 7}})
+        if (h == e)
+            op = o; // PlayClickSound
+    const auto list = [&](uint8_t& open, int first, int last, int code) {
+        if (!open && !pressed)
+            return false;
+        if (rel) {
+            if (I(0xb7bb6c) >= 0) {
+                op = code;
+                value = I(0xb7bb6c);
+            }
+            open = 0;
+            return false;
+        }
+        if (!open) {
+            I(0x70b398) = I(0xa03b7c) + 0xc;
+            I(0x70b39c) = I(0xa03b78) - 0x14;
+        }
+        I(0xb7bb6c) = -1;
+        int yy = I(0x70b39c);
+        for (int k = first; k <= last; k++, yy += 0xd)
+            if (I(0x70b398) <= I(0xa03b7c) && I(0xa03b7c) <= I(0x70b398) + 0x78 && yy <= I(0xa03b78) && I(0xa03b78) < yy + 0xd)
+                I(0xb7bb6c) = k;
+        open = 1;
+        return true;
+    };
+    bool lock = false;
+    if (h == 0x5a)
+        lock = list(B(0xb800a0), 0, 7, 8);
+    else {
+        if (h == 0x5e)
+            lock = list(B(0xb49fe1), 0, (m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(player)) != 5 ? 2 : 0) + 6, 9);
+        if (!lock && h == 0x60)
+            lock = list(B(0xb80140), 1, 3, 10);
+    }
+    if (lock)
+        B(0xa03b6c) = 1;
+    if (op != 0)
+        sync_multiplayer_state(game_, 0x19, player, {I(0x982960), op, value});
+    // the orbit's units (0x65..0x6e): held, the sell line; let go on it, command 0x17
+    if (h > 100 && h < 0x6f && (B(0xb7bb69) || pressed)) {
+        if (!rel) {
+            if (!B(0xb7bb69)) {
+                // PlayClickSound
+                I(0x70b39c) = I(0xa03b78) + 0x10;
+                I(0x70b398) = I(0xa03b7c) - 0xc;
+                if (I(0x70b398) < 6)
+                    I(0x70b398) = 6;
+            }
+            I(0xb7bb6c) = -1;
+            const int unit = m.at<int16_t>(0x96f556 + static_cast<uint32_t>(h) * 2 + static_cast<uint32_t>(I(0x982960)) * 0x188);
+            const int len = static_cast<int>(sell_line(unit).size());
+            if (I(0x70b398) <= I(0xa03b7c) && I(0xa03b7c) <= I(0x70b398) + len * 6 && I(0x70b39c) <= I(0xa03b78) &&
+                I(0xa03b78) < I(0x70b39c) + 0xd)
+                I(0xb7bb6c) = 1;
+            B(0xb7bb69) = 1;
+            B(0xa03b6c) = 1;
+        } else {
+            if (I(0xb7bb6c) > 0)
+                sync_multiplayer_state(game_, 0x17, player, {I(0x982960), h - 100}); // PlayClickSound
+            B(0xb7bb69) = 0;
+        }
+    }
+    // the fleet view on a fleet the player may not see: the first own fleet not
+    // flagged +0x18 & 1, else the first own, else the first seen; else the planet view
+    if (I(0x999f5c) == 2) {
+        uint8_t* f = game_.fleet(I(0x990c24));
+        const bool seer = I(0xba3400) != 0;
+        if ((field<uint8_t>(f, 0x53) & 4) == 0 &&
+            (field<uint8_t>(f, 0x15) == 0xff ||
+             ((field<uint8_t>(f, 0x19 + static_cast<std::size_t>(player)) == 0 || (field<uint8_t>(f, 0x18) & 1) != 0) &&
+              !B(0x99c68c) && (field<uint8_t>(f, 0x53) & 1) == 0 && !seer))) {
+            const int n = I(0x993a58); // g_FleetCount
+            const auto pick = [&](auto ok) {
+                for (int i = 1; i <= n; i++)
+                    if (ok(game_.fleet(i))) {
+                        I(0x990c24) = i;
+                        return true;
+                    }
+                I(0x990c24) = 1;
+                return false;
+            };
+            const bool found =
+                pick([&](uint8_t* g) { return field<uint8_t>(g, 0x15) == player && (field<uint8_t>(g, 0x18) & 1) == 0; }) ||
+                pick([&](uint8_t* g) { return field<uint8_t>(g, 0x15) == player; }) || pick([&](uint8_t* g) {
+                    return field<uint8_t>(g, 0x15) != 0xff &&
+                           (field<uint8_t>(g, 0x19 + static_cast<std::size_t>(player)) != 0 || (field<uint8_t>(g, 0x53) & 1) != 0 || seer);
+                });
+            if (!found)
+                I(0x999f5c) = 1;
+            if (B(0x96e31c) && I(0x99658c) / 10 == 2)
+                cancel_text_edit();
+        }
+    }
+    // the rotation kept in 0..6.283
+    if (F(0x990b00) < 0.0f)
+        F(0x990b00) = static_cast<float>(F(0x990b00) + 6.283);
+    F(0x990b00) = static_cast<float>(std::fmod(static_cast<double>(F(0x990b00)), 6.283));
 }
 
 void Starmap::cancel_text_edit()
