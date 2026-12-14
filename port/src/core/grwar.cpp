@@ -2106,7 +2106,17 @@ void update_tank_position(GroundUnit& u, int x, int y)
 // The hit points read are the target's member at the index of the searching group's
 // last member (its count - 1), over the target's own count when it has fewer: a read
 // past the target's list. 10000: none.
+static int find_enemy_in_range_with(Game& game, int p, int i, const int32_t* past);
 int find_enemy_in_range(Game& game, int p, int i)
+{
+    const int32_t low = 0, high = 0x7fffffff;
+    const int a = find_enemy_in_range_with(game, p, i, &low);
+    if (a == find_enemy_in_range_with(game, p, i, &high))
+        return a;
+    throw std::logic_error("GrWar_FindEnemyInRange: reads past a smaller target's member list (heap memory)");
+}
+
+static int find_enemy_in_range_with(Game& game, int p, int i, const int32_t* past)
 {
     auto& m = game.mem;
     const uint32_t b = grwar_battle(p);
@@ -2126,9 +2136,7 @@ int find_enemy_in_range(Game& game, int p, int i)
         const int count = u.get<int32_t>(0x190);
         if (count - 1 < 0)
             continue;
-        if (count > static_cast<int>(t.list154.size()))
-            throw std::logic_error("GrWar_FindEnemyInRange: reads past a smaller target's member list (heap memory)");
-        const int hp = t.list154[static_cast<std::size_t>(count - 1)] / count;
+        const int hp = (count > static_cast<int>(t.list154.size()) ? *past : t.list154[static_cast<std::size_t>(count - 1)]) / count;
         const float dx = static_cast<float>(u.get<int32_t>(0x1a0) - t.get<int32_t>(0x1a0));
         const float dy = static_cast<float>(u.get<int32_t>(0x1a4) - t.get<int32_t>(0x1a4));
         float d = static_cast<float>(std::sqrt(static_cast<double>(dx) * dx + static_cast<double>(dy) * dy));

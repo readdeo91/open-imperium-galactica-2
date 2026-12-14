@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  149,260 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  152,977 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -545,8 +545,36 @@ Still open:
     refused there (+0x278 bit 8 still set) but taken by the port, and the group drove
     off. The checker now applies them at the window's first W or L line (else at its T
     line); their draws stay the step's first. Checked from tick 1,200 too.
-  - **Tick 149,260:** ProcessShipWeaponry (0x57a080): the original draws stream 6
-    0..20 at 0x57a227 (line 6115) where the port draws 0..1.
+  - **Tick 149,260, solved (2026-12-14):** ProcessShipWeaponry drew stream 6 0..20
+    (a new shot) in the original where the port drew 0..1: in the port a ship captured
+    at step 732 (object 3 of battle 0, weapon 10) survived with 110 hull, while the
+    original's had died. Its unit's crew level was 29 in the original and 0 in the
+    port (fleet unit 16, from the tick-148,800 state), and the level scales shot
+    damage (+0x1a4). The levels come from `SpaceBattle_UpdateStatus` (0x58d7b0), which
+    the battle screen's tick runs every 6th frame: once per battle (+0x2de8, set by
+    `ClearSpaceBattleSlot`, which the port now does too) it gives the last object's
+    units one level per battle object (the bug in bugs.md). It is the only writer of
+    the empires' strength (+0x54) too, which the ported retreat check reads. Now:
+    - `space_battle_update_status` ports it (not the panel totals +0x2014..+0x204c,
+      screen-only);
+    - tick-vectors writes its fields as W lines (`CHECKER_SCREEN_RANGES`: +0, +0x54
+      and +0x68 of each empire block, and +0x2de8); not the whole blocks, as the
+      screen's battle clean-up frees the group lists (+4, +8, +0x5c) and the port
+      keeps its own;
+    - the checker runs the port's function when a W line clears +0x2de8, for the crew
+      levels on the heap.
+    `run/vectors/freegame/ticks.txt` was made again (the old one is
+    `ticks.pre-status.txt`); made with `--snapshots 0` and the N lines put back
+    after their T lines, as the `.snapN` files did not change. A run without the N
+    lines stops at 103,211: they put the heap pointers back.
+    Ruled out on the way: the target choice (no near ties), the damage path
+    (`ApplyDamageToShip` matches the machine code), the global shot lists; a replay
+    from the slot-15 save (tick 142,785) drifts from the recording at 149,165.
+  - **Tick 152,822, worked around (2026-12-14):** `GrWar_FindEnemyInRange` read past a
+    smaller target's member list (heap memory, bugs.md). The port now picks with the
+    unknown value as 0 and as 0x7fffffff and stops only when the two picks differ.
+  - **Tick 152,977:** stream 2 0..0 at 0x41224a (line 2753) in the original, 0..1 in
+    the port.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

@@ -837,6 +837,17 @@ CHECKER_SCREEN_RANGES = [
     # and the redeploy moves (and splits) the player's ships (freegame, 2026-12-13: the
     # third battle, at tick 105,540, was fought in another formation than felallas1)
 ] + [(0xa9e6c8 + b * 0x2dec + 0x2dd8, 0xa9e6c8 + b * 0x2dec + 0x2ddc, "battle %d formation" % b) for b in range(10)]
+# SpaceBattle_UpdateStatus (the battle screen's tick, every 6th frame) writes, in each
+# of the 19 empire blocks (0x6c bytes from the record's start): +0x54 the empire's
+# strength (SpaceBattleAI_CheckRetreat reads it), +0 the once-per-battle crew level
+# mark and +0x68 whether it can still act; and +0x2de8, the once flag: when it goes to
+# 0 the checker runs the port's SpaceBattle_UpdateStatus first, for the crew levels
+# (on the heap). Not the rest of the blocks: the screen's battle clean-up frees the
+# group lists (+4, +8) and +0x5c, which the port keeps itself.
+CHECKER_SCREEN_RANGES += [(0xa9e6c8 + b * 0x2dec + e * 0x6c + lo, 0xa9e6c8 + b * 0x2dec + e * 0x6c + hi,
+                           "battle %d empire %d status" % (b, e))
+                          for b in range(10) for e in range(19) for lo, hi in ((0, 1), (0x54, 0x58), (0x68, 0x69))]
+CHECKER_SCREEN_RANGES += [(0xa9e6c8 + b * 0x2dec + 0x2de8, 0xa9e6c8 + b * 0x2dec + 0x2de9, "battle %d once flag" % b) for b in range(10)]
 
 
 SCREEN_SIM_RANGES = [

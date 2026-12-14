@@ -897,6 +897,7 @@ void space_battle_clear_slot(Game& game, uint32_t battle)
     D(0x313) = 0;
     m.at<int32_t>(0xad2574) = 0; // g_LastCombatSpeechTick
     init_weapon_damage(game);
+    B(0x2de8) = 1; // SpaceBattle_UpdateStatus's once-per-battle crew levels
     B(0xb7a * 4) = 1;
     m.at<int32_t>(0xabebb8) = 0; // g_SpaceBattle_CameraGlideProgress
 }
@@ -4878,6 +4879,112 @@ void init_space_battle_data(Game& game, uint32_t battle)
 // SpaceBattle_Finish (0x580730)(battle): the winner (+0xc48) to g_SpaceBattle_Winner,
 // Story_OnSpaceBattleEnd (0x5dc871)(the battle's fleet table +0xe80, its +0x1420
 // entries, with a story pass), then InitSpaceBattleData.
+// SpaceBattle_UpdateStatus (0x58d7b0)(battle), thiscall, from the battle screen's tick
+// (SpaceBattleUI_Tick) every 6th frame (+0x2050 counts down from 5). Not here: the
+// panel totals (+0x2014..+0x204c), screen-only.
+//  - each empire's strength (+0x54 + e * 0x6c): its ships' firepower (design +0x2c per
+//    unit; an object without units (+0x28 list starts below 0) the +0x28 of its
+//    +0x21c wings, 0x70 bytes each, +0x218 of them), also kept per object (+0x250);
+//    the orbital stacks (+0xc24, 0xa8 bytes: design +0x6c, empire +0x70, count +0x80)
+//    and the planet's guns (+0xc94 records with +0x14 >= 0: the building's item
+//    firepower) for the planet's owner (+0xc8c);
+//  - +0x68 + e * 0x6c: the empire still has a ship that can act (not leaving
+//    +0x1c0, not jammed +0x1d4, not captured +0x1c4, design speed +0x14 not 0) or an
+//    orbital stack not gone (+0x88);
+//  - once per battle (+0x2de8, set by ClearSpaceBattleSlot): an empire with strength
+//    below a third of one of its enemies' (+0xca0 = 1) is marked (+0 + e * 0x6c),
+//    and each fleet unit of a marked empire's ship gains a crew level (unit +4).
+//    Bug: the ship is never advanced: it is the one the loops above left, the last
+//    object, whose units each gain as many levels as the battle has objects
+//    (freegame, tick ~148,000: a unit of fleet 30 went from 0 to 29; the level
+//    scales its shots' damage in later battles, +0x1a4).
+void space_battle_update_status(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    const int n = m.at<int32_t>(battle + 0xc28);
+    const auto designs = [&](int e, int d) { return field<int32_t>(unit_design(game, e, d), 0x2c); };
+    for (uint32_t e = 0; e < 19; e++)
+        m.at<int32_t>(battle + 0x54 + e * 0x6c) = 0;
+    for (int k = 0; k < n; k++) {
+        const uint32_t o = object_at(game, battle, k);
+        const int owner = m.at<int32_t>(o + 0x14);
+        if (!m.at<uint8_t>(o) || owner == 0)
+            continue;
+        const uint32_t units = m.at<uint32_t>(o + 0x28);
+        int sum = 0;
+        if (m.at<int32_t>(units) < 0) {
+            for (int w = 0; w < m.at<int32_t>(o + 0x218); w++)
+                sum += m.at<int32_t>(m.at<uint32_t>(o + 0x21c) + static_cast<uint32_t>(w) * 0x70 + 0x28);
+        } else {
+            for (int u = 0; u < m.at<int32_t>(o + 0x1b0); u++) {
+                const int unit = m.at<int32_t>(units + static_cast<uint32_t>(u) * 4);
+                if (unit >= 0)
+                    sum += designs(m.at<int32_t>(o + 0x1c8), field<int16_t>(game.fleet_unit(unit), 2));
+            }
+        }
+        m.at<int32_t>(o + 0x250) = sum;
+        m.at<int32_t>(battle + 0x54 + static_cast<uint32_t>(owner) * 0x6c) += sum;
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t s = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (!m.at<uint8_t>(s))
+            continue;
+        const int e = m.at<int32_t>(s + 0x70);
+        m.at<int32_t>(battle + 0x54 + static_cast<uint32_t>(e) * 0x6c) += designs(e, m.at<int32_t>(s + 0x6c)) * m.at<int32_t>(s + 0x80);
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc90); k++) {
+        const uint32_t g = m.at<uint32_t>(battle + 0xc94) + static_cast<uint32_t>(k) * 0xa8;
+        const int b = m.at<int32_t>(g + 0x84);
+        if (m.at<int32_t>(g + 0x14) < 0 || b == 0)
+            continue;
+        const unsigned type = game.buildings[static_cast<std::size_t>(m.at<int32_t>(battle + 0x1f78))].at(static_cast<std::size_t>(b)).type();
+        if (type != 0)
+            m.at<int32_t>(battle + 0x54 + static_cast<uint32_t>(m.at<int32_t>(battle + 0xc8c)) * 0x6c) +=
+                m.at<int32_t>(0x6a18b4 + m.at<uint8_t>(0x6a2288 + type * 0x24u) * 4u); // g_Item_Firepower, g_BuildingTypeData
+    }
+    for (uint32_t e = 0; e < 19; e++)
+        m.at<uint8_t>(battle + 0x68 + e * 0x6c) = 0;
+    for (int k = 0; k < n; k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o) && m.at<int32_t>(o + 0x1c0) == 0 && !m.at<uint8_t>(o + 0x1d4) && m.at<int32_t>(o + 0x1c4) == 0 &&
+            m.at<float>(m.at<uint32_t>(o + 0x214) + 0x14) != 0.0f)
+            m.at<uint8_t>(battle + 0x68 + static_cast<uint32_t>(m.at<int32_t>(o + 0x1c8)) * 0x6c) = 1;
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t s = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<uint8_t>(s) && !m.at<uint8_t>(s + 0x88))
+            m.at<uint8_t>(battle + 0x68 + static_cast<uint32_t>(m.at<int32_t>(s + 0x70)) * 0x6c) = 1;
+    }
+    if (!m.at<uint8_t>(battle + 0x2de8))
+        return;
+    m.at<uint8_t>(battle + 0x2de8) = 0;
+    for (uint32_t e = 0; e < 19; e++) {
+        const int own = m.at<int32_t>(battle + 0x54 + e * 0x6c);
+        if (own == 0)
+            continue;
+        for (uint32_t f = 0; f < 19; f++)
+            if (m.at<uint8_t>(battle + 0xca0 + e * 19 + f) == 1 && own < m.at<int32_t>(battle + 0x54 + f * 0x6c) * 3)
+                m.at<uint8_t>(battle + e * 0x6c) = 1;
+    }
+    if (n <= 0)
+        return;
+    const uint32_t o = object_at(game, battle, n - 1); // the bug: the same object every time
+    for (int k = 0; k < n; k++) {
+        const int owner = m.at<int32_t>(o + 0x14);
+        const uint32_t units = m.at<uint32_t>(o + 0x28);
+        if (!m.at<uint8_t>(o) || owner == 0 || m.at<int32_t>(units) < 0 || m.at<int32_t>(o + 0x1b0) <= 0)
+            continue;
+        if (!m.at<uint8_t>(battle + static_cast<uint32_t>(owner) * 0x6c))
+            continue;
+        for (int u = 0; u < m.at<int32_t>(o + 0x1b0); u++) {
+            const int unit = m.at<int32_t>(units + static_cast<uint32_t>(u) * 4);
+            if (unit < 0) // only the first entry is checked: the original writes before g_FleetUnits
+                unported_step("SpaceBattle_UpdateStatus (a crew level for a lost unit, below the unit table)");
+            game.fleet_unit(unit)[4]++;
+        }
+    }
+}
+
 void space_battle_finish(Game& game, uint32_t battle)
 {
     auto& m = game.mem;

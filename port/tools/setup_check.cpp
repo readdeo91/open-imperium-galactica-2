@@ -373,6 +373,18 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 }
             }
             const uint32_t from = at;
+            // the battle screen cleared a record's once flag (+0x2de8): its
+            // SpaceBattle_UpdateStatus ran the crew levels (fleet units, on the heap)
+            if (from >= 0xa9e6c8 && (from - 0xa9e6c8) % 0x2dec == 0x2de8 && (from - 0xa9e6c8) / 0x2dec < 10 &&
+                line[pos] == '0' && line[pos + 1] == '0' && m.at<uint8_t>(from)) {
+                try {
+                    ig2::space_battle_update_status(game, from - 0x2de8);
+                } catch (const std::exception& e) {
+                    std::printf("tick %d (after %d steps): %s\n", last_tick, sim, e.what());
+                    if (!keep)
+                        return 1;
+                }
+            }
             for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2, at++) {
                 unsigned v = 0;
                 std::sscanf(q, "%2x", &v);
@@ -755,6 +767,21 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             for (std::size_t i = 0; i < want.size(); i++)
                 diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];
             std::printf("snapshot at tick %d (%d steps): %d bytes differ\n", tick, sim, diff);
+            // IG2_SNAP_DIFF=lo:hi[:tick]: the differing words in [lo, hi) at each snapshot (or that tick's)
+            if (const char* sd = std::getenv("IG2_SNAP_DIFF")) {
+                unsigned long lo = 0, hi = 0;
+                int at = 0;
+                std::sscanf(sd, "%lx:%lx:%d", &lo, &hi, &at);
+                if (!at || at == tick)
+                    for (uint32_t a = static_cast<uint32_t>(lo) & ~3u; a + 4 <= hi && a + 4 <= base + want.size(); a += 4) {
+                        if (a < base)
+                            continue;
+                        uint32_t w = 0;
+                        std::memcpy(&w, &want[a - base], 4);
+                        if (w != m.at<uint32_t>(a))
+                            std::printf("  %x: original %08x port %08x\n", a, w, m.at<uint32_t>(a));
+                    }
+            }
             // IG2_DUMP_GW=planet: that planet's ground groups at each snapshot, to
             // gw<tick>.bin in the working directory (slot u32, 0x290 bytes each)
             if (const char* gw = std::getenv("IG2_DUMP_GW")) {

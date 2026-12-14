@@ -67,6 +67,7 @@ void space_battle_set_defence_target(Game& game, uint32_t battle, int defence, i
 void space_battle_remove_object(Game& game, uint32_t battle, int object);
 void init_space_battle_data(Game& game, uint32_t battle);
 void space_battle_finish(Game& game, uint32_t battle);
+void space_battle_update_status(Game& game, uint32_t battle); // SpaceBattle_UpdateStatus (0x58d7b0): see spacewar.cpp
 void space_battle_leave_view(Game& game);
 
 // SpaceBattle_SetWeaponMask (0x588de0)(object, and, or), thiscall on the battle: a live
