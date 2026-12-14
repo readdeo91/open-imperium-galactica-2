@@ -115,6 +115,7 @@ int main(int argc, char** argv)
     ig2::ui::TopBar top_bar(*game, draw, text);
     ig2::ui::Starmap starmap(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::Colony colony(*game, scene, assets, draw, prims, text, top_bar);
+    colony.set_starmap(&starmap);
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;

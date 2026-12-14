@@ -153,6 +153,9 @@ public:
     // With look_at (Scene_Render's last argument, Scene_RenderView's param_3): the
     // camera is Camera_LookAt's, at `offset` looking at `pivot`, the angles unused.
     void render(bool look_at = false);
+    // ClipAndDrawTriangles (0x4ff9f0): world-space triangles through the view, clipped
+    // at the near plane, drawn with blend mode 1 (additive), 2 or 3 (see scene.cpp)
+    void clip_and_draw_triangles(const TLVertex* in, int n, int mode, TextureRecord* tex);
     // Scene_Render's pick (g_Pick_*): with pick_active, the render finds the nearest
     // drawn triangle of an object with flag 0x80 under the screen point (pick_x,
     // pick_y); pick_world stays at 12345678 (0x4b3c614e) when nothing is hit

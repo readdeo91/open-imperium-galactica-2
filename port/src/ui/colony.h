@@ -9,6 +9,7 @@
 #include "ui/scene.h"
 #include "ui/screen.h"
 
+#include "core/buildings.h"
 #include "core/grwar.h"
 
 #include <map>
@@ -24,6 +25,7 @@ namespace ig2::ui {
 
 class Assets;
 class Draw2D;
+class Starmap;
 class Text;
 class TopBar;
 class UIPrims;
@@ -43,6 +45,8 @@ public:
     void leave() override; // CleanupPlanet (0x44c2a0), in part
     // Colony_UpdateSelectionKind and ColonyView_Tick (0x45f2a0), every UI tick
     void tick() override;
+    // the starmap's planet panel and selection lines, which the info panel draws
+    void set_starmap(Starmap* s) { starmap_ = s; }
 
 private:
     void init_scene();          // InitializeColony3DScene (0x448530)
@@ -71,6 +75,21 @@ private:
     bool find_placement_spot(int& x, int& y);
     // Colony_UpdateScene's placement model: made, removed and moved to the spot
     void update_placement();
+    // the draw callbacks (colony_draw.cpp)
+    void draw_hud();            // Colony_DrawHud (0x45cb30)
+    void draw_info_panel();     // Colony_DrawInfoPanel (0x45d810)
+    void draw_placement_info(); // Colony_DrawPlacementInfo (0x45e140)
+    void draw_build_list();     // Colony_DrawBuildList (0x45e7c0)
+    void draw_building_names(); // Colony_DrawBuildingNames (0x44a390)
+    void draw_selection_highlight(); // Colony_DrawSelectionHighlight (0x4429f0)
+    void draw_minimap();        // Colony_DrawMinimap (0x44bce0)
+    void draw_confirm(bool repair); // Colony_DrawDemolishConfirm / Colony_DrawRepairConfirm
+    void demolish_confirm_click();  // Colony_DemolishConfirmClick
+    void sprite(int id, int frame, bool blend); // Sprite_DrawFrame on the colony's table
+    int selected_slot();
+    BuildingRecord bld(int slot); // the current planet's building slot (a copy) // g_SelectedUnit_Index, or the first selected group's +0x238
+    // Camera_ScreenToWorld (0x4fca40): a 640x480 point's ray cut with x = height
+    void screen_to_ground(float sx, float sy, float height, float out[3]);
     // SetStatusMessage (0x55b760)
     void set_status_message(const char* text);
     // LoadUnitModelXVB (0x4038d0) with Model_GetOrLoad's cache: one model a name
@@ -83,6 +102,7 @@ private:
     UIPrims& prims_;
     Text& text_;
     TopBar& top_bar_;
+    Starmap* starmap_ = nullptr;
 
     std::shared_ptr<Model> world_frame_, panel_frame_, overlay_frame_, object_frame_, effect_frame_, preview_frame_;
     Handle world_root_, panel_root_, overlay_root_, object_root_, effect_root_, preview_root_;

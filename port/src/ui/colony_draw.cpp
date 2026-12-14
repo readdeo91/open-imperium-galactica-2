@@ -1,0 +1,738 @@
+// The colony screen's draw callbacks (ColonyUI_Draw registers them on the scene's
+// empty objects): Colony_DrawHud (0x45cb30), Colony_DrawPlacementInfo (0x45e140) and
+// Colony_DrawBuildList (0x45e7c0), with what they call. The ground battle's parts
+// are ported where they are plain reads; the rest says not ported.
+#include "ui/colony.h"
+
+#include "ui/draw2d.h"
+#include "ui/outbox.h"
+#include "ui/starmap.h"
+#include "ui/text.h"
+#include "ui/textedit.h"
+#include "ui/uiprim.h"
+
+#include "core/buildings.h"
+#include "core/economy.h"
+#include "core/game.h"
+#include "core/memory.h"
+#include "core/trade.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+namespace ig2::ui {
+
+namespace {
+
+constexpr uint32_t kColonySprites = 0x6a2d70; // g_ColonyUI_SpriteTable
+constexpr uint32_t kItemName = 0x982d38;      // g_Item_Name (0x114 an item)
+
+} // namespace
+
+void Colony::sprite(int id, int frame, bool blend)
+{
+    // Sprite_DrawFrame (0x497490) and Sprite_DrawFirstFrame(NoBlend): the frame at the
+    // sprite's own place (+8, +0xc) of the screen's table (ids from 1000: the shared)
+    Memory& m = game_.mem;
+    const uint32_t r = id < 1000 ? kColonySprites + static_cast<uint32_t>(id) * 0x38
+                                 : 0x6d2d08u + static_cast<uint32_t>(id - 1000) * 0x38;
+    const auto f = [&](int k) { return m.at<int32_t>(r + static_cast<uint32_t>(k) * 4); };
+    if (f(8) == 0) // (a record of 0 frames a row would fault)
+        return;
+    draw_.tiled(f(9), ((frame - 1) % f(8)) * f(6) + f(0), ((frame - 1) / f(8)) * f(7) + f(1), f(2), f(3), f(4), f(5),
+                blend);
+}
+
+BuildingRecord Colony::bld(int slot)
+{
+    // the current planet's building slot (g_Planet_Buildings); zeros past the list
+    const int cur = game_.mem.at<int32_t>(0x982960);
+    const auto& list = game_.buildings.at(static_cast<std::size_t>(cur));
+    if (slot < 0 || static_cast<std::size_t>(slot) >= list.size())
+        return {};
+    return list[static_cast<std::size_t>(slot)];
+}
+
+int Colony::selected_slot()
+{
+    // g_SelectedUnit_Index, or (below 1) the first selected group's building (+0x238)
+    int idx = game_.mem.at<int32_t>(0x992ccc);
+    if (idx < 1)
+        for (int i = 0; i < group_count(); i++)
+            if (const GroundUnit* g = group(i); g && (g->raw[0x188] & 8)) {
+                idx = g->get<int32_t>(0x238);
+                break;
+            }
+    return idx;
+}
+
+void Colony::screen_to_ground(float sx, float sy, float height, float out[3])
+{
+    // Camera_ScreenToWorld (0x4fca40)(screen point, x, out): the ray through the 640x480
+    // point (view points at depth 1 and 10, by the transposed view rotation plus
+    // g_Camera_*, the look-at camera's eye; g_View_Translate* are 0) cut with the
+    // plane x = height. The ray's x step is kept at -0.01 or below.
+    const float W = static_cast<float>(scene_.dev().width()), H = static_cast<float>(scene_.dev().height());
+    const float* R = scene_.view_rot;
+    const float* eye = scene_.offset;
+    const float a = ((W - 1.0f) * sx) / 639.0f - scene_.half_w;
+    const float b = ((H - 1.0f) * sy) / 479.0f - scene_.half_h;
+    const float n[3] = {a / -scene_.focal, b / -scene_.focal, 1.0f};
+    const float k = scene_.focal / -10.0f;
+    const float f[3] = {a / k, b / k, 10.0f};
+    float pn[3], pf[3];
+    for (int i = 0; i < 3; i++) {
+        pn[i] = R[i] * n[0] + R[3 + i] * n[1] + R[6 + i] * n[2] + eye[i];
+        pf[i] = R[i] * f[0] + R[3 + i] * f[1] + R[6 + i] * f[2] + eye[i];
+    }
+    float dx = pf[0] - pn[0];
+    if (-0.01f < dx)
+        dx = -0.01f;
+    const float t = dx / (height - pn[0]);
+    out[0] = height;
+    out[1] = (pf[1] - pn[1]) / t + pn[1];
+    out[2] = (pf[2] - pn[2]) / t + pn[2];
+}
+
+void Colony::draw_building_names()
+{
+    // Colony_DrawBuildingNames (0x44a390): with the option on and the planet seen, each
+    // building's name (a mafia building's own, for +0x19 bit 4) at its place, faded
+    // from 2300 to 2800 away, centred 4 left of the point
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const uint32_t pd = static_cast<uint32_t>(cur) * 0x8ec;
+    if (!m.at<uint8_t>(0x808e90) || !m.at<uint8_t>(0x78923f + pd))
+        return;
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90); // g_PlanetWidth / Height
+    int32_t& intensity = m.at<int32_t>(0x6ca1f0);
+    for (int slot = 1; slot <= m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(cur) * 4); slot++) {
+        const BuildingRecord b = bld(slot);
+        const uint8_t type = b.type();
+        if (!type)
+            continue;
+        const uint8_t item = m.at<uint8_t>(0x6a2288 + type * 0x24u); // g_BuildingTypeData
+        std::string name;
+        const int mafia = item - 0x51;
+        if ((b.get<uint8_t>(0x19) & 0x10) && mafia >= 1 && mafia <= 0x3f)
+            name = mem_cstr(m, m.at<uint32_t>(0x7faa28 + static_cast<uint32_t>(mafia) * 4), 0x100);
+        else
+            name = mem_cstr(m, kItemName + item * 0x114u, 0x45);
+        const float odd_x = std::fmod(static_cast<double>(m.at<int32_t>(0x6ad124 + type * 0x6cu)), 2.0) != 0 ? 1.0f : 0.0f;
+        const float odd_y = std::fmod(static_cast<double>(m.at<int32_t>(0x6ad128 + type * 0x6cu)), 2.0) != 0 ? 1.0f : 0.0f;
+        const float p[3] = {b.get<float>(0x14),
+                            -((W * (((odd_x * 0.5f + b.get<float>(0xc)) / 2.0f) / 99.0f) * 100.0f) / 99.0f - W / 2.0f),
+                            (H * (((odd_y * -0.5f + b.get<float>(0x10)) / 2.0f) / 99.0f) * 100.0f) / 99.0f - H / 2.0f};
+        float v[3];
+        scene_.to_view(p, v); // Camera_WorldToView
+        if (!(v[2] < 0.0f))
+            continue;
+        // WorldToScreen, then to 640x480
+        const float k = -(scene_.focal / v[2]);
+        float sx = scene_.half_w + v[0] * k, sy = scene_.half_h + v[1] * k;
+        sx = (sx * 639.0f) / static_cast<float>(scene_.dev().width() - 1);
+        sy = (sy * 479.0f) / static_cast<float>(scene_.dev().height() - 1);
+        if (-2300.0f < v[2])
+            intensity = 100;
+        if (v[2] < -2800.0f)
+            intensity = 0;
+        if (v[2] <= -2300.0f && -2800.0f <= v[2])
+            intensity = static_cast<int32_t>(((v[2] + 2300.0f) / 500.0 + 1.0) * 100.0);
+        if (intensity != 0)
+            text_.draw(name.c_str(), static_cast<int>(sx - 4.0f), static_cast<int>(sy), static_cast<int>(name.size()), 2,
+                       0xf, 2);
+        intensity = 100;
+    }
+}
+
+void Colony::draw_selection_highlight()
+{
+    // Colony_DrawSelectionHighlight (0x41c8b0): the selected building's square of
+    // epkij.bmp (two triangles, mode 3, alpha g_GlobalRender_Intensity) 20 below its
+    // top; each triangle first adds 1 + rand() % 3 to g_ParticleEffect_Counter4
+    Memory& m = game_.mem;
+    const int idx = m.at<int32_t>(0x992ccc);
+    if (idx == 0)
+        return;
+    const BuildingRecord b = bld(idx);
+    const uint32_t type = b.type();
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+    const int ix = static_cast<int>(b.get<float>(0xc)), iy = static_cast<int>(b.get<float>(0x10));
+    const int cx = m.at<int32_t>(0x6ad124 + type * 0x6c), cy = m.at<int32_t>(0x6ad128 + type * 0x6c);
+    const float odd_x = std::fmod(static_cast<double>(cx), 2.0) != 0 ? 1.0f : 0.0f;
+    const float odd_y = std::fmod(static_cast<double>(cy), 2.0) != 0 ? 1.0f : 0.0f;
+    const float x = -(((((static_cast<float>(ix) + odd_x * 0.5f) / 2.0f) / 99.0f) * 100.0f * W) / 99.0f - W / 2.0f);
+    const float y = ((((static_cast<float>(iy) + odd_y * -0.5f) / 2.0f) / 99.0f) * 100.0f * H) / 99.0f - H / 2.0f;
+    const float scale = m.at<float>(0x6ad134 + type * 0x6c); // g_UnitConfig_FloatArray_1
+    const float decay = m.at<float>(0x6ad0f0);                // g_Effect_DecayTimer
+    const float hx = static_cast<float>(cx * 0x28) * scale + decay + decay;
+    const float hy = static_cast<float>(cy * 0x28) * scale + decay + decay;
+    const float h = b.get<float>(0x14) + (m.at<float>(0x6a7e20 + type * 4) - 20.0f);
+    const uint32_t colour = static_cast<uint32_t>(m.at<int32_t>(0x830474)) << 24 | 0xffffff;
+    const auto vert = [&](float px, float py, float u, float v) {
+        TLVertex t{};
+        t.x = h;
+        t.y = px;
+        t.z = py;
+        t.rhw = 0.5f;
+        t.diffuse = colour;
+        t.u = u;
+        t.v = v;
+        return t;
+    };
+    int32_t& counter = m.at<int32_t>(0x830478);
+    const TLVertex a[3] = {vert(x - hx, hy + y, 0, 1), vert(hx + x, hy + y, 1, 1), vert(hx + x, y - hy, 1, 0)};
+    counter = counter + 1 + game_.crt.rand() % 3;
+    scene_.clip_and_draw_triangles(a, 3, 3, selected_texture_);
+    const TLVertex c[3] = {vert(x - hx, hy + y, 0, 1), vert(x - hx, y - hy, 0, 0), vert(hx + x, y - hy, 1, 0)};
+    counter = counter + 1 + game_.crt.rand() % 3;
+    scene_.clip_and_draw_triangles(c, 3, 3, selected_texture_);
+}
+
+void Colony::draw_minimap()
+{
+    // Colony_DrawMinimap (0x44bce0): the buildings as 2x2 boxes (colour 2 for +0x19
+    // bit 0, else 1; the selected one pulsing), the groups as dots, unless an enemy
+    // group with +0x188 bit 0x80000 is on the ground and the player has no advanced
+    // radar; then the view's four corners on the ground (x = 0) as lines, clipped to
+    // the minimap
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960), player = m.at<int32_t>(0x6d2c68);
+    const uint32_t pd = static_cast<uint32_t>(cur) * 0x8ec, p188 = static_cast<uint32_t>(cur) * 0x188;
+    bool jammed = false;
+    for (int i = 0; i < group_count(); i++) {
+        const GroundUnit* g = group(i);
+        if (!g)
+            continue;
+        const uint32_t f = g->get<uint32_t>(0x188);
+        if (!(f & 2) && (f & 0x80000) && g->get<int32_t>(0x194) != player) {
+            jammed = !m.at<uint8_t>(0x78922c + static_cast<uint32_t>(player) + pd);
+            break;
+        }
+    }
+    int32_t& intensity = m.at<int32_t>(0x6ca1f0);
+    for (int slot = 1; slot <= m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(cur) * 4); slot++) {
+        const BuildingRecord b = bld(slot);
+        const uint8_t type = b.type();
+        if (!type || !(b.get<int16_t>(8) != 0 || type < 0x20 || type > 0x23))
+            continue;
+        if (slot == selected_slot())
+            intensity = m.at<int32_t>(0x993164); // g_UI_Pulse100
+        if (!jammed)
+            draw_.colored_box(static_cast<int>(b.get<float>(0xc) / 2.0f + 522.0f),
+                              static_cast<int>(b.get<float>(0x10) / 2.0f + 362.0f), 2, 2,
+                              (b.get<uint8_t>(0x19) & 1) ? 2 : 1, false);
+        intensity = 100;
+    }
+    const bool seen = (m.at<int32_t>(0x99ec70) != 0 && cur == m.at<int32_t>(0x99ec74)) ||
+                      ((player != 7 || m.at<uint8_t>(0x96f5eb + p188)) &&
+                       m.at<uint8_t>(0x96f5e4 + static_cast<uint32_t>(player) + p188) == 2) ||
+                      m.at<uint8_t>(0x96f540 + p188) == static_cast<uint8_t>(player) ||
+                      m.at<uint8_t>(0x789205 + static_cast<uint32_t>(player) + pd);
+    if (seen)
+        for (int i = 0; i < group_count(); i++) {
+            const GroundUnit* g = group(i);
+            if (!g)
+                continue;
+            const uint32_t f = g->get<uint32_t>(0x188);
+            if (!(f & 2) && !(f & 0x40000000) && !(g->raw[0x18c] & 4) && !jammed) {
+                game_.not_ported("colony minimap: the ground groups' dots (DrawDot_Opaque)");
+                break;
+            }
+        }
+    float c[4][3];
+    screen_to_ground(0.0f, 20.0f, 0.0f, c[0]);
+    screen_to_ground(640.0f, 20.0f, 0.0f, c[1]);
+    screen_to_ground(0.0f, 480.0f, 0.0f, c[2]);
+    screen_to_ground(640.0f, 480.0f, 0.0f, c[3]);
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+    float sx[4], sy[4];
+    for (int k = 0; k < 4; k++) {
+        const float mx = 49.0f - (((W / 2.0f + c[k][1]) / W) * 50.0f * 49.0f) / 50.0f;
+        const float my = (((H / 2.0f + c[k][2]) / H) * 50.0f * 49.0f) / 50.0f;
+        sx[k] = mx + mx + 522.0f;
+        sy[k] = my + my + 362.0f;
+    }
+    const int SW = scene_.dev().width(), SH = scene_.dev().height();
+    draw_.view_left = (SW * 0x20a - 0x20a) / 0x27f;
+    draw_.view_right = (SW * 0x26d - 0x26d) / 0x27f;
+    draw_.view_top = (SH * 0x16a - 0x16a) / 0x1df;
+    draw_.view_bottom = (SH * 0x1cd - 0x1cd) / 0x1df;
+    draw_.line(sx[0], sy[0], sx[1], sy[1], 1.0f, 0xff);
+    draw_.line(sx[0], sy[0], sx[2], sy[2], 1.0f, 0xff);
+    draw_.line(sx[3], sy[3], sx[2], sy[2], 1.0f, 0xff);
+    draw_.line(sx[3], sy[3], sx[1], sy[1], 1.0f, 0xff);
+    draw_.view_left = 0;
+    draw_.view_top = 0;
+    draw_.view_right = (SW * 0x27f - 0x27f) / 0x27f;
+    draw_.view_bottom = (SH * 0x1df - 0x1df) / 0x1df;
+}
+
+void Colony::draw_hud()
+{
+    // Colony_DrawHud (0x45cb30)
+    Memory& m = game_.mem;
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const int cur = I(0x982960), player = I(0x6d2c68);
+    const uint32_t pd = static_cast<uint32_t>(cur) * 0x8ec, p188 = static_cast<uint32_t>(cur) * 0x188;
+    const uint32_t up = static_cast<uint32_t>(player);
+    const bool owner = B(0x96f540 + p188) == static_cast<uint8_t>(player);
+    draw_building_names();
+    if (!owner)
+        for (int i = 0; i < group_count(); i++)
+            if (const GroundUnit* g = group(i); g && (g->raw[0x18b] & 8)) {
+                game_.not_ported("colony HUD: g_ColonyViewData's triangles (a selected group on another's planet)");
+                break;
+            }
+    if (B(0x750800)) // g_Colony_Placing
+        game_.not_ported("colony HUD: the placement footprint (UpdateGroundWar)");
+    const bool net_battle = I(0x99ec70) != 0 && cur == I(0x99ec74);
+    bool shown = net_battle;
+    if (!owner && !B(0x789205 + up + pd))
+        shown = false;
+    shown = shown || !B(0x99c582); // or not a network game
+    if (!net_battle && (player != 7 || B(0x96f5eb + p188)) && B(0x96f5e4 + p188 + up) == 0 && !owner &&
+        !B(0x789205 + pd + up)) {
+        for (int slot = 1; slot <= I(0x99e2d0 + static_cast<uint32_t>(cur) * 4); slot++)
+            if (bld(slot).type()) {
+                game_.not_ported("colony HUD: the red footprints of a spied planet (Colony_DrawRedFootprint)");
+                break;
+            }
+    }
+    draw_selection_highlight();
+    // GrWar_InitializeBattleEnd: the groups' +0x124 cleared, the buildings' object
+    // data +0x94 (none kept here), each live group's selection overlay
+    for (int i = 0; i < group_count(); i++)
+        if (GroundUnit* g = group(i)) {
+            g->raw[0x124] = 0;
+            if (!(g->raw[0x188] & 2))
+                game_.not_ported("colony HUD: the groups' selection overlay (UnitGroup_DrawSelectedOverlay)");
+        }
+    int32_t& layer = I(0x6d1718); // g_UIPrim_Layer
+    if (I(0x788c88 + pd) != -1) { // the self-destruct countdown
+        layer = 2;
+        prims_.panel(0x17c, 0x46, 0xb4, 100, 0, 0x14, 0x1e, 0x3c, 0, 0xf, 0x19, 0x1e, false);
+        if (owner)
+            prims_.panel(0x1b8, 0x87, 0x3c, 0x19, 0, 10, 0, 0x3c, 0, 5, 0, 0x1e, false);
+        layer = 1;
+    }
+    const int lx = I(0x6a7df0), ly = I(0x6a7df4);
+    if (B(0x7f8ab0) && 300u < static_cast<uint32_t>(I(0x99c550) - I(0x830510))) { // the build list, 300 ms on
+        layer = 2;
+        prims_.panel(lx - 6, ly - 2, I(0x6a7df8) * 0x78 + 3, I(0x6a7dfc) * 0xd + 0x12, 0, 10, 0, 0x3c, 0, 5, 0, 0x1e, false);
+        layer = 1;
+    }
+    if (B(0x824a58)) {
+        layer = 2;
+        prims_.panel(lx - 6, ly - 2, 0x82, 0x6c, 0, 10, 0, 0x3c, 0, 5, 0, 0x1e, false);
+        layer = 1;
+    }
+    if (B(0x779758)) {
+        layer = 2;
+        // (a byte sum: (race != 5 ? 2 : 0) * 13 + 0x5f)
+        prims_.panel(lx - 6, ly - 2, 0x82, static_cast<uint8_t>((B(0x96e438 + up) != 5 ? 2 : 0) * 13 + 0x5f), 0, 10, 0,
+                     0x3c, 0, 5, 0, 0x1e, false);
+        layer = 1;
+    }
+    if (B(0x824fc0)) {
+        layer = 2;
+        prims_.panel(lx - 6, ly - 2, 0x82, 0x2b, 0, 10, 0, 0x3c, 0, 5, 0, 0x1e, false);
+        layer = 1;
+    }
+    sprite(0xd, 1, true);
+    // the radar: jammed (an enemy group with bit 0x80000, no advanced radar) it flickers
+    bool radar = true;
+    for (int i = 0; i < group_count(); i++) {
+        const GroundUnit* g = group(i);
+        if (!g)
+            continue;
+        const uint32_t f = g->get<uint32_t>(0x188);
+        if (!(f & 2) && (f & 0x80000) && g->get<int32_t>(0x194) != player) {
+            if (!B(0x78922c + up + pd)) {
+                int32_t& n = I(0x830524);
+                n++;
+                sprite(0x1f, n % 4 + 1, true);
+                radar = false;
+            }
+            break;
+        }
+    }
+    if (radar)
+        sprite(0x1c, 1, false);
+    // (its argument, advanced radar or the owner, is never read)
+    draw_minimap();
+    const auto any_group = [&](auto pred) {
+        for (int i = 0; i < group_count(); i++)
+            if (const GroundUnit* g = group(i); g && pred(*g))
+                return true;
+        return false;
+    };
+    const auto own_selected = [&](const GroundUnit& g) {
+        return (g.raw[0x188] & 8) && g.get<int32_t>(0x194) == player;
+    };
+    if (shown) {
+        if (B(0x96f584 + p188) && !owner) {
+            const uint8_t retreat = B(0x7891f2 + pd + up); // g_PlanetEmpireRetreatStatus
+            sprite(0x1b, retreat + 1, true);
+            if (retreat)
+                text_.draw(game_.text.get(3, 2, 3).c_str(), 0xdc, 0x28, 0x46, 2, 4, 2);
+            if (any_group([&](const GroundUnit& g) { return (g.raw[0x18b] & 8) && g.get<int32_t>(0x194) == player; }))
+                text_.draw(game_.text.get(3, 2, 4).c_str(), 0xdc, 0x32, 0x46, 2, 4, 2);
+        }
+        if (any_group([&](const GroundUnit& g) { return own_selected(g) && (g.raw[0x1d0] & 0x40); }))
+            sprite(0x18, 1, true);
+        if (any_group([&](const GroundUnit& g) { return own_selected(g) && (g.raw[0x1d0] & 0x80); }))
+            sprite(0x19, 1, true);
+    }
+    // a live selected group of the player's: any selected group with +0x188 & 0x500
+    if (any_group([&](const GroundUnit& g) { return !(g.raw[0x188] & 2) && own_selected(g); }) &&
+        any_group([&](const GroundUnit& g) { return (g.raw[0x188] & 8) && (g.get<uint32_t>(0x188) & 0x500); }))
+        sprite(0x1e, 1, true);
+    if (shown) {
+        if (any_group([&](const GroundUnit& g) { return own_selected(g) && (g.raw[0x1d0] & 0x10); })) {
+            int still = 0, moving = 0;
+            for (int i = 0; i < group_count(); i++)
+                if (const GroundUnit* g = group(i); g && own_selected(*g) && (g->raw[0x1d0] & 0x10)) {
+                    if (g->raw[0x250] == 0)
+                        still = 1;
+                    else
+                        moving = 1;
+                }
+            sprite(0x1a, still + moving * 2, true);
+        }
+        for (int slot = 1; slot <= I(0x99e2d0 + static_cast<uint32_t>(cur) * 4); slot++) {
+            const BuildingRecord b = bld(slot);
+            if (b.type() == '+' && (b.get<uint8_t>(0x19) & 1)) {
+                if (owner)
+                    sprite(0x13, 1, true);
+                break;
+            }
+        }
+    }
+    const bool planet_owner = B(0x96f540 + static_cast<uint32_t>(I(0x788ae0 + pd)) * 0x188) == static_cast<uint8_t>(player);
+    const auto strike = [&](int bit) {
+        return any_group([&](const GroundUnit& g) {
+            return !(g.raw[0x188] & 2) && (g.raw[0x1d0] & bit) && g.get<int32_t>(0x194) == player && g.get<int32_t>(0x288) > 0;
+        });
+    };
+    if (!planet_owner && strike(0x20)) {
+        sprite(0x14, (I(0x83041c) == 1) + 1, true);
+        draw_.colored_box(0x158, 0x1ab, 0x1f, 5, 6, false);
+        draw_.colored_box(0x158, 0x1ab, static_cast<int>(I(0x789148 + pd + up * 8) * 31.0 / 200.0), 5, 7, false);
+    }
+    if (shown && !planet_owner && strike(8)) {
+        sprite(0x15, (I(0x83041c) == 2) + 1, true);
+        draw_.colored_box(0x179, 0x1ab, 0x1f, 5, 6, false);
+        draw_.colored_box(0x179, 0x1ab, static_cast<int>(I(0x78914c + up * 8 + pd) * 31.0 / 200.0), 5, 7, false);
+    }
+}
+
+void Colony::demolish_confirm_click()
+{
+    // Colony_DemolishConfirmClick (0x455ae0): on "yes" the selected building is
+    // demolished (command 0x20), the selection dropped, a blast sound (rand() & 3)
+    Memory& m = game_.mem;
+    const int mx = m.at<int32_t>(0xa03b7c), my = m.at<int32_t>(0xa03b78);
+    const int chars = m.at<int32_t>(0x6aeaa8);
+    if (mx >= 0xf0 && mx < chars * 6 + 0xef && my > 0x1b1 && my < 0x1bf) {
+        const int idx = selected_slot();
+        const int cur = m.at<int32_t>(0x982960);
+        if (idx != 0 &&
+            bld(idx).type()) {
+            sync_multiplayer_state(game_, 0x20, m.at<int32_t>(0x6d2c68), {cur, idx});
+            m.at<int32_t>(0x760810) = idx; // g_Colony_DemolishedUnit_NeverRead
+            m.at<int32_t>(0x992ccc) = 0;
+            (void)game_.crt.rand(); // PlaySoundEffectFile(groundwar\Buildingblast1..4)
+        }
+    }
+    m.at<uint8_t>(0x809acc) = 0;
+}
+
+void Colony::draw_confirm(bool repair)
+{
+    // Colony_DrawDemolishConfirm (0x440530) and Colony_DrawRepairConfirm (0x4407b0):
+    // the question (the repair's with its cost, hit points lost x the type's price /
+    // its hit points), "yes" and "no" lit under the mouse
+    Memory& m = game_.mem;
+    const std::string q = game_.text.get(3, 4, repair ? 4 : 1);
+    std::string cost;
+    const int chars = static_cast<int>(q.size()) + 2; // (the length with its terminator, plus one)
+    const int mx = m.at<int32_t>(0xa03b7c), my = m.at<int32_t>(0xa03b78);
+    int x0, right;
+    if (repair) {
+        const int idx = selected_slot();
+        const BuildingRecord b = bld(idx);
+        const uint32_t type = b.type();
+        const uint8_t item = m.at<uint8_t>(0x6a2288 + type * 0x24);
+        const float lost = static_cast<float>(b.get<int32_t>(4)); // (as the original: +4 itself)
+        const float price = static_cast<float>(m.at<int32_t>(kItemName + 0x14 + item * 0x114u));
+        const float hp = static_cast<float>(m.at<int32_t>(0x6a2290 + type * 0x24));
+        cost = game_.text.get(3, 4, 5) + std::to_string(static_cast<int>(lost * price / hp));
+        m.at<int32_t>(0x6aeaac) = chars;
+        x0 = 0xde;
+        right = (chars - 1 + 0x70 + chars * 2) * 2;
+    } else {
+        m.at<int32_t>(0x6aeaa8) = chars;
+        x0 = 0xef;
+        right = chars * 6 + 0xef;
+    }
+    int hover = 0;
+    if (mx >= x0 + 1 && mx < right) {
+        if (my > 0x1b1 && my < 0x1bf)
+            hover = 1;
+        if (my > 0x1bf && my < 0x1cd)
+            hover = 2;
+    }
+    if (repair) {
+        text_.draw(q.c_str(), x0, 0x19b, chars, 2, 5, 2);
+        text_.draw(cost.c_str(), x0, 0x1a7, chars, 2, 5, 2);
+    } else {
+        text_.draw(q.c_str(), x0, 0x1a7, chars, 2, 5, 2);
+    }
+    const int cx = chars * 3 + x0;
+    text_.draw(game_.text.get(3, 4, 2).c_str(), cx, 0x1b3, chars, 3, 7, hover == 1 ? 2 : 1);
+    text_.draw(game_.text.get(3, 4, 3).c_str(), cx, 0x1c1, chars, 3, 7, hover == 2 ? 2 : 1);
+}
+
+void Colony::draw_placement_info()
+{
+    // Colony_DrawPlacementInfo (0x45e140)
+    Memory& m = game_.mem;
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const int cur = I(0x982960), player = I(0x6d2c68);
+    const uint32_t p188 = static_cast<uint32_t>(cur) * 0x188;
+    if (B(0x83050c))
+        game_.not_ported("colony: the ground battle's statistics (ShowGroundBattleStatistics)");
+    const bool own = B(0x96f540 + p188) == static_cast<uint8_t>(player) && !B(0x96f584 + p188);
+    const auto chosen = [&](const GroundUnit& g) {
+        return (g.get<uint32_t>(0x188) & 0x8000000) && (player == -1 || g.get<int32_t>(0x194) == player);
+    };
+    bool panel = own;
+    for (int i = 0; i < group_count() && !panel; i++)
+        if (const GroundUnit* g = group(i); g && chosen(*g))
+            panel = true;
+    if (panel)
+        sprite(0xc, 1, true);
+    if (own) {
+        const int type = I(0x96e330); // g_Colony_PlaceBuildingType
+        const uint8_t item = B(0x6a2288 + static_cast<uint32_t>(type) * 0x24);
+        text_.draw(mem_cstr(m, kItemName + item * 0x114u, 0x45).c_str(), 0x36, 0x8d, 0x10, 2, 5, 0x25);
+        const std::string price = mem_cstr(m, 0x6ba9b0, 4) + std::to_string(item_get_price(game_, player, item));
+        text_.draw(price.c_str(), 0xa0, 0x3d, 7, 2, 4, 0x25);
+        const std::string energy = mem_cstr(m, 0x6ba9b4, 4) + std::to_string(I(0x6a2294 + static_cast<uint32_t>(type) * 0x24));
+        text_.draw(energy.c_str(), 0xa0, 0x5c, 7, 2, 4, 0x25);
+        const std::string workers = mem_cstr(m, 0x6ba9b8, 4) + std::to_string(I(0x6a2298 + static_cast<uint32_t>(type) * 0x24));
+        text_.draw(workers.c_str(), 0xa0, 0x7b, 7, 2, 4, 0x25);
+        int frame, x;
+        if (I(0x6aeaf0) < 0) { // g_PingPongAnimFrame
+            const int c = I(0x830508); // g_CombatEndAnimCounter
+            frame = c % 8;
+            x = (c / 8) * 0x5b + 0x9e;
+        } else {
+            frame = I(0x6aeaf0) + 8;
+            x = 0x20a;
+        }
+        draw_.tiled(0x11, x, frame * 0x17, 0x3b, 0x94, 0x5b, 0x17, false); // UIImage_DrawRect
+    }
+    for (int i = 0; i < group_count(); i++)
+        if (const GroundUnit* g = group(i); g && chosen(*g)) {
+            game_.not_ported("colony: the chosen group's design name");
+            break;
+        }
+    int32_t& layer = I(0x6d1718);
+    const bool left = B(0xa03b6a);
+    if (!left && B(0x809acc))
+        demolish_confirm_click();
+    if (left || !B(0x809acc)) {
+        if (B(0x809acc)) {
+            layer = 2;
+            prims_.panel(0xef, 0x1a4, I(0x6aeaa8) * 6, 0x2c, 0, 0x14, 0x1e, 0x3c, 0, 0xf, 0x19, 0x1e, false);
+            layer = 1;
+        }
+        if (left) {
+            if (B(0x77f5ad)) {
+                layer = 2;
+                prims_.panel(0xde, 0x198, I(0x6aeaac) * 6, 0x38, 0, 0x14, 0x1e, 0x3c, 0, 0xf, 0x19, 0x1e, false);
+                layer = 1;
+            }
+            return;
+        }
+    }
+    if (!B(0x77f5ad))
+        return;
+    const int mx = I(0xa03b7c), my = I(0xa03b78);
+    if (mx > 0xde && mx < (I(0x6aeaac) * 3 + 0x6f) * 2 && my > 0x1b1 && my < 0x1bf) {
+        const int idx = selected_slot();
+        if (bld(idx).type())
+            sync_multiplayer_state(game_, 0x133, player, {cur, idx});
+        (void)game_.crt.rand(); // PlaySoundEffectFile(colony\Build_Building1 or 2)
+    }
+    B(0x77f5ad) = 0;
+}
+
+void Colony::draw_build_list()
+{
+    // Colony_DrawBuildList (0x45e7c0)
+    Memory& m = game_.mem;
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const int cur = I(0x982960), player = I(0x6d2c68);
+    const uint32_t pd = static_cast<uint32_t>(cur) * 0x8ec, up = static_cast<uint32_t>(player);
+    if (const int t = I(0x788c88 + pd); t != -1) { // Colony_DrawSelfDestructCountdown
+        text_.draw(game_.text.get(3, 5, 1).c_str(), 0x19f, 0x4e, 0x12, 2, 5, 2);
+        text_.draw(game_.text.get(3, 5, 2).c_str(), 400, 0x5a, 0x12, 3, 5, 2);
+        text_.draw(std::to_string(t / 0x14).c_str(), 0x1c2, 0x70, 3, 4, 5, 6); // DrawInt
+        if (B(0x96f540 + static_cast<uint32_t>(cur) * 0x188) == static_cast<uint8_t>(player))
+            text_.draw(game_.text.get(3, 5, 3).c_str(), 0x1c4, 0x8f, 6, 2, 5, 2);
+    }
+    if (B(0x96e31c) && I(0x99658c) == 0x1f) // the planet's name edited
+        draw_text_edit(game_, draw_, text_);
+    const int lx = I(0x6a7df0), ly = I(0x6a7df4);
+    const int hover = I(0x824a00); // g_Colony_BuildListHoverItem
+    const bool race5 = B(0x96e438 + up) == 5;
+    if (B(0x7f8ab0) && 300u < static_cast<uint32_t>(I(0x99c550) - I(0x830510))) {
+        int counts[0x38] = {};
+        for (int slot = 1; slot <= I(0x99e2d0 + static_cast<uint32_t>(cur) * 4); slot++)
+            counts[bld(slot).type()]++;
+        for (int k = 0; k < 4; k++) // g_BuildingGroupNames
+            text_.draw(game_.text.get(0x11, 3, 0x23 + k).c_str(), (k + 1) * 0x78 - 0x42 + lx, ly + 3, 0x12, 2, 7, 6);
+        int row = 0;
+        for (int item = 0x51; item <= 0x90; item++) {
+            if (item % 16 == 1)
+                row = 0;
+            const uint32_t ui = static_cast<uint32_t>(item) * 0x114;
+            if (B(0x982d7d + up + ui) != 5 ||
+                (race5 && (item == 0x69 || item == 0x81 || item == 0x82 || item == 0x83)))
+                continue;
+            int colour = 3;
+            if (count_units_of_type_on_planet(game_, cur, 1, true) == 0 && item != 0x51)
+                colour = 1;
+            const uint8_t btype = B(0x982d5f + ui); // g_Item_BuildingType
+            if (B(0xbca274 + btype))               // g_Tutorial_BuildingDisabled
+                colour = 0xc;
+            if (item == hover)
+                colour = 6;
+            const int col = (item - 0x51) / 16 * 0x78;
+            if (counts[btype] > 0)
+                text_.draw(std::to_string(counts[btype]).c_str(), lx + col, ly + row * 0xd + 0x12, 2, 1, 7, 0xc); // DrawInt
+            text_.draw(mem_cstr(m, kItemName + ui, 0x45).c_str(), lx + 8 + col, ly + row * 0xd + 0x11, 0x12, 2, 4, colour);
+            row++;
+        }
+    }
+    if (B(0x824a58)) // the tax levels
+        for (int k = 0; k < 8; k++)
+            text_.draw(game_.text.get(0x11, 5, 22 + k).c_str(), lx, k * 0xd + 3 + ly, 0x14, 2, 4, k == hover ? 6 : 3);
+    if (B(0x779758)) // the auto-build modes
+        for (int k = 0; k <= (race5 ? 0 : 2) + 6; k++)
+            text_.draw(game_.text.get(0x11, 5, 30 + k).c_str(), lx, ly + 3 + k * 0xd, 0x14, 2, 4, k == hover ? 6 : 3);
+    if (B(0x824fc0)) // the priorities 1..3
+        for (int k = 1; k <= 3; k++)
+            text_.draw(game_.text.get(0x11, 5, 41 + k).c_str(), lx, k * 0xd - 10 + ly, 0x14, 2, 4, k == hover ? 6 : 3);
+    if (B(0x809acc))
+        draw_confirm(false);
+    if (B(0x77f5ad))
+        draw_confirm(true);
+    if (I(0xba13d8) == cur) // g_Temp_SelectedID_or_InvalidID
+        text_.draw(game_.text.get(3, 2, 7).c_str(), 0xdc, 0x46, 0x82, 2, 0, 2);
+}
+
+} // namespace ig2::ui
+
+namespace ig2::ui {
+
+void Colony::draw_info_panel()
+{
+    // Colony_DrawInfoPanel (0x45d810)
+    Memory& m = game_.mem;
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const int cur = I(0x982960), player = I(0x6d2c68);
+    const uint32_t pd = static_cast<uint32_t>(cur) * 0x8ec, p188 = static_cast<uint32_t>(cur) * 0x188;
+    // (the viewport set to the whole screen; the screen halves from it)
+    if (I(0x6ad130) > 0) // g_Weather_RainDropCount
+        game_.not_ported("colony: the rain (Weather_DrawRain)");
+    // (the second rain's drops, g_Weather_Rain2Count_Unused, are never made)
+    const int saved = I(0x6ca1f0);
+    const auto race = [&](int e) { return e == 0 ? std::string() : game_.text.get(0x11, 1, e + 0x21); };
+    const std::string pname = mem_cstr(m, 0x96f520 + p188, 0x188);
+    if (B(0x83044c)) { // g_GrWar_BannerShown: who took the planet, fading in
+        int k = ((900 - I(0x830450)) * -10 + 9000) / 5;
+        if (100 < k)
+            k = 100;
+        I(0x6ca1f0) = (I(0x6ca1f0) * k) / 100;
+        const int owner = B(0x96f540 + p188);
+        char buf[0x100];
+        bool line = false;
+        if (B(0x99c582)) {
+            game_.not_ported("colony: the network game's versus banner");
+        } else if (owner == player) {
+            const int fleet = I(0x788c8c + pd); // the planet's fleet
+            const uint8_t by = game_.fleet(fleet)[0x15];
+            if (by != 0 && by <= 0xf) {
+                std::snprintf(buf, sizeof buf, game_.text.get(3, 2, 5).c_str(), race(by).c_str(), pname.c_str());
+                line = true;
+            }
+        } else if (owner != 0 && owner <= 0xf) {
+            if (I(0x6d2c60) == 4) // g_Language
+                std::snprintf(buf, sizeof buf, game_.text.get(3, 2, 6).c_str(), race(owner).c_str(), pname.c_str());
+            else
+                std::snprintf(buf, sizeof buf, game_.text.get(3, 2, 6).c_str(), pname.c_str(), race(owner).c_str());
+            line = true;
+        }
+        if (line)
+            text_.draw(buf, 200, 0x1e, 0x46, 2, 4, 2);
+    }
+    I(0x6ca1f0) = saved;
+    const bool own = B(0x96f540 + p188) == static_cast<uint8_t>(player) && !B(0x96f584 + p188);
+    if (own) {
+        char buf[0x40];
+        const int pop = I(0x96f548 + p188), need = I(0x96f570 + p188);
+        std::snprintf(buf, sizeof buf, mem_cstr(m, 0x6ba9a0, 8).c_str(), pop - need);
+        text_.draw(buf, 4, 0x196, 10, 3, 5, pop < need ? 6 : 1);
+        const int made = I(0x96f568 + p188), used = I(0x96f56c + p188);
+        std::snprintf(buf, sizeof buf, mem_cstr(m, 0x6ba9a8, 8).c_str(), made - used);
+        text_.draw(buf, 0x57, 0x196, 10, 3, 5, made < used ? 6 : 1);
+    }
+    // turrets of one building selected: the building stands in for the selection
+    bool from_group = false;
+    if (selection_is_one_buildings_turrets() && !B(0x990a61) && !B(0x96e40c) &&
+        B(0x96f540 + p188) == static_cast<uint8_t>(player)) {
+        from_group = true;
+        for (int i = 0; i < group_count(); i++)
+            if (const GroundUnit* g = group(i); g && (g->raw[0x188] & 8)) {
+                I(0x992ccc) = g->get<int32_t>(0x238);
+                break;
+            }
+    }
+    if (const int sel = I(0x992ccc); sel > 0) {
+        const BuildingRecord b = bld(sel);
+        const bool mine = !B(0x96f584 + p188) && B(0x96f540 + p188) == static_cast<uint8_t>(player);
+        if (mine && b.get<int32_t>(4) > 0 && !(b.raw[0x19] & 0x10))
+            sprite(1, 1, true);
+        if (mine && !(b.raw[0x19] & 0x10)) {
+            sprite(2, 1, true);
+            sprite(0x1d, ((b.raw[0x19] & 0x20) >> 5) + 1, true);
+        }
+    }
+    if (from_group)
+        I(0x992ccc) = 0;
+    if (!starmap_)
+        return;
+    starmap_->build_planet_problem_list();
+    I(0x999f5c) = 1; // g_Starmap_CurrentViewMode
+    if (B(0x808ef2))
+        starmap_->planet_info_texts(0x140, 0x22);
+    // SelectionInfo_Draw(0x32, 0x1a8, 0): in the colony with a selection, its own lines
+    if (I(0x809ac0) != 0)
+        game_.not_ported("colony: the selection's lines (Colony_DrawSelectionInfo)");
+    else
+        starmap_->selection_info(0x32, 0x1a8, 0);
+    // (then the viewport and the screen halves go to the preview's box, 27..169 x
+    // 40..136, for the preview pass, which is not ported)
+}
+
+} // namespace ig2::ui

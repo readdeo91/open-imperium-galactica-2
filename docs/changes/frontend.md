@@ -1019,3 +1019,15 @@ from 30 to 29.
 - **Core** (small, separate): `colony_grid_find_free` and the new `colony_grid_area_blocked` take the grid (Colony_FindPlacementSpot and ColonyGrid_IsAreaBlocked search g_Colony_OccupancyGrid).
 - **Not ported yet**: clicking or hovering a ground unit (GrWar_CheckCoordinateCollision, SelectUnitTarget: the units' objects are not drawn yet), the landing pods' clicks, PlayRaceSpeech (sound; it draws one rand() when a speech is due), the selection's preview model, and the panels' drawing (info, selection, build list, HUD).
 - **Checked** on save14 (F3): the colony centred on start, the minimap's glide north and south, clicks on a building; the checker still reaches tick 161,998.
+
+## The colony screen, part 3: its HUD, build list, placement and info panel draws
+
+The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/colony_draw.cpp`:
+
+- **Colony_DrawHud** (0x45cb30): the building names (Colony_DrawBuildingNames: the mafia's own names, faded from 2300 to 2800 away), the selection's square (Colony_DrawSelectionHighlight, with its two rand() calls), the self-destruct panels, the list panels (build list after 300 ms, tax, auto-build, priority), the HUD sprites (0xd, the radar 0x1c or the jammed flicker 0x1f), the minimap (Colony_DrawMinimap: the buildings' boxes, the view's corners on the ground through Camera_ScreenToWorld, clipped to the minimap), and the ground battle's sprites (retreat, strikes with their charge bars, the working building 0x2b's sprite).
+- **Colony_DrawPlacementInfo** (0x45e140): the building to place (name, price, energy, workers and its animation strip), the demolish and repair confirm panels, and the repair's "yes" (command 0x133, the sound's rand()); Colony_DemolishConfirmClick (command 0x20).
+- **Colony_DrawBuildList** (0x45e7c0): the self-destruct countdown, the planet name's text field, the build list (group headers, researched buildings in columns of 16, counts, colours for no builder, tutorial-disabled and hover), the tax, auto-build and priority lists, the confirm questions (Colony_DrawDemolishConfirm, Colony_DrawRepairConfirm with its cost), and the "selected" line.
+- **Colony_DrawInfoPanel** (0x45d810): the take-over banner (single player), the workers and energy balance, the demolish / repair / on-off sprites of the selected building, then the starmap's Starmap_BuildPlanetProblemList, PlanetInfo_DrawTexts and SelectionInfo_Draw (now public on the starmap and shared).
+- **Scene**: ClipAndDrawTriangles moved from the starmap into the scene, shared.
+- **Not ported yet** (logged): the battle and lens flare callback (Colony_DrawBattleAndFlare), the placement footprint (UpdateGroundWar), the red footprints of a spied planet, g_ColonyViewData's triangles, the groups' minimap dots and selection overlays, the rain, the network banners, the colony's own selection lines (Colony_DrawSelectionInfo), and the preview pass.
+- **Checked** on save14 (F3): the building names, the minimap's view lines, the build list opened from its button, the placement panel, a selected building's buttons.

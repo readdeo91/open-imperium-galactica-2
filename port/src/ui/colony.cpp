@@ -473,16 +473,20 @@ void Colony::init_scene()
     scene_.create_empty(world_frame_.get()); // g_Colony_BattleDrawObject (Colony_DrawBattleAndFlare: not ported)
     effect_root_ = scene_.create_scaled(effect_frame_, world_frame_.get(), 1.0f);
     Scene::force_on(effect_root_, 0x10000);
-    scene_.create_empty(world_frame_.get()); // g_Colony_HudObject (Colony_DrawHud: not ported)
+    Handle hud = scene_.create_empty(world_frame_.get()); // g_Colony_HudObject
+    hud->callback = [this] { draw_hud(); };
     Handle icons = scene_.create_empty(world_frame_.get()); // UI_AddStatusIconsObject
     icons->callback = [this] { top_bar_.draw_status_icons(); };
     Handle layer1 = scene_.create_empty(world_frame_.get()); // UI_AddLayer1Object
     layer1->callback = [this] { prims_.draw_layer(1); };
-    scene_.create_empty(panel_frame_.get());   // g_Colony_InfoPanelObject (Colony_DrawInfoPanel: not ported)
-    scene_.create_empty(overlay_frame_.get()); // g_Colony_PlacementInfoObject (not ported)
+    Handle info = scene_.create_empty(panel_frame_.get()); // g_Colony_InfoPanelObject
+    info->callback = [this] { draw_info_panel(); };
+    Handle placement_info = scene_.create_empty(overlay_frame_.get()); // g_Colony_PlacementInfoObject
+    placement_info->callback = [this] { draw_placement_info(); };
     Handle layer2 = scene_.create_empty(overlay_frame_.get()); // UI_AddLayer2Object
     layer2->callback = [this] { prims_.draw_layer(2); };
-    scene_.create_empty(overlay_frame_.get()); // g_Colony_BuildListObject (not ported)
+    Handle build_list = scene_.create_empty(overlay_frame_.get()); // g_Colony_BuildListObject
+    build_list->callback = [this] { draw_build_list(); };
     preview_root_ = scene_.create_scaled(preview_frame_, overlay_frame_.get(), 1.0f);
     Scene::force_on(preview_root_, 0x10000);
     scene_.add_light(preview_root_, 0, 0x4b4b4b, nullptr);
@@ -1133,8 +1137,8 @@ void Colony::draw()
     B(0x77f5ae) = !right_prev && right;              // RightPressed
     B(0x8249f9) = right;                             // RightDownPrev
     B(0x808ef0) = !right && right_prev;              // RightReleased
-    // the battle's, the HUD's, the info panel's, the placement's and the build list's
-    // draw callbacks: not ported
+    // (the callbacks: the HUD's, the placement's and the build list's are set on the
+    // scene's objects in init_scene, as the info panel's; the battle's: not ported)
     update_scene();
 }
 

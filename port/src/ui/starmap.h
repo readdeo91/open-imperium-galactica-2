@@ -77,7 +77,6 @@ public:
     void save_camera_and_glide(float x, float y, bool split);
     void starmap_panels();
     void fleet_callback();
-    void build_planet_problem_list();
     void build_panel_texts();
     void transfer_recount();               // StarmapUI_Draw 0x5c0d30 (the transfer part)
     void transfer_models();                // Starmap_UpdateSceneObjects 0x5a9f20 (the transfer part)
@@ -88,7 +87,6 @@ public:
     void draw_minimap();                   // Starmap_DrawMinimap 0x5c1210
     void panel_frames(int kind, int rows); // 0 the fleet panel, 1 the transfer, 2 the tank info                 // Starmap_FleetCallback 0x5bee60 (the transfer part)
     int transfer_row_kind(int design);
-    void planet_info_texts(int x, int y);  // PlanetInfo_DrawTexts 0x5b9e90
     std::string info_str_text(int id);     // InfoStr_GetText 0x524170
     void close_up_enter();                 // Starmap_HandleMouse 0x5b226e
     void close_up_exit(int hover);         // Starmap_HandleMouse LAB_005af77a
@@ -97,7 +95,6 @@ public:
     // Game::unit_designs (the 0x990a00 slots only mark them)
     uint8_t* design(int empire, int index);
     std::string design_name(int empire, int index);              // Starmap_FleetCallback's build panel part      // Starmap_BuildPlanetProblemList 0x5b9db0
-    void selection_info(int x, int y, int flags); // SelectionInfo_Draw 0x5bafd0
     void production_callback();            // Starmap_ProductionCallback 0x5bd930
     std::string sell_line(int unit);
     // the fleet panel's unit menu and the tank info's stack menu
@@ -114,6 +111,11 @@ public:
     int tank_stack_menu_rows();
     std::string production_line(uint32_t planet_rec, int empire, int design);                 // Starmap_FleetCallback 0x5bee60 (part)                 // Starmap_HandleMouse's panels (from 0x5b204e)
     void transfer_close();                 // Transfer_Close 0x5ade20
+
+    // shared with the colony screen's info panel (Colony_DrawInfoPanel)
+    void build_planet_problem_list();             // Starmap_BuildPlanetProblemList 0x5b9db0
+    void planet_info_texts(int x, int y);         // PlanetInfo_DrawTexts 0x5b9e90
+    void selection_info(int x, int y, int flags); // SelectionInfo_Draw 0x5bafd0
 
 private:
     void generate_stars_and_clouds(); // Starmap_GenerateStarsAndClouds (0x5a13f0)
