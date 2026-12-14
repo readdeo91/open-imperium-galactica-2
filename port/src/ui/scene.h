@@ -106,6 +106,26 @@ public:
     // whose name holds `name` (case ignored); false when none
     static bool find_by_name(Handle h, const std::string& name, Handle& out);
 
+    // Model_GetNextSubObject (0x406120)(part, model, start): the first object of the
+    // scene model from `start` whose name (upper case) holds `part` (upper case); -1
+    // when none (and for a mesh model)
+    static int next_sub_object(const Model* model, const std::string& part, int start);
+    // Model_EndSubObjectIteration (0x406320): the model's next level of detail
+    static Model* next_level(Model* model) { return model ? model->next.get() : nullptr; }
+    // CreateUnitObject (0x4041f0)(model, parent, scale): an object whose matrix is
+    // diag(scale x the model's S), unlike Object_CreateScaled's S / max S
+    Handle create_unit(const std::shared_ptr<Model>& model, Model* parent, float scale);
+    // StartObjectIteration (0x511d30) / Model_GatherWorldVertices (0x507a70): from the
+    // top model (matrix diag(1024), no translation, flags 0xf), each mesh vertex
+    // under an object whose flags hold 0x400, in world units, taking the last level
+    // of detail of each scene; hidden objects are passed over
+    struct GatherVertex {
+        float x, y, z;
+        const XvMesh* mesh;
+        int index;
+    };
+    std::vector<GatherVertex> gather_vertices();
+
     static void set_position(Handle h, float x, float y, float z); // SetObjectPosition (/1024)
     static void set_rotation(Handle h, float a, float b, float c); // SetObjectRotation
     static void add_rotation(Handle h, float a, float b, float c); // AddObjectRotation (0x404550)
@@ -126,6 +146,7 @@ public:
     // The camera (Camera_SetEuler): view = R(angles) * (p - pivot) - offset.
     float pivot[3] = {0, 0, 0}, offset[3] = {0, 0, 0}, angles[3] = {0, 0, 0};
     float near_z = 0.4f; // g_Render_NearZ
+    float lod_threshold = 1600.0f; // g_Render_LodThreshold (the colony: 0x15f9)
     float half_w = 320, half_h = 240; // g_ScreenWidthHalf / Height (screen pixels)
 
     // Scene_RenderView: draws the top model.

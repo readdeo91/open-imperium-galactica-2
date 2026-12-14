@@ -27,6 +27,7 @@
 #include "ui/topbar.h"
 #include "ui/scene.h"
 #include "ui/starmap.h"
+#include "ui/colony.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -113,6 +114,7 @@ int main(int argc, char** argv)
     ig2::ui::Text text(*game, dev, assets);
     ig2::ui::TopBar top_bar(*game, draw, text);
     ig2::ui::Starmap starmap(*game, scene, assets, draw, prims, text, top_bar);
+    ig2::ui::Colony colony(*game, scene, assets, draw, prims, text, top_bar);
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
@@ -139,9 +141,10 @@ int main(int argc, char** argv)
 
     ig2::app::MainLoop loop(*game, window, dev, top_bar, text);
     loop.set_screen(2, &starmap);
+    loop.set_screen(3, &colony);
     std::vector<std::unique_ptr<ig2::ui::Placeholder>> placeholders;
     for (int v = 1; v <= 16; v++)
-        if (v != 2 && v != 12) {
+        if (v != 2 && v != 3 && v != 12) {
             placeholders.push_back(std::make_unique<ig2::ui::Placeholder>(*game, dev, text, v));
             loop.set_screen(v, placeholders.back().get());
         }

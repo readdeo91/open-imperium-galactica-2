@@ -223,6 +223,9 @@ bool colony_screen_of(Game& game, int planet);
 // tick vectors): each pod back in orbit rolls its next drop height (GetRandom(0, 0,
 // 499) at 0x4329cb); the frames before a step hand them over in order.
 struct PodDraws {
+    // live (the front end): the draws are made here, from game.rng, as the original
+    // makes them (with the rising pod's six stream-0 draws for its exhaust)
+    bool live = false;
     std::deque<int> resets;
     // a retreating group's pickup (+0x278 0x40) rolls GetRandom(2, 0, 19) at 0x431af4:
     // under 6 the pod explodes with it
@@ -242,6 +245,9 @@ struct PodDraws {
 // (0x2) when its pod is back in orbit. The smoke, pulse and effects (view 3 only)
 // are the screen's and are not kept.
 void grwar_screen_frame(Game& game, PodDraws& draws);
+// GrWar_UpdateEffects (0x420310) for every planet: the pods' part above, in frames
+// (g_GameTime_Frames) that are multiples of 5
+void grwar_update_effects(Game& game, PodDraws& draws);
 
 void colony_tick_battle_effects(Game& game);
 

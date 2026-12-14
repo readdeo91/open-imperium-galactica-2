@@ -73,6 +73,7 @@ if(SDL3_FOUND)
         src/ui/scene.cpp
         src/ui/draw2d.cpp
         src/ui/starmap.cpp
+        src/ui/colony.cpp
         src/ui/starmap_mouse.cpp
         src/ui/uiprim.cpp
         src/ui/uibox.cpp

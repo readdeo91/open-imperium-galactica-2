@@ -3218,10 +3218,11 @@ static void grwar_update_group_arrival(Game& game, int planet, int slot, PodDraw
                 grwar_forget_group_as_target(game, planet, slot);
                 // GetRandom(2, 0, 19) (stream 2 in a screen frame: the checker steps the
                 // stream and hands over the value); under 6 the pod explodes with it
-                if (draws.pickups.empty())
+                if (!draws.live && draws.pickups.empty())
                     throw std::logic_error("GrWar_UpdateGroupArrival: a pickup without its recorded draw (stream 2)");
-                const int r = draws.pickups.front();
-                draws.pickups.pop_front();
+                const int r = draws.live ? game.rng.draw(2, 0, 19) : draws.pickups.front();
+                if (!draws.live)
+                    draws.pickups.pop_front();
                 if (r < 6) {
                     // CreateVisualEffect and 16 DrawParticle: 49 rand(), 2 more in each
                     // DrawParticle while the battle's +0x334 is not 0
@@ -3249,6 +3250,9 @@ static void grwar_update_group_arrival(Game& game, int planet, int slot, PodDraw
     if (f & 8)
         g.set<uint32_t>(0x188, g.get<uint32_t>(0x188) & 0xfffffff7u);
     const float s = speed(g.get<float>(0x26c));
+    if (draws.live) // the exhaust's GetRandom(0, ...) draws (CreateVisualEffect draws none)
+        for (const auto& [lo, hi] : {std::pair{0, 9}, {6, 8}, {0, 2}, {0, 2}, {0, 4}, {0, 4}})
+            game.rng.draw(0, lo, hi);
     g.set<float>(0x26c, static_cast<float>(g.get<float>(0x26c) - s));
     const float t = static_cast<float>(s / 3.0f);
     g.set<float>(0x264, static_cast<float>(t + g.get<float>(0x264)));
@@ -3260,10 +3264,11 @@ static void grwar_update_group_arrival(Game& game, int planet, int slot, PodDraw
     g.set<uint32_t>(0x278, f);
     if (f & 8)
         g.set<uint32_t>(0x188, g.get<uint32_t>(0x188) | 2);
-    if (draws.resets.empty())
+    if (!draws.live && draws.resets.empty())
         throw std::logic_error("GrWar_UpdateGroupArrival: a pod back in orbit without its recorded draw (stream 0)");
-    const int r = draws.resets.front();
-    draws.resets.pop_front();
+    const int r = draws.live ? game.rng.draw(0, 0, 499) : draws.resets.front();
+    if (!draws.live)
+        draws.resets.pop_front();
     m.at<uint8_t>(grwar_battle(planet) + 0x8cc) = 0;
     const float z = static_cast<float>(r - 0x672);
     g.set<float>(0x26c, z);
@@ -3288,7 +3293,15 @@ void grwar_screen_frame(Game& game, PodDraws& draws)
     ask_winner();
     float& frames = m.at<float>(0x830440); // g_GameTime_Frames
     frames = static_cast<float>(frames + 1.0);
-    if (static_cast<int32_t>(frames) % 5 == 0) {
+    grwar_update_effects(game, draws);
+    if (!m.at<uint8_t>(0x96f28c)) // g_Multiplayer_MessageQueueCount
+        ask_winner();
+}
+
+void grwar_update_effects(Game& game, PodDraws& draws)
+{
+    auto& m = game.mem;
+    if (static_cast<int32_t>(m.at<float>(0x830440)) % 5 == 0) {
         for (int p = 1; p <= m.at<int32_t>(0x993f04); p++) { // g_ScenarioNumPlanets
             const uint32_t b = grwar_battle(p);
             for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
@@ -3301,8 +3314,6 @@ void grwar_screen_frame(Game& game, PodDraws& draws)
             }
         }
     }
-    if (!m.at<uint8_t>(0x96f28c)) // g_Multiplayer_MessageQueueCount
-        ask_winner();
 }
 
 void colony_tick_battle_effects(Game& game)

@@ -44,10 +44,11 @@ struct BuildingRecord {
 // allocated count becomes new_alloc.
 void planet_buildings_resize(Game& game, int planet, int new_alloc);
 
-// ProcessPlanetEnvironmentData (0x441080) without the proximity part: fills
-// g_Colony_PlacementGrid (200 x 200 bytes) from colony surface `map`'s 50 x 50
+// ProcessPlanetEnvironmentData (0x441080) without the proximity part: fills a 200 x
+// 200 byte grid (g_Colony_PlacementGrid unless `grid` names another, as the colony
+// view's g_Colony_OccupancyGrid 0x77f5b0) from colony surface `map`'s 50 x 50
 // passability map (+0xa6, 13 bytes a row, 2 bits a 4 x 4 cell block; non-zero = 1).
-void colony_grid_from_surface(Game& game, int map);
+void colony_grid_from_surface(Game& game, int map, uint32_t grid = 0x760820);
 
 // ColonyGrid_MarkFootprint (0x440f10): sets the inside of the (w+2) x (h+2) box
 // around (x, y) to 1 and, with mark_border, adds 0x20 to its border cells. Only x

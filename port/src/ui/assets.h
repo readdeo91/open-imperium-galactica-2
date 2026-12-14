@@ -104,6 +104,8 @@ public:
         bool loaded = false;
     };
     UIImage* ui_image(const Memory& m, int id);
+    // UIImage_Unload for one image: read again (its table entry may name another file)
+    void unload_ui_image(int id) { ui_images_.erase(id); }
 
     std::vector<uint8_t> read(const std::string& path) const;
 

@@ -980,3 +980,28 @@ from 30 to 29.
 - **Not ported.** Running a line (Console_ProcessCommand) is still logged as not ported.
 - **IG2_DEBUG** sets g_DebugMode, for testing.
 - **Checked** on save14 with IG2_DEBUG: pressing ` and typing "ab" shows the text in the bar.
+
+## The colony screen (view 3), part 1: the scene and the camera
+
+- **ColonyUI_EnterScreen** (0x4561d0) in `ui/colony.cpp`:
+  - the screen's resets, Tutorial_SignalEvent(7), and the cursor pulled 2 % towards the centre when it is on the screen's edge;
+  - the surface's picture becomes UI image 1 (g_UIImage1_FileName);
+  - the ambient sounds' rand() calls (no sound yet), UIPanelSet_Reset on the colony's panels;
+  - the camera from the planet's data, the glide to the next building (g_PlanetData_GlideOnEnter);
+  - SyncMultiplayerState(0x26), InitGameVariables.
+- **InitializeColony3DScene** (0x448530):
+  - Colony_LoadPlanetWeather; the six frames and roots, the lights, the background (stretched, turned, 3000 behind) and fogalap.xvb;
+  - the terrain from vector\colony\terrainobj\ with its surface type's textures, its parts by name ("tt", "fak", "tavak" lakes, "lava", "VIZ") on every level of detail;
+  - the terrain's scale from its gathered vertices (g_ColonyTerrain_MeshMaxX), the planet's size, the occupancy grid (g_Colony_OccupancyGrid);
+  - the buildings: CreateUnitObject at their size, their _A_/_B_/_C_/+r parts, placed on the ground by GetTerrainHeight over their gathered vertices, their footprint on the occupancy grid; the building's height goes into its record (+0x14) as in the original;
+  - Weather_InitSnow (the flakes' sprite set and its exact rand() order), the two rain drop arrays, the 0x10000 jammer bytes;
+  - the UI layers and the status texts and icons on the colony's frames.
+- **ColonyUI_Draw** (0x45ed00): the boxes behind the panels, the panel set's glowing panels, the mouse buttons as the colony sees them, then **Colony_UpdateScene**'s camera (0x44f9e0): the turn with both buttons, glide and ease, the clamp to ±3800, the earthquake's two rand() a frame, the camera behind the pivot kept within 3900 (Point_ClampAlongLineAndShift) and above the ground, and the draw.
+- **The UI tick**: Colony_UpdateSelectionKind (with UIPanelSet_Update) and ColonyView_Tick: the banner, the lens flare's size, g_GameTime_Frames, the build marker's ping-pong, the camera keys' velocities, the ambient sounds' rand() calls, and GrWar_UpdateEffects.
+- **CleanupPlanet**, in part: g_CurrentPlanetID back to g_SelectedPlanetID.
+- **Scene**: Model_GetNextSubObject, CreateUnitObject, the vertex gathering (StartObjectIteration), the colony's LOD threshold.
+- **Core** (small, separate):
+  - `colony_grid_from_surface` takes the grid to fill (the colony view fills g_Colony_OccupancyGrid);
+  - GrWar_UpdateEffects is its own function (`grwar_update_effects`), and `PodDraws::live` makes the pods' draws live from game.rng, with the rising pod's six stream-0 draws; the checker keeps its recorded draws. Until now the front end never moved the landing pods.
+- **Not ported yet** (logged or noted in the code): the units of a ground battle (UpdateGroundWarObjects), the roads, the building effects and markers, the sun's sprites and lighting, the weather's motion, the lakes' waves, the mouse picking, the panels' texts and buttons, building and the other commands.
+- **Checked** on save14 (F3): the colony with its buildings standing on the ground, the panels, and turning the camera with both buttons.

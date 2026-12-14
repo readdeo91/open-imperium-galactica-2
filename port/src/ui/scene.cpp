@@ -1,5 +1,7 @@
 #include "ui/scene.h"
 
+#include <functional>
+
 #include "core/x87vec.h"
 
 #include "core/memory.h"
@@ -178,6 +180,80 @@ Handle Scene::create_empty(Model* parent)
     o.mask = 0xffffffff;
     parent->objects.push_back(std::move(o));
     return {parent, static_cast<int>(parent->objects.size()) - 1};
+}
+
+int Scene::next_sub_object(const Model* model, const std::string& part, int start)
+{
+    const auto upper = [](std::string v) {
+        for (char& c : v)
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return v;
+    };
+    if (!model || model->mesh)
+        return -1;
+    const std::string want = upper(part);
+    for (int i = start; i < static_cast<int>(model->objects.size()); i++)
+        if (upper(model->objects[static_cast<std::size_t>(i)].name).find(want) != std::string::npos)
+            return i;
+    return -1;
+}
+
+Handle Scene::create_unit(const std::shared_ptr<Model>& model, Model* parent, float scale)
+{
+    Object o;
+    o.model = model;
+    float s[3] = {1024, 1024, 1024};
+    if (model && !model->mesh)
+        std::memcpy(s, model->S, sizeof s);
+    o.scale[0] = scale * s[0];
+    o.scale[4] = scale * s[1];
+    o.scale[8] = scale * s[2];
+    parent->objects.push_back(std::move(o));
+    return {parent, static_cast<int>(parent->objects.size()) - 1};
+}
+
+std::vector<Scene::GatherVertex> Scene::gather_vertices()
+{
+    std::vector<GatherVertex> out;
+    struct Frame {
+        float M[9];
+        float t[3];
+        uint32_t flags;
+    };
+    std::function<void(Model*, const Frame&, int)> walk = [&](Model* model, const Frame& f, int depth) {
+        if (!model || depth > 16)
+            return;
+        while (model->next)
+            model = model->next.get();
+        if (model->mesh) {
+            if (!(f.flags & 0x400))
+                return;
+            const XvMesh& mesh = *model->mesh;
+            for (std::size_t i = 0; i < mesh.v.size(); i++) {
+                const float p[3] = {mesh.v[i].x, mesh.v[i].y, mesh.v[i].z};
+                float o[3];
+                apply(f.M, p, o);
+                out.push_back({o[0] + f.t[0], o[1] + f.t[1], o[2] + f.t[2], &mesh, static_cast<int>(i)});
+            }
+            return;
+        }
+        for (Object& o : model->objects) {
+            if (o.hidden || !o.model)
+                continue;
+            Frame n;
+            float comb[9];
+            mul(o.rot, o.scale, comb);
+            mul(f.M, comb, n.M);
+            apply(f.M, o.pos, n.t);
+            for (int k = 0; k < 3; k++)
+                n.t[k] += f.t[k];
+            n.flags = (o.own & ~o.mask) | (o.mask & f.flags);
+            walk(o.model.get(), n, depth + 1);
+        }
+    };
+    Frame root{{1024, 0, 0, 0, 1024, 0, 0, 0, 1024}, {0, 0, 0}, 0xf};
+    walk(top_.get(), root, 0);
+    return out;
 }
 
 Handle Scene::sub_object(Handle h, int i)
@@ -493,7 +569,7 @@ void Scene::draw_model(Model* model, const Node& parent, int depth)
                 Model* use = m;
                 const float z = std::min(n.t[2], -0.001f);
                 const float px = std::sqrt(n.M[0] * n.M[0] + n.M[3] * n.M[3] + n.M[6] * n.M[6]) * focal / -z;
-                float thr = 1600.0f;
+                float thr = lod_threshold;
                 while (use->next && ((n.flags & 0x4000000) || px * px * 4.0f > thr)) {
                     use = use->next.get();
                     thr *= 30.0f;

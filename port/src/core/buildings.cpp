@@ -36,7 +36,7 @@ void planet_buildings_resize(Game& game, int planet, int new_alloc)
     game.heap_pointer(g::kPlanet_Buildings + static_cast<uint32_t>(planet) * 4, true);
 }
 
-void colony_grid_from_surface(Game& game, int map)
+void colony_grid_from_surface(Game& game, int map, uint32_t grid)
 {
     const auto& surf = game.colony_surfaces.at(static_cast<std::size_t>(map));
     for (int row = 0; row < 50; row++)
@@ -45,7 +45,7 @@ void colony_grid_from_surface(Game& game, int map)
             const uint8_t v = (bits >> ((col % 4) * 2)) & 3 ? 1 : 0;
             for (int dy = 0; dy < 4; dy++)
                 for (int dx = 0; dx < 4; dx++)
-                    cell(game, col * 4 + dx, row * 4 + dy) = v;
+                    game.mem.at<uint8_t>(grid + static_cast<uint32_t>((row * 4 + dy) * 200 + col * 4 + dx)) = v;
         }
 }
 
