@@ -401,3 +401,27 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
 
 Checked on save14: Page Down goes from fleet 30 to 39, then wraps to 19. Page Up goes
 from 30 to 29.
+
+## The build panel's frame (2026-12-14)
+
+- **Starmap_ProductionCallback (0x5bd930)** is ported, decoded from the disassembly
+  because Ghidra loses the panel calls' arguments:
+  - the build panel's opening and shutting slide: panels 6..13 in from the edges,
+    two title panels growing, the side panels on a sine;
+  - the open panel's ten glowing panels;
+  - the popups' boxes: the tax, auto-build and priority lists, the orbit unit's
+    "-Sell %s" line (text 0x11/5/0x2d, Unit_GetSellValue), and the planet list
+    sized from its lines;
+  - g_Starmap_SidePanelSlide, from the fleet panel's camera glide;
+  - the bottom-right panel, which follows g_Starmap_BottomPanelTarget a pixel a
+    frame;
+  - the tank info's panel.
+  Its sin and cos run on the x87's extended precision, as in the original.
+- **Starmap_UpdateSceneObjects** now runs the build panel's animation: 12 frames
+  opening, then the queues' models asked for with their progress; shutting from
+  0x11 to 0x1e. The frame model is not made yet.
+- `IG2_VERBOSE` also lists the shown UI elements at exit.
+- Checked on save14: planet 16 selected (Page Down) and the production button
+  (element 11, at 422, 432) clicked. The panel slides in and stays open.
+- **Not yet:** the panel's texts, buttons and models (PlanetInfo_DrawTexts, the
+  production part of Starmap_HandleMouse).

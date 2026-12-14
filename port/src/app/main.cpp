@@ -158,6 +158,13 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "clock %d view %d planet %d fleet %d (order %d/%d target %g %g) message \"%s\"\n", m.at<int32_t>(0x993a14),
                      m.at<int32_t>(0x999f5c), m.at<int32_t>(0x982960), m.at<int32_t>(0x990c24), *reinterpret_cast<int16_t*>(f + 0x40),
                      *reinterpret_cast<int16_t*>(f + 0x42), tx, ty, ig2::mem_cstr(m, 0xad4218, 100).c_str());
+        // the shown UI elements (flag 0x40 clear) with a size
+        for (int n = 0; n < 0x60; n++) {
+            const uint32_t r = 0xa03b98 + static_cast<uint32_t>(n + 0x1e) * 0x80;
+            if (m.at<int32_t>(r + 8) > 0 && !(m.at<uint32_t>(r + 0x78) & 0x40))
+                std::fprintf(stderr, "element %d: %d %d %d %d\n", n, m.at<int32_t>(r), m.at<int32_t>(r + 4),
+                             m.at<int32_t>(r + 8), m.at<int32_t>(r + 0xc));
+        }
     }
     dev.shutdown();
     SDL_DestroyWindow(window);

@@ -415,6 +415,9 @@ void Starmap::init()
     Scene::force_on(pad_, 0x2000000);
     Scene::set_position(pad_, 0, 170.0f, -600.0f);
     Scene::set_rotation(pad_, 0, 0, 0);
+    // (the second pad model, 0x70c000: not yet)
+    Handle production = scene_.create_empty(world); // g_Starmap_ProductionCallbackObject
+    production->callback = [this] { production_callback(); };
 
     // sprite sets 0..10
     const auto set = [&](int s, uint32_t pts, int count, TextureRecord* tex) {
@@ -534,8 +537,9 @@ void Starmap::update_3d()
 // (0, camera x, -camera y), offset (0, 0, 600 - zoom), angles (rotation, tilt, pi/2),
 // the screen centre (W - 1) x 320 / 639, (H - 1) x 250 / 479, near plane 0.4), the
 // planets' and clouds' spin, the pad's lights, the sets' size 100, the camera glide,
-// the stars' twinkle. Not yet: the selection markers (sets 3, 6), the production
-// panel, Starmap_PulsePlanetSprites, the pad's glow.
+// the stars' twinkle, the build panel's animation. Not yet: the selection markers
+// (sets 3, 6), the build panel's frame model, Starmap_PulsePlanetSprites, the pad's
+// glow.
 void Starmap::update_scene_objects()
 {
     Memory& m = game_.mem;
@@ -592,6 +596,50 @@ void Starmap::update_scene_objects()
             init_game_variables(game_);
             m.at<uint8_t>(0x9903b4) = 0; // g_Game_InitializationComplete
         }
+    }
+    // the build panel's animation: 12 frames opening (then open, the queues' models
+    // asked for, with their progress), 13 shutting (from 0x11 to 0x1e; then the models
+    // removed). (The frame model's sub-object shown at the frame: not yet.)
+    {
+        auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+        auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+        const uint32_t r = planet(I(0x982960));
+        if (B(0xb821d8)) {
+            if (!B(0x70b730)) {
+                if (I(0xb82244) < 0x1e)
+                    I(0xb82244)++;
+                else {
+                    B(0xb821d8) = 0;
+                    B(0x9965bc) = 0;
+                    if (m.at<int16_t>(r + 0x78) > 0 && B(0xb49fe0))
+                        B(0xb7bb70) = 1; // g_Starmap_ShipModelRemove
+                    if (m.at<int16_t>(r + 0x80) > 0 && B(0xb0e258))
+                        B(0xad3e90) = 1; // g_Starmap_TankModelRemove
+                }
+            } else if (I(0xb82244) < 0xc)
+                I(0xb82244)++;
+            else {
+                B(0xb821d8) = 0;
+                B(0x9965bc) = 1;
+                const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(m.at<uint8_t>(r + 0x20)) * 4);
+                const auto progress = [&](uint32_t left, uint32_t design) {
+                    return static_cast<float>(1.0L - static_cast<long double>(static_cast<float>(m.at<int32_t>(r + left))) /
+                                                         static_cast<float>(m.at<int32_t>(
+                                                             designs + 0x20 +
+                                                             static_cast<uint32_t>(m.at<int16_t>(r + design)) * 0x84)));
+                };
+                if (m.at<int16_t>(r + 0x78) > 0) {
+                    B(0xad6b08) = 1; // g_Starmap_ShipModelCreate
+                    m.at<float>(0xb80740) = progress(0xa0, 0x78);
+                }
+                if (m.at<int16_t>(r + 0x80) > 0) {
+                    B(0xb7bba8) = 1; // g_Starmap_TankModelCreate
+                    m.at<float>(0xaecaf4) = progress(0xa4, 0x80);
+                }
+            }
+        }
+        if (B(0x99c580) && !B(0xad2bb0))
+            I(0xb82244) = 0;
     }
     twinkle_stars();
 }
@@ -673,6 +721,198 @@ void Starmap::draw_fleet_icons()
 // 1 after the close-up's, else 0); the dark box behind the camera pad; the fleet order
 // message. Not yet: the cheat's texts. g_Starmap_MenuIconsShown is set when the menu
 // is open, its animation done and a button held.
+// Starmap_ProductionCallback (0x5bd930): the build panel's frame, and the boxes of
+// the popups.
+// - **Opening or shutting** (g_Starmap_BuildPanelAnimating, frame f 0..12, or 30 - f
+//   past 12): four glowing panels a side (set 0xaecf18, panels 6..13) slide in from
+//   the edges, each 2 frames after the one above (130 * cos(k / 6 * 1.57075)), and the
+//   two title panels (14, 15) grow from their centres. The side panels behind them
+//   slide in with sin. g_Starmap_SidePanelSlide = f / 12.
+// - **Open:** the two side panels, then the ten glowing panels (from index 6, or 16
+//   when the animation ran this frame).
+// - **The popups' boxes** (layer 2): the tax, auto-build and priority lists, the
+//   orbit unit's sell line, and the planet list (its width from the longest name and
+//   the longest "NN%-design" line).
+// - **The fleet panel's slide** (g_Starmap_FleetPanelsClosing, g_Starmap_SidePanelSlide)
+//   and the bottom panel that follows it, and the tank info's panel.
+// - g_ScreenScaleX_Unused = (screen width - 1) * 320 / 639.
+// the orbit unit menu's line: "-Sell %s. Credits: $%d" (text 0x11/5/0x2d) with the
+// design's name and Unit_GetSellValue
+std::string Starmap::sell_line(int unit)
+{
+    Memory& m = game_.mem;
+    const int player = m.at<int32_t>(0x6d2c68);
+    const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(player) * 4);
+    const std::string name = mem_cstr(m, designs + static_cast<uint32_t>(unit) * 0x84, 0x20);
+    char buf[256];
+    std::snprintf(buf, sizeof buf, game_.text.get(0x11, 5, 0x2d).c_str(), name.c_str(),
+                  unit_get_sell_value(game_, player, unit));
+    return buf;
+}
+
+// a planet list line's production part: the percent done (100 - work left * 100 /
+// the design's work, at most 99; one digit gets a space before it), "%-" and the
+// design's name
+std::string Starmap::production_line(uint32_t planet_rec, uint32_t designs, int design)
+{
+    Memory& m = game_.mem;
+    const uint32_t d = designs + static_cast<uint32_t>(design) * 0x84;
+    int pct = 100 - (m.at<int32_t>(planet_rec + 0xa0) * 100) / m.at<int32_t>(d + 0x20);
+    if (pct > 99)
+        pct = 99;
+    std::string s = std::to_string(pct);
+    if (s.size() <= 1)
+        s = " " + s;
+    return s + "%-" + mem_cstr(m, d, 0x20);
+}
+
+void Starmap::production_callback()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const bool shown = !B(0x99c580) || B(0xad2bb0);
+    const auto brightness = [&](int i) { return F(kStarmapPanels + 0x168 + static_cast<uint32_t>(i) * 4); };
+    const auto glow = [&](int i, float x, float y, float w, float h) {
+        const float g = brightness(i) * 54.0f, b = brightness(i) * 90.0f, b2 = brightness(i) * 130.0f;
+        prims_.set_panel(i, kStarmapPanels, x, y, w, h, false, {0, g, b, 100}, {0, b, b2, 70}, 0.005f, 0.005f);
+    };
+    // sin / cos on (double)(v * 1.57075) as the x87 does it: v in float, the product
+    // in extended precision
+    const auto quarter = [](long double v) { return static_cast<double>(v * static_cast<long double>(1.57075)); };
+    const auto side_x = [&](float slide, bool right) {
+        const long double off = (1.0L - static_cast<long double>(std::sin(quarter(slide)))) * 200.0L;
+        return ftol(static_cast<double>(right ? off + 445.0L : 5.0L - off));
+    };
+    int idx = 6;
+    if (B(0xb821d8) && shown) {
+        const int frame = I(0xb82244);
+        const float f = static_cast<float>(frame > 0xc ? 0x1e - frame : frame);
+        float a[4];
+        float k[4];
+        for (int i = 0; i < 4; i++) {
+            k[i] = f - static_cast<float>(2 * i);
+            const long double c = std::cos(quarter(static_cast<long double>(k[i]) / 6.0L));
+            a[i] = static_cast<float>(c * 130.0L);
+        }
+        for (int i = 1; i < 4; i++)
+            if (k[i] < 0.0f)
+                a[i] = 130.0f;
+        for (int i = 0; i < 4; i++)
+            if (static_cast<float>(6 + 2 * i) < f)
+                a[i] = 0;
+        const float ys[4] = {125, 206, 261, 316}, hs[4] = {60, 50, 50, 50};
+        for (int i = 0; i < 4; i++)
+            glow(6 + i, 11.0f - a[i], ys[i], 120, hs[i]);
+        for (int i = 0; i < 4; i++)
+            glow(10 + i, a[i] + 511.0f, ys[i], 120, hs[i]);
+        const float g = f + 1.0f;
+        const long double G = g;
+        const float h = static_cast<float>(G * 35.0L / 13.0L), w = static_cast<float>(G * 76.0L / 13.0L);
+        const float y = static_cast<float>(103.0L - G * 17.0L / 13.0L), x = static_cast<float>(G * 38.0L / 13.0L);
+        glow(14, 70.0f - x, y, w, h);
+        glow(15, 570.0f - x, y, w, h);
+        F(0xad6b0c) = f / 12.0f; // g_Starmap_SidePanelSlide
+        idx = 0x10;
+        prims_.panel(side_x(F(0xad6b0c), false), 0x50, 0xbe, 0x124, 0, 0x14, 0x14, 200, 0, 0xf, 0xf, 0x96, false);
+        prims_.panel(side_x(F(0xad6b0c), true), 0x50, 0xbf, 0x124, 0, 0x14, 0x14, 200, 0, 0xf, 0xf, 0x96, false);
+    }
+    if (shown && B(0x9965bc)) {
+        prims_.panel(5, 0x50, 0xbe, 0x124, 0, 0x14, 0x14, 200, 0, 0xf, 0xf, 0x96, false);
+        prims_.panel(0x1bd, 0x50, 0xbf, 0x124, 0, 0x14, 0x14, 200, 0, 0xf, 0xf, 0x96, false);
+        const float ys[4] = {125, 206, 261, 316}, hs[4] = {60, 50, 50, 50};
+        for (int i = 0; i < 4; i++)
+            glow(idx++, 11.0f, ys[i], 120, hs[i]);
+        for (int i = 0; i < 4; i++)
+            glow(idx++, 511.0f, ys[i], 120, hs[i]);
+        glow(idx++, 32, 86, 76, 35);
+        glow(idx++, 532, 86, 76, 35);
+    }
+    // the popups' boxes, on layer 2
+    const int px = I(0x70b398) - 6, py = I(0x70b39c) - 2; // g_StarmapPopup_X / Y
+    const auto popup = [&](int w, int h) {
+        I(0x6d1718) = 2; // g_UIPrim_Layer
+        prims_.panel(px, py, w, h, 0, 10, 0, 0x3c, 0, 5, 0, 0x1e, false);
+        I(0x6d1718) = 1;
+    };
+    const int player = I(0x6d2c68);
+    if (B(0xb800a0)) // the tax list
+        popup(0x82, 0x6c);
+    if (B(0xb49fe1)) // the auto-build list: 7 rows, 9 when the player's race is not 5
+        popup(0x82, ((m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(player)) != 5 ? 2 : 0) + 6) * 13 + 0x11);
+    if (B(0xb80140)) // the priority list
+        popup(0x82, 0x2b);
+    if (B(0xb7bb69)) { // the orbit unit's menu: "-Sell %s. Credits: $%d"
+        const int16_t unit =
+            m.at<int16_t>(0x96f556 + static_cast<uint32_t>(I(0x990394)) * 2 + static_cast<uint32_t>(I(0x982960)) * 0x188);
+        const std::string line = sell_line(unit);
+        popup(static_cast<int>(line.size()) * 6 + 10, 0x11);
+    }
+    if (B(0xb7bb68)) { // the planet list
+        std::size_t name_max = 0, line_max = 0;
+        const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(player) * 4);
+        for (int p = 1; p <= I(0x6d2cf4); p++) {
+            const uint32_t r = planet(p);
+            if (m.at<uint8_t>(r + 0x20) != player)
+                continue;
+            name_max = std::max(name_max, mem_cstr(m, r, 0x20).size());
+            const int16_t d = m.at<int16_t>(r + 0x78);
+            if (d <= 0)
+                continue;
+            const std::string line = production_line(r, designs, d);
+            if (line_max <= line.size())
+                line_max = line.size();
+        }
+        I(0x6d1718) = 2;
+        prims_.panel(px, py, static_cast<int>((line_max + name_max + 1) * static_cast<std::size_t>(I(0xb821d4))) * 6 + 3,
+                     I(0xb821d0) * 13 + 4, 0, 10, 0, 0x3c, 0, 5, 0, 0x1e, false);
+        I(0x6d1718) = 1;
+    }
+    // the fleet panel's slide
+    if (I(0xb01d30) && !B(0x96f4f0) && !B(0xb821e8))
+        F(0xb18eec) = 1.0f; // g_Starmap_FleetPanelsClosing
+    const uint8_t build_opening = B(0x70b730), close_up = B(0xad6b00);
+    if (!B(0xb821e9) && (!B(0xb821d8) || !build_opening) && (!close_up || !B(0xad3f10)))
+        F(0xb18eec) = 0;
+    I(0xb01d30) = (B(0x96f4f0) || B(0xb821e8)) ? 1 : 0;
+    const auto glide_part = [&] {
+        return (static_cast<long double>(F(0x992c6c)) - F(0xb7bb64)) / (static_cast<long double>(F(0xb47cf0)) - F(0xb7bb64));
+    };
+    if (F(0xb18eec) != 0.0f)
+        F(0xad6b0c) = static_cast<float>(1.0L - glide_part());
+    if (B(0x96f4f0) || B(0xb821e8))
+        F(0xad6b0c) = static_cast<float>(glide_part());
+    {
+        const bool open = B(0x9965bc), anim = B(0xb821d8), transfer = B(0x96f4f0);
+        const bool closing = F(0xb18eec) != 0.0f;
+        if (open || (anim && !build_opening && (close_up || transfer)) || (F(0xad5bc8) != 0.0f && transfer) ||
+            (close_up && anim && build_opening) || (closing && (close_up || (anim && build_opening))))
+            F(0xad6b0c) = 1.0f;
+    }
+    if (shown && 0.0f < F(0xad6b0c)) {
+        // the panel at the bottom right, sliding in with the side panels; its width
+        // follows g_Starmap_BottomPanelTarget (11 with the build panel open, -10 with a
+        // transfer or the fleet panel, else 0) a pixel a frame
+        int target = 0;
+        if (B(0x9965bc))
+            target = 0xb;
+        if (B(0x96f4f0) || B(0xb821e8))
+            target = -10;
+        I(0xad2bb4) = target;
+        int& pos = I(0xaecaf0);
+        if (pos < target)
+            pos++;
+        else if (pos > target)
+            pos--;
+        const long double x = (1.0L - static_cast<long double>(std::sin(quarter(F(0xad6b0c))))) * 200.0L + 445.0L;
+        glow(idx++, static_cast<float>(x), 380, static_cast<float>(pos + 0xb0), 30);
+    }
+    if (shown && B(0xb800a1)) // the tank info's panel
+        glow(idx++, 445, 380, 176, 30);
+    F(0x6ea020) = static_cast<float>(I(0x830794) - 1) * 320.0f / 639.0f;
+}
+
 // Starmap_FleetCallback (0x5bee60), the part drawn so far: the radial menu's icons
 // (sprite 9, frame g_Starmap_CommandIconFrames[command]) at g_Starmap_MenuIconX/Y
 // from the menu's corner, once the menu is 30 ticks open. The loop runs while the

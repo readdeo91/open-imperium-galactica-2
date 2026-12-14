@@ -68,7 +68,10 @@ public:
     void later_commands(int cmd);         // Starmap_HandleMouse's commands 5..0x12
     void save_camera_and_glide(float x, float y, bool split);
     void starmap_panels();
-    void fleet_callback();                 // Starmap_FleetCallback 0x5bee60 (part)                 // Starmap_HandleMouse's panels (from 0x5b204e)
+    void fleet_callback();
+    void production_callback();            // Starmap_ProductionCallback 0x5bd930
+    std::string sell_line(int unit);
+    std::string production_line(uint32_t planet_rec, uint32_t designs, int design);                 // Starmap_FleetCallback 0x5bee60 (part)                 // Starmap_HandleMouse's panels (from 0x5b204e)
     void transfer_close();                 // Transfer_Close 0x5ade20
 
 private:
