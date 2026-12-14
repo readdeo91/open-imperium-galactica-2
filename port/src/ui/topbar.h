@@ -1,0 +1,53 @@
+// The bar over the top of the screens below 14: the time buttons, money and date
+// (TopBar_Draw 0x558a20), the status icons beside them (UI_DrawStatusIcons
+// 0x559b40), the status line (StatusBar_Draw 0x55b330) and the texts around it
+// (UI_DrawStatusTexts 0x559d40), and the bar's mouse elements
+// (TopBar_CreateUIElements 0x558540, TopBar_UpdateButtons 0x558760).
+//
+// The state is the original's globals in the game's memory image.
+#pragma once
+
+#include "ui/draw2d.h"
+#include "ui/text.h"
+
+namespace ig2 {
+struct Game;
+}
+
+namespace ig2::ui {
+
+class TopBar {
+public:
+    TopBar(Game& game, Draw2D& draw, Text& text) : game_(game), draw_(draw), text_(text) {}
+
+    // TopBar_CreateUIElements (InitializeGameSimulation_Alt): g_UI_ElementCount 0, every
+    // element disabled, then the bar's elements -0x1c..-0x16 with their s_text 0x12/1
+    // tooltips; the drop-down lists closed.
+    void create_elements();
+    // TopBar_UpdateButtons (each frame, from Game_Draw): which of the bar's buttons
+    // take the mouse, and the messages button's tooltip.
+    void update_buttons();
+
+    // UI_DrawStatusIcons: the starmap's g_UI_StatusIconsObject callback
+    void draw_status_icons();
+    // UI_DrawStatusTexts: g_UI_StatusTextsObject's callback
+    void draw_status_texts();
+
+private:
+    void draw();            // TopBar_Draw
+    void draw_status_bar(); // StatusBar_Draw
+    // Sprite_DrawFrame (0x497490)(id, frame): the frame from the sprite's own place,
+    // unclipped (only ids from 1000, the shared table, are drawn here)
+    void sprite(int id, int frame);
+    // the test the bar repeats: may the player use the messages and research buttons
+    // on this screen (see topbar.cpp)
+    bool buttons_usable() const;
+    bool story_msg_any_pending() const;  // StoryMsg_AnyPending (0x4d3880)
+    bool planet_occupied_by_player() const; // IsPlanetOccupiedByPlayer(g_CurrentPlanetID)
+
+    Game& game_;
+    Draw2D& draw_;
+    Text& text_;
+};
+
+} // namespace ig2::ui

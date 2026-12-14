@@ -11,6 +11,7 @@
 #include "ui/draw2d.h"
 #include "ui/scene.h"
 #include "ui/text.h"
+#include "ui/topbar.h"
 #include "ui/uiprim.h"
 
 #include <vector>
@@ -23,8 +24,8 @@ namespace ig2::ui {
 
 class Starmap {
 public:
-    Starmap(Game& game, Scene& scene, Assets& assets, Draw2D& draw, UIPrims& prims, Text& text)
-        : game_(game), scene_(scene), assets_(assets), draw_(draw), prims_(prims), text_(text)
+    Starmap(Game& game, Scene& scene, Assets& assets, Draw2D& draw, UIPrims& prims, Text& text, TopBar& top_bar)
+        : game_(game), scene_(scene), assets_(assets), draw_(draw), prims_(prims), text_(text), top_bar_(top_bar)
     {
     }
 
@@ -74,6 +75,7 @@ private:
     Draw2D& draw_;
     UIPrims& prims_;
     Text& text_;
+    TopBar& top_bar_;
     TextureRecord* arrow_head_ = nullptr;  // g_Starmap_ArrowHeadTexture (nyilhegy.bmp)
     TextureRecord* arrow_shaft_ = nullptr; // g_Starmap_ArrowShaftTexture (nyilszar.bmp)
     // 0x5a4000's line end, a local the original never resets: a fleet whose target

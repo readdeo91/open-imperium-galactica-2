@@ -74,6 +74,8 @@ if(SDL3_FOUND)
         src/ui/starmap.cpp
         src/ui/uiprim.cpp
         src/ui/text.cpp
+        src/ui/elements.cpp
+        src/ui/topbar.cpp
         src/ui/options.cpp
     )
     target_include_directories(ig2ui PUBLIC src)

@@ -21,7 +21,9 @@
 #include "ui/assets.h"
 #include "ui/device.h"
 #include "ui/draw2d.h"
+#include "ui/elements.h"
 #include "ui/options.h"
+#include "ui/topbar.h"
 #include "ui/scene.h"
 #include "ui/starmap.h"
 
@@ -131,7 +133,9 @@ int main(int argc, char** argv)
     ig2::ui::Draw2D draw(dev, assets, m);
     ig2::ui::UIPrims prims(*game, dev);
     ig2::ui::Text text(*game, dev, assets);
-    ig2::ui::Starmap starmap(*game, scene, assets, draw, prims, text);
+    ig2::ui::TopBar top_bar(*game, draw, text);
+    ig2::ui::Starmap starmap(*game, scene, assets, draw, prims, text, top_bar);
+    top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
     if (std::getenv("IG2_VERBOSE"))
@@ -207,9 +211,18 @@ int main(int argc, char** argv)
                 const int ux = std::clamp(static_cast<int>((px - x0) * 640.0f / static_cast<float>(dev.width())), 0, 639);
                 const int uy = std::clamp(static_cast<int>((py - y0) * 480.0f / static_cast<float>(dev.height())), 0, 479);
                 starmap.mouse_move(ux, uy);
+                // the main loop's UI_FindElementAtMouse: g_UI_HoverElementID and
+                // g_UI_HoverElement (element number)
+                const int hover = ig2::ui::find_ui_element_at_mouse(*game);
+                m.at<int32_t>(0x993e68) = hover;
+                m.at<int32_t>(0x990394) = hover - 0x1e;
                 if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     starmap.mouse_button(true);
-                    if (e.button.button == SDL_BUTTON_LEFT)
+                    // a press on the time buttons; elsewhere the map (Starmap_HandleMouse,
+                    // not ported, picks only off the screen's elements)
+                    if (hover >= 2 && hover <= 5)
+                        ig2::ui::top_bar_time_button(*game, hover);
+                    else if (e.button.button == SDL_BUTTON_LEFT && hover == 0)
                         starmap.click(ux, uy);
                 } else if (e.type == SDL_EVENT_MOUSE_BUTTON_UP)
                     starmap.mouse_button(false);
@@ -254,6 +267,7 @@ int main(int argc, char** argv)
         m.at<int32_t>(0x99314c) =
             static_cast<int32_t>((std::sin(static_cast<double>(m.at<int32_t>(0x99c550)) * 3.1415 / 300.0) + 1.0) * 50.0);
         dev.begin_frame();
+        top_bar.update_buttons(); // Game_Draw's TopBar_UpdateButtons
         starmap.draw_frame();
         // IG2_SHOT=FILE.bmp:N: the Nth frame is written to FILE.bmp and the program ends
         if (const char* shot = std::getenv("IG2_SHOT")) {

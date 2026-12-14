@@ -446,7 +446,8 @@ void Starmap::init()
     pad_orange_ = Scene::add_light(pad_, 1, 0x7f5d00, pad_dir);
     pad_blue_ = Scene::add_light(pad_, 1, 0x004e7f, pad_dir);
 
-    // UI_AddStatusIconsObject: not yet
+    Handle icons = scene_.create_empty(world); // UI_AddStatusIconsObject: g_UI_StatusIconsObject
+    icons->callback = [this] { top_bar_.draw_status_icons(); };
     Handle layer1 = scene_.create_empty(world); // UI_AddLayer1Object: g_UI_Layer1Object
     layer1->callback = [this] { prims_.draw_layer(1); };
     // Starmap_LoadOrbitBaseModels: not yet
@@ -454,7 +455,8 @@ void Starmap::init()
     Handle layer2 = scene_.create_empty(world); // UI_AddLayer2Object
     layer2->callback = [this] { prims_.draw_layer(2); };
     scene_.create_empty(world); // g_Starmap_PlanetCallbackObject (Starmap_PlanetCallback: not ported)
-    // UI_AttachStatusTextOverlay: not yet
+    Handle texts = scene_.create_empty(world); // UI_AttachStatusTextOverlay: g_UI_StatusTextsObject
+    texts->callback = [this] { top_bar_.draw_status_texts(); };
     Handle layer3 = scene_.create_empty(world); // UI_AddLayer3Object
     layer3->callback = [this] { prims_.draw_layer(3); };
 

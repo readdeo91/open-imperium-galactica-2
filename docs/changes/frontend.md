@@ -167,3 +167,38 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
   - It still clears set 6's count and marks the wormhole fleets.
 - Checked in screenshots of the saves in `run/game/Saves`: order arrows and redirect
   lines show. Waypoints and wormhole lines were in none of them, so those are unseen.
+
+## The top bar (2026-12-14)
+
+- **The mouse elements** (`ui/elements`): CreateUIElement, SetUIElementText,
+  Enable/Hide/ShowUIElement, HideUIElementRange, UI_DisableElementRange and
+  UI_FindElementAtMouse.
+  - They work on the original's table in the memory image (0xa03b98, by id).
+  - HideUIElement enables an element and ShowUIElement disables it. The port keeps
+    these swapped meanings, as the original's code has them.
+  - There are no click masks yet, so mask elements never hit.
+- **TopBar_CreateUIElements** runs after the game loads (as
+  InitializeGameSimulation_Alt does). **TopBar_UpdateButtons** runs every frame.
+- **The main loop's hit test** sets g_UI_HoverElementID / g_UI_HoverElement on every
+  mouse event.
+  - A press on elements 2..5 is a time button (`top_bar_time_button`).
+  - The map takes clicks only where no element is. That is a stand-in until
+    Starmap_HandleMouse is ported.
+- **The starmap's status objects**, in their places in Starmap_Initialize3D:
+  - UI_DrawStatusIcons draws the screen-list and research buttons, with the research
+    button's three states.
+  - UI_DrawStatusTexts calls:
+    - StatusBar_Draw: the timed status message, else the scrolling notification,
+      clipped to the status line's viewport;
+    - TopBar_Draw: the time buttons with the one in use lit, the bar, the money, the
+      date, and with the cheat the budget pools and limits;
+    - the blinking story or tanks message;
+    - the no-planets warning.
+- **Kept or noted:**
+  - StatusBar_Draw's copy of the scrolling line is not ended in the original, and it
+    starts one byte before its spaces. The port ends the copy and reads a space there.
+  - Not yet: the drop-down lists (TopBar_HandleMenus, TopBar_DrawMenuTexts,
+    MessageList_DrawLines), StatusBar_Tick (nothing fills the notification line
+    yet), text editing in the bar, and the network game's speed line.
+- Checked in screenshots of save14 and save3 (with the cheat). The clicks were not
+  tried in a window.
