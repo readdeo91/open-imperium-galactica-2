@@ -152,7 +152,7 @@ void Starmap::refresh_production_preview()
 //   (columns of 32, the item under the mouse lit); let go on a design, operation 4
 //   sets it (not past 8 designs with +0x37 counting the orbit, unless the design
 //   has none or is 0). A design of kind 5 signals the tutorial (6).
-// Not yet: the planet list (0x32) and the close-up's exit (8 held, 9, 0xb), which
+// Not yet: the close-up's exit (8 held, 9, 0xb), which
 // runs the game loop inside.
 void Starmap::production_panel_mouse(int hover)
 {
@@ -317,8 +317,90 @@ void Starmap::production_panel_mouse(int hover)
                                {5, I(0x982960), 1, slot, static_cast<int>(m.at<uint8_t>(P + 0x9c + static_cast<uint32_t>(slot))), zero()});
         hover = I(0x990394);
     }
-    if (hover == 0x32 && (B(0xb7bb68) || B(0xa03b3b)))
-        game_.not_ported("Starmap_HandleMouse: the planet list");
+    // the planet list (from 0x5b0d4e): element 0x32 pressed (or the list open). A
+    // column is as wide as the longest own planet's name plus the longest production
+    // line ("NN%-design"); 32 rows a column at most. Held: the list at the mouse
+    // (+12, +6, kept on the screen), the planet under the mouse lit. Released on a
+    // planet: it becomes the current one and the camera glides to it (at today's
+    // zoom), the production preview refreshed.
+    if (hover == 0x32 && (B(0xb7bb68) || B(0xa03b3b))) {
+        std::size_t name_max = 0, line_max = 0;
+        for (int p = 1; p <= I(0x6d2cf4); p++) { // g_MaxPlanets_Global
+            const uint32_t r = planet(p);
+            if (m.at<uint8_t>(r + 0x20) != player)
+                continue;
+            name_max = std::max(name_max, strnlen(reinterpret_cast<const char*>(m.ptr(r, 0x20)), 0x20));
+            const int16_t d = m.at<int16_t>(r + 0x78);
+            if (d > 0)
+                line_max = std::max(line_max, production_line(r, player, d).size());
+        }
+        if (!B(0xa03b50)) {
+            if (!B(0xb7bb68)) {
+                I(0x70b398) = I(0xa03b7c) + 0xc; // g_StarmapPopup_X / Y
+                I(0x70b39c) = I(0xa03b78) + 6;
+            }
+            I(0xb821cc) = static_cast<int>(line_max + name_max); // g_StarmapPopup_ColumnChars
+            int own = 0;
+            for (int p = 1; p <= I(0x6d2cf4); p++)
+                if (m.at<uint8_t>(planet(p) + 0x20) == player)
+                    own++;
+            I(0xb821d4) = (own + 0x1f) / 32; // g_StarmapPopup_Columns
+            if (I(0xb821d4) < 2)
+                I(0xb821d4) = 1;
+            I(0xb821d0) = (I(0xb821d4) - 1 + own) / I(0xb821d4); // g_StarmapPopup_Rows
+            if (I(0x70b398) - 6 < 0)
+                I(0x70b398) = 6;
+            if (I(0x70b39c) - 0x16 < 0)
+                I(0x70b39c) = 0x16;
+            const int colw = (I(0xb821cc) + 1) * 6;
+            if (0x280 < I(0x70b398) - 3 + I(0xb821d4) * colw)
+                I(0x70b398) = -(I(0xb821d4) * colw) + 0x283;
+            if (0x1e0 < I(0x70b39c) + 2 + I(0xb821d0) * 0xd)
+                I(0x70b39c) = I(0xb821d0) * -0xd + 0x1de;
+            B(0xb7bb68) = 1;
+            I(0xb7bb6c) = -1;
+            int idx = 0;
+            const int rows = I(0xb821d0), cc = I(0xb821cc), px = I(0x70b398), py = I(0x70b39c);
+            const int mx = I(0xa03b7c), my = I(0xa03b78);
+            for (int p = 1; p <= I(0x6d2cf4); p++) {
+                if (m.at<uint8_t>(planet(p) + 0x20) != player)
+                    continue;
+                const int col = (idx / rows) * (cc + 1);
+                if (px + col * 6 <= mx && mx <= px + (cc + col + 1) * 6 && py + (idx % rows) * 0xd <= my &&
+                    my < (idx % rows) * 0xd + py + 0xd)
+                    I(0xb7bb6c) = p;
+                idx++;
+            }
+            B(0xa03b6c) = 1; // g_UI_HoverLocked
+        } else {
+            const int p = I(0xb7bb6c);
+            if (p > 0) {
+                auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+                const float x = m.at<float>(planet(p) + 0x18), y = m.at<float>(planet(p) + 0x1c);
+                I(0x982960) = p; // g_CurrentPlanetID
+                if (!B(0xb4a014)) { // g_Starmap_PanelCameraMoved
+                    F(0xb15e4c) = F(0x990a5c);
+                    F(0xb10510) = F(0x993a24);
+                    F(0xb7bb64) = F(0x992c6c);
+                    F(0xb101e4) = F(0x990b00);
+                    F(0xb80b70) = F(0x992c6c);
+                    F(0xad2bbc) = F(0x993f00);
+                    B(0x9903b4) = 1;
+                    // PlayClickSound
+                }
+                F(0xb0d8cc) = -y; // g_Starmap_CameraTargetY
+                B(0xb821e9) = 1;  // g_Starmap_CameraGliding
+                I(0xb0e25c) = 8;
+                F(0xb47cf0) = F(0x992c6c); // g_Starmap_ZoomTarget: today's zoom
+                F(0xad4214) = F(0x990b00);
+                F(0xb80b5c) = F(0x993f00);
+                B(0xb4a014) = 0;
+                F(0xaffde8) = x;
+                refresh_production_preview();
+            }
+            B(0xb7bb68) = 0;
+        }
+    }
 }
 
 // Transfer_Close (0x5ade20): the transfer panel shut; an emptied current fleet gives

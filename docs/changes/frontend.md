@@ -725,3 +725,19 @@ from 30 to 29.
   - The battleship row's menu is shown in colour 1.
   - Selling the 2 Mega tank1 tanks from the fleet removed the group.
   - Selling the 95 Mega tanks on planet 52 paid $712,500.
+
+## The planet list popup (2026-12-14)
+
+- **Holding element 0x32** (the production panel's planet name) opens the list of
+  the player's planets. Ported from Starmap_HandleMouse 0x5b0d4e.
+  - It has columns of at most 32 rows.
+  - A column is as wide as the longest name plus the longest "NN%-design" line.
+  - The list opens at the mouse (+12, +6) and is kept on the screen.
+  - The planet under the mouse is lit.
+- **Releasing on a planet:**
+  - It becomes the current planet.
+  - The camera glides to it at the current zoom. The view is saved first unless a
+    panel already moved the camera, and g_Starmap_PanelCameraMoved is cleared.
+  - The production preview is refreshed.
+- **Checked on save14:** releasing on Magellan 8 from Trantor 5's panel moved the
+  panel and the camera there.
