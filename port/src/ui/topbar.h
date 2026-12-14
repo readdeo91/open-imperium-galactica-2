@@ -9,6 +9,7 @@
 
 #include "ui/draw2d.h"
 #include "ui/text.h"
+#include "ui/uiprim.h"
 
 namespace ig2 {
 struct Game;
@@ -38,9 +39,24 @@ public:
     // UI_DrawStatusTexts: g_UI_StatusTextsObject's callback
     void draw_status_texts();
 
+    // TopBar_HandleMenus (0x5594f0), each main loop pass after the time buttons: the
+    // screen list (element 6), the message list or the messages screen (7) and the
+    // research list (8)
+    void handle_menus();
+    // UI_DrawOverlayPanels (0x55a0f0), from each screen's draw: the tooltip's box and
+    // the open lists' boxes, and the three boxes behind the bar's texts
+    void draw_overlay_panels(UIPrims& prims);
+
 private:
     void draw();            // TopBar_Draw
     void draw_status_bar(); // StatusBar_Draw
+    void draw_menu_texts(); // TopBar_DrawMenuTexts (0x558de0)
+    void draw_message_lines(); // MessageList_DrawLines (0x55aec0)
+    // the player's labs are enough for the item (or g_Debug_ScenarioEdit)
+    bool labs_enough(int item) const;
+    // the research money line's value: the points left times the race's cost
+    // multiplier and the item's cost over the points (doubled with the double research)
+    int research_money(int item) const;
     // Sprite_DrawFrame (0x497490)(id, frame): the frame from the sprite's own place,
     // unclipped (only ids from 1000, the shared table, are drawn here)
     void sprite(int id, int frame);

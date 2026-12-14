@@ -941,3 +941,31 @@ from 30 to 29.
 - **The fleet panel's selected group row** is now boxed: (x + 0x27, y + 0x79, 0x78, 0xd), colour 0x22.
 - **RefreshCurrentPlanetUI**: the next/previous object keys in Starmap_HandleInput now call the existing port of it, instead of logging it as not ported.
 - Checked on save14: fleet 30's panel, with the selected Cirkáló row boxed.
+
+## The top bar's lists and the overlay panels
+
+- **TopBar_HandleMenus** (0x5594f0) runs each main loop pass after the time buttons (TopBar::handle_menus).
+  - Element 6, the screen list:
+    - A press with the right button goes to the starmap.
+    - Holding the left button opens the list at the mouse − 0x81. Items 11 and 12 are left out.
+    - Letting go on an item asks for its screen, unless that screen is locked or already on show. The tutorial's wait 0x1c planet-name check is kept.
+  - Element 7, the messages:
+    - Holding the right button keeps the message list open.
+    - A left click asks for the messages screen when story messages are waiting, under the original's conditions.
+  - Element 8, research:
+    - While held, it lists the researchable items in the three columns of their groups (g_TopBar_ResearchColumnOfGroup).
+    - Letting go on an item starts it with command 0x2a. Letting go on the stop button stops it with command 0x29.
+    - ResearchUI_GoToTech is logged as not ported until the research screen exists.
+- **TopBar_DrawMenuTexts** (0x558de0) and **MessageList_DrawLines** (0x55aec0) draw the lists' texts.
+  - The screen keys come from the exe's table. The names come from texts 0x12/6, and the research column titles from 0x11/3/0x27...
+  - The research money line keeps the original's float arithmetic and its doubling for double research.
+- **UI_DrawOverlayPanels** (0x55a0f0), called from the starmap's draw, draws:
+  - the tooltip's box, which the tooltip text had been missing until now;
+  - the open lists' boxes;
+  - the three boxes behind the bar's money, date and message texts.
+  - The tutorial text box is left out.
+- Checked:
+  - save14: the screen list with Kolónia lit under the mouse, and the message list held open.
+  - save5: the research list while researching, with the progress line, the Állj (stop) button and the money line.
+  - save1: the research list, with the hovered item picked; it is drawn unlit because the labs are short.
+  - save14 has no researchable item, so its list stays shut, as in the original.

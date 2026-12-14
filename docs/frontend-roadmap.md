@@ -120,16 +120,20 @@ invasions run (simulated), time passed.
 
 ## Phase 3: the rest of the top bar
 
-- [ ] **The drop-down lists:**
+- [x] **The drop-down lists:**
   - TopBar_HandleMenus 0x5594f0: the screen list (element 6), the message list
     (element 7) and the research list (element 8);
   - TopBar_DrawMenuTexts 0x558de0 and MessageList_DrawLines 0x55aec0.
 
   The screen list is the main way to reach the other screens, so it needs Phase 1.
+  Done; ResearchUI_GoToTech (the research screen's page) waits for the research
+  screen in Phase 4.
 - [ ] **Text editing in the bar.** The g_TextEdit_* fields with field 1, and the
       cursor box (DrawColoredBox_Thunk).
-- [ ] **UI_DrawOverlayPanels** 0x55a0f0: the panels drawn over every screen
-      (tooltip, drop-down boxes, the tutorial text box).
+- [x] **UI_DrawOverlayPanels** 0x55a0f0: the panels drawn over every screen
+      (tooltip, drop-down boxes, the tutorial text box). Done and called from the
+      starmap; each later screen calls it from its draw. The tutorial text box waits
+      for the tutorial.
 
 ## Phase 4: the other screens
 

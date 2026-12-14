@@ -1180,7 +1180,7 @@ L22cf:
     if (I(kHoverId) >= 2 && I(kHoverId) <= 5)
         ui::top_bar_time_button(game_, I(kHoverId));
 L2444:
-    // TopBar_HandleMenus: the top bar's lists (not ported yet)
+    top_bar_.handle_menus(); // TopBar_HandleMenus
     if (B(kPending)) {
         I(0xa03b84) = 0; // g_UI_ElementCount
         I(0xa03b70) = 0; // g_UI_MaskResource

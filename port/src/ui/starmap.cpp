@@ -940,7 +940,7 @@ void Starmap::draw()
         m.at<float>(0x990a5c) = static_cast<float>((static_cast<long double>(ox) + m.at<float>(P + 0x18)) - a);
         m.at<float>(0x993a24) = static_cast<float>((-static_cast<long double>(m.at<float>(P + 0x1c)) - oy) - b);
     }
-    // (UI_DrawOverlayPanels: not yet)
+    top_bar_.draw_overlay_panels(prims_); // UI_DrawOverlayPanels
     update_scene_objects();
     // Starmap_UpdateSceneObjects: the pressed build panel part (group part / 2, part
     // part % 2) goes 40 back for the frame, then returns
