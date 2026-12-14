@@ -317,9 +317,10 @@ Still open:
   (empire 7 wins) and finishes when its screen closes at 101,925. A second battle
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
-  path finder, move and attack commands, the pods), and the checker now stops at tick
-  180,408 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
-  `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
+  path finder, move and attack commands, the pods), and the checker now runs to the end of the recording from the
+  tick-178,800 start state (`run/vectors/freegame/s178800`; start states at 1,200,
+  102,000 and 148,800 too, each made with `ig2rec.py start-state ... --tick T` in
+  under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
   (`IsPlanetOccupiedByPlayer`); the port's step now has that branch and reads the
@@ -605,9 +606,20 @@ Still open:
     `Waypoint_Alloc` and `Waypoint_FreeChain` are now ported (`fleets.cpp`, the
     records in `game.fleet_waypoints`). A start state at 178,800
     (`run/vectors/freegame/s178800`) reproduces this stretch in seconds.
-  - **Tick 180,408:** `FireSpecialWeapon`, a computer player's laser or air strike in
-    a ground battle, is not ported. Command 0x14 from empire 7 (174,266) is still
-    skipped as a non-fatal gap.
+  - **Tick 180,408, solved:** a computer player's air strikes in a ground battle.
+    Ported `FireSpecialWeapon`, `GrWar_SpawnLaserAirStrike`,
+    `GrWar_SpawnFighterAirStrike`, `GrWar_SpawnFighterBomb`,
+    `ApplyAreaDamageToUnits`, the fighters' flight in `GrWar_UpdateProjectiles`
+    (+0x32c) and effect kinds 1 and 2 (the beams and the bombs).
+  - **The end of the recording:** from the tick-178,800 start state the checker runs
+    the rest of the freegame vectors (12,002 steps) with no difference. What is
+    left on the way is screen-side only (`AddGameMessage`, `PlayRaceSpeech`, the
+    colony screen's lists and building blast). Command 0x14 from empire 7 (174,266)
+    is still skipped as a non-fatal gap.
+  - Kind 0 effects (the lasers of `CreateLaserAttackEffect`) make three `rand()`
+    calls per step for their trail in the original, which the port does not count.
+    Kinds 1 and 2 count theirs. The checker sets the CRT state from each tick's C
+    line, so this shows only with `IG2_DBG_CRT`.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

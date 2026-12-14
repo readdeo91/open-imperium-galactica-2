@@ -346,6 +346,128 @@ void create_laser(Game& game, int p, float z, float x, float y, int life, int ta
     new_effect(game, p, pos, v, aim, life, damage, target, 0, attacker);
 }
 
+// GrWar_SpawnLaserAirStrike (0x428590)(z, x, y, tz, tx, ty (ints), life, code, height):
+// effect kind 1 from (z, x, y) toward the target point at 20 times a random speed
+// factor ((GetRandom(0..14) / 10 + 0.5) * 3), attacker 10000. The height (+0x34) is
+// the ground's at the strike's centre; the beam blows up within 100 of it.
+void spawn_laser_air_strike(Game& game, int p, float z, float x, float y, int tz, int tx, int ty, int life, int code,
+                            int height)
+{
+    const float aim[3] = {static_cast<float>(tz), static_cast<float>(tx), static_cast<float>(ty)};
+    float v[3] = {f32(d(aim[0]) - z), f32(d(aim[1]) - x), f32(d(aim[2]) - y)};
+    x87::vector_normalize(v);
+    const int r = game.rng.draw(2, 0, 0xe);
+    const float speed = f32((static_cast<double>(r) / 10.0 + 0.5) * 3.0);
+    for (float& c : v)
+        c = f32(d(speed) * c * 20.0);
+    const float pos[3] = {z, x, y};
+    new_effect(game, p, pos, v, aim, life, code, height, 1, kNone);
+    if (colony_view_of(game, game.mem.at<int32_t>(grwar_battle(p) + 0x18c))) // the beam's model: rand() & 1
+        game.crt.skip(1);
+}
+
+// GrWar_SpawnFighterBomb (0x428940)(z, x, y, tz, tx, ty (ints), life, code, height):
+// effect kind 2, the same as the laser but at a fixed 20 per step.
+void spawn_fighter_bomb(Game& game, int p, float z, float x, float y, int tz, int tx, int ty, int life, int code,
+                        int height)
+{
+    const float aim[3] = {static_cast<float>(tz), static_cast<float>(tx), static_cast<float>(ty)};
+    float v[3] = {f32(d(aim[0]) - z), f32(d(aim[1]) - x), f32(d(aim[2]) - y)};
+    x87::vector_normalize(v);
+    for (float& c : v)
+        c = f32(d(c) * 20.0);
+    const float pos[3] = {z, x, y};
+    new_effect(game, p, pos, v, aim, life, code, height, 2, kNone);
+}
+
+// GrWar_SpawnFighterAirStrike (0x4297b0)(z, x, y, e, 40, height): unless a strike is
+// flying (+0x32c), five fighters (+0x1f4, 0x40 bytes each: position +0, velocity +0xc,
+// the velocity shown +0x18, age +0x24, ground height +0x28, bomb timer +0x34) start
+// 1500 below z on a circle of 1500 * 1.35 round (x, y), each 60 lower than the last,
+// flying in at 12 per step with their timers at GetRandom(0..4).
+void spawn_fighter_air_strike(Game& game, int p, float z, float x, float y, float height)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(p);
+    if (m.at<uint8_t>(b + 0x32c))
+        return;
+    m.at<uint8_t>(b + 0x32c) = 1;
+    const float z0 = f32(d(z) - 1500.0);
+    for (int k = 0, low = 0; low < 300; k++, low += 60) {
+        const uint32_t f = b + 0x1f4 + static_cast<uint32_t>(k) * 0x40;
+        const double angle = d(static_cast<float>(k)) / 5.0 * 6.283;
+        const float s = f32(std::sin(angle) * 1500.0), c = f32(std::cos(angle) * 1500.0);
+        m.at<float>(f) = f32(d(z0) - static_cast<float>(low));
+        m.at<float>(f + 4) = f32(d(s) * 1.35 + x);
+        m.at<float>(f + 8) = f32(d(c) * 1.35 + y);
+        m.at<int32_t>(f + 0x34) = game.rng.draw(2, 0, 4);
+        m.at<int32_t>(f + 0x24) = 0;
+        m.at<float>(f + 0xc) = 12.0f;
+        m.at<float>(f + 0x10) = f32(-(d(s) / 1500.0) * 9.999);
+        m.at<float>(f + 0x14) = f32(-(d(c) / 1500.0) * 9.999);
+        m.at<float>(f + 0x28) = height;
+    }
+}
+
+// FireSpecialWeapon (0x430d30)(x, y, kind, e), thiscall on the battle: a computer
+// player's air strike at a colony cell. The empire's charge (+0x7f4 + (kind + e*2)*4)
+// is used up even when no group of the empire carries the weapon (+0x1d0 bit 0x20 for
+// the fighters, kind 0; bit 8 for the lasers, kind 1) with a strike left (+0x288). The
+// first such group spends one; the cell moves by GetRandom(-4..4) each way.
+// - Lasers: 20 beams, each from 3000 above the ground and up to 1000 off the centre,
+//   at a point within 200 of it, 300 above the ground (four GetRandoms each).
+// - Fighters: GrWar_SpawnFighterAirStrike over the centre.
+void fire_special_weapon(Game& game, int p, int x, int y, int kind, int e)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(p);
+    m.at<int32_t>(b + 0x7f4 + static_cast<uint32_t>(kind + e * 2) * 4) = 0;
+    const uint32_t bit = kind == 0 ? 0x20 : kind == 1 ? 8 : 0;
+    int found = -1;
+    for (int i = 0; i < m.at<int32_t>(b + 0x180) && found < 0; i++) {
+        if (!used_at(game, p, i))
+            continue;
+        const GroundUnit& u = unit_at(game, p, i);
+        if ((u.get<uint32_t>(0x1d0) & bit) && u.get<int32_t>(0x194) == e && u.get<int32_t>(0x288) > 0)
+            found = i;
+    }
+    if (found < 0)
+        return;
+    GroundUnit& u = unit_at(game, p, found);
+    u.set<int32_t>(0x288, u.get<int32_t>(0x288) - 1);
+    const int cx = x + game.rng.draw(2, -4, 4);
+    const int cy = y + game.rng.draw(2, -4, 4);
+    float fx = f32(d(static_cast<float>(cx)) / 2.0), fy = f32(d(static_cast<float>(cy)) / 2.0);
+    fx = f32(d(fx) / 99.0 * 100.0);
+    fy = f32(d(fy) / 99.0 * 100.0);
+    const double w = m.at<float>(0x6aea8c), h = m.at<float>(0x6aea90); // g_PlanetWidth / g_PlanetHeight
+    const float px = f32(-(w * fx / 99.0 - w / 2.0));
+    const float py = f32(h * fy / 99.0 - h / 2.0);
+    const float gy = f32(static_cast<double>(cy) / 4.0), gx = f32(static_cast<double>(cx) / 4.0);
+    float ground = 0.0f;
+    if (!(gx > 200.0f) && !(gy > 200.0f))
+        ground = colony_get_terrain_height(game, gx, gy, m.at<int32_t>(b + 0x18c) - 1);
+    if (kind == 0) {
+        spawn_fighter_air_strike(game, p, ground, px, py, ground);
+        return;
+    }
+    const int ground_i = ftol_x87(d(ground));
+    const int aim_z = ftol_x87(d(ground) + 300.0);
+    const float z0 = f32(d(ground) - 3000.0);
+    for (int n = 0; n < 20; n++) {
+        const int ra = game.rng.draw(2, 0, 399);
+        const int ty = ftol_x87(d(static_cast<float>(ra)) + py - 200.0);
+        const int rb = game.rng.draw(2, 0, 399);
+        const int tx = ftol_x87(d(static_cast<float>(rb)) + px - 200.0);
+        const int rc = game.rng.draw(2, 0, 1999);
+        const float sy = f32(d(static_cast<float>(rc)) + py - 1000.0);
+        const int rd = game.rng.draw(2, 0, 1999);
+        const float sx = f32(d(static_cast<float>(rd)) + px - 1000.0);
+        spawn_laser_air_strike(game, p, z0, sx, sy, aim_z, tx, ty, 300, 10, ground_i);
+        // (the laser sound on the colony screen)
+    }
+}
+
 // CreateTankAttackEffect (0x427e00): kinds 4 and 5 (6 is never made): 5 per tick
 // times a factor, for kind 4 1.1 + GetRandom(10..20)/100.
 void create_tank_shot(Game& game, int p, float z, float x, float y, int life, int target, int damage, int kind,
@@ -1948,6 +2070,87 @@ void update_missiles(Game& game, int p)
     }
 }
 
+// ApplyAreaDamageToUnits (0x408710)(planet, z, x, y, mult): every building whose
+// centre (from its unrounded grid position, unlike the shots' aim) is within
+// sqrt(5000) takes mult * 900 from attacker 10000; one destroyed is forgotten as a
+// target (GrWar_ForgetGroupAsTarget only).
+void apply_area_damage_to_units(Game& game, int planet, float z, float x, float y, int mult)
+{
+    auto& m = game.mem;
+    const double w = m.at<float>(0x6aea8c), h = m.at<float>(0x6aea90); // g_PlanetWidth / g_PlanetHeight
+    for (int k = 1; k <= g::Planet_BuildingSlotsUsed(m, planet); k++) {
+        const BuildingRecord& r = building_at(game, planet, k);
+        if (!r.raw[0])
+            continue;
+        float a = f32(d(r.get<float>(0xc)) / 2.0), c = f32(d(r.get<float>(0x10)) / 2.0);
+        a = f32(d(a) / 99.0 * 100.0);
+        c = f32(d(c) / 99.0 * 100.0);
+        const float bx = f32(-(w * a / 99.0 - w / 2.0));
+        const float by = f32(h * c / 99.0 - h / 2.0);
+        const float dz = f32(d(z) - r.get<float>(0x14)), dx = f32(d(x) - bx), dy = f32(d(y) - by);
+        if (!(f32(d(dy) * dy + d(dx) * dx + d(dz) * dz) < 5000.0f))
+            continue;
+        if (grwar_damage_target(game, planet, -k, mult * 900, kNone))
+            grwar_forget_group_as_target(game, planet, -k);
+    }
+}
+
+// An air strike's effect in GrWar_UpdateProjectiles' effect loop: a laser beam
+// (kind 1) or a fighter's bomb (kind 2). It moves (three rand() for its trail, the
+// screen's). Near the ground height it was given (+0x34; within 100 for a beam,
+// truncated within 40 for a bomb) it blows up: every group (not a turret, not in its
+// pod) within 60 (bomb: 50) on the map takes code * 20 (bomb: ftol(code * 1.5)) from
+// the effect's attacker, and the buildings round it the area damage (bomb: code / 1500
+// in three truncated steps). It is deleted within 40 of its aim point, so a beam can
+// blow up on several steps on its way down.
+void update_strike_effect(Game& game, int p, int idx)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(p);
+    auto& list = ground(game, p).effects_d8;
+    Object* o = &list.at(static_cast<std::size_t>(idx));
+    const int kind = field<int32_t>(*o, 0x38);
+    game.crt.skip(3);
+    move_object(*o);
+    const float z = field<float>(*o, 0x14), x = field<float>(*o, 0x18), y = field<float>(*o, 0x1c);
+    const float dist = aim_distance(*o);
+    const double below = d(static_cast<float>(field<int32_t>(*o, 0x34)));
+    bool blast;
+    if (kind == 1) {
+        blast = std::fabs(d(z) - below) < 100.0;
+    } else {
+        const int32_t v = ftol_x87(d(z) - below);
+        blast = static_cast<int32_t>(static_cast<uint32_t>(v ^ (v >> 31)) - static_cast<uint32_t>(v >> 31)) < 40;
+    }
+    if (blast) {
+        game.crt.skip(kind == 1 ? 15 : 5); // the blast's three (bomb: one) effects
+        for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+            if (!used_at(game, p, i))
+                continue;
+            GroundUnit& u = unit_at(game, p, i);
+            const uint32_t f = u.get<uint32_t>(0x188);
+            if ((f & 2) || (f & 0x4000000))
+                continue;
+            const float dy = f32(d(u.get<float>(0x1d8)) - y), dx = f32(d(u.get<float>(0x1d4)) - x);
+            if (!(f32(d(dx) * dx + d(dy) * dy) < (kind == 1 ? 3600.0f : 2500.0f)))
+                continue;
+            game.crt.skip(2); // the hit's effect and its sound, one of six
+            o = &list.at(static_cast<std::size_t>(idx));
+            const int code = field<int32_t>(*o, 0x30), attacker = field<int32_t>(*o, 0x40);
+            const int damage = kind == 1 ? code * 20 : ftol_x87(static_cast<double>(code) * 1.5);
+            if (grwar_damage_target(game, p, i, damage, attacker)) {
+                grwar_remove_unit_group(game, p, i);
+                grwar_forget_group_as_target(game, p, i);
+            }
+        }
+        o = &list.at(static_cast<std::size_t>(idx));
+        const int code = field<int32_t>(*o, 0x30);
+        apply_area_damage_to_units(game, m.at<int32_t>(b + 0x18c), z, x, y, kind == 1 ? code : code / 30 / 10 / 5);
+    }
+    if (dist < 40.0f)
+        list.at(static_cast<std::size_t>(idx)).clear();
+}
+
 // The effects (+0xd8), four steps a tick: shots (kinds 0, 4, 5, 6) hit within 40; the
 // manipulator's beam (3) may take the group over: the odds are 40 times the
 // shooter's members over the target's.
@@ -1967,8 +2170,10 @@ void update_effects(Game& game, int p)
             continue;
         }
         const int kind = field<int32_t>(o, 0x38);
-        if (kind == 1 || kind == 2)
-            engine_not_ported("GrWar_UpdateProjectiles: an air strike's bomb (effect kinds 1 and 2)");
+        if (kind == 1 || kind == 2) {
+            update_strike_effect(game, p, i);
+            continue;
+        }
         if (kind != 0 && kind != 3 && kind != 4 && kind != 5 && kind != 6)
             continue;
         move_object(o);
@@ -2089,6 +2294,77 @@ void retreat_unit(Game& game, GroundUnit& u)
     u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) | 0x80000000u);
 }
 
+// The five fighters of an air strike (+0x1f4), one step (in GrWar_UpdateProjectiles):
+// each counts its bomb timer up and leaves a trail (three rand()). Up to age 95 it
+// flies in, dropping a bomb (GrWar_SpawnFighterBomb, life 300, code 4000) every tenth
+// step at the ground below where it will be: t = (height - z) / 2 / 3.333 steps ahead.
+// Then it slows its climb (95..104), glides (105..144), turns back (145..154) and
+// leaves at twice its climb (155..199). At age 200 the strike is over (+0x32c).
+void update_strike_fighters(Game& game, int p)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(p);
+    for (uint32_t k = 0; k < 5; k++) {
+        const uint32_t f = b + 0x1f4 + k * 0x40;
+        m.at<int32_t>(f + 0x34)++;
+        game.crt.skip(3);
+        float& z = m.at<float>(f);
+        float& x = m.at<float>(f + 4);
+        float& y = m.at<float>(f + 8);
+        const float vz = m.at<float>(f + 0xc), vx = m.at<float>(f + 0x10), vy = m.at<float>(f + 0x14);
+        int32_t& age = m.at<int32_t>(f + 0x24);
+        const int a = age;
+        float shown = vz;
+        if (a < 95) {
+            const float ahead = f32((d(m.at<float>(f + 0x28)) - z) / 2.0 / 3.333);
+            if (m.at<int32_t>(f + 0x34) >= 10) {
+                const int ground = ftol_x87(d(m.at<float>(f + 0x28)));
+                const int ty = ftol_x87(d(ahead) * vy + y);
+                const int tx = ftol_x87(d(ahead) * vx + x);
+                spawn_fighter_bomb(game, p, z, x, y, ground, tx, ty, 300, 4000, ground);
+                // (the bomb sound on the colony screen)
+                m.at<int32_t>(f + 0x34) = 0;
+            }
+            age = a + 1;
+            z = f32(d(vz) + z);
+            x = f32(d(vx) + x);
+            y = f32(d(y) + vy);
+        } else if (a < 105) {
+            age = a + 1;
+            const float s = f32(1.0 - (d(static_cast<float>(a)) - 95.0) / 10.0);
+            z = f32(d(s) * vz + z);
+            x = f32(d(vx) + x);
+            y = f32(d(y) + vy);
+            shown = f32(d(s) * vz);
+        } else if (a < 145) {
+            age = a + 1;
+            x = f32(d(vx) + x);
+            y = f32(d(y) + vy);
+            shown = 0.0f;
+        } else if (a < 155) {
+            age = a + 1;
+            const float s = f32((d(static_cast<float>(a)) - 145.0) / 10.0);
+            z = f32(d(z) - (d(vz) + vz) * s);
+            x = f32(d(vx) + x);
+            y = f32(d(y) + vy);
+            shown = f32(-((d(vz) + vz) * s));
+        } else if (a < 200) {
+            age = a + 1;
+            z = f32(d(z) - (d(vz) + vz));
+            x = f32(d(vx) + x);
+            y = f32(d(y) + vy);
+            shown = f32(d(vz) * -2.0);
+        }
+        if (a < 200) {
+            m.at<float>(f + 0x18) = shown;
+            m.at<float>(f + 0x1c) = vx;
+            m.at<float>(f + 0x20) = vy;
+        }
+        if (age >= 200)
+            m.at<uint8_t>(b + 0x32c) = 0;
+    }
+}
+
 // GrWar_UpdateProjectiles (0x4212a0), thiscall on the battle of the planet on screen.
 void grwar_update_projectiles(Game& game, int p)
 {
@@ -2123,8 +2399,9 @@ void grwar_update_projectiles(Game& game, int p)
     const int winner = grwar_get_winner(game, p);
     if (winner == -1)
         m.at<uint8_t>(b + 0x190) = 0;
-    if (m.at<uint8_t>(b + 0x32c))
-        engine_not_ported("GrWar_UpdateProjectiles: the air strike's fighters");
+    // the air strike's fighters, two steps per speed step
+    for (int s = 0; m.at<uint8_t>(b + 0x32c) && s < mult * 2; s++)
+        update_strike_fighters(game, p);
     for (int s = 0; s < mult; s++)
         update_missiles(game, p);
     for (int s = 0; s < mult * 4; s++)
