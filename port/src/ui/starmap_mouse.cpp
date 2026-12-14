@@ -959,8 +959,7 @@ void Starmap::starmap_panels()
     }
     // LAB_005b2cc3 (the build panel's shutting comes here too)
     fleet_rows_mouse(hover);
-    if (hover > 0x42 && hover < 0x53 && B(0xb800a1)) // g_TankInfo_Open
-        game_.not_ported("Starmap_HandleMouse: the tank info's rows");
+    tank_info_rows_mouse(hover);
     transfer_rows_mouse(hover);
     // element 9 shuts the transfer (the camera back) or the fleet panel
     if ((B(0x96f4f0) || B(0xb821e8)) && I(0x990394) == 9) {
@@ -1142,6 +1141,24 @@ void Starmap::fleet_rows_mouse(int hover)
         game_.not_ported("Starmap_HandleMouse: the fleet panel's unit menu (selling, scrapping)");
 }
 
+// Starmap_HandleMouse's tank info rows (from 0x5b3073): elements 0x43..0x52 with the
+// panel open and a button pressed (or the stack menu open) select the row when it is
+// one; on the player's planet (or with the cheat) the stack menu opens (not yet).
+void Starmap::tank_info_rows_mouse(int hover)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (!(hover > 0x42 && hover < 0x53 && B(0xb800a1) && (B(0xad4210) || B(0xa03b3b))))
+        return;
+    const int row = (hover - 0x43) / 2 + I(0xb80754);
+    if (row < I(0xb80094))
+        I(0xad5bc4) = row; // g_TankInfo_Selected
+    // (PlayClickSound on a press)
+    if (m.at<uint8_t>(planet(I(0x982960)) + 0x20) == I(0x6d2c68) || B(0x99c68c))
+        game_.not_ported("Starmap_HandleMouse: the tank info's stack menu (selling, upgrading)");
+}
+
 void Starmap::transfer_rows_mouse(int hover)
 {
     Memory& m = game_.mem;
@@ -1231,7 +1248,21 @@ void Starmap::transfer_rows_mouse(int hover)
             } else
                 scroll = 0;
         } else if (B(0xb800a1)) {
-            game_.not_ported("Starmap_HandleMouse: the tank info's scroll bar");
+            // the tank info's, as the fleet panel's
+            const int rows = I(0xb80094); // g_TankInfo_RowCount
+            int& scroll = I(0xb80754);    // g_TankInfo_Scroll
+            if (rows > 8) {
+                const int span = rows - 8;
+                const int h = static_cast<int>(0xa48LL / rows);
+                const int track = 0x149 - h;
+                scroll = (((I(0xa03b78) - h / 2) - 0x1e) * span + track / 2) / track;
+                if (scroll < 0)
+                    scroll = 0;
+                if (span <= scroll)
+                    scroll = span;
+                scroll = static_cast<int>(std::ceil(static_cast<double>(scroll) / 2.0) * 2.0); // (__ftol)
+            } else
+                scroll = 0;
         } else {
             const int rows = I(0x982d20);
             int& scroll = I(0x9965b8);

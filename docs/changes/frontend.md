@@ -659,3 +659,24 @@ from 30 to 29.
     not modelled.
 - Tried on save14: fleet 30's panel, its five groups, and picking the battleship
   row.
+
+## The tank info panel (2026-12-14)
+
+- **g_Starmap_TankModels** are loaded at the starmap's start (Starmap_Enter): the five
+  tank chassis from the colony's folders.
+- **TankInfo_UpdateModels (0x5a9d30)** with TankInfo_ShowRowModel (0x5a9410) and
+  TankInfo_ShowSelectedModel (0x5a9800) is ported (`tank_info_models`):
+  - the planet's tank stacks, eight from the scroll, each with its chassis model;
+  - the selected stack's model at 0.1;
+  - textures in the **player's** colours (the original uses the player, not the
+    planet's owner);
+  - g_TankInfo_RowCount is 0 when the scroll is past the stacks.
+- **TankInfo_DrawPanels (0x5a8a40)** is ported, through `panel_frames(2, ...)`.
+- **TankInfo_DrawList (0x5a9b70)** with TankInfo_DrawDetails (0x5a8f10) is ported.
+  The speed is ftol(+0x3c) as it is, unlike the fleet panel's ×100.
+- **Starmap_HandleMouse's tank info rows and scroll bar** are ported.
+  - **Not yet:** the stack menu (sell, upgrade).
+- **Fix:** the radial menu's tooltips (g_Starmap_CommandTooltips) are read from the
+  texts 0x11/6/n. The port read the pointer table, which LoadGameTextFiles fills
+  and the port does not, and crashed on the tank info command.
+- Tried on save14: planet 52's tank info and picking its second stack.

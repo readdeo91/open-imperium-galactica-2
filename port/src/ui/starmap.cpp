@@ -410,6 +410,15 @@ void Starmap::init()
     Handle overlay = scene_.create_empty(world); // g_Starmap_OverlayObject
     overlay->callback = [this] { draw_overlay(); };
 
+    // g_Starmap_TankModels: the five tank chassis (g_Str_Wheeled_XVB 0x6a9ab0, by
+    // 0x38) from the colony's folders
+    assets_.texture_folder = "textures\\colony\\";
+    assets_.vector_folder = "vector\\colony\\";
+    for (int i = 0; i < 5; i++)
+        tank_models_[static_cast<std::size_t>(i)] = scene_.load_model(mem_cstr(m, 0x6a9ab0 + static_cast<uint32_t>(i) * 0x38, 0x38));
+    assets_.vector_folder = "vector\\starmap\\";
+    assets_.texture_folder = "textures\\starmap\\";
+
     // the camera pad, in view space
     pad_ = scene_.create_scaled(scene_.load_model("kezel.xvb"), world, 0.17f);
     Scene::force_off(pad_, 6);
@@ -571,7 +580,7 @@ void Starmap::update_scene_objects()
         set_size(m, kPlanetSprites + static_cast<uint32_t>(s) * 0x38) = 100.0f;
     // (the frame model hidden during a screen change: not modelled)
     if (m.at<uint8_t>(0x96f4f0) && (!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0)) && m.at<uint8_t>(0xb821db))
-        panel_frames(true, m.at<int32_t>(0x982d20)); // the transfer's, g_Transfer_RowCount
+        panel_frames(1, m.at<int32_t>(0x982d20)); // the transfer's, g_Transfer_RowCount
     // the pad's two lights turn
     const float slow = m.at<float>(0xb776a0); // g_Starmap_SlowClock
     if (pad_ && pad_orange_ >= 0) {
@@ -597,7 +606,10 @@ void Starmap::update_scene_objects()
         }
     }
     fleet_panel_models();
-    // (TankInfo_DrawPanels: not yet)
+    // TankInfo_DrawPanels (0x5a8a40): the frames, as the fleet panel's but without the
+    // lower left title bar and with the scroll bar in panel 5
+    if (m.at<uint8_t>(0xb800a1) && (!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0)))
+        panel_frames(2, m.at<int32_t>(0xb80094));
     transfer_models();
     // the build panel's animation: 12 frames opening (then open, the queues' models
     // asked for, with their progress), 13 shutting (from 0x11 to 0x1e; then the models
@@ -662,8 +674,9 @@ void Starmap::draw()
     m.at<int32_t>(0x993a60) = 0;
     m.at<int32_t>(0x993a2c) = ((scene_.dev().width()) * 639 - 639) / 639;
     m.at<int32_t>(0x993a5c) = ((scene_.dev().height()) * 479 - 479) / 479;
-    // StarmapUI_Draw (0x5c0d30), in part: (TankInfo_UpdateModels, Radar_BuildOutline:
+    // StarmapUI_Draw (0x5c0d30), in part: TankInfo_UpdateModels, (Radar_BuildOutline:
     // not yet) the fleet panel regroups when the player's fleets changed
+    tank_info_models();
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     if (B(0xb821e8) && B(0x982d2c) && B(0xb821e4)) {
@@ -1051,7 +1064,7 @@ void Starmap::draw_minimap()
 // UpdateModels) frames in g_FleetPanel_Panels: two columns (the fleet panel's right
 // one split in two), four title bars, the scroll bar's track (6) and its thumb (6
 // again), each panel's colour from its brightness (+0x168).
-void Starmap::panel_frames(bool transfer, int rows)
+void Starmap::panel_frames(int kind, int rows)
 {
     Memory& m = game_.mem;
     const auto draw = [&](int i, float x, float y, float w, float h) {
@@ -1060,18 +1073,23 @@ void Starmap::panel_frames(bool transfer, int rows)
                          0.005f);
     };
     draw(0, 28, 27, 273, 334);
-    if (transfer) {
+    if (kind == 1) {
         draw(1, 338, 27, 273, 334);
         draw(2, 30, 29, 269, 17);
         draw(3, 30, 342, 269, 17);
         draw(4, 340, 29, 269, 17);
         draw(5, 340, 342, 269, 17);
-    } else {
+    } else if (kind == 0) {
         draw(1, 338, 186, 273, 175);
         draw(2, 338, 27, 273, 152);
         draw(3, 30, 29, 269, 17);
         draw(4, 30, 342, 269, 17);
         draw(5, 340, 188, 269, 17);
+    } else {
+        draw(1, 338, 186, 273, 175);
+        draw(2, 338, 27, 273, 152);
+        draw(3, 30, 29, 269, 17);
+        draw(4, 340, 188, 269, 17);
     }
     int h, off;
     if (rows < 9) {
@@ -1086,8 +1104,199 @@ void Starmap::panel_frames(bool transfer, int rows)
         h -= e;
         off -= e;
     }
-    draw(6, 306, 29, 28, 333);
-    draw(6, 310, static_cast<float>(off + 0x22), 20, static_cast<float>(h - 8));
+    const int bar = kind == 2 ? 5 : 6;
+    draw(bar, 306, 29, 28, 333);
+    draw(bar, 310, static_cast<float>(off + 0x22), 20, static_cast<float>(h - 8));
+}
+
+// The current planet's tank stacks (owner -planet, design not 0x7fff), in order.
+std::vector<int> Starmap::planet_tank_stacks()
+{
+    Memory& m = game_.mem;
+    std::vector<int> out;
+    const int cur = m.at<int32_t>(0x982960);
+    for (int s = 1; s <= m.at<int32_t>(0x96df60); s++) {
+        const uint32_t S = 0x999fa0 + static_cast<uint32_t>(s) * 8;
+        if (m.at<int16_t>(S + 2) != 0x7fff && m.at<int16_t>(S) == -cur)
+            out.push_back(s);
+    }
+    return out;
+}
+
+// TankInfo_ShowRowModel (0x5a9410) and TankInfo_ShowSelectedModel (0x5a9800): a
+// stack's chassis model (g_Starmap_TankModels, chassis - 0x13) at 0.04 in row k's
+// place (or 0.1 at (150, -150) for the selection), with the texture of its kind and
+// the player's colours (capped at 10), turned 90 degrees then -0.5 about x; a row's
+// model also forced to flag 0x1000. A new model takes the callback objects off and
+// puts them back after (not while a screen animation or switch is under way, when a
+// row's model waits). Each
+// frame it turns (k % 3 + 1) * 0.03 (0.03 for the selection) about (0, cos -0.5,
+// sin -0.5), shown unless an animation, switch or transition is under way.
+void Starmap::tank_info_model(int row, int stack)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const bool selected = row < 0;
+    int& shown = selected ? I(0xb4a018) : I(0xb49ff0 + static_cast<uint32_t>(row) * 4);
+    Handle& h = selected ? tank_selected_ : tank_rows_[static_cast<std::size_t>(row)];
+    if (stack == -1) {
+        if (shown != -1) {
+            Scene::unregister(h);
+            shown = -1;
+        }
+        return;
+    }
+    const int owner = m.at<uint8_t>(planet(I(0x982960)) + 0x20);
+    const uint8_t* r = design(owner, m.at<int16_t>(0x999fa0 + static_cast<uint32_t>(stack) * 8 + 2));
+    const int kind = field<int32_t>(const_cast<uint8_t*>(r), 0x44) - 0x13;
+    const bool busy = B(0x96e40c) || B(0x990a61); // g_UI_AnimInProgress, g_ViewSwitchPending
+    if (shown != kind && (selected || !busy)) { // (a row's waits while busy)
+        if (!busy) {
+            Scene::unregister(layer2_);
+            Scene::unregister(layer3_);
+            Scene::unregister(texts_);
+            Scene::unregister(fleet_cb_);
+            Scene::unregister(planet_cb_);
+        }
+        if (shown != -1)
+            Scene::unregister(h);
+        const std::shared_ptr<Model> mdl = kind >= 0 && kind < 5 ? tank_models_[static_cast<std::size_t>(kind)] : nullptr;
+        h = scene_.create_scaled(mdl, scene_.world_model(), selected ? 0.1f : 0.04f);
+        if (!selected) {
+            Scene::set_rotation(h, 1.5707963f, 0, 0);
+            Scene::set_world(h, false);
+            Scene::set_position(h, static_cast<float>((row % 2) * 0x81 - 0xe5), static_cast<float>((row / 2) * 0x46 - 0x9c), -600.0f);
+            shown = kind;
+            const float axis[3] = {1, 0, 0};
+            Scene::rotate_local(h, axis, -0.5f);
+            Scene::force_on(h, 0x1000);
+        }
+        const std::string saved = assets_.texture_folder;
+        assets_.texture_folder = "textures\\colony\\";
+        Handle sub = Scene::sub_object(h, 0);
+        int player = I(0x6d2c68);
+        if (player > 10)
+            player = 10;
+        static const char* const kTank[5] = {"kerekes", "kozep", "lebeg", "lanc", "aknarak"};
+        if (kind >= 0 && kind < 5)
+            Scene::set_texture(sub, assets_.load_texture(std::string("tankok\\") + kTank[kind] + std::to_string(player) + ".bmp"));
+        assets_.texture_folder = saved;
+        if (selected) {
+            Scene::set_rotation(h, 1.5707963f, 0, 0);
+            Scene::set_world(h, false);
+            Scene::set_position(h, 150.0f, -150.0f, -600.0f);
+            shown = kind;
+            const float axis[3] = {1, 0, 0};
+            Scene::rotate_local(h, axis, -0.5f);
+        }
+        if (!busy)
+            add_callback_objects();
+    }
+    const float axis[3] = {0, static_cast<float>(std::cos(-0.5)), static_cast<float>(std::sin(-0.5))};
+    Scene::rotate_local(h, axis, selected ? 0.03f : static_cast<float>(static_cast<double>(static_cast<float>(row % 3 + 1)) * 0.03));
+    Scene::set_hidden(h, busy || B(0x99c580));
+}
+
+// TankInfo_UpdateModels (0x5a9d30): closed, every model goes (once); open, the 8
+// rows from the scroll get their stacks' models and the selected row the large one;
+// g_TankInfo_RowCount is the planet's stacks, or 0 when the scroll is past them (then
+// the selected model goes).
+void Starmap::tank_info_models()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (!B(0xb800a1)) {
+        if (B(0xad6af8)) { // g_TankInfo_ModelsActive
+            for (int k = 0; k < 8; k++)
+                tank_info_model(k, -1);
+            tank_info_model(-1, -1);
+        }
+        B(0xad6af8) = 0;
+        return;
+    }
+    if (!B(0xad6af8))
+        for (uint32_t k = 0; k < 8; k++)
+            I(0xb49ff0 + k * 4) = -1;
+    B(0xad6af8) = 1;
+    const std::vector<int> stacks = planet_tank_stacks();
+    const int scroll = I(0xb80754);
+    int k = 0;
+    for (; k < 8 && scroll + k < static_cast<int>(stacks.size()); k++) {
+        const int s = stacks[static_cast<std::size_t>(scroll + k)];
+        tank_info_model(k, s);
+        if (k == I(0xad5bc4) - scroll)
+            tank_info_model(-1, s);
+    }
+    for (; k < 8; k++)
+        tank_info_model(k, -1);
+    I(0xb80094) = scroll < static_cast<int>(stacks.size()) ? static_cast<int>(stacks.size()) : 0;
+    if (I(0xb80094) == 0)
+        tank_info_model(-1, -1);
+}
+
+// TankInfo_DrawList (0x5a9b70), after FleetPanel_DrawGroups: the planet's name, the 8
+// stacks from the scroll (the design's name and the count, colour 2 when selected,
+// else 1) and the selected one's details (TankInfo_DrawDetails 0x5a8f10, as the fleet
+// panel's but with the texts at 0x181 and the speed ftol(+0x3c) as it is).
+void Starmap::tank_info_texts()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    if (!m.at<uint8_t>(0xb800a1))
+        return;
+    const uint32_t P = planet(I(0x982960));
+    text_.draw(mem_cstr(m, P, 0x20).c_str(), 0x9c, 0x20, 0x13, 3, 7, 3);
+    const int owner = m.at<uint8_t>(P + 0x20);
+    const std::vector<int> stacks = planet_tank_stacks();
+    const int scroll = I(0xb80754), sel = I(0xad5bc4);
+    for (int k = 0; k < 8 && scroll + k < static_cast<int>(stacks.size()); k++) {
+        const uint32_t S = 0x999fa0 + static_cast<uint32_t>(stacks[static_cast<std::size_t>(scroll + k)]) * 8;
+        uint8_t* r = const_cast<uint8_t*>(design(owner, m.at<int16_t>(S + 2)));
+        const int col = k == sel - scroll ? 2 : 1;
+        const int x = (k % 2) * 0x81, y = (k / 2) * 0x46;
+        text_.draw(std::string(reinterpret_cast<const char*>(r), strnlen(reinterpret_cast<const char*>(r), 0x84)).c_str(), x + 0x5b, y + 0x7c, 0x19, 2, 7, col);
+        text_.draw(std::to_string(m.at<int32_t>(S + 4)).c_str(), x + 0x74, y + 0x72, 4, 2, 7, col);
+        if (k != sel - scroll)
+            continue;
+        // TankInfo_DrawDetails
+        const int size = field<int16_t>(r, 0x40), chassis = field<int32_t>(r, 0x44);
+        int ty = 0xd4;
+        for (int slot = 1; slot <= design_count_slots(game_, size, chassis); slot++, ty += 0xc) {
+            const int it = r[0x50 + slot];
+            if (it == 0) {
+                text_.draw(game_.text.get(2, 5, 5).c_str(), 0x1e5, ty, 5, 2, 4, 2);
+                continue;
+            }
+            text_.draw(item_name(game_, it).c_str(), 0x1e5, ty, 0x10, 2, 4, 3);
+            int cap = m.at<uint8_t>(0x982d5c + static_cast<uint32_t>(it) * 0x114);
+            if (design_slot_capacity(game_, size, chassis, slot) < cap)
+                cap = design_slot_capacity(game_, size, chassis, slot);
+            const int n = r[0x5d + slot];
+            if (n == 0)
+                text_.draw("-", 0x254, ty, 2, 2, 4, 6);
+            else
+                text_.draw(std::to_string(n).c_str(), 599 - ((2 - (n < 10 ? 1 : 0)) * 6) / 2, ty, 2, 2, 4, cap <= n ? 0x22 : 3);
+        }
+        std::string name(reinterpret_cast<const char*>(r), strnlen(reinterpret_cast<const char*>(r), 0x84));
+        if (field<int32_t>(r, 0x1c) > 0)
+            name += " (" + game_.text.get(2, 4, 5) + ")";
+        text_.draw(name.c_str(), 0x1d8, 0xc1, 0x1f, 2, 7, 2);
+        text_.draw(game_.text.get(2, 5, 6).c_str(), 0x1a4, 0xd4, 0xf, 2, 7, 1);
+        text_.draw(game_.text.get(2, 5, 7).c_str(), 0x181, 0xf8, 0xf, 2, 7, 1);
+        text_.draw(game_.text.get(2, 5, 8).c_str(), 0x181, 0x104, 0xf, 2, 7, 1);
+        text_.draw(game_.text.get(2, 5, 9).c_str(), 0x181, 0x110, 0xf, 2, 7, 1);
+        const bool ship = field<int16_t>(r, 0x16) == 1 && r[0x36] == 0;
+        if (ship)
+            text_.draw(game_.text.get(2, 5, 10).c_str(), 0x181, 0x11c, 0xf, 2, 7, 1);
+        text_.draw(item_name(game_, field<int32_t>(r, 0x48)).c_str(), 400, 0xe0, 0x10, 2, 7, 2);
+        text_.draw(std::to_string(field<int32_t>(r, 0x30)).c_str(), 0x1b3, 0xf8, 5, 2, 7, 2);
+        text_.draw(std::to_string(field<int32_t>(r, 0x2c)).c_str(), 0x1b3, 0x104, 5, 2, 7, 2);
+        text_.draw(std::to_string(static_cast<int>(field<float>(r, 0x3c))).c_str(), 0x1b3, 0x110, 5, 2, 7, 2);
+        if (ship)
+            text_.draw(std::to_string(static_cast<int8_t>(r[0x28])).c_str(), 0x1b3, 0x11c, 5, 2, 7, 2);
+    }
 }
 
 // A unit's model as the transfer and the fleet panel place it: the chassis's model
@@ -1295,7 +1504,7 @@ void Starmap::fleet_panel_models()
         }
     }
     if (shown)
-        panel_frames(false, count);
+        panel_frames(0, count);
 }
 
 void Starmap::add_callback_objects()
@@ -1654,7 +1863,7 @@ void Starmap::planet_callback()
     }
     draw_minimap();
     fleet_panel_texts();
-    // (TankInfo_DrawList: not yet)
+    tank_info_texts();
     // (FleetPanel_DrawGroups, TankInfo_DrawList: not yet)
 }
 

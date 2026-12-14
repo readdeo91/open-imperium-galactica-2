@@ -871,8 +871,9 @@ void MainLoop::game_draw_frame()
         m.at<int32_t>(0xa03b90) = m.at<int32_t>(kLastMouseX); // g_Tooltip_X
         int w = (static_cast<int>(text.size()) + 1 + 3) * 6;
         if (menu_tip) {
-            const uint32_t p = m.at<uint32_t>(0x993234 + static_cast<uint32_t>(m.at<int32_t>(0xb82204)) * 4); // g_Starmap_CommandTooltips
-            w = (static_cast<int>(mem_cstr(m, p, 200).size()) + 1 + 3) * 6;
+            // g_Starmap_CommandTooltips (0x993234 + command * 4): LoadGameTextFiles points
+            // them at the texts 0x11/6/1.., read here from the text tables
+            w = (static_cast<int>(game_.text.get(0x11, 6, m.at<int32_t>(0xb82204)).size()) + 1 + 3) * 6;
         }
         if (m.at<int32_t>(kLastMouseX) + w > 0x280)
             m.at<int32_t>(0xa03b90) = 0x280 - w;
@@ -903,7 +904,7 @@ void MainLoop::game_draw_frame()
     if (tip > 0 && view < 0xe) {
         std::string t;
         if (menu_tip)
-            t = mem_cstr(m, m.at<uint32_t>(0x993234 + static_cast<uint32_t>(m.at<int32_t>(0xb82204)) * 4), 200);
+            t = game_.text.get(0x11, 6, m.at<int32_t>(0xb82204)); // g_Starmap_CommandTooltips
         else
             t = mem_cstr(m, 0xa03b98 + 0x10 + static_cast<uint32_t>(tip) * 0x80, 100);
         // DrawText(text, x + 0x15, y + 2, length 0x63, font 0x1a, flags 0xc, colour 2)

@@ -15,7 +15,9 @@
 #include "ui/topbar.h"
 #include "ui/uiprim.h"
 
+#include <array>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace ig2 {
@@ -83,7 +85,7 @@ public:
     void transfer_rows_mouse(int hover); // Starmap_HandleMouse from 0x5b340c
     void transfer_texts();
     void draw_minimap();                   // Starmap_DrawMinimap 0x5c1210
-    void panel_frames(bool transfer, int rows);                 // Starmap_FleetCallback 0x5bee60 (the transfer part)
+    void panel_frames(int kind, int rows); // 0 the fleet panel, 1 the transfer, 2 the tank info                 // Starmap_FleetCallback 0x5bee60 (the transfer part)
     int transfer_row_kind(int design);
     void planet_info_texts(int x, int y);  // PlanetInfo_DrawTexts 0x5b9e90
     std::string info_str_text(int id);     // InfoStr_GetText 0x524170
@@ -156,6 +158,14 @@ private:
     std::vector<std::shared_ptr<Model>> fleet_models_;
     std::vector<float> fleet_scales_;
     Handle fleet_cursor_; // g_FleetPanel_CursorModelObject
+    std::array<std::shared_ptr<Model>, 5> tank_models_; // g_Starmap_TankModels
+    std::array<Handle, 8> tank_rows_;  // g_TankInfo_RowObjects
+    Handle tank_selected_;             // g_TankInfo_SelectedObject
+    std::vector<int> planet_tank_stacks();
+    void tank_info_model(int row, int stack); // row -1: the selected model
+    void tank_info_models();  // TankInfo_UpdateModels 0x5a9d30
+    void tank_info_texts();   // TankInfo_DrawList 0x5a9b70
+    void tank_info_rows_mouse(int hover);
     std::shared_ptr<Model> place_unit_model(int chassis, int size, Handle& h);
     void fleet_build_groups();  // FleetPanel_BuildDesignGroups 0x5a5b80
     void fleet_panel_models();  // FleetPanel_UpdateModels 0x5a5e20
