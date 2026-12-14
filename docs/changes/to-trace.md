@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  119,157 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  128,309 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -519,8 +519,22 @@ Still open:
     not a post. The word is whatever deeper calls left 0x3f0 bytes below
     `GrWarAI_Update`'s return address; the recording shows 0 (+0x24c of turrets 26..29
     on planet 63). Taken as 0; a recording with another value would show it here.
-  - **Tick 119,157:** command 0x12f (retreat, tick 119,129) is not ported; a stream-0
-    draw at 0x439fc8 follows.
+  - **Ticks 119,157..119,323, solved (2026-12-14):**
+    - Command 0x12f (planet): the retreat. Frees the planet's colony grid and view
+      lists, then toggles the retreat flag (+0x89e + empire) of `g_CurrentPlanetID`'s
+      battle, not the command's planet (a bug, kept).
+    - `GrWar_RetreatUnit` (0x420110), from `GrWar_UpdateProjectiles` for groups of a
+      retreating side: away from the buildings (proximity 0) the group stops and its
+      pod comes for it (+0x278 0x42); near them it is sent to the nearest free cell
+      outside their rings (`Colony_FindTankSpot`, `UpdateTankPosition`) once.
+    - A pickup (pod flag 0x40) rolls `GetRandom(2, 0, 19)` in the screen frame
+      (0x431af4): under 6 the pod explodes and the group is removed. The checker hands
+      the recorded value over (`PodDraws::pickups`).
+    - The colony screen asks `GrWar_GetWinner` twice a frame: `ColonyView_Tick` first,
+      `TopBar_UpdateButtons` (in `Game_DrawFrame`) after the pods. When the last pod
+      reaches orbit, that second call starts the end countdown (+0x148 = 0x50), so the
+      next step's clock stands. The port's frame now makes both calls.
+  - **Tick 128,309:** `Planet_ResolveRevolt` (a spy's revolt) is not ported.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

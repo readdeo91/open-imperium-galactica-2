@@ -342,6 +342,12 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         return 1;
                     pod_draws.resets.clear();
                 }
+                if (!pod_draws.pickups.empty()) {
+                    std::printf("tick %d: %zu pickup draws left over\n", last_tick, pod_draws.pickups.size());
+                    if (!keep)
+                        return 1;
+                    pod_draws.pickups.clear();
+                }
             }
             const uint32_t from = at;
             for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2, at++) {
@@ -402,6 +408,11 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 if (d.stream == 0 && d.caller == 0x4329d0) {
                     const uint32_t v = ig2::RandomTable::step(d.state);
                     pod_draws.resets.push_back(static_cast<int>(((v >> 16) & 0x7fff) % 500));
+                }
+                // a retreating group's pickup rolls GetRandom(2, 0, 19) (an explosion under 6)
+                if (d.stream == 2 && d.caller == 0x431af4) {
+                    const uint32_t v = ig2::RandomTable::step(d.state);
+                    pod_draws.pickups.push_back(static_cast<int>(((v >> 16) & 0x7fff) % 20));
                 }
                 // stream 12 is the colony screen's scenery (UpdateColonyVisuals resets and
                 // restores it); the simulation never reads it: followed, not checked

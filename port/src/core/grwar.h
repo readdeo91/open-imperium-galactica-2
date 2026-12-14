@@ -181,6 +181,11 @@ void grwar_command_stop(Game& game, int planet, int slot);
 // cell and clears it.
 void grwar_command_lay_mines(Game& game, int planet, int slot, int on);
 
+// Command 0x12f (planet): the empire's retreat. Frees the planet's colony grid and
+// view lists, then toggles the retreat flag (g_PlanetEmpireRetreatStatus, battle
+// +0x89e + empire) of g_CurrentPlanetID's battle, not the command's planet (a bug).
+void grwar_command_retreat(Game& game, int empire, int planet);
+
 // GrWar_Tick (0x426e60), once per simulated tick unless a space battle is shown:
 // counts g_GrWar_TickCounter; each planet's self-destruct timer (battle +0x334,
 // -1 off) runs down g_BattleSpeedMultiplier times and at 0 destroys the colony
@@ -219,6 +224,9 @@ bool colony_screen_of(Game& game, int planet);
 // 499) at 0x4329cb); the frames before a step hand them over in order.
 struct PodDraws {
     std::deque<int> resets;
+    // a retreating group's pickup (+0x278 0x40) rolls GetRandom(2, 0, 19) at 0x431af4:
+    // under 6 the pod explodes with it
+    std::deque<int> pickups;
 };
 
 // One screen frame's part of ColonyView_Tick (0x45f2a0) that the simulation reads:

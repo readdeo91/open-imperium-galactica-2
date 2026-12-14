@@ -3022,6 +3022,26 @@ void grwar_command_attack(Game& game, int planet, int slot, int target)
         set_tank_target(game, planet, slot, target);
 }
 
+void grwar_command_retreat(Game& game, int empire, int planet)
+{
+    auto& m = game.mem;
+    const uint32_t c = 0x76cac0 + static_cast<uint32_t>(planet) * 0xc0; // g_ColonyGround_Records
+    colony_free_proximity_map(game, planet);
+    if (m.at<uint8_t>(c + 0xa8)) { // g_ColonyViewData: the view's object lists
+        m.at<int32_t>(c + 0xb0) = 0;
+        m.at<int32_t>(c + 0xac) = 0;
+        for (uint32_t k = 0; k < 14; k++) {
+            m.at<int32_t>(c + 0x38 + k * 4) = 0;
+            m.at<int32_t>(c + 0x70 + k * 4) = 0;
+        }
+        m.at<uint8_t>(c + 0xa8) = 0;
+    }
+    // (the race speech when the colony view of the planet is up)
+    const int current = m.at<int32_t>(0x982960); // g_CurrentPlanetID
+    uint8_t& flag = m.at<uint8_t>(0x7891f2 + static_cast<uint32_t>(current) * 0x8ec + static_cast<uint32_t>(empire));
+    flag = flag == 0;
+}
+
 void grwar_command_lay_mines(Game& game, int planet, int slot, int on)
 {
     unit_at(game, planet, slot).raw[0x250] = static_cast<uint8_t>(on);
@@ -3171,13 +3191,26 @@ static void grwar_update_group_arrival(Game& game, int planet, int slot, PodDraw
                 GroundUnit& g = unit_at(game, planet, slot);
                 g.set<uint32_t>(0x188, (g.get<uint32_t>(0x188) & 0xfefeffffu) | 0x8000000u);
                 g.set<int32_t>(0x194, g.get<int32_t>(0x198));
-            } else if (f & 0x40) { // picked up and removed (GetRandom(2, 0, 19) < 6: an explosion, the screen's)
+            } else if (f & 0x40) { // a retreating group picked up: gone from the battle
                 f = (f & 0xfffffffcu) | 0xc;
                 u.set<uint32_t>(0x278, f);
                 set_flags(flags() & 0xfefeffffu);
                 u.set<int32_t>(0x194, u.get<int32_t>(0x198));
                 set_flags((flags() & 0xfffffff7u) | 0x40000000u);
                 grwar_forget_group_as_target(game, planet, slot);
+                // GetRandom(2, 0, 19) (stream 2 in a screen frame: the checker steps the
+                // stream and hands over the value); under 6 the pod explodes with it
+                if (draws.pickups.empty())
+                    throw std::logic_error("GrWar_UpdateGroupArrival: a pickup without its recorded draw (stream 2)");
+                const int r = draws.pickups.front();
+                draws.pickups.pop_front();
+                if (r < 6) {
+                    // CreateVisualEffect and 16 DrawParticle: 49 rand(), 2 more in each
+                    // DrawParticle while the battle's +0x334 is not 0
+                    game.crt.skip(49 + (m.at<int32_t>(grwar_battle(planet) + 0x334) != 0 ? 32 : 0));
+                    grwar_remove_unit_group(game, planet, slot);
+                    return;
+                }
             } else {
                 // no landing kind: forgotten and marked (bit 2 stays: it lands again every
                 // fifth frame)
@@ -3224,21 +3257,34 @@ static void grwar_update_group_arrival(Game& game, int planet, int slot, PodDraw
 void grwar_screen_frame(Game& game, PodDraws& draws)
 {
     auto& m = game.mem;
+    // The winner of the planet on screen is asked for twice a frame: ColonyView_Tick
+    // first (the music), Game_DrawFrame's TopBar_UpdateButtons last
+    // (IsPlanetOccupiedByPlayer, with no multiplayer message queued). The first call
+    // that finds one starts the battle's end countdown (+0x148 = 0x50): when the last
+    // retreating pod reaches orbit in a frame, its draw already does, so the step after
+    // it sees no winner and the clock stands until the countdown is out.
+    const auto ask_winner = [&] {
+        if (m.at<int32_t>(0x99c008) == 3) // g_CurrentViewMode
+            grwar_get_winner(game, m.at<int32_t>(0x982960));
+    };
+    ask_winner();
     float& frames = m.at<float>(0x830440); // g_GameTime_Frames
     frames = static_cast<float>(frames + 1.0);
-    if (static_cast<int32_t>(frames) % 5 != 0)
-        return;
-    for (int p = 1; p <= m.at<int32_t>(0x993f04); p++) { // g_ScenarioNumPlanets
-        const uint32_t b = grwar_battle(p);
-        for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
-            if (!used_at(game, p, i))
-                continue;
-            const GroundUnit& u = unit_at(game, p, i);
-            if ((u.get<uint32_t>(0x188) & 2) || (u.raw[0x278] & 1))
-                continue;
-            grwar_update_group_arrival(game, p, i, draws);
+    if (static_cast<int32_t>(frames) % 5 == 0) {
+        for (int p = 1; p <= m.at<int32_t>(0x993f04); p++) { // g_ScenarioNumPlanets
+            const uint32_t b = grwar_battle(p);
+            for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+                if (!used_at(game, p, i))
+                    continue;
+                const GroundUnit& u = unit_at(game, p, i);
+                if ((u.get<uint32_t>(0x188) & 2) || (u.raw[0x278] & 1))
+                    continue;
+                grwar_update_group_arrival(game, p, i, draws);
+            }
         }
     }
+    if (!m.at<uint8_t>(0x96f28c)) // g_Multiplayer_MessageQueueCount
+        ask_winner();
 }
 
 void colony_tick_battle_effects(Game& game)

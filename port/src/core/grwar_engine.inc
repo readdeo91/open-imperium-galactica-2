@@ -2045,6 +2045,50 @@ void update_paralyser_shots(Game& game, int p)
     }
 }
 
+// GrWar_RetreatUnit (0x420110), fastcall on the group: a group of a retreating side.
+// On a cell away from the buildings (proximity grid 0, read one row up as the grid is
+// built) it stops there and its pod takes off (+0x278: bits 0x1d cleared, 0x42 set;
+// the code first writes 2 and then overwrites it). Near the buildings it is sent to
+// the nearest free cell outside their 12 rings (Colony_FindTankSpot) and marked
+// 0x80000000, once (again only after it has stopped moving: flag 0x400 clear).
+void retreat_unit(Game& game, GroundUnit& u)
+{
+    auto& m = game.mem;
+    if (u.get<uint32_t>(0x188) & 0x40000000)
+        return;
+    const int planet = u.get<int32_t>(0x280);
+    if (!m.at<uint8_t>(0x76cac0 + static_cast<uint32_t>(planet) * 0xc0 + 0xb8)) // g_ColonyGround_ProximityGridAllocated
+        colony_build_proximity_map(game, planet);
+    const int x = u.get<int32_t>(0x1a0), y = u.get<int32_t>(0x1a4);
+    const uint32_t f = u.get<uint32_t>(0x188);
+    const auto& grid = game.proximity_grids.at(static_cast<std::size_t>(planet));
+    const int k = y * 200 - 200 + x;
+    if (k < 0)
+        throw std::logic_error("GrWar_RetreatUnit: the proximity grid read before its start (row 0)");
+    if (grid.at(static_cast<std::size_t>(k)) == 0) {
+        if (f & 0x60000000)
+            return;
+        if (m.at<uint8_t>(0x99c582)) // g_IsNetworkGame
+            throw std::logic_error("GrWar_RetreatUnit: a network game's retreat (the group changes owner): not ported");
+        const uint32_t pod = u.get<uint32_t>(0x278);
+        u.set<int32_t>(0x1b4, y);
+        u.set<int32_t>(0x1b0, x);
+        u.set<int32_t>(0x1b8, 0);
+        u.set<int32_t>(0x1bc, -1);
+        u.set<int32_t>(0x23c, kNone);
+        u.set<uint32_t>(0x188, f & 0xfffff27du);
+        u.set<uint32_t>(0x278, (pod & 0xffffffe2u) | 0x42);
+        return;
+    }
+    if ((f & 0x80000000u) && (f & 0x400))
+        return;
+    int tx = 0, ty = 0;
+    if (!colony_find_tank_spot(game, planet, tx, ty, x, y))
+        throw std::logic_error("GrWar_RetreatUnit: no spot found (the original asserts and moves to stale stack words)");
+    update_tank_position(u, tx, ty);
+    u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) | 0x80000000u);
+}
+
 // GrWar_UpdateProjectiles (0x4212a0), thiscall on the battle of the planet on screen.
 void grwar_update_projectiles(Game& game, int p)
 {
@@ -2062,8 +2106,10 @@ void grwar_update_projectiles(Game& game, int p)
             if (!used_at(game, p, i))
                 continue;
             GroundUnit& u = unit_at(game, p, i);
-            if (m.at<uint8_t>(b + 0x89e + static_cast<uint32_t>(u.get<int32_t>(0x198))))
-                engine_not_ported("GrWar_UpdateProjectiles: a retreat (GrWar_RetreatUnit)");
+            if (m.at<uint8_t>(b + 0x89e + static_cast<uint32_t>(u.get<int32_t>(0x198)))) {
+                retreat_unit(game, u); // its first owner's side retreats
+                continue;
+            }
             const uint32_t f = u.get<uint32_t>(0x188);
             if (!(f & 0xa0000000u))
                 continue;
