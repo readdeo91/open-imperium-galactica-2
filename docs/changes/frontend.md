@@ -883,3 +883,15 @@ from 30 to 29.
   - **Every planet's sprite** is set to white, including the colour it returns to.
 - **The pad's glow state:** a mouse release sets g_CameraPad_GlowState to 2.
   - Only the space battle's SpaceBattleUI_Tick animates the glow itself.
+
+## The story triangle (Starmap_ObjectCallback)
+
+- `Starmap::object_callback` ports Starmap_ObjectCallback (0x5a2400), the starmap's callback object. While g_Story_TriangleActive is set and no space battle is coming in:
+  - the triangle's three corners wander about their story map points by sines of g_Starmap_ObjectCallbackClock;
+  - it is yellow, or red with g_Story_TriangleRed, dimmed as the battle comes in;
+  - bermuda.bmp is drawn across it, additive;
+  - the clock then steps 1 + rand() % 3 on the shared CRT stream.
+- `Starmap::clip_and_draw_triangles` ports ClipAndDrawTriangles (0x4ff9f0): view transform, near-plane clipping (Vertex_LerpToNearPlane with its 16.16 colour lerp), projection with g_Render_DepthEpsilon, and blend modes 1–3.
+  - Bug kept: kept and cut triangles take the first triangle's indices, so only a single triangle comes out right. That is all the original ever passes.
+- Not verified on screen: no save at hand has the story triangle active.
+- Still not ported: the wormhole sprites and particle effects (Starmap_SyncWormholeSprites, Starmap_UpdateWormholeEffects, WormholeEmitter_Tick). The emitters live in the core's effect lists, and the port has none yet.

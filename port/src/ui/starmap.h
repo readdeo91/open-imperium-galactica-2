@@ -145,6 +145,11 @@ private:
     TopBar& top_bar_;
     TextureRecord* arrow_head_ = nullptr;  // g_Starmap_ArrowHeadTexture (nyilhegy.bmp)
     TextureRecord* arrow_shaft_ = nullptr; // g_Starmap_ArrowShaftTexture (nyilszar.bmp)
+    TextureRecord* bermuda_ = nullptr;     // 0xad6afc: the story triangle's (bermuda.bmp)
+    void object_callback(); // Starmap_ObjectCallback (0x5a2400): the story's triangle
+    // ClipAndDrawTriangles (0x4ff9f0): world-space triangles through the view, clipped
+    // at the near plane, drawn with blend mode 1 (additive), 2 or 3
+    void clip_and_draw_triangles(const TLVertex* in, int n, int mode, TextureRecord* tex);
     // 0x5a4000's line end, a local the original never resets: a fleet whose target
     // kind is none of 0..2, and the first waypoint segment, start from whatever it
     // held last

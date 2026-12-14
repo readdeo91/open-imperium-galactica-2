@@ -463,7 +463,8 @@ void Starmap::init()
         m.at<float>(o + 0xc) = static_cast<float>(m.at<uint8_t>(P + 0x185)) / 100.0f + 0.1f;
     }
 
-    scene_.create_empty(world); // g_Starmap_CallbackObject (Starmap_ObjectCallback: the story's triangle, not ported)
+    Handle story = scene_.create_empty(world); // g_Starmap_CallbackObject
+    story->callback = [this] { object_callback(); };
     Handle selection = scene_.create_empty(world); // g_Starmap_SelectionObject: the planet sprites
     Handle particles = scene_.create_empty(world); // g_Starmap_ParticleObject: sets 0..10
     // g_SpaceBattle_SceneGroupObject: not yet
@@ -573,6 +574,7 @@ void Starmap::init()
     set(10, kSprites10Points, 300, assets_.load_texture("felho2.bmp"));
     arrow_head_ = assets_.load_texture("nyilhegy.bmp");
     arrow_shaft_ = assets_.load_texture("nyilszar.bmp");
+    bermuda_ = assets_.load_texture("bermuda.bmp");
     // set 7: the wormholes (Starmap_SyncWormholeSprites, not ported): drawn as none
     set_skip(m, kStarmapSprites + 7 * 0x38) = 0;
     set_count(m, kStarmapSprites + 7 * 0x38) = 0;
@@ -3660,6 +3662,152 @@ void Starmap::draw_fleet_paths()
     }
     m.at<int32_t>(0xaece10) = 0; // g_Starmap_Sprites6_Count
     starmap_mark_seen_wormholes(game_);
+}
+
+// Starmap_ObjectCallback (0x5a2400), drawn with the scene: while the story's triangle
+// is active (and no space battle is coming in), its three corners wander about their
+// map points (g_Story_TriangleX/Y, X1/Y1, X2/Y2) by sines and cosines of
+// g_Starmap_ObjectCallbackClock, yellow (red with g_Story_TriangleRed) dimmed as the
+// battle comes in, their alpha (198 - 25 sin(..) + 0xe7, its low byte) flickering;
+// bermuda.bmp across it, additive. The clock then steps 1 + rand() % 3.
+void Starmap::object_callback()
+{
+    Memory& m = game_.mem;
+    if (!m.at<uint8_t>(0xba1398) || !(m.at<float>(0xb821f4) < 1.0f)) // g_Story_TriangleActive, g_SpaceBattle_EnterProgress
+        return;
+    const long double clock = m.at<int32_t>(0xb82254);
+    const float gs = m.at<float>(0xb776a4);
+    const auto corner = [&](TLVertex& v, long double tx, long double ty, long double flicker, float u, float vv) {
+        const float px = static_cast<float>(tx), py = static_cast<float>(ty);
+        const int bright = static_cast<int>((256.0L - static_cast<long double>(m.at<float>(0xb821f4)) * 256.0f) * 155.0f / 256.0f);
+        const int alpha = static_cast<int>(198.0L - flicker * 25.0L);
+        v.x = -m.at<float>(0xb47ce0) * gs;
+        v.y = (px - m.at<float>(0xb47ce4)) * gs;
+        v.z = (py - m.at<float>(0xb47ce8)) * gs;
+        v.rhw = 0.5f;
+        const uint32_t a = static_cast<uint32_t>(alpha + 0xe7) << 24;
+        v.diffuse = m.at<int32_t>(0xba139c) != 0 ? (a | static_cast<uint32_t>(bright) << 16)
+                                                 : (((static_cast<uint32_t>(bright) << 8 | static_cast<uint32_t>(bright)) << 8) | a);
+        v.u = u;
+        v.v = vv;
+    };
+    const auto S = [](long double a) { return static_cast<long double>(std::sin(static_cast<double>(a))); };
+    const auto C = [](long double a) { return static_cast<long double>(std::cos(static_cast<double>(a))); };
+    TLVertex v[3];
+    corner(v[0], S(clock / 9.0L / 5.0L) * 2 + m.at<float>(0xba13a0), C(clock / 9.0L / 5.0L + 129.0L) * 3.0L + m.at<float>(0xba13ac),
+           S(clock / 8.0L + 4.0L), 0, 0);
+    corner(v[1], S(clock / 7.0L / 5.0L + 0.4L) * 2.2L + m.at<float>(0xba13a4), C(clock / 7.0L / 5.0L + 0.1L) * 3.4L + m.at<float>(0xba13b0),
+           S(clock / 9.0L + 8.0L), 0, 1);
+    corner(v[2], S(clock / 8.0L / 5.0L + 50.0L) * 1.2L + m.at<float>(0xba13a8), C(clock / 8.0L / 5.0L + 0.3L) * 2.4L + m.at<float>(0xba13b4),
+           S(clock / 10.0L), 1, 1);
+    m.at<int32_t>(0xb82254) = m.at<int32_t>(0xb82254) + 1 + game_.crt.rand() % 3;
+    clip_and_draw_triangles(v, 3, 1, bermuda_);
+}
+
+// ClipAndDrawTriangles (0x4ff9f0): each point into view space; each triangle (n / 3)
+// against the near plane (behind: z above g_NearClipPlane): none behind, kept; one,
+// cut into two with two points on the plane (Vertex_LerpToNearPlane: position, uv and
+// each colour byte by t x 65536 / 65536); two, the two moved onto the plane; three,
+// dropped. A bug kept: the kept and cut triangles take the first triangle's indices,
+// so only a single triangle comes out right. Then to the screen (x, y by
+// -focal / (z + g_Render_DepthEpsilon), depth 1 + near / (z + eps), rhw 1 - depth)
+// and drawn unculled, Z tested, not written: mode 1 adds (alpha forced to 255), mode
+// 2 multiplies the background by one less the colour, mode 3 adds the colour times
+// its alpha.
+void Starmap::clip_and_draw_triangles(const TLVertex* in, int n, int mode, TextureRecord* tex)
+{
+    std::vector<TLVertex> v(in, in + n);
+    for (TLVertex& p : v) {
+        const float w[3] = {p.x, p.y, p.z};
+        float o[3];
+        scene_.to_view(w, o);
+        p.x = o[0], p.y = o[1], p.z = o[2];
+    }
+    const float near = -(scene_.near_z * 1.05f); // g_NearClipPlane
+    const auto lerp = [&](const TLVertex& a, const TLVertex& b) {
+        TLVertex o;
+        const float t = (near - a.z) / (b.z - a.z);
+        const int k = static_cast<int>(t * 65536.0f);
+        const auto byte = [&](int sh) {
+            const int ca = static_cast<int>((a.diffuse >> sh) & 0xff), cb = static_cast<int>((b.diffuse >> sh) & 0xff);
+            const int d = (cb - ca) * k;
+            return static_cast<uint32_t>(static_cast<uint8_t>(((d + ((d >> 31) & 0xffff)) >> 16) + ca)) << sh;
+        };
+        o.diffuse = byte(0) | byte(8) | byte(16) | byte(24);
+        o.x = (b.x - a.x) * t + a.x;
+        o.y = (b.y - a.y) * t + a.y;
+        o.u = (b.u - a.u) * t + a.u;
+        o.v = (b.v - a.v) * t + a.v;
+        o.rhw = a.rhw;
+        o.specular = a.specular;
+        o.z = near;
+        return o;
+    };
+    std::vector<uint16_t> idx;
+    const int tris = n / 3;
+    for (int t = 0; t < tris; t++) {
+        int behind[3], nb = 0;
+        for (int k = 0; k < 3; k++)
+            if (near < v[static_cast<std::size_t>(t * 3 + k)].z)
+                behind[nb++] = k;
+        const auto first = [&](int k) { return static_cast<uint16_t>(k); }; // the first triangle's index k
+        const uint16_t base = static_cast<uint16_t>(v.size());
+        if (nb == 0) {
+            idx.insert(idx.end(), {first(0), first(1), first(2)});
+        } else if (nb == 1) {
+            const int a = behind[0], b = a + 1 > 2 ? 0 : a + 1, c = b + 1 > 2 ? 0 : b + 1;
+            const TLVertex n1 = lerp(v[first(a)], v[first(b)]), n2 = lerp(v[first(a)], v[first(c)]);
+            v.push_back(n1);
+            v.push_back(n2);
+            idx.insert(idx.end(), {base, first(b), first(c), first(c), static_cast<uint16_t>(base + 1), base});
+        } else if (nb == 2) {
+            int k = 0;
+            while (k == behind[0] || k == behind[1])
+                k++;
+            const TLVertex n1 = lerp(v[first(k)], v[first(behind[0])]), n2 = lerp(v[first(k)], v[first(behind[1])]);
+            v.push_back(n1);
+            v.push_back(n2);
+            uint16_t tri[3];
+            tri[k] = first(k);
+            tri[behind[0]] = base;
+            tri[behind[1]] = static_cast<uint16_t>(base + 1);
+            idx.insert(idx.end(), {tri[0], tri[1], tri[2]});
+        }
+    }
+    const float eps = -9.9999997e-05f; // g_Render_DepthEpsilon
+    for (TLVertex& p : v) {
+        const float f = -(scene_.focal / (eps + p.z));
+        p.x = f * p.x + scene_.half_w;
+        p.y = f * p.y + scene_.half_h;
+        const float d = 1.0f - -(scene_.near_z / (eps + p.z));
+        p.z = d;
+        p.rhw = 1.0f - d;
+    }
+    RenderState rs;
+    rs.blend = true;
+    rs.z_enable = true;
+    rs.z_write = false;
+    if (mode == 1 || mode == 3) {
+        rs.src = kOne;
+        rs.dst = kOne;
+    } else if (mode == 2) {
+        rs.src = kZero;
+        rs.dst = kInvSrcColor;
+    }
+    for (TLVertex& p : v) {
+        if (mode == 1 || mode == 2)
+            p.diffuse |= 0xff000000u;
+        else if (mode == 3) {
+            const uint32_t a = p.diffuse >> 24;
+            p.diffuse = 0xff000000u | ((((p.diffuse >> 16) & 0xff) * a >> 8) << 16) | ((((p.diffuse >> 8) & 0xff) * a >> 8) << 8) |
+                        ((p.diffuse & 0xff) * a >> 8);
+        }
+    }
+    std::vector<TLVertex> out;
+    for (uint16_t i : idx)
+        out.push_back(v[i]);
+    if (!out.empty())
+        scene_.dev().draw(rs, tex && tex->loaded ? &tex->tex : nullptr, out.data(), static_cast<int>(out.size()));
 }
 
 // DrawLine3D (0x5abda0). Mode 1 moves both points by the map origin and scale. The
