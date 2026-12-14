@@ -461,16 +461,8 @@ void Starmap::init()
     Handle layer1 = scene_.create_empty(world); // UI_AddLayer1Object: g_UI_Layer1Object
     layer1->callback = [this] { prims_.draw_layer(1); };
     // Starmap_LoadOrbitBaseModels: not yet
-    Handle fleet_cb = scene_.create_empty(world); // g_Starmap_FleetCallbackObject
-    fleet_cb->callback = [this] { fleet_callback(); };
-    Handle layer2 = scene_.create_empty(world); // UI_AddLayer2Object
-    layer2->callback = [this] { prims_.draw_layer(2); };
-    Handle planet_cb = scene_.create_empty(world); // g_Starmap_PlanetCallbackObject
-    planet_cb->callback = [this] { planet_callback(); };
-    Handle texts = scene_.create_empty(world); // UI_AttachStatusTextOverlay: g_UI_StatusTextsObject
-    texts->callback = [this] { top_bar_.draw_status_texts(); };
-    Handle layer3 = scene_.create_empty(world); // UI_AddLayer3Object
-    layer3->callback = [this] { prims_.draw_layer(3); };
+    add_callback_objects();
+    transfer_groups_.clear();
 
     // every point takes its colour to return to (+0x48)
     for (uint32_t rec = kStarmapSprites; rec + 0x10 < 0xaecf28; rec += 0x38) { // (the loop runs on the count field)
@@ -598,6 +590,7 @@ void Starmap::update_scene_objects()
             m.at<uint8_t>(0x9903b4) = 0; // g_Game_InitializationComplete
         }
     }
+    transfer_models();
     // the build panel's animation: 12 frames opening (then open, the queues' models
     // asked for, with their progress), 13 shutting (from 0x11 to 0x1e; then the models
     // removed). (The frame model's sub-object shown at the frame: not yet.)
@@ -741,6 +734,205 @@ void Starmap::transfer_recount()
             for (int d = 1; d <= n; d++)
                 if ((transfer_a_[static_cast<std::size_t>(d)] > 0 || transfer_b_[static_cast<std::size_t>(d)] > 0) && transfer_row_kind(d) == kind)
                     I(0x982d20)++;
+}
+
+void Starmap::add_callback_objects()
+{
+    Model* world = scene_.world_model();
+    fleet_cb_ = scene_.create_empty(world); // g_Starmap_FleetCallbackObject
+    fleet_cb_->callback = [this] { fleet_callback(); };
+    layer2_ = scene_.create_empty(world); // UI_AddLayer2Object
+    layer2_->callback = [this] { prims_.draw_layer(2); };
+    planet_cb_ = scene_.create_empty(world); // g_Starmap_PlanetCallbackObject
+    planet_cb_->callback = [this] { planet_callback(); };
+    texts_ = scene_.create_empty(world); // UI_AttachStatusTextOverlay: g_UI_StatusTextsObject
+    texts_->callback = [this] { top_bar_.draw_status_texts(); };
+    layer3_ = scene_.create_empty(world); // UI_AddLayer3Object
+    layer3_->callback = [this] { prims_.draw_layer(3); };
+}
+
+void Starmap::transfer_counts_fit()
+{
+    const int n = game_.mem.at<int32_t>(0x9828f0 + static_cast<uint32_t>(game_.mem.at<int32_t>(0x6d2c68)) * 4);
+    if (static_cast<int>(transfer_a_.size()) < n + 1) {
+        transfer_a_.resize(static_cast<std::size_t>(n + 1));
+        transfer_b_.resize(static_cast<std::size_t>(n + 1));
+    }
+}
+
+// Starmap_UpdateSceneObjects (0x5a9f20), the transfer panel's part. The groups are
+// the designs either side has, in the rows' order (records of 0x10 bytes from
+// 0xb76a20: +0 the chassis model (design +0x44), +4 / +8 the units on sides A / B,
+// +0xc design +0x40).
+//  - g_Transfer_Regroup: the groups are walked again; a group past the old count, or
+//    one whose model differs, marks them changed (a shorter list does not).
+//  - changed: every group's objects go, and its model unless a group before it shares it.
+//  - open: the groups are built again each frame.
+//  - open, built, models not ready: the callback objects come off (layer 1 and the
+//    status icons stay in the starmap), each group gets two copies of its chassis model
+//    (0.04 scale, in view space at z -600, turned 90 degrees then -0.5 about x), tanks
+//    their texture by the current fleet's owner; then the callbacks go back on, after
+//    the models.
+//  - each frame the 8 groups from g_FleetPanel_Scroll are shown in two columns of
+//    pairs, spinning, the side without units faded to 0.75.
+void Starmap::transfer_models()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const uint32_t kGroups = 0xb76a20;
+    const auto grp = [&](int i, uint32_t off) -> int32_t& { return I(kGroups + static_cast<uint32_t>(i) * 0x10 + off); };
+    const int player = I(0x6d2c68);
+    transfer_counts_fit();
+    if (B(0xb821dd)) { // g_Transfer_Regroup
+        const int n = I(0x9828f0 + static_cast<uint32_t>(player) * 4);
+        int k = 0;
+        for (int kind = 1; kind < 4; kind++)
+            for (int d = 1; d <= n; d++) {
+                if (!(transfer_a_[static_cast<std::size_t>(d)] > 0 || transfer_b_[static_cast<std::size_t>(d)] > 0) || transfer_row_kind(d) != kind)
+                    continue;
+                if (I(0xad922c) <= k) {
+                    B(0xb821dc) = 1;
+                    B(0xb821da) = 0;
+                    B(0xb821db) = 0;
+                    goto regrouped;
+                }
+                if (grp(k, 0) != field<int32_t>(const_cast<uint8_t*>(design(player, d)), 0x44)) {
+                    B(0xb821dc) = 1;
+                    B(0xb821da) = 0;
+                    B(0xb821db) = 0;
+                }
+                k++;
+            }
+    regrouped:
+        B(0xb821dd) = 0;
+    }
+    if (B(0xb821dc)) { // g_Transfer_GroupsChanged
+        for (auto& g : transfer_groups_) {
+            Scene::unregister(g.a);
+            Scene::unregister(g.b);
+            g.model.reset(); // UnregisterObject_ByID (the port's models are shared pointers)
+        }
+        B(0xb821dc) = 0;
+    }
+    if (!B(0x96f4f0)) // g_Transfer_Open
+        return;
+    {
+        const int n = I(0x9828f0 + static_cast<uint32_t>(player) * 4);
+        B(0xb821db) = 1;
+        I(0xad922c) = 0;
+        for (int kind = 1; kind < 4; kind++)
+            for (int d = 1; d <= n; d++) {
+                const int a = transfer_a_[static_cast<std::size_t>(d)], b = transfer_b_[static_cast<std::size_t>(d)];
+                if (!(a > 0 || b > 0) || transfer_row_kind(d) != kind)
+                    continue;
+                uint8_t* r = const_cast<uint8_t*>(design(player, d));
+                const int g = I(0xad922c);
+                grp(g, 0) = field<int32_t>(r, 0x44);
+                grp(g, 4) = a;
+                grp(g, 8) = b;
+                grp(g, 0xc) = field<int16_t>(r, 0x40);
+                I(0xad922c)++;
+            }
+    }
+    const int count = I(0xad922c);
+    if (!B(0xb821da) && B(0xb821db)) {
+        // UI_RemoveLayerObjects, UI_RemoveStatusObjects, the two callback objects
+        Scene::unregister(layer2_);
+        Scene::unregister(layer3_);
+        Scene::unregister(texts_);
+        Scene::unregister(fleet_cb_);
+        Scene::unregister(planet_cb_);
+        transfer_groups_.resize(static_cast<std::size_t>(std::max(count, 0)));
+        Model* world = scene_.world_model();
+        for (int i = 0; i < count; i++) {
+            TransferGroup& tg = transfer_groups_[static_cast<std::size_t>(i)];
+            const int model = grp(i, 0);
+            const int folder = I(0x70b76c + static_cast<uint32_t>(model) * 0x38); // g_ChassisModels_Folder
+            if (folder == 0 || folder == 2) {
+                assets_.texture_folder = "textures\\talalmanyok\\";
+                assets_.vector_folder = "vector\\talalmanyok\\";
+            }
+            if (folder == 1) {
+                assets_.vector_folder = "vector\\spacewar\\";
+                assets_.texture_folder = "textures\\spacewar\\";
+            }
+            if (folder == 3) {
+                assets_.texture_folder = "textures\\colony\\";
+                assets_.vector_folder = "vector\\colony\\";
+            }
+            std::string name = mem_cstr(m, 0x70b738 + static_cast<uint32_t>(model) * 0x38, 0x34); // g_ChassisModels
+            if (folder == 1 && model < 0xc && name.size() > 4) {
+                // the ship's size digit from design +0x40 (a char: past 0x4f it wraps
+                // negative and is not capped)
+                int8_t c = static_cast<int8_t>(static_cast<int8_t>(grp(i, 0xc)) + '0');
+                if (c > '8')
+                    c = '8';
+                name[4] = static_cast<char>(c);
+            }
+            const auto place = [&](Handle& h) {
+                // (the loaded model's +0x14 record, its +0x10 cleared: not modelled)
+                auto mdl = scene_.load_model(name);
+                if (!tg.model)
+                    tg.model = mdl; // g_Transfer_GroupModelData: the first copy
+                h = scene_.create_scaled(mdl, world, 0.04f);
+                if (model > 0x12) {
+                    // a tank: the texture of its kind and the current fleet's owner
+                    const std::string saved = assets_.texture_folder;
+                    assets_.texture_folder = "textures\\colony\\";
+                    Handle sub = Scene::sub_object(h, 0);
+                    int owner = game_.fleet(I(0x990c24))[0x15]; // (g_Fleets)
+                    if (owner >= 0xb)
+                        owner = 10;
+                    static const char* const kTank[5] = {"kerekes", "kozep", "lebeg", "lanc", "aknarak"};
+                    const int t = model - 0x13;
+                    if (t >= 0 && t < 5)
+                        Scene::set_texture(sub, assets_.load_texture(std::string("tankok\\") + kTank[t] + std::to_string(owner) + ".bmp"));
+                    assets_.texture_folder = saved;
+                }
+                Scene::set_rotation(h, 1.5707963f, 0, 0);
+                Scene::set_world(h, false);
+                Scene::set_position(h, 0, 0, -600.0f);
+                const float axis[3] = {1, 0, 0};
+                Scene::rotate_local(h, axis, -0.5f);
+            };
+            tg.model.reset();
+            place(tg.a);
+            place(tg.b);
+        }
+        assets_.vector_folder = "vector\\starmap\\";
+        assets_.texture_folder = "textures\\starmap\\";
+        B(0xb821da) = 1; // g_Transfer_ModelsReady
+        add_callback_objects();
+    }
+    if (!B(0xb821db) || !B(0xb821da))
+        return;
+    const int scroll = I(0x9965b8); // g_FleetPanel_Scroll
+    for (int i = 0; i < count && i < static_cast<int>(transfer_groups_.size()); i++) {
+        TransferGroup& tg = transfer_groups_[static_cast<std::size_t>(i)];
+        if (tg.a) {
+            Scene::set_hidden(tg.a, true);
+            Scene::set_hidden(tg.b, true);
+        }
+        if (!(scroll - 1 < i && i < scroll + 8) || (B(0x99c580) && !B(0xad2bb0)))
+            continue;
+        if (tg.a) {
+            Scene::set_hidden(tg.a, false);
+            Scene::set_hidden(tg.b, false);
+            const int k = i - scroll;
+            const float y = static_cast<float>((k / 2) * 0x46 - 0x9c);
+            Scene::set_position(tg.a, static_cast<float>((k % 2) * 0x81 - 0xe5), y, -600.0f);
+            Scene::set_position(tg.b, static_cast<float>((k % 2) * 0x81 + 99), y, -600.0f);
+        }
+        const float axis[3] = {0, static_cast<float>(std::cos(-0.5)), static_cast<float>(std::sin(-0.5))};
+        if (tg.a) {
+            const float angle = static_cast<float>(static_cast<double>(i % 3 + 1) * 0.03);
+            Scene::rotate_local(tg.a, axis, angle);
+            Scene::rotate_local(tg.b, axis, angle);
+            Scene::set_transparency(tg.a, static_cast<float>(static_cast<double>(grp(i, 4) == 0) / 4.0 * 3.0));
+            Scene::set_transparency(tg.b, static_cast<float>(static_cast<double>(grp(i, 8) == 0) / 4.0 * 3.0));
+        }
+    }
 }
 
 // the transfer's row kind of a design: 1 a ship without +0x36 and 2 one with it (both

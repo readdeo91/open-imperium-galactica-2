@@ -105,6 +105,12 @@ public:
     static void force_off(Handle h, uint32_t f);                   // SetObjectFlags
     static void force_on(Handle h, uint32_t f);                    // ClearObjectFlags
     static void set_lit(Handle h, bool on);                        // SetObjectVisibility_Alt
+    static void rotate_local(Handle h, const float axis[3], float angle); // RotateObjectLocal
+    static void set_transparency(Handle h, float t);               // Object_SetTransparency
+    static void set_hidden(Handle h, bool hidden);                 // SubObject_Hide / _Show
+    static void set_world(Handle h, bool world);                   // SetObjectProperty_E0
+    static void set_texture(Handle h, TextureRecord* t);           // SetObjectTexture
+    static void unregister(Handle& h);                             // UnregisterObject
     static int add_light(Handle h, int type, uint32_t colour, const float v[3]); // Light_Add*
     static void set_light_vector(Handle h, int light, const float v[3]);         // Light_SetVector
 

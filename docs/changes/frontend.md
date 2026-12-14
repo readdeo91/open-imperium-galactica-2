@@ -555,3 +555,21 @@ from 30 to 29.
   - the row count;
   - the regroup flag when the fleets' contents change.
 - **The fleet panel's recount flag** is set when the player's fleets change.
+
+## The transfer panel's models (2026-12-14)
+
+- **Starmap_UpdateSceneObjects' transfer part** (`Starmap::transfer_models`) is ported:
+  - the regroup check;
+  - the groups (records of 0x10 bytes from 0xb76a20), rebuilt each frame while the
+    transfer is open;
+  - two copies of each group's chassis model, loaded from its folder, with the ship
+    size digit and the tank texture by the current fleet's owner;
+  - the callback objects re-created after the models, so the panel draws over them
+    (layer 1 and the status icons stay, as in the original's starmap);
+  - each frame, the 8 groups from the scroll shown spinning in two pairs of columns,
+    with a side that has no units faded to 0.75.
+- New scene calls: RotateObjectLocal, Object_SetTransparency, SubObject_Hide / Show,
+  SetObjectProperty_E0, SetObjectTexture, UnregisterObject.
+- **Fix in Object_CreateScaled:** the port multiplied in the model's largest S / 1024.
+  The original only uses the ratios S / max S. Every model loaded until now had a
+  largest S of 1024, so nothing else changes.

@@ -1,9 +1,12 @@
 #include "ui/scene.h"
 
+#include "core/x87vec.h"
+
 #include "core/memory.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace ig2::ui {
@@ -139,18 +142,20 @@ std::shared_ptr<Model> Scene::create_empty_model()
 
 Handle Scene::create_scaled(const std::shared_ptr<Model>& model, Model* parent, float scale)
 {
-    // Object_CreateScaled (0x403ad0): scale matrix diag(S / max S) * scale; the model's
-    // own size factor (+0x44) is taken as 1 (S x unit vertices = model units)
+    // Object_CreateScaled (0x403ad0): scale matrix diag(S / max S) * scale (a scene's
+    // scale times its size factor +0x44: 1, except that Model_LoadXVFile re-fits a
+    // model whose largest S is 1024 to its bounds and sets the factor to the largest
+    // extent / 1024, which leaves its size as it was; only the centring differs, not
+    // modelled)
     Object o;
     o.model = model;
     float s[3] = {1024, 1024, 1024};
     if (model && !model->mesh)
         std::memcpy(s, model->S, sizeof s);
     const float mx = std::max({s[0], s[1], s[2], 1e-6f});
-    const float k = model && !model->mesh ? mx / 1024.0f : 1.0f;
-    o.scale[0] = s[0] / mx * scale * k;
-    o.scale[4] = s[1] / mx * scale * k;
-    o.scale[8] = s[2] / mx * scale * k;
+    o.scale[0] = s[0] / mx * scale;
+    o.scale[4] = s[1] / mx * scale;
+    o.scale[8] = s[2] / mx * scale;
     parent->objects.push_back(std::move(o));
     return {parent, static_cast<int>(parent->objects.size()) - 1};
 }
@@ -198,6 +203,63 @@ void Scene::set_scale(Handle h, float x, float y, float z)
         return;
     const float s[9] = {x, 0, 0, 0, y, 0, 0, 0, z};
     std::memcpy(h->scale, s, sizeof s);
+}
+
+void Scene::rotate_local(Handle h, const float axis[3], float angle)
+{
+    // RotateObjectLocal (0x4045e0): the axis normalized, then rot = R(axis, angle) * rot
+    if (!h)
+        return;
+    float a[3] = {axis[0], axis[1], axis[2]};
+    x87::vector_normalize(a);
+    float r[9], old[9];
+    std::memcpy(old, h->rot, sizeof old);
+    x87::rotation_matrix(a, angle, r);
+    x87::mat_mul(old, r, h->rot);
+}
+
+void Scene::set_transparency(Handle h, float t)
+{
+    if (h)
+        h->transparency = t;
+}
+
+void Scene::set_hidden(Handle h, bool hidden)
+{
+    if (h)
+        h->hidden = hidden;
+}
+
+void Scene::set_world(Handle h, bool world)
+{
+    if (h)
+        h->world = world;
+}
+
+void Scene::set_texture(Handle h, TextureRecord* t)
+{
+    // SetObjectTexture (0x404a60): a mesh object's first material. The port's meshes
+    // can be shared between loads, so the object takes its own copy first.
+    if (!h || !h->model || !h->model->mesh)
+        return;
+    auto mesh = std::make_shared<XvMesh>(*h->model->mesh);
+    if (mesh->materials.empty())
+        mesh->materials.push_back(t);
+    else
+        mesh->materials[0] = t;
+    h->model->mesh = mesh;
+}
+
+void Scene::unregister(Handle& h)
+{
+    // UnregisterObject (0x404490): the object keeps its slot, without a model or
+    // callback, hidden; the handle is cleared
+    if (!h)
+        return;
+    h->model = nullptr;
+    h->hidden = true;
+    h->callback = nullptr;
+    h = {};
 }
 
 void Scene::force_off(Handle h, uint32_t f)

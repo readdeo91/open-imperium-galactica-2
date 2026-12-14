@@ -77,6 +77,8 @@ public:
     void build_planet_problem_list();
     void build_panel_texts();
     void transfer_recount();               // StarmapUI_Draw 0x5c0d30 (the transfer part)
+    void transfer_models();                // Starmap_UpdateSceneObjects 0x5a9f20 (the transfer part)
+    void transfer_counts_fit();
     int transfer_row_kind(int design);
     void planet_info_texts(int x, int y);  // PlanetInfo_DrawTexts 0x5b9e90
     std::string info_str_text(int id);     // InfoStr_GetText 0x524170
@@ -131,6 +133,15 @@ private:
     int pad_orange_ = -1, pad_blue_ = -1;
     // g_Transfer_DesignCountA / B (heap arrays; screen state)
     std::vector<int> transfer_a_, transfer_b_;
+    // per transfer group: g_Transfer_GroupObjectA / B and g_Transfer_GroupModelData
+    struct TransferGroup {
+        Handle a, b;
+        std::shared_ptr<Model> model;
+    };
+    std::vector<TransferGroup> transfer_groups_;
+    // the callback objects the transfer re-creates after its models
+    Handle fleet_cb_, layer2_, planet_cb_, texts_, layer3_;
+    void add_callback_objects(); // the fleet and planet callbacks, layers 2 and 3, the status texts
 };
 
 } // namespace ig2::ui
