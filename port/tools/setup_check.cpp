@@ -177,7 +177,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     auto& m = game.mem;
     std::vector<RecDraw> pending;
     std::vector<ig2::RandomTable::Step> log;
-    char line[1024];
+    char line[65536]; // P lines carry a step's commands (2,411 characters in freegame)
     int sim = 0, bad_ticks = 0;
     std::vector<std::string> missing_seen;
     bool stepped = false;
@@ -260,6 +260,22 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 ig2::grwar_land_unit(game, planet, x, y, empire);
             else
                 ig2::grwar_land_troops(game, planet, x, y, empire, kind == 2);
+            continue;
+        }
+        if (line[0] == 'Z') {
+            // a building's height (+0x14 of its record): the colony screen writes it
+            // (GetTerrainHeight under the building's model), shots aim at it
+            int planet = 0, slot = 0, pos = 0;
+            std::sscanf(line, "Z %d %d %n", &planet, &slot, &pos);
+            uint8_t z[4] = {};
+            for (int k = 0; k < 4; k++) {
+                unsigned v = 0;
+                std::sscanf(line + pos + 2 * k, "%2x", &v);
+                z[k] = static_cast<uint8_t>(v);
+            }
+            if (planet >= 0 && static_cast<std::size_t>(planet) < game.buildings.size() && slot >= 0 &&
+                static_cast<std::size_t>(slot) < game.buildings[static_cast<std::size_t>(planet)].size())
+                std::memcpy(game.buildings[static_cast<std::size_t>(planet)][static_cast<std::size_t>(slot)].raw.data() + 0x14, z, 4);
             continue;
         }
         if (line[0] == 'W') {

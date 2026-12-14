@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  107,541 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  109,624 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -468,8 +468,35 @@ Still open:
     selects the player's ships again (`SpaceBattle_SelectAllOwn`); the models and
     radar lines are screen only. Found with the replay of the tick-97,903 save
     (`battle_diff.py` at step 1).
-  - **Tick 107,541:** `GrWar_DamageTarget` destroys a building while the colony view
-    is up; its effects draw `rand()`. Not ported yet.
+  - **Ticks 107,541..108,326, solved (2026-12-14):**
+    - A building or fortress destroyed with the colony view up: its blast is 73 (49 for
+      a fortress) C `rand()` calls, plus 2 in each `DrawParticle` (24, or 16) while
+      the battle's +0x334 is not 0. `DrawParticle` runs on the battle record (ecx) and
+      adds a kind-7 effect to +0xd8 (not kept by the port, as for a destroyed group).
+    - A P line of 2,411 characters (step 107,786) was cut by the checker's 1,024-byte
+      line buffer: now 64 KiB.
+    - Ground weapon 7 (the ray, tank 2400..2600, range 14) hits at once: live members
+      × roll, turned by the hit side for a group. `TransformCoordinate_GridToView`
+      picks the target's model along the shooter-to-target line, so the side is the
+      same as from the target's point. The bolt (`CreateCombatEffect`, 12 points) is
+      60 `rand()`; its tick (`CombatEffect_Update`) draws more, not mirrored.
+    - A removed building hit again (a laser fired in the same weapon loop as the ray
+      that destroyed it) is destroyed again, with no blast: the blast needs the
+      building's screen object, which the first removal cleared. The port made a
+      second wreck marker (a stream-0 draw too many at 107,807).
+    - The gun (weapon 4, 400..600, range 5): 18 shells into `g_GrWar_Projectiles`
+      (moved and dropped by `Colony_TickBattleEffects`, nothing reads them), 147
+      `rand()`, and the damage at once: members × (members × roll), the member count
+      twice (a bug, kept).
+    - Building heights: the colony screen writes each building's z (+0x14) when it
+      builds the scene (`InitializeColony3DScene`, `GetTerrainHeight` under the
+      model's vertices, `g_pTempObjectPool`) or adds a building. Shells aim at it
+      (z − 10). The port had 0, so a shell landed a pass late (108,326: 4 turret hits
+      instead of 8). Now `Z` lines in the tick vectors from the recording's held
+      building tables.
+  - **Tick 109,624:** a stream-2 draw 600..600 at 0x41d5a0 (`GrWar_UpdateUnitGroup`,
+    weapon 2's roll) that the port does not make; command 0x134 from the player
+    (tick 109,601) is not ported.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

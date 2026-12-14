@@ -1642,10 +1642,30 @@ def cmd_tick_vectors(args):
     ticks = draws = snaps = pre_snaps = 0
     fleet_file = None  # the snapshot's fleet records (REC_HEAP_COPY): OUTPUT.fleets<tick>
     data_start = 0  # from the header record
+    pending_t = None  # the last T line, written after the tick's held records
+    z_known = {}  # planet -> slot -> the building height bytes last written
     with open(args.output, "w") as out:
         for rtype, offset, p in iter_records(args.rec):
+            if pending_t is not None and rtype != REC_HELD:
+                out.write(pending_t)
+                pending_t = None
             if rtype == REC_HEADER:
                 data_start = Header(*HEADER.unpack(p)[1:]).data_start
+            elif rtype == REC_HELD:
+                # `Z planet slot hex`: a building's height (+0x14 of its record), which
+                # only the colony screen writes (InitializeColony3DScene and
+                # ColonyView_AddBuilding: GetTerrainHeight under the building's model)
+                # and shots aim at. From the held building tables (recorder format 7),
+                # written after the tick's record: put before its T line, so the
+                # checker has them for the step, as the screen did.
+                tick, kind, _res, planet, _index, size = HELD.unpack_from(p)
+                if kind == 4 and ticks:
+                    known = z_known.setdefault(planet, {})
+                    for slot in range(size // 0x20):
+                        z = p[HELD.size + slot * 0x20 + 0x14:HELD.size + slot * 0x20 + 0x18]
+                        if known.get(slot, b"\0\0\0\0") != z:
+                            known[slot] = z
+                            out.write("Z %d %d %s\n" % (planet, slot, z.hex()))
             elif rtype == REC_RNG:
                 if ticks or pre_snaps >= 2:  # after the set-up's end (.done)
                     r = Rng(*RNG.unpack(p))
@@ -1691,9 +1711,9 @@ def cmd_tick_vectors(args):
                 v = TICK.unpack_from(p)
                 vals = dict(zip(TICK_FIELDS, v[1:15]))
                 streams = v[15:15 + RNG_STREAMS]
-                out.write("T %d %d %d %d %d %d %d %s\n" % (v[0], vals["game_clock"], vals["game_day"], vals["view_mode"],
-                                                          vals["speed"], vals["paused"], vals["sim_ticks"],
-                                                          " ".join("%08x" % x for x in streams)))
+                pending_t = "T %d %d %d %d %d %d %d %s\n" % (v[0], vals["game_clock"], vals["game_day"], vals["view_mode"],
+                                                           vals["speed"], vals["paused"], vals["sim_ticks"],
+                                                           " ".join("%08x" % x for x in streams))
                 ticks += 1
                 if args.ticks and ticks >= args.ticks:
                     break
@@ -1716,6 +1736,8 @@ def cmd_tick_vectors(args):
                     sf.write(rf.read(length))
                 out.write("N %d\n" % tick)
                 snaps += 1
+        if pending_t is not None:
+            out.write(pending_t)
     print("%s: %d draws in %d ticks, %d snapshots" % (args.output, draws, ticks, snaps))
 
 

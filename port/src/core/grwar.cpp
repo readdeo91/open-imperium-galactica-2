@@ -1287,7 +1287,11 @@ bool grwar_damage_target(Game& game, int planet, int target, int damage, int att
             return false;
         count_loss(game, planet, 0, planet_owner(game, planet), -static_cast<int>(building_at(game, planet, slot).type()));
         if (colony_view_of(game, planet))
-            throw std::logic_error("GrWar_DamageTarget: a building destroyed in the colony view (its effects draw rand())");
+            // its blast on screen (CreateVisualEffect, 24 DrawParticle): 73 rand()
+            // calls, and 2 more in each DrawParticle while the battle's +0x334 is not 0;
+            // the particles go to the battle's +0xd8 list as kind 7 (not kept, as in
+            // ApplyDamageToUnit)
+            game.crt.skip(73 + (m.at<int32_t>(b + 0x334) != 0 ? 48 : 0));
         remove_building_from_planet(game, planet, slot);
         if (slot == m.at<int32_t>(0x992ccc) && planet == m.at<int32_t>(0x982960) && m.at<int32_t>(0x99c008) == 3)
             m.at<int32_t>(0x992ccc) = 0; // g_SelectedUnit_Index
@@ -1303,7 +1307,9 @@ bool grwar_damage_target(Game& game, int planet, int target, int damage, int att
     if (!building_wrecked(game, planet, slot))
         return apply_damage_to_unit(game, planet, target, damage, attacker);
     if (colony_view_of(game, planet))
-        throw std::logic_error("GrWar_DamageTarget: a fortress destroyed in the colony view (its effects draw rand())");
+        // its blast (CreateVisualEffect, 16 DrawParticle): 49 rand() calls, 2 more in
+        // each DrawParticle while the battle's +0x334 is not 0
+        game.crt.skip(49 + (m.at<int32_t>(b + 0x334) != 0 ? 32 : 0));
     count_loss(game, planet, 1, planet_owner(game, planet), -static_cast<int>(building_at(game, planet, slot).type()));
     if (slot == m.at<int32_t>(0x992ccc) && planet == m.at<int32_t>(0x982960) && m.at<int32_t>(0x99c008) == 3)
         m.at<int32_t>(0x992ccc) = 0;

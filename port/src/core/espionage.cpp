@@ -737,10 +737,16 @@ void remove_building_from_planet(Game& game, int planet, int slot)
     if (b.type() == 0x2b)
         m.at<int32_t>(fx + 0x334) = -1; // g_PlanetSelfDestructTimer
     if (colony_screen_of(game, planet)) { // the colony view of this planet
-        // ColonyView_RemoveBuilding: when the building has its screen object, a blast
-        // (BuildingBlast_Construct) whose dirt marker the simulation ticks
-        colony_add_wreck_marker(game, planet);
-        game.not_ported("ColonyView_RemoveBuilding: the blast, the footprint and the construction blocks");
+        // ColonyView_RemoveBuilding: when the building has its screen object
+        // (g_pPlanetObjectDataArray, cleared here), a blast (BuildingBlast_Construct)
+        // whose dirt marker the simulation ticks. A building already removed has none:
+        // shots still on their way to it destroy it again (its damage stays over its
+        // hit points) without a blast (freegame, tick 107,807: a laser fired by the
+        // ray's shooter in the same weapon loop)
+        if (b.raw[0] != 0) {
+            colony_add_wreck_marker(game, planet);
+            game.not_ported("ColonyView_RemoveBuilding: the blast, the footprint and the construction blocks");
+        }
         m.at<int32_t>(0x992ccc) = 0; // g_SelectedUnit_Index
     }
     grwar_remove_building_turrets(game, planet, slot);

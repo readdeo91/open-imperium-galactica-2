@@ -509,10 +509,39 @@ void process_unit_attack(Game& game, int p, GroundUnit& u, int target, int k)
             create_paralyser(game, p, z, x, y, 300, target, code + live_members(u) * 100);
         }
     }
-    if ((weapons & 0x100) && k == 4)
-        engine_not_ported("ProcessUnitAttack: the gun (weapon 4)");
-    if ((weapons & 0x800) && k == 7)
-        engine_not_ported("ProcessUnitAttack: weapon 7 (its combat effect object and the ray pick)");
+    if ((weapons & 0x100) && k == 4) {
+        // the gun: a volley of 18 shells (CreateGunAttackEffect into g_GrWar_Projectiles,
+        // which Colony_TickBattleEffects moves and drops: nothing reads them), a flash and
+        // the blast sound, and the damage at once. The live member count multiplies the
+        // roll twice (the original's bug: members * (members * roll)).
+        const int dmg = roll();
+        float tx, ty;
+        target_point(game, p, target, tx, ty);
+        // rand(): the sound 1, each shell 6 and 2 in CreateGunAttackEffect, the flash 1,
+        // the blast sound 1
+        game.crt.skip(1 + 18 * (6 + 2) + 1 + 1);
+        int total = live_members(u) * (live_members(u) * dmg);
+        if (target >= 0 && kills_unit_group(unit_at(game, p, target)))
+            total = side_damage(game, unit_at(game, p, target), f32(d(tx) - x), f32(d(ty) - y), total);
+        damage_and_remove(game, p, target, total, me);
+    }
+    if ((weapons & 0x800) && k == 7) {
+        // the ray (Laser05): hits at once. TransformCoordinate_GridToView picks the
+        // target's model on screen along the line from the shooter (z - 10) through the
+        // target; any hit is on that line, so the direction used for the hit side is the
+        // one to the target's point either way.
+        const int roll7 = roll();
+        float tx, ty;
+        target_point(game, p, target, tx, ty);
+        // the bolt (CombatEffect, 12 points, at the head of g_Colony_EffectObjectList):
+        // CreateCombatEffect draws 6 rand() for each of its 10 inner points. Its tick
+        // (CombatEffect_Update, from Colony_TickBattleEffects) draws more: not mirrored.
+        game.crt.skip(60);
+        int dmg = live_members(u) * roll7;
+        if (target >= 0 && kills_unit_group(unit_at(game, p, target)))
+            dmg = side_damage(game, unit_at(game, p, target), f32(d(tx) - x), f32(d(ty) - y), dmg);
+        damage_and_remove(game, p, target, dmg, me);
+    }
 }
 
 // The fire loop (InitializeUnitGroup, UpdateUnitGroup): each loaded weapon fires and
