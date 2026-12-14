@@ -680,3 +680,18 @@ from 30 to 29.
   texts 0x11/6/n. The port read the pointer table, which LoadGameTextFiles fills
   and the port does not, and crashed on the tank info command.
 - Tried on save14: planet 52's tank info and picking its second stack.
+
+## Core: command 0x35 and CancelDesignProcess (2026-12-14)
+
+- **CancelDesignProcess (0x476770)** is ported to the core
+  (`cancel_design_process`, designs.cpp): a replaced design's ships and tanks take
+  the replacement.
+  - **Not ported:** GrWar_SwitchGroupsToDesign for a planet's tanks. It is named in
+    game.missing.
+- **Command 0x35 (slot, holder)** in ProcessDesignMessages is ported: the units are
+  refitted to the replacement design.
+  - The cost is twice (units × the new price − their value), at least 0.
+  - The refit happens if the empire has the money, or the cost is 0.
+  - It sets g_UI_PlayerFleetsChanged.
+  The fleet panel's unit menu and the tank info's stack menu send this command.
+- The checker still reaches tick 161,998.

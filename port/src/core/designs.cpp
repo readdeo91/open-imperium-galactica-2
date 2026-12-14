@@ -382,6 +382,40 @@ void finalize_design_process(Game& game, int empire, int holder, int design)
     cleanup_game_resources(game);
 }
 
+void cancel_design_process(Game& game, int e, int holder, int design)
+{
+    auto& m = game.mem;
+    const int next = design_i32(game, e, design, 0x1c);
+    if (next == 0)
+        return;
+    for (int i = 1; i <= m.at<int32_t>(0x990004); i++) { // g_FleetUnitCount
+        int16_t fleet, d;
+        std::memcpy(&fleet, game.fleet_unit(i), 2);
+        std::memcpy(&d, game.fleet_unit(i) + 2, 2);
+        if (d == design && game.fleet(fleet)[0x15] == e && (holder == 0 || fleet == holder)) {
+            const int16_t n = static_cast<int16_t>(next);
+            std::memcpy(game.fleet_unit(i) + 2, &n, 2);
+        }
+    }
+    for (int s = 1; s <= m.at<int32_t>(0x96df60); s++) { // g_TankStackCount
+        const uint32_t S = 0x999fa0 + static_cast<uint32_t>(s) * 8;
+        const int d = m.at<int16_t>(S + 2);
+        if (d != design)
+            continue;
+        const int h = m.at<int16_t>(S);
+        if (stack_owner(game, h) != e)
+            continue;
+        if (holder != 0) {
+            if (h != holder)
+                continue;
+            if (holder < 0)
+                game.not_ported("CancelDesignProcess: GrWar_SwitchGroupsToDesign");
+        }
+        m.at<int16_t>(S + 2) = static_cast<int16_t>(design_i32(game, e, d, 0x1c));
+    }
+    cleanup_game_resources(game);
+}
+
 void design_delete_units(Game& game, int e, int design, int holder, bool mark)
 {
     auto& m = game.mem;
@@ -562,6 +596,24 @@ void design_commands(Game& game, StepCommands& cmds)
         Command& c = *cmds.take(t);
         if (t == 0x34) {
             design_scrap(game, c.empire, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2));
+            continue;
+        }
+        if (t == 0x35) {
+            // (slot, holder): the units refitted to the design that replaced it, for
+            // twice (units x the new design's price - their value), at least 0, if
+            // the empire has it (or it costs nothing)
+            const int e = c.empire, slot = c.arg<int32_t>(0), holder = c.arg<int32_t>(1);
+            const int n = design_count_units(game, e, holder, slot);
+            const int price = design_i32(game, e, design_i32(game, e, slot, 0x1c), 0x24);
+            int32_t cost = static_cast<int32_t>((static_cast<uint32_t>(n) * static_cast<uint32_t>(price) -
+                                                 static_cast<uint32_t>(design_sum_unit_value(game, e, holder, slot))) * 2u);
+            if (cost < 0)
+                cost = 0;
+            if (static_cast<double>(cost) <= get_empire_money(game, e, 0) || cost < 1) {
+                add_empire_money(game, e, 0, static_cast<double>(-cost)); // AddEmpireMoney_Logged (design.cpp line 0xa0a)
+                cancel_design_process(game, e, holder, slot);
+                m.at<uint8_t>(0x982d2c) = 1; // g_UI_PlayerFleetsChanged
+            }
             continue;
         }
         if (t != 0x33) {
