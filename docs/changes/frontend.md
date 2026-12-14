@@ -614,3 +614,12 @@ from 30 to 29.
 - New drawing calls: DrawBox (0x46dee0, alpha-blended) and DrawLine2D (0x498a50).
   DrawLine2D keeps its bug of scaling y1 by the width. Also new: a line-list draw in
   the device.
+
+## The transfer panel's frames (2026-12-14)
+
+- **The transfer's panel frames** from Starmap_UpdateSceneObjects are now drawn
+  (`Starmap::panel_frames`):
+  - the two columns and the four title bars;
+  - the scroll bar's track and thumb, in g_FleetPanel_Panels.
+- The fleet panel's layout, from FleetPanel_UpdateModels, is in the same function,
+  ready for the fleet panel.

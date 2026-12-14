@@ -82,7 +82,8 @@ public:
     void transfer_count_sides();
     void transfer_rows_mouse(int hover); // Starmap_HandleMouse from 0x5b340c
     void transfer_texts();
-    void draw_minimap();                   // Starmap_DrawMinimap 0x5c1210                 // Starmap_FleetCallback 0x5bee60 (the transfer part)
+    void draw_minimap();                   // Starmap_DrawMinimap 0x5c1210
+    void panel_frames(bool transfer, int rows);                 // Starmap_FleetCallback 0x5bee60 (the transfer part)
     int transfer_row_kind(int design);
     void planet_info_texts(int x, int y);  // PlanetInfo_DrawTexts 0x5b9e90
     std::string info_str_text(int id);     // InfoStr_GetText 0x524170

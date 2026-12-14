@@ -566,6 +566,9 @@ void Starmap::update_scene_objects()
         set_size(m, kStarmapSprites + static_cast<uint32_t>(s) * 0x38) = 100.0f;
     for (int s = 0; s < 8; s++)
         set_size(m, kPlanetSprites + static_cast<uint32_t>(s) * 0x38) = 100.0f;
+    // (the frame model hidden during a screen change: not modelled)
+    if (m.at<uint8_t>(0x96f4f0) && (!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0)) && m.at<uint8_t>(0xb821db))
+        panel_frames(true, m.at<int32_t>(0x982d20)); // the transfer's, g_Transfer_RowCount
     // the pad's two lights turn
     const float slow = m.at<float>(0xb776a0); // g_Starmap_SlowClock
     if (pad_ && pad_orange_ >= 0) {
@@ -935,6 +938,49 @@ void Starmap::draw_minimap()
     I(0x993a5c) = (H * 0x1df - 0x1df) / 0x1df;
     I(0x993f2c) = I(0x993a2c) + 1;
     I(0x993f10) = I(0x993a5c) + 1;
+}
+
+// The transfer's (Starmap_UpdateSceneObjects) and the fleet panel's (FleetPanel_
+// UpdateModels) frames in g_FleetPanel_Panels: two columns (the fleet panel's right
+// one split in two), four title bars, the scroll bar's track (6) and its thumb (6
+// again), each panel's colour from its brightness (+0x168).
+void Starmap::panel_frames(bool transfer, int rows)
+{
+    Memory& m = game_.mem;
+    const auto draw = [&](int i, float x, float y, float w, float h) {
+        const float b = m.at<float>(kFleetPanels + 0x168 + static_cast<uint32_t>(i) * 4);
+        prims_.set_panel(i, kFleetPanels, x, y, w, h, false, {0, b * 54.0f, b * 90.0f, 100}, {0, b * 60.0f, b * 110.0f, 70}, 0.005f,
+                         0.005f);
+    };
+    draw(0, 28, 27, 273, 334);
+    if (transfer) {
+        draw(1, 338, 27, 273, 334);
+        draw(2, 30, 29, 269, 17);
+        draw(3, 30, 342, 269, 17);
+        draw(4, 340, 29, 269, 17);
+        draw(5, 340, 342, 269, 17);
+    } else {
+        draw(1, 338, 186, 273, 175);
+        draw(2, 338, 27, 273, 152);
+        draw(3, 30, 29, 269, 17);
+        draw(4, 30, 342, 269, 17);
+        draw(5, 340, 188, 269, 17);
+    }
+    int h, off;
+    if (rows < 9) {
+        h = 0x14b;
+        off = 0;
+    } else {
+        h = static_cast<int>(0xa58LL / rows);
+        off = ((0x14b - h) * m.at<int32_t>(0x9965b8)) / (rows - 8);
+    }
+    if (0x14b < off + h) {
+        const int e = (off + h - 0x14b) / 2;
+        h -= e;
+        off -= e;
+    }
+    draw(6, 306, 29, 28, 333);
+    draw(6, 310, static_cast<float>(off + 0x22), 20, static_cast<float>(h - 8));
 }
 
 void Starmap::add_callback_objects()
