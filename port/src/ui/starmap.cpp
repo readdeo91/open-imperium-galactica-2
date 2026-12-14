@@ -1,6 +1,7 @@
 #include "ui/starmap.h"
 
 #include "ui/elements.h"
+#include "ui/outbox.h"
 
 #include "core/game.h"
 #include "core/memory.h"
@@ -10,6 +11,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <vector>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -1250,35 +1253,251 @@ void Starmap::edge_scroll()
     }
 }
 
-// Starmap_HandleInput (0x5b7c50)'s camera keys (Windows virtual-key codes): numpad +
-// (0x6b) / - (0x6d) zoom while held, arrows rotate (0x25, 0x27) and tilt (0x26, 0x28);
-// the characters '=' and '-' zoom for 20 ticks. (Not while the fleet panel is open;
-// it is not ported.)
+// Starmap_HandleInput (0x5b7c50)(key, character, down), Windows virtual-key codes:
+// - the camera: numpad + (0x6b) / - (0x6d) zoom while held, arrows rotate (0x25,
+//   0x27) and tilt (0x26, 0x28); the characters '=' and '-' zoom for 20 ticks. With
+//   the fleet panel open the arrows move its cursor instead (2 a row).
+// - the scenario editor's arrows move the current planet by 5;
+// - Page Up / Page Down: the previous / next own planet (Shift: any known one) or
+//   own fleet. The fleets wrap at g_MaxPlanets_Global, not the fleet count (a bug
+//   kept; past the fleet table's end a slot counts as not the player's).
+// - the cheat's Home (the current planet's production copied to every idle own
+//   planet, command 0x1a) and End (the building slots emptied), and 'l' (+10000
+//   people);
+// - 'c': colonize the current planet (command 0x16).
 void Starmap::key(int vk, int ch, bool down)
 {
     Memory& m = game_.mem;
-    if (m.at<uint8_t>(0xad6b00) || m.at<uint8_t>(0xb4a014))
-        return;
-    switch (vk) {
-    case 0x6b:
-        m.at<uint8_t>(0xb4a01c) = down;
-        m.at<int32_t>(0xb49fd8) = 0;
-        break;
-    case 0x6d:
-        m.at<uint8_t>(0xb768b0) = down;
-        m.at<uint8_t>(0xb7bba9) = 0;
-        break;
-    case 0x25: m.at<uint8_t>(0xb7bb5c) = down; break;
-    case 0x27: m.at<uint8_t>(0xb821c8) = down; break;
-    case 0x26: m.at<int32_t>(0xb7fd50) = down; break;
-    case 0x28: m.at<uint8_t>(0xad4211) = down; break;
-    default: break;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const int cursor = I(0xb821f0), scroll = I(0x9965b8);
+    int selected = I(0xb821ec);
+    bool panel_keys = false;
+    if (!B(0xad6b00) && !B(0xb4a014)) {
+        if (!B(0xb821e8)) {
+            switch (vk) {
+            case 0x6b:
+                B(0xb4a01c) = down;
+                I(0xb49fd8) = 0;
+                break;
+            case 0x6d:
+                B(0xb768b0) = down;
+                B(0xb7bba9) = 0;
+                break;
+            case 0x25: B(0xb7bb5c) = down; break;
+            case 0x27: B(0xb821c8) = down; break;
+            case 0x26: I(0xb7fd50) = down; break;
+            case 0x28: B(0xad4211) = down; break;
+            default: break;
+            }
+            if (ch == '=') {
+                if (!B(0xb4a01c))
+                    I(0xb49fd8) = down ? 20 : 0;
+            } else if (ch == '-' && !B(0xb768b0))
+                B(0xb7bba9) = down ? 20 : 0;
+        } else
+            panel_keys = true;
+    } else if (B(0xb821e8))
+        panel_keys = true;
+    if (panel_keys && down) { // LAB_005b7d64: the fleet panel's cursor
+        if (vk == 0x26)
+            I(0xb821f0) -= 2;
+        else if (vk == 0x28)
+            I(0xb821f0) += 2;
+        else if (vk == 0x25)
+            I(0xb821f0) -= 1;
+        else if (vk == 0x27)
+            I(0xb821f0) += 1;
+        if (I(0xb82214) <= I(0xb821f0))
+            I(0xb821f0) = I(0xb82214) - 1;
+        if (I(0xb821f0) < 0)
+            I(0xb821f0) = 0;
+        if (I(0xb821f0) < I(0x9965b8))
+            I(0x9965b8) -= 2;
+        if (I(0x9965b8) + 8 <= I(0xb821f0))
+            I(0x9965b8) += 2;
+        if (cursor != I(0xb821f0) || scroll != I(0x9965b8)) {
+            // the cursor's group model is made again (the fleet panel's models: not
+            // yet)
+            selected = I(0xb821f0);
+        }
     }
-    if (ch == '=') {
-        if (!m.at<uint8_t>(0xb4a01c))
-            m.at<int32_t>(0xb49fd8) = down ? 20 : 0;
-    } else if (ch == '-' && !m.at<uint8_t>(0xb768b0))
-        m.at<uint8_t>(0xb7bba9) = down ? 20 : 0;
+    I(0xb821ec) = selected; // g_FleetPanel_SelectedGroup
+    int cur = I(0x982960);
+    if (I(0x9a3054) != 0 && down) { // g_Debug_ScenarioEdit: the planet moved
+        B(0xb7bb5c) = 0;
+        B(0xb821c8) = 0;
+        I(0xb7fd50) = 0;
+        B(0xad4211) = 0;
+        const uint32_t p = planet(cur);
+        if (vk == 0x26)
+            F(p + 0x1c) = F(p + 0x1c) - 5.0f;
+        else if (vk == 0x28)
+            F(p + 0x1c) = F(p + 0x1c) + 5.0f;
+        else if (vk == 0x25)
+            F(p + 0x18) = F(p + 0x18) + 5.0f;
+        else if (vk == 0x27)
+            F(p + 0x18) = F(p + 0x18) - 5.0f;
+    }
+    const bool shift = B(0x98fff4);
+    int player = I(0x6d2c68);
+    if (B(0xbca343)) // g_Tutorial_StarmapDisabled
+        return;
+    const int max_planets = I(0x6d2cf4);
+    const auto lists_shut = [&] {
+        return !B(0xb800a0) && !B(0xb49fe1) && !B(0xb80140) && !B(0xb7bb69) && !I(0xad3f10) && !B(0xb821e8) &&
+               !B(0x96f4f0);
+    };
+    const auto own_fleet = [&](int f) {
+        return f >= 0 && static_cast<std::size_t>(f) < game_.fleets.size() && game_.fleet(f)[0x15] == player;
+    };
+    // the camera's glide to the new planet (LAB_005b85f4)
+    const auto planet_chosen = [&](int old) {
+        if (B(0xad6b00)) {
+            F(0xb80d7c) = F(0xad556c + static_cast<uint32_t>(I(0x982960)) * 4);
+            F(0xad556c + static_cast<uint32_t>(I(0x982960)) * 4) = 0;
+        }
+        (void)old;
+        I(0x999f5c) = 1;
+        refresh_production_preview();
+        B(0xb821e9) = 1;
+        I(0xb0e25c) = 8;
+        I(0xb80754) = 0;
+        I(0xad5bc4) = 0;
+        F(0xad4214) = F(0x990b00);
+        const float y = m.at<float>(planet(I(0x982960)) + 0x1c);
+        F(0xaffde8) = m.at<float>(planet(I(0x982960)) + 0x18);
+        F(0xb0d8cc) = -y;
+        F(0xb47cf0) = F(0x992c6c);
+        F(0xb80b5c) = F(0x993f00);
+        game_.not_ported("RefreshCurrentPlanetUI");
+        cur = I(0x982960);
+    };
+    // the glide to the new fleet (LAB_005b8243)
+    const auto fleet_chosen = [&] {
+        uint8_t* C = game_.fleet(I(0x990c24));
+        const float y = field<float>(C, 0x34);
+        F(0xaffde8) = field<float>(C, 0x30);
+        B(0xb821e9) = 1;
+        I(0xb0e25c) = 8;
+        I(0x999f5c) = 2;
+        F(0xb47cf0) = F(0x992c6c);
+        F(0xb0d8cc) = -y;
+        F(0xad4214) = F(0x990b00);
+        F(0xb80b5c) = F(0x993f00);
+        game_.not_ported("RefreshCurrentPlanetUI");
+        cur = I(0x982960);
+    };
+    const auto fleets_allowed = [&] {
+        return I(0x999f5c) == 2 && lists_shut() && I(0x96e3c0 + static_cast<uint32_t>(player) * 4) >= 1 && down;
+    };
+    const auto planet_known = [&](int p) {
+        return m.at<int16_t>(planet(p) + 0xd8 + static_cast<uint32_t>(player) * 2) > 0 || B(0x99c68c);
+    };
+    const bool planets_allowed = lists_shut() && (I(0x99c5d4 + static_cast<uint32_t>(player) * 4) > 0 || shift) && down;
+    if (vk == 0x21) { // Page Up
+        if (I(0x999f5c) == 1 && planets_allowed) {
+            if (B(0xad6b00))
+                F(0xad556c + static_cast<uint32_t>(cur) * 4) = F(0xb80d7c);
+            I(0x992ccc) = 0; // g_SelectedUnit_Index
+            int i = max_planets - 2 + cur;
+            for (;;) {
+                I(0x982960) = i % max_planets + 1;
+                const int p = I(0x982960);
+                if ((!shift && m.at<uint8_t>(planet(p) + 0x20) != player) || !planet_known(p))
+                    i = max_planets - 2 + p;
+                else
+                    break;
+            }
+            planet_chosen(cur);
+        } else if (I(0x999f5c) != 1 && fleets_allowed()) {
+            do
+                I(0x990c24) = (I(0x990c24) - 2 + max_planets) % max_planets + 1;
+            while (!own_fleet(I(0x990c24)));
+            fleet_chosen();
+        }
+    } else if (vk == 0x22) { // Page Down
+        if (I(0x999f5c) == 1) {
+            if (planets_allowed) {
+                if (B(0xad6b00))
+                    F(0xad556c + static_cast<uint32_t>(cur) * 4) = F(0xb80d7c);
+                I(0x992ccc) = 0;
+                for (;;) {
+                    I(0x982960) = (max_planets + I(0x982960)) % max_planets + 1;
+                    const int p = I(0x982960);
+                    if (!shift && m.at<uint8_t>(planet(p) + 0x20) != player)
+                        continue;
+                    if (planet_known(p))
+                        break;
+                }
+                planet_chosen(cur);
+            }
+        } else if (fleets_allowed()) {
+            do
+                I(0x990c24) = (I(0x990c24) + max_planets) % max_planets + 1;
+            while (!own_fleet(I(0x990c24)));
+            fleet_chosen();
+        }
+    }
+    // LAB_005b827e: the cheat's keys
+    player = I(0x6d2c68);
+    if (B(0x99c68c)) {
+        if (vk == 0x24 && down && m.at<uint8_t>(planet(cur) + 0x20) == player) {
+            for (int p = 1; p <= max_planets; p++) {
+                const uint32_t r = planet(p);
+                if (m.at<uint8_t>(r + 0x20) == player && p != cur && m.at<int16_t>(r + 0x78) == 0 &&
+                    m.at<int16_t>(r + 0x80) == 0) {
+                    // the current planet's 0x40 bytes of production (+0x78), each queue's
+                    // work set to its design's full work, the source planet's own
+                    // redirect (the low byte of the last word) cleared when it is this one
+                    std::vector<uint8_t> prod(0x40);
+                    for (uint32_t k = 0; k < 0x40; k++)
+                        prod[k] = m.at<uint8_t>(planet(cur) + 0x78 + k);
+                    const auto design_work = [&](int16_t d) {
+                        return m.at<int32_t>(m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(player) * 4) + 0x20 +
+                                             static_cast<uint32_t>(d) * 0x84);
+                    };
+                    int16_t d0, d1;
+                    std::memcpy(&d0, &prod[0], 2);
+                    std::memcpy(&d1, &prod[8], 2);
+                    if (d0 > 0) {
+                        const int32_t w = design_work(d0);
+                        std::memcpy(&prod[0x28], &w, 4);
+                    }
+                    if (d1 > 0) {
+                        const int32_t w = design_work(d1);
+                        std::memcpy(&prod[0x2c], &w, 4);
+                    }
+                    if (prod[0x34] == p)
+                        prod[0x34] = 0;
+                    CommandArg planet_arg(p);
+                    CommandArg prod_arg(0);
+                    prod_arg.bytes = prod;
+                    sync_multiplayer_state(game_, 0x1a, player, {planet_arg, prod_arg});
+                    cur = I(0x982960);
+                    player = I(0x6d2c68);
+                }
+            }
+        }
+        if (B(0x99c68c) && vk == 0x23) {
+            if (!down)
+                return;
+            if (m.at<uint8_t>(planet(cur) + 0x20))
+                B(0x99e2d0 + static_cast<uint32_t>(cur)) = 0; // g_Planet_BuildingSlotsUsed
+        }
+    }
+    if (down) {
+        if (ch == 'c' && I(0x999f5c) == 1 && m.at<uint8_t>(planet(cur) + 0x20) == 0 && !B(0xb15e48) &&
+            I(0x99c434 + static_cast<uint32_t>(player) * 4) > 0 && !can_colonize_planet(game_, player, cur) &&
+            !planet_has_info_tag(game_, I(0x982960), static_cast<int>(0xffffdf6c))) {
+            sync_multiplayer_state(game_, 0x16, I(0x6d2c68), {I(0x982960), 1});
+            B(0xb15e48) = 1;
+            cur = I(0x982960);
+        }
+        if (ch == 'l' && I(0x999f5c) == 1 && m.at<uint8_t>(planet(cur) + 0x20) && B(0x99c68c))
+            m.at<int32_t>(0x96f548 + static_cast<uint32_t>(cur) * 0x188) += 10000; // g_Planet_Population
+    }
 }
 
 void Starmap::enter()

@@ -381,3 +381,23 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
 - **Starmap_FleetCallback (0x5bee60)**, first part: the radial menu's icons, sprite 9 at
   g_Starmap_MenuIconX/Y. Checked on save14: a held left click on a fleet shows its
   icon next to the cursor once the menu is 30 ticks open.
+
+## Starmap_HandleInput (2026-12-14)
+
+`Starmap::key` is now the whole of Starmap_HandleInput (0x5b7c50):
+- **the camera keys;** with the fleet panel open, the arrows move its cursor
+  instead (the cursor's group model is not made yet);
+- **the scenario editor's planet nudge;**
+- **Page Up / Page Down** step through the player's planets (Shift: every known planet)
+  or fleets, and the camera glides there. The fleet step wraps at
+  g_MaxPlanets_Global, not at the fleet count (a bug kept). A slot past the fleet
+  table counts as not the player's. RefreshCurrentPlanetUI is named in
+  `game.missing`.
+- **the cheat's keys:**
+  - Home: the production copied to every idle planet, command 0x1a;
+  - End: the building slots;
+  - 'l': +10000 people;
+- **'c':** colonizes the current planet (command 0x16).
+
+Checked on save14: Page Down goes from fleet 30 to 39, then wraps to 19. Page Up goes
+from 30 to 29.
