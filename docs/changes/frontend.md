@@ -695,3 +695,33 @@ from 30 to 29.
   - It sets g_UI_PlayerFleetsChanged.
   The fleet panel's unit menu and the tank info's stack menu send this command.
 - The checker still reaches tick 161,998.
+
+## The fleet panel's unit menu and the tank info's stack menu (2026-12-14)
+
+- **Holding the button on a row opens the menu.** It covers the fleet panel's groups
+  and the tank info's stacks.
+  - It needs the player's fleet or planet, or the cheat. The fleet panel also needs
+    g_Tutorial_ShipSellDisabled to be clear.
+  - The menu is placed at the mouse +14, -6 and moved left when it runs past the
+    screen.
+  - The row under the mouse is lit.
+  - Ported from Starmap_HandleMouse 0x5b2cc3 and 0x5b3073.
+- **Releasing on a row sends a command.**
+  - Selling is command 0x34 (design, 2, the fleet or -planet).
+  - The refit is command 0x35 (design, the fleet or -planet).
+  - A story design in the fleet panel sends story event 0x19 instead.
+  - In the stack menu, a story design and a refit the player can't pay for do
+    nothing.
+- **The texts** are 0x11/3/0x1c..0x1f.
+  - The fleet menu uses FleetPanel_GetUnitActionText, FleetPanel_GetSpecialSellText
+    (s_story.txt) and FleetPanel_CanDoUnitAction.
+  - The stack menu uses TankStackMenu_GetRowText.
+  - Each menu's width comes from its longest row.
+  - A row that can't be done is drawn in colour 1. In the fleet menu, selling ships
+    can't be done when their tank capacity exceeds the fleet's spare tank capacity.
+  - The box is drawn on layer 2 (Starmap_FleetCallback 0x5bff31).
+- **Unit_GetSellDivisor (0x4763b0)** is ported for these menus.
+- **Checked on save14:**
+  - The battleship row's menu is shown in colour 1.
+  - Selling the 2 Mega tank1 tanks from the fleet removed the group.
+  - Selling the 95 Mega tanks on planet 52 paid $712,500.

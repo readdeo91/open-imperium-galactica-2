@@ -99,6 +99,18 @@ public:
     void selection_info(int x, int y, int flags); // SelectionInfo_Draw 0x5bafd0
     void production_callback();            // Starmap_ProductionCallback 0x5bd930
     std::string sell_line(int unit);
+    // the fleet panel's unit menu and the tank info's stack menu
+    float unit_sell_divisor(int empire, int design);                  // Unit_GetSellDivisor 0x4763b0
+    int refit_cost(int empire, int holder, int design);
+    bool fleet_can_do_unit_action(int action, int empire, int design); // FleetPanel_CanDoUnitAction 0x5ae860
+    std::string fleet_unit_action_text(int action, int empire, int design); // FleetPanel_GetUnitActionText 0x5ae960
+    std::string special_sell_text(int empire, int design, bool can);  // FleetPanel_GetSpecialSellText
+    int fleet_unit_menu_width();                                      // FleetPanel_UnitMenuTextWidth 0x5aebd0
+    int fleet_unit_menu_rows();
+    int tank_menu_stack();
+    std::string tank_stack_row_text(int row, int empire, int design); // TankStackMenu_GetRowText 0x5aedf0
+    int tank_stack_menu_width();                                      // TankStackMenu_LongestRow 0x5af1b0
+    int tank_stack_menu_rows();
     std::string production_line(uint32_t planet_rec, int empire, int design);                 // Starmap_FleetCallback 0x5bee60 (part)                 // Starmap_HandleMouse's panels (from 0x5b204e)
     void transfer_close();                 // Transfer_Close 0x5ade20
 

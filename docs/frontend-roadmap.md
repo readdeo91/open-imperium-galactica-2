@@ -93,10 +93,9 @@ other view and back, through the original's switch.
 - [ ] **The fleet panel** (Starmap_FleetCallback 0x5bee60, 5 KB, and set 0xb80158's
       update). **The planet panel** (Starmap_PlanetCallback 0x5c0100, 3 KB).
   - Done: the transfer panel; the fleet panel's groups, models, texts and rows; the
-    tank info's models, list and rows.
+    tank info's models, list and rows; the unit and stack menus
+    (commands 0x34 and 0x35).
   - Left:
-    - the fleet panel's unit menu and the tank info's stack menu (sell, scrap,
-      upgrade: commands 0x34 and 0x35, not in the core yet);
     - the selected row's box (DrawUIBox_Type2 0x49dcf0).
 - [x] **The minimap** (Starmap_DrawMinimap 0x5c1210, 2.6 KB).
 - [ ] **Selection markers** (sprite sets 3 and 6), and

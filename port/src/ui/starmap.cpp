@@ -10,6 +10,8 @@
 #include "core/designs.h"
 #include "core/notify.h"
 #include "core/starmap_sim.h"
+#include "core/story.h"
+#include "core/trade.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1761,6 +1763,175 @@ std::string Starmap::sell_line(int unit)
     return buf;
 }
 
+// Unit_GetSellDivisor (0x4763b0)(empire, design): 2, 10 for a +0x36 design, 0.5 for
+// the player's destroyer (chassis 5) with g_Story_DestroyerDoublePrice; -1 for story
+// designs (+0x80) 0x6a5..0xbb7 other than 0x8fc, 0x8fd, 0x906 and 0x924..0x937.
+float Starmap::unit_sell_divisor(int e, int d)
+{
+    Memory& m = game_.mem;
+    uint8_t* r = design(e, d);
+    float div = 2.0f;
+    if (field<uint8_t>(r, 0x36) != 0)
+        div = 10.0f;
+    if (m.at<int32_t>(0xba1444) != 0 && field<int32_t>(r, 0x44) == 5 && field<int16_t>(r, 0x40) == m.at<int32_t>(0x6d2c68))
+        div = 0.5f;
+    const int story = field<int32_t>(r, 0x80);
+    if (story > 0x6a4 && story < 3000 && story != 0x8fc && story != 0x8fd && story != 0x906 &&
+        (story < 0x924 || story > 0x937))
+        return -1.0f;
+    return div;
+}
+
+// the refit's price, as the menus and command 0x35 work it out: twice (the units of
+// the design in `holder` x the price of the design that replaced it - their value),
+// at least 0
+int Starmap::refit_cost(int e, int holder, int d)
+{
+    const int n = design_count_units(game_, e, holder, d);
+    const int price = field<int32_t>(design(e, field<int32_t>(design(e, d), 0x1c)), 0x24);
+    int cost = static_cast<int32_t>((static_cast<uint32_t>(n) * static_cast<uint32_t>(price) -
+                                     static_cast<uint32_t>(design_sum_unit_value(game_, e, holder, d))) * 2u);
+    return cost < 0 ? 0 : cost;
+}
+
+// FleetPanel_CanDoUnitAction (0x5ae860)(action, empire, design): selling (1) when the
+// design's +0x28 x the cursor group's count fits in the current fleet's +0x78 - +0x5c;
+// the refit (2) unless the player cannot pay for it.
+bool Starmap::fleet_can_do_unit_action(int action, int e, int d)
+{
+    Memory& m = game_.mem;
+    const int g = m.at<int32_t>(0xb821f0);
+    const int members = g >= 0 && static_cast<std::size_t>(g) < fleet_groups_.size()
+                            ? static_cast<int>(fleet_groups_[static_cast<std::size_t>(g)].members.size())
+                            : 0;
+    if (action == 1) {
+        uint8_t* f = game_.fleet(m.at<int32_t>(0x990c24));
+        return static_cast<int>(field<uint8_t>(design(e, d), 0x28)) * members <= field<int32_t>(f, 0x78) - field<int32_t>(f, 0x5c);
+    }
+    const int cost = refit_cost(e, m.at<int32_t>(0x990c24), d);
+    return !(get_empire_money(game_, m.at<int32_t>(0x6d2c68), 0) < static_cast<double>(cost) && cost > 0);
+}
+
+// FleetPanel_GetSpecialSellText: a story design's line (s_story.txt): the player's
+// 0x708..0x711 designs 0x70a (can) / 0x70b, its 0x92e..0x937 ones 0x930, else
+// 0x6e2 (can) / 0x6e3
+std::string Starmap::special_sell_text(int e, int d, bool can)
+{
+    const int story = field<int32_t>(design(e, d), 0x80);
+    if (e == game_.mem.at<int32_t>(0x6d2c68)) {
+        if (story / 10 == 0xb4)
+            return game_.keyed.get(5, can ? 0x70a : 0x70b);
+        if (story / 10 == 0xeb)
+            return game_.keyed.get(5, 0x930);
+    }
+    return game_.keyed.get(5, can ? 0x6e2 : 0x6e3);
+}
+
+// FleetPanel_GetUnitActionText (0x5ae960)(action, empire, design): texts 0x11/3/0x1c..0x1f
+// (g_DesignUI_SellTexts).
+// - 1, selling: text 0x1c and the cursor group's count x Unit_GetSellValue; text 0x1f
+//   alone when it cannot be done; a story design's own line when the divisor is < 0.
+// - 2, the refit: text 0x1d (0x1e when the player cannot pay) and the price.
+std::string Starmap::fleet_unit_action_text(int action, int e, int d)
+{
+    Memory& m = game_.mem;
+    std::string s = action >= 1 && action <= 4 ? game_.text.get(0x11, 3, 0x1b + action) : std::string();
+    if (action == 1) {
+        const int g = m.at<int32_t>(0xb821f0);
+        const int members = g >= 0 && static_cast<std::size_t>(g) < fleet_groups_.size()
+                                ? static_cast<int>(fleet_groups_[static_cast<std::size_t>(g)].members.size())
+                                : 0;
+        s += std::to_string(members * unit_get_sell_value(game_, e, d));
+        if (unit_sell_divisor(e, d) >= 0.0f) {
+            if (!fleet_can_do_unit_action(1, e, d))
+                s = game_.text.get(0x11, 3, 0x1f);
+        } else
+            s = special_sell_text(e, d, fleet_can_do_unit_action(1, e, d));
+    } else if (action == 2) {
+        const int cost = refit_cost(e, m.at<int32_t>(0x990c24), d);
+        if (!fleet_can_do_unit_action(2, e, d))
+            s = game_.text.get(0x11, 3, 0x1e) + std::to_string(cost);
+        else
+            s += std::to_string(cost);
+    }
+    return s;
+}
+
+// the unit menu's rows: 2 when the cursor group's design was replaced (+0x1c > 0)
+int Starmap::fleet_unit_menu_rows()
+{
+    Memory& m = game_.mem;
+    const int e = game_.fleet(m.at<int32_t>(0x990c24))[0x15];
+    const int g = m.at<int32_t>(0xb821f0);
+    const int d = g >= 0 && static_cast<std::size_t>(g) < fleet_groups_.size() ? fleet_groups_[static_cast<std::size_t>(g)].design : 0;
+    return (field<int32_t>(design(e, d), 0x1c) > 0 ? 1 : 0) + 1;
+}
+
+// FleetPanel_UnitMenuTextWidth (0x5aebd0): the longest row's length
+int Starmap::fleet_unit_menu_width()
+{
+    Memory& m = game_.mem;
+    const int e = game_.fleet(m.at<int32_t>(0x990c24))[0x15];
+    const int g = m.at<int32_t>(0xb821f0);
+    const int d = g >= 0 && static_cast<std::size_t>(g) < fleet_groups_.size() ? fleet_groups_[static_cast<std::size_t>(g)].design : 0;
+    std::size_t w = 0;
+    for (int k = 1; k <= fleet_unit_menu_rows(); k++)
+        w = std::max(w, fleet_unit_action_text(k, e, d).size());
+    return static_cast<int>(w);
+}
+
+// the stack the tank info has selected (the g_TankInfo_Selected + 1st of the planet's),
+// -1 when there is none (the original then reads stack -1)
+int Starmap::tank_menu_stack()
+{
+    const std::vector<int> stacks = planet_tank_stacks();
+    const int sel = game_.mem.at<int32_t>(0xad5bc4);
+    return sel >= 0 && static_cast<std::size_t>(sel) < stacks.size() ? stacks[static_cast<std::size_t>(sel)] : -1;
+}
+
+// TankStackMenu_GetRowText (0x5aedf0)(row, empire, design): 1, text 0x11/3/0x1c and
+// the stack's count x Unit_GetSellValue (text 2/4/7 for a story design); 2, text
+// 0x1d (0x1e when the player cannot pay) and the refit's price on the planet.
+std::string Starmap::tank_stack_row_text(int row, int e, int d)
+{
+    Memory& m = game_.mem;
+    std::string s = row >= 1 && row <= 4 ? game_.text.get(0x11, 3, 0x1b + row) : std::string();
+    const int planet_holder = -m.at<int32_t>(0x982960);
+    if (row == 1) {
+        const int st = tank_menu_stack();
+        s += std::to_string(m.at<int32_t>(0x999fa0 + static_cast<uint32_t>(st) * 8 + 4) * unit_get_sell_value(game_, e, d));
+        if (unit_sell_divisor(e, d) < 0.0f)
+            s = game_.text.get(2, 4, 7);
+    } else if (row == 2) {
+        const int cost = refit_cost(e, planet_holder, d);
+        if (static_cast<double>(cost) <= get_empire_money(game_, m.at<int32_t>(0x6d2c68), 0) || cost < 1)
+            s += std::to_string(cost);
+        else
+            s = game_.text.get(0x11, 3, 0x1e) + std::to_string(cost);
+    }
+    return s;
+}
+
+int Starmap::tank_stack_menu_rows()
+{
+    Memory& m = game_.mem;
+    const int e = m.at<uint8_t>(planet(m.at<int32_t>(0x982960)) + 0x20);
+    const int d = m.at<int16_t>(0x999fa0 + static_cast<uint32_t>(tank_menu_stack()) * 8 + 2);
+    return (field<int32_t>(design(e, d), 0x1c) > 0 ? 1 : 0) + 1;
+}
+
+// TankStackMenu_LongestRow (0x5af1b0)
+int Starmap::tank_stack_menu_width()
+{
+    Memory& m = game_.mem;
+    const int e = m.at<uint8_t>(planet(m.at<int32_t>(0x982960)) + 0x20);
+    const int d = m.at<int16_t>(0x999fa0 + static_cast<uint32_t>(tank_menu_stack()) * 8 + 2);
+    std::size_t w = 0;
+    for (int k = 1; k <= tank_stack_menu_rows(); k++)
+        w = std::max(w, tank_stack_row_text(k, e, d).size());
+    return static_cast<int>(w);
+}
+
 // a planet list line's production part: the percent done (100 - work left * 100 /
 // the design's work, at most 99; one digit gets a space before it), "%-" and the
 // design's name
@@ -1785,7 +1956,7 @@ std::string Starmap::production_line(uint32_t planet_rec, int empire, int index)
 //   more unless the player's race is 5), the priorities (17/5/42..44);
 // - the orbit unit's sell line;
 // - the planet list: each own planet's name, and its production line in font 1.
-// (The fleet panel's and tank info's unit menus: not yet.)
+// - the fleet panel's unit menu and the tank info's stack menu (from 0x5c0426).
 void Starmap::planet_callback()
 {
     Memory& m = game_.mem;
@@ -1859,6 +2030,34 @@ void Starmap::planet_callback()
                 text_.draw(production_line(r, player, d).c_str(), px + 2 + ((idx / rows) * w + static_cast<int>(name_max)) * 6,
                            py + (idx % rows) * 0xd + 4, static_cast<int>(line_max), 1, 4, 1);
             idx++;
+        }
+    }
+    if (B(0xb821e8) && B(0xb01d38)) { // the fleet panel's unit menu: colour 1 when it cannot be done
+        const int e = game_.fleet(I(0x990c24))[0x15];
+        const int g = I(0xb821f0);
+        const int d = g >= 0 && static_cast<std::size_t>(g) < fleet_groups_.size() ? fleet_groups_[static_cast<std::size_t>(g)].design : 0;
+        const int rows = fleet_unit_menu_rows();
+        for (int k = 1; k <= rows; k++) {
+            int colour = k == hover ? 6 : 3;
+            const std::string line = fleet_unit_action_text(k, e, d);
+            if (!fleet_can_do_unit_action(k, e, d))
+                colour = 1;
+            text_.draw(line.c_str(), px, py - 10 + k * 0xd, static_cast<int>(line.size()), 2, 4, colour);
+        }
+    }
+    if (B(0xb800a1) && B(0xad4210)) { // the tank info's stack menu: the refit in colour 1 when the player cannot pay
+        const int e = m.at<uint8_t>(P + 0x20);
+        const int d = m.at<int16_t>(0x999fa0 + static_cast<uint32_t>(tank_menu_stack()) * 8 + 2);
+        const int rows = tank_stack_menu_rows();
+        for (int k = 1; k <= rows; k++) {
+            int colour = k == hover ? 6 : 3;
+            const std::string line = tank_stack_row_text(k, e, d);
+            if (k != 1) {
+                const int cost = refit_cost(e, -I(0x982960), d);
+                if (get_empire_money(game_, player, 0) < static_cast<double>(cost) && cost > 0)
+                    colour = 1;
+            }
+            text_.draw(line.c_str(), px, py + k * 0xd - 10, static_cast<int>(line.size()), 2, 4, colour);
         }
     }
     draw_minimap();
@@ -1969,6 +2168,10 @@ void Starmap::production_callback()
                      I(0xb821d0) * 13 + 4, 0, 10, 0, 0x3c, 0, 5, 0, 0x1e, false);
         I(0x6d1718) = 1;
     }
+    if (B(0xb821e8) && B(0xb01d38)) // the fleet panel's unit menu (Starmap_FleetCallback 0x5bff31)
+        popup(fleet_unit_menu_width() * 6 + 10, (fleet_unit_menu_rows() - 1) * 13 + 0x11);
+    if (B(0xb800a1) && B(0xad4210)) // the tank info's stack menu
+        popup(tank_stack_menu_width() * 6 + 10, (tank_stack_menu_rows() - 1) * 13 + 0x11);
     // the fleet panel's slide
     if (I(0xb01d30) && !B(0x96f4f0) && !B(0xb821e8))
         F(0xb18eec) = 1.0f; // g_Starmap_FleetPanelsClosing

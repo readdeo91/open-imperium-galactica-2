@@ -8,6 +8,8 @@
 #include "core/fleets.h"
 #include "core/game.h"
 #include "core/starmap_sim.h"
+#include "core/story.h"
+#include "core/trade.h"
 #include "core/memory.h"
 #include "ui/elements.h"
 #include "ui/outbox.h"
@@ -1137,13 +1139,49 @@ void Starmap::fleet_rows_mouse(int hover)
     }
     // (PlayClickSound on a press)
     if (!B(0xbca331) && // g_Tutorial_ShipSellDisabled
-        (game_.fleet(I(0x990c24))[0x15] == I(0x6d2c68) || B(0x99c68c)))
-        game_.not_ported("Starmap_HandleMouse: the fleet panel's unit menu (selling, scrapping)");
+        (game_.fleet(I(0x990c24))[0x15] == I(0x6d2c68) || B(0x99c68c))) {
+        const int player = I(0x6d2c68);
+        const int e = game_.fleet(I(0x990c24))[0x15];
+        const int d = static_cast<std::size_t>(g) < fleet_groups_.size() ? fleet_groups_[static_cast<std::size_t>(g)].design : 0;
+        if (!B(0xa03b50)) { // g_Mouse_AnyButtonReleased: the menu follows, the row under the mouse lit
+            const int w = fleet_unit_menu_width();
+            const int rows = fleet_unit_menu_rows();
+            if (!B(0xb01d38)) {
+                I(0x70b398) = I(0xa03b7c) + 0xe; // g_StarmapPopup_X / Y
+                I(0x70b39c) = I(0xa03b78) - 6;
+            }
+            if (0x27f < w * 6 + 4 + I(0x70b398))
+                I(0x70b398) = (0x6a - w) * 6;
+            I(0xb7bb6c) = -1;
+            int yy = I(0x70b39c);
+            for (int k = 1; k <= rows; k++, yy += 0xd)
+                if (I(0x70b398) <= I(0xa03b7c) && I(0xa03b7c) <= I(0x70b398) + w * 6 && yy <= I(0xa03b78) && I(0xa03b78) < yy + 0xd)
+                    I(0xb7bb6c) = k;
+            B(0xb01d38) = 1;
+            B(0xa03b6c) = 1; // g_UI_HoverLocked
+        } else {
+            // a release on a row that can be done: selling (command 0x34 (design, 2,
+            // the fleet)) or the refit (0x35 (design, the fleet)); a story design
+            // sends story event 0x19 instead
+            const int item = I(0xb7bb6c);
+            if (item > 0 && fleet_can_do_unit_action(item, e, d)) {
+                if (unit_sell_divisor(e, d) >= 0.0f) {
+                    if (item < 2)
+                        sync_multiplayer_state(game_, 0x34, player, {d, item + 1, I(0x990c24)});
+                    else
+                        sync_multiplayer_state(game_, 0x35, player, {d, I(0x990c24)});
+                } else
+                    story_trigger_special(game_, 0x19, I(0x990c24), d);
+            }
+            B(0xb01d38) = 0;
+        }
+    }
 }
 
 // Starmap_HandleMouse's tank info rows (from 0x5b3073): elements 0x43..0x52 with the
 // panel open and a button pressed (or the stack menu open) select the row when it is
-// one; on the player's planet (or with the cheat) the stack menu opens (not yet).
+// one; on the player's planet (or with the cheat) the stack menu (sell, refit) follows
+// the mouse, and a release on its row sends command 0x34 or 0x35.
 void Starmap::tank_info_rows_mouse(int hover)
 {
     Memory& m = game_.mem;
@@ -1155,8 +1193,46 @@ void Starmap::tank_info_rows_mouse(int hover)
     if (row < I(0xb80094))
         I(0xad5bc4) = row; // g_TankInfo_Selected
     // (PlayClickSound on a press)
-    if (m.at<uint8_t>(planet(I(0x982960)) + 0x20) == I(0x6d2c68) || B(0x99c68c))
-        game_.not_ported("Starmap_HandleMouse: the tank info's stack menu (selling, upgrading)");
+    const int st = tank_menu_stack();
+    const int e = m.at<uint8_t>(planet(I(0x982960)) + 0x20);
+    if (!(e == I(0x6d2c68) || B(0x99c68c)))
+        return;
+    const int d = m.at<int16_t>(0x999fa0 + static_cast<uint32_t>(st) * 8 + 2);
+    if (!B(0xa03b50)) { // the menu follows, the row under the mouse lit
+        const int w = tank_stack_menu_width();
+        const int rows = tank_stack_menu_rows();
+        if (!B(0xad4210)) {
+            I(0x70b398) = I(0xa03b7c) + 0xe;
+            I(0x70b39c) = I(0xa03b78) - 6;
+        }
+        if (0x27f < w * 6 + 4 + I(0x70b398))
+            I(0x70b398) = (0x6a - w) * 6;
+        I(0xb7bb6c) = -1;
+        int yy = I(0x70b39c);
+        for (int k = 1; k <= rows; k++, yy += 0xd)
+            if (I(0x70b398) <= I(0xa03b7c) && I(0xa03b7c) <= w * 6 + I(0x70b398) && yy <= I(0xa03b78) && I(0xa03b78) < yy + 0xd)
+                I(0xb7bb6c) = k;
+        B(0xad4210) = 1;
+        B(0xa03b6c) = 1;
+        return;
+    }
+    // a release on a row: the refit only when the player can pay; selling is command
+    // 0x34 (design, 2, -planet), the refit 0x35 (design, -planet); nothing for a story
+    // design
+    const int item = I(0xb7bb6c);
+    if (item > 0) {
+        const int cost = item != 1 ? refit_cost(e, -I(0x982960), d) : 0;
+        const bool unpaid = item != 1 && get_empire_money(game_, I(0x6d2c68), 0) < static_cast<double>(cost) && cost > 0;
+        if (!unpaid && unit_sell_divisor(e, d) >= 0.0f) {
+            if (item < 2) {
+                sync_multiplayer_state(game_, 0x34, I(0x6d2c68), {d, item + 1, -I(0x982960)});
+                B(0xad4210) = 0;
+                return;
+            }
+            sync_multiplayer_state(game_, 0x35, I(0x6d2c68), {d, -I(0x982960)});
+        }
+    }
+    B(0xad4210) = 0;
 }
 
 void Starmap::transfer_rows_mouse(int hover)
