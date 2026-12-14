@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  112,103 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  119,157 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -514,8 +514,13 @@ Still open:
     the tick vectors (from the held objects with flag 0x20000; the held record's planet
     is the planet number), applied by the checker once a mine stands at that slot
     and cell.
-  - **Tick 112,103:** `AI_AssignUnitsToGroups` reads a post from the stack word the
-    original leaves unset.
+  - **Tick 112,103, taken as observed (2026-12-14):** `AI_AssignUnitsToGroups` reads
+    post 0 (`[esp+0x2c]`, never written) for the owner's turrets whose building is
+    not a post. The word is whatever deeper calls left 0x3f0 bytes below
+    `GrWarAI_Update`'s return address; the recording shows 0 (+0x24c of turrets 26..29
+    on planet 63). Taken as 0; a recording with another value would show it here.
+  - **Tick 119,157:** command 0x12f (retreat, tick 119,129) is not ported; a stream-0
+    draw at 0x439fc8 follows.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

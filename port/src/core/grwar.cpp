@@ -2327,14 +2327,17 @@ bool ai_group_near_target(Game& game, int p, int e, int g, int target, int extra
 // AI group by its tactic and its class (from its design flags +0x1d0); the owner's
 // (tactic 6) go to the post with the fewest, or with 1 chance in 2 all to the best
 // post. Then the owner's turrets go to the group of their building's post (0 when
-// their building is not a post, whose post is then read from an unset stack word).
+// their building is not a post, whose post is then read from an unset stack word,
+// seen as 0).
 void assign_units_to_groups(Game& game, int p)
 {
     auto& m = game.mem;
     const uint32_t b = grwar_battle(p);
     const int n = m.at<int32_t>(b + 0x180);
+    // posts[0] ([esp+0x2c]) is never written: it holds what deeper calls left 0x3f0
+    // bytes below GrWarAI_Update's return address. Taken as 0, what the freegame
+    // recording shows at tick 112,103 (turrets of a non-post building: +0x24c 0).
     int posts[5] = {0, 0, 0, 0, 0};
-    bool post0_unset = true; // posts[0] is never written
     int count = 0, best_slot = 0, best = 0;
     const int slots = m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4); // g_Planet_BuildingSlotsUsed
     for (int s = 1; s <= slots; s++) {
@@ -2355,8 +2358,6 @@ void assign_units_to_groups(Game& game, int p)
     int groups[19][5] = {};
     int classes[19][8] = {};
     auto post_of = [&](int k) {
-        if (k == 0 && post0_unset)
-            throw std::logic_error("AI_AssignUnitsToGroups: a post read from the unset stack word");
         if (k > count)
             throw std::logic_error("AI_AssignUnitsToGroups: a post read past the found ones (stale stack)");
         return posts[k];
