@@ -13,6 +13,7 @@
 #include "core/game_fwd.h"
 
 #include <cstdint>
+#include <string>
 
 namespace ig2 {
 
@@ -76,6 +77,26 @@ void cancel_design_process(Game& game, int empire, int holder, int design);
 // fleets left empty. With holder 0 also its orbit units and the design's production
 // queue entries, and with `mark` the design itself (+0x16 = -1).
 void design_delete_units(Game& game, int empire, int design, int holder, bool mark);
+
+// The design screen's helpers. A design index < 1 is the edit copy
+// (g_DesignUI_EditDesign 0x96e338).
+// Design_CopySlot (0x51fc70)(empire, from, to): the record `from` over `to`; nothing
+// when both are < 1.
+void design_copy_slot(Game& game, int empire, int from, int to);
+// UnitDesign_IsSameSlots (0x51fe40)(empire, a, b): UnitDesign_IsSame of the two;
+// false when both are < 1.
+bool unit_design_is_same_slots(Game& game, int empire, int a, int b);
+// UnitDesign_ClearEmptySlots (0x51ffe0)(empire, index): slots 1..12 with no items
+// (+0x5d+i == 0) lose their item (+0x50+i).
+void unit_design_clear_empty_slots(Game& game, int empire, int index);
+// Design_MakeNumberedName (0x476f90)(empire, name): `name` without its trailing
+// digits, then one past the highest number among the empire's live designs whose
+// names start with that prefix (their trailing digits, whatever stands between); the
+// name unchanged when no number is due or prefix + number is over 14 characters.
+std::string design_make_numbered_name(Game& game, int empire, const char* name);
+// Design_GetSlotTypeName (0x471230)(design, slot): the address of the slot's type
+// name (g_DesignSlotTypes_Name 0x6bd154 + type * 0x54; type -1 when not found).
+uint32_t design_slot_type_name(Game& game, const uint8_t* design, int slot);
 
 // ProcessDesignMessages (0x47c7e0): the step's design commands 0x33..0x3b.
 struct StepCommands;

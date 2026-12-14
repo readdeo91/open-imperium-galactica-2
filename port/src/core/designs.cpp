@@ -10,6 +10,8 @@
 #include "core/trade.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
@@ -701,5 +703,84 @@ void design_commands(Game& game, StepCommands& cmds)
     }
 }
 
+
+void design_copy_slot(Game& game, int empire, int from, int to)
+{
+    // Design_CopySlot (0x51fc70): 0x21 dwords
+    if (from < 1 && to < 1)
+        return;
+    std::memcpy(unit_design(game, empire, to), unit_design(game, empire, from), 0x84);
+}
+
+bool unit_design_is_same_slots(Game& game, int empire, int a, int b)
+{
+    // UnitDesign_IsSameSlots (0x51fe40)
+    if (a < 1 && b < 1)
+        return false;
+    return unit_design_is_same(unit_design(game, empire, b), unit_design(game, empire, a));
+}
+
+void unit_design_clear_empty_slots(Game& game, int empire, int index)
+{
+    // UnitDesign_ClearEmptySlots (0x51ffe0)
+    uint8_t* d = unit_design(game, empire, index);
+    for (int i = 1; i < 0xd; i++)
+        if (d[0x5d + i] == 0)
+            d[0x50 + i] = 0;
+}
+
+std::string design_make_numbered_name(Game& game, int empire, const char* name)
+{
+    // Design_MakeNumberedName (0x476f90)
+    std::string prefix = name;
+    int i = static_cast<int>(prefix.size()) - 1;
+    while (i >= 0 && std::isdigit(static_cast<unsigned char>(prefix[static_cast<std::size_t>(i)])))
+        i--;
+    const std::string digits = prefix.substr(static_cast<std::size_t>(i + 1));
+    prefix.resize(static_cast<std::size_t>(i + 1));
+    int number = std::atoi(digits.c_str()) + 1;
+    bool numbered = number > 1;
+    const int count = game.mem.at<int32_t>(0x9828f0 + static_cast<uint32_t>(empire) * 4); // g_EmpireNumUnitDesigns
+    for (int k = 1; k <= count; k++) {
+        const uint8_t* d = unit_design(game, empire, k);
+        int16_t kind;
+        std::memcpy(&kind, d + 0x16, 2);
+        if (kind < 0)
+            continue;
+        const char* other = reinterpret_cast<const char*>(d);
+        // the original only compares the prefix: "Ab" also counts "Abc7"'s 7
+        if (std::strncmp(prefix.c_str(), other, prefix.size()) != 0)
+            continue;
+        int j = static_cast<int>(std::strlen(other)) - 1;
+        while (j >= 0 && std::isdigit(static_cast<unsigned char>(other[j])))
+            j--;
+        // (g_Design_NumberedNameStatic_Unused: a once-only atoi nobody reads)
+        const int n = std::atoi(other + j + 1);
+        if (number <= n + 1)
+            number = n + 1;
+        numbered = true;
+    }
+    const std::string num = std::to_string(number); // _itoa(n, 10)
+    if (numbered && prefix.size() + num.size() <= 0xe)
+        return prefix + num;
+    return name;
+}
+
+uint32_t design_slot_type_name(Game& game, const uint8_t* design, int slot)
+{
+    // Design_GetSlotTypeName (0x471230)
+    int16_t race;
+    int32_t chassis;
+    std::memcpy(&race, design + 0x40, 2);
+    std::memcpy(&chassis, design + 0x44, 4);
+    const int32_t type = game.mem.at<int32_t>(layout(game.mem, race, chassis, slot));
+    int t = -1;
+    for (int k = 0; 0x6bd150 + static_cast<uint32_t>(k) * 0x54 < 0x6be3b0; k++) // g_DesignSlotTypes
+        if (game.mem.at<int32_t>(0x6bd150 + static_cast<uint32_t>(k) * 0x54) == type) {
+            t = k;
+            break;
+        }
+    return static_cast<uint32_t>(0x6bd154 + t * 0x54);
+}
 
 } // namespace ig2
