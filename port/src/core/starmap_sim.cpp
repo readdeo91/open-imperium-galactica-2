@@ -1060,4 +1060,22 @@ void on_unit_built(Game& game, int planet, int fleet, int design, int count, int
     Sim(game).on_unit_built(planet, fleet, design, count, redirect, to_fleet, kind, pack, orbital, whole);
 }
 
+void starmap_mark_seen_wormholes(Game& game)
+{
+    auto& m = game.mem;
+    const int pl = m.at<int32_t>(0x6d2c68); // g_Player_EmpireID
+    const int n = m.at<int32_t>(0x990b14);  // g_WormholeCount
+    for (int w = 0; w < n; w++) {
+        const uint32_t wb = 0x99c4c6 + static_cast<uint32_t>(w) * 0x1c; // g_Wormhole_End1Fleet_W1
+        for (uint32_t end : {wb, wb + 0xc}) {
+            uint8_t& seen = m.at<uint8_t>(end - 2);
+            const int16_t f = m.at<int16_t>(end);
+            if (!seen && f > 0 && game.fleet(f)[0x19 + pl] != 0) {
+                seen = 1;
+                game.fleet(f)[0x53] |= 1;
+            }
+        }
+    }
+}
+
 } // namespace ig2

@@ -72,6 +72,7 @@ if(SDL3_FOUND)
         src/ui/scene.cpp
         src/ui/draw2d.cpp
         src/ui/starmap.cpp
+        src/ui/uiprim.cpp
         src/ui/options.cpp
     )
     target_include_directories(ig2ui PUBLIC src)

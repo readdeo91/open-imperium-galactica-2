@@ -27,6 +27,15 @@ int radar_update_empire_ranges(Game& game);
 
 void starmap_update_simulation(Game& game);
 
+// The end of the starmap's fleet-path draw (0x5a4000, called by Starmap_DrawOverlay
+// every starmap frame unless g_Starmap_ZoomedInHide): for each wormhole end
+// (g_WormholeCount records of 0x1c bytes from 0x99c4c4: end 1 flag +0, fleet +2; end 2
+// flag +0xc, fleet +0xe) whose flag is clear and whose fleet (> 0) the player sees
+// (+0x19 + player), the flag is set and the fleet is always shown (+0x53 bit 0). The
+// simulation reads the flags (the wormholes' fleets stay in the player's sight), so
+// this screen code changes the game; a run without the starmap on screen does not.
+void starmap_mark_seen_wormholes(Game& game);
+
 // OnUnitBuilt (0x5c1c50): a built or bought unit goes to the planet, its orbit or a
 // fleet (see starmap_sim.cpp).
 void on_unit_built(Game& game, int planet, int fleet, int design, int count, int redirect, bool to_fleet, int kind,

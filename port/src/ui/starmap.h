@@ -10,6 +10,7 @@
 
 #include "ui/draw2d.h"
 #include "ui/scene.h"
+#include "ui/uiprim.h"
 
 #include <vector>
 
@@ -21,7 +22,10 @@ namespace ig2::ui {
 
 class Starmap {
 public:
-    Starmap(Game& game, Scene& scene, Assets& assets, Draw2D& draw) : game_(game), scene_(scene), assets_(assets), draw_(draw) {}
+    Starmap(Game& game, Scene& scene, Assets& assets, Draw2D& draw, UIPrims& prims)
+        : game_(game), scene_(scene), assets_(assets), draw_(draw), prims_(prims)
+    {
+    }
 
     // Starmap_Initialize3D (0x5a2910): the scene, from the loaded game.
     void init();
@@ -49,6 +53,7 @@ private:
     void twinkle_stars();       // Starmap_TwinkleStars (0x5a8400)
     void update_3d();           // Starmap_Update3D (0x5a3680)
     void update_scene_objects(); // Starmap_UpdateSceneObjects (0x5a9f20), the parts ported
+    void draw_overlay();        // Starmap_DrawOverlay (0x5bcf10)
     void draw_fleet_icons();    // Starmap_DrawFleetIcons (0x5a43b0)
     void camera_keys();         // Starmap_UpdateCameraKeys
     void edge_scroll();         // Starmap_EdgeScroll
@@ -60,6 +65,7 @@ private:
     Scene& scene_;
     Assets& assets_;
     Draw2D& draw_;
+    UIPrims& prims_;
     std::vector<Handle> planets_, clouds_, clouds2_;
     Handle pad_;
     int pad_orange_ = -1, pad_blue_ = -1;

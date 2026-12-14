@@ -128,7 +128,8 @@ int main(int argc, char** argv)
     ig2::ui::Assets assets(game->data, dev);
     ig2::ui::Scene scene(dev, assets, m);
     ig2::ui::Draw2D draw(dev, assets, m);
-    ig2::ui::Starmap starmap(*game, scene, assets, draw);
+    ig2::ui::UIPrims prims(*game, dev);
+    ig2::ui::Starmap starmap(*game, scene, assets, draw, prims);
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
     if (std::getenv("IG2_VERBOSE"))
@@ -256,6 +257,8 @@ int main(int argc, char** argv)
             const int at = colon == std::string::npos ? 60 : std::atoi(spec.c_str() + colon + 1);
             if (++frames >= at) {
                 ig2::ui::Image im = dev.read_pixels();
+                for (std::size_t i = 3; i < im.rgba.size(); i += 4)
+                    im.rgba[i] = 0xff; // the screen's alpha is no part of the picture
                 SDL_Surface* s = SDL_CreateSurfaceFrom(im.w, im.h, SDL_PIXELFORMAT_ABGR8888, im.rgba.data(), im.w * 4);
                 if (s) {
                     SDL_SaveBMP(s, spec.substr(0, colon).c_str());

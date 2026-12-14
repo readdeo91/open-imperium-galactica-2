@@ -2,6 +2,7 @@
 
 #include "core/game.h"
 #include "core/memory.h"
+#include "core/starmap_sim.h"
 
 #include <cmath>
 #include <cstdio>
@@ -30,6 +31,8 @@ constexpr uint32_t kPlanetObjX = 0xad42a4;          // float per planet object (
 constexpr uint32_t kOrbitTable = 0xaebb44;          // g_PlanetOrbit_Table: 0x14 a planet
 constexpr uint32_t kPlanets = 0x96f520;             // planet records (0x188 bytes), planet 1 at +0x188
 constexpr uint32_t kStarmapSpriteTable = 0x70b450;  // g_StarmapUI_SpriteTable
+constexpr uint32_t kStarmapPanels = 0xaecf18;       // g_StarmapUI_Panels
+constexpr uint32_t kFleetPanels = 0xb80158;         // g_FleetPanel_Panels
 
 // one sprite set record's fields
 uint32_t& set_points(Memory& m, uint32_t rec) { return m.at<uint32_t>(rec); }
@@ -307,8 +310,11 @@ void Starmap::init()
     m.at<float>(0xb47ce8) = 0;     // g_Starmap_Origin_Z
     m.at<int32_t>(0x70b728) = m.at<int32_t>(0xa08cfc) * 50; // g_CloudTexture_Count = g_Option_FogResolution x 50
     assets_.vector_folder = "vector\\starmap\\";
-    assets_.texture_folder = "textures\\starmap\\";
     assets_.clear_texture_cache();
+    // g_LastLoadedTextureID: the UI boxes' fill
+    assets_.texture_folder = "textures\\design_screen\\";
+    prims_.fill_texture = assets_.load_texture("dt.bmp");
+    assets_.texture_folder = "textures\\starmap\\";
     scene_.reset();
     Model* world = scene_.world_model();
 
@@ -390,7 +396,9 @@ void Starmap::init()
     scene_.create_empty(world); // g_Starmap_CallbackObject (Starmap_ObjectCallback: the story's triangle, not ported)
     Handle selection = scene_.create_empty(world); // g_Starmap_SelectionObject: the planet sprites
     Handle particles = scene_.create_empty(world); // g_Starmap_ParticleObject: sets 0..10
-    scene_.create_empty(world); // g_Starmap_OverlayObject (Starmap_DrawOverlay 0x5bcf10: not ported)
+    // g_SpaceBattle_SceneGroupObject: not yet
+    Handle overlay = scene_.create_empty(world); // g_Starmap_OverlayObject
+    overlay->callback = [this] { draw_overlay(); };
 
     // the camera pad, in view space
     pad_ = scene_.create_scaled(scene_.load_model("kezel.xvb"), world, 0.17f);
@@ -436,9 +444,17 @@ void Starmap::init()
     pad_orange_ = Scene::add_light(pad_, 1, 0x7f5d00, pad_dir);
     pad_blue_ = Scene::add_light(pad_, 1, 0x004e7f, pad_dir);
 
-    Handle fleets = scene_.create_empty(world); // g_Starmap_FleetCallbackObject
-    fleets->callback = [this] { draw_fleet_icons(); };
-    scene_.create_empty(world); // g_Starmap_PlanetCallbackObject (Starmap_PlanetCallback: names, not ported)
+    // UI_AddStatusIconsObject: not yet
+    Handle layer1 = scene_.create_empty(world); // UI_AddLayer1Object: g_UI_Layer1Object
+    layer1->callback = [this] { prims_.draw_layer(1); };
+    // Starmap_LoadOrbitBaseModels: not yet
+    scene_.create_empty(world); // g_Starmap_FleetCallbackObject (Starmap_FleetCallback: the fleet panel, not ported)
+    Handle layer2 = scene_.create_empty(world); // UI_AddLayer2Object
+    layer2->callback = [this] { prims_.draw_layer(2); };
+    scene_.create_empty(world); // g_Starmap_PlanetCallbackObject (Starmap_PlanetCallback: not ported)
+    // UI_AttachStatusTextOverlay: not yet
+    Handle layer3 = scene_.create_empty(world); // UI_AddLayer3Object
+    layer3->callback = [this] { prims_.draw_layer(3); };
 
     // every point takes its colour to return to (+0x48)
     for (uint32_t rec = kStarmapSprites; rec < 0xaecf28; rec += 0x38) {
@@ -453,6 +469,10 @@ void Starmap::init()
         for (int i = 0; i < c && pts; i++)
             m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0xc) = m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0x48);
     }
+
+    // Starmap_Enter (the rest of it is not ported): the panel sets start over
+    prims_.set_reset(kFleetPanels);
+    prims_.set_reset(kStarmapPanels);
 }
 
 // Starmap_Update3D (0x5a3680): the planets on their orbits about their map point
@@ -627,6 +647,78 @@ void Starmap::draw_fleet_icons()
     }
 }
 
+// Starmap_DrawOverlay (0x5bcf10, the overlay object's callback, after the planets,
+// particles and sprites): the planet names (Starmap_DrawPlanetNames 0x5a3b00, not
+// yet), the redirect lines (0x5a3f40, not yet), the fleet icons, the fleet paths
+// (0x5a4000: the lines not yet; its wormhole part is starmap_mark_seen_wormholes),
+// then into UI layer 1: in the planet close-up past its zoom, the big panel and the
+// owner's build rows; the panel at the bottom left (panel 1 after the close-up's,
+// else 0); the dark box behind the camera pad. Not yet: the cheat's texts and the
+// fleet order message (DrawText). g_Starmap_MenuIconsShown is set when the menu is
+// open, its animation done and a button held.
+void Starmap::draw_overlay()
+{
+    Memory& m = game_.mem;
+    m.at<float>(0xad6b0c) = 0; // g_Starmap_SidePanelSlide
+    draw_fleet_icons();
+    if (!m.at<uint8_t>(0xb8226c)) { // g_Starmap_ZoomedInHide
+        // 0x5a4000: the path dashes' clock (0xb82258) moves every second frame; the
+        // paths themselves are not drawn yet
+        if (++m.at<int32_t>(0xb8225c) % 2 == 0)
+            m.at<int32_t>(0xb82258)++;
+        m.at<int32_t>(0xaece10) = 0; // g_Starmap_Sprites6_Count
+        starmap_mark_seen_wormholes(game_);
+    }
+    const bool shown = !m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0); // g_UI_TransitionActive, g_Starmap_DrawingForCapture
+    const float zoom = m.at<float>(0x992c6c);                              // g_Starmap_Zoom
+    const auto brightness = [&](int i) { return m.at<float>(kStarmapPanels + 0x168 + static_cast<uint32_t>(i) * 4); };
+    const auto colours = [&](int i, UIPrims::Colour& fill, UIPrims::Colour& outline) {
+        const float g = brightness(i) * 54.0f, b = brightness(i) * 90.0f, b2 = brightness(i) * 130.0f;
+        fill = {0, g, b, 100};
+        outline = {0, b, b2, 70};
+    };
+    int panel = 0;
+    if (shown && m.at<uint8_t>(0xad6b00)) { // g_Starmap_PlanetCloseUp
+        const float back = m.at<float>(0xaebb38); // g_Starmap_CloseUpReturnZoom
+        const int v = ftol(back > 540.0f ? back : 540.0f);
+        const float fv = static_cast<float>(v);
+        if (fv < zoom) {
+            UIPrims::Colour fill, outline;
+            colours(0, fill, outline);
+            prims_.set_panel(0, kStarmapPanels, 319, 33, 302, 326, false, fill, outline, 0.005f, 0.005f);
+            panel = 1;
+            const uint32_t P = planet(m.at<int32_t>(0x982960)); // g_CurrentPlanetID
+            if (m.at<uint8_t>(P + 0x20) == static_cast<uint32_t>(m.at<int32_t>(0x6d2c68))) {
+                const float span = static_cast<float>(600 - v);
+                for (int y = 0x120; y < 0x162; y += 0x16) {
+                    const auto row = [&](int x, int w) {
+                        const float t = (zoom - fv) / span;
+                        const int oa = ftol(255.0f - t * 180.0f), fa = ftol(255.0f - t * 100.0f);
+                        prims_.panel(x, y, w, 0x12, 0, 0, 0, fa, 0, 0, 0, oa, false);
+                    };
+                    row(399, 0x66);
+                    row(0x1f9, 0x20);
+                    if (y != 0x136) {
+                        row(0x21d, 0x16);
+                        row(0x237, 0x16);
+                    }
+                }
+            }
+        }
+        m.at<float>(0xad6b0c) = (zoom - back) / (600.0f - back);
+    }
+    if (shown) {
+        UIPrims::Colour fill, outline;
+        colours(panel, fill, outline);
+        prims_.set_panel(panel, kStarmapPanels, 5, 423, 162, 52, false, fill, outline, 0.005f, 0.005f);
+    }
+    if ((!m.at<uint8_t>(0x99c68e) || m.at<int32_t>(0xbc9658) == 3) && shown) // g_DemoMode, g_DemoMode_ModelKind
+        prims_.add(0x10f, 0x181, 0x62, 0x47, 0, 0, 0, 0x40, false);
+    m.at<uint8_t>(0xb821d9) = 0; // g_Starmap_MenuIconsShown
+    if (m.at<uint8_t>(0xb47540) && !(m.at<float>(0xb82224) < 30.0f) && m.at<uint8_t>(0xa03b68) && shown)
+        m.at<uint8_t>(0xb821d9) = 1;
+}
+
 // Starmap_Tick (0x5c7120) on the starmap (g_CurrentViewMode 2): the clocks. Not yet:
 // the drifting clouds, the wormholes, the speech bubbles, the panels, the build
 // panel's close, InitGameVariables after a glide.
@@ -635,6 +727,8 @@ void Starmap::ui_tick()
     Memory& m = game_.mem;
     if (m.at<int32_t>(0x99c008) == 2) {
         m.at<int32_t>(0xb82248)++;            // g_Starmap_GridSweepTimer
+        // (the fleet panel's set is updated while that panel is open: not ported)
+        prims_.set_update(kStarmapPanels);
         m.at<float>(0xb82218) += 0.006666667f; // g_Starmap_PlanetSpinClock
         m.at<float>(0xb776a0) += 0.0002f;      // g_Starmap_SlowClock
         m.at<float>(0xb821f8) += 1.0f;         // g_Starmap_AnimClock

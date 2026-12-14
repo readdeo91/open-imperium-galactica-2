@@ -66,9 +66,8 @@ What it covers:
 
 Not yet drawn or run:
 
-- the bottom panels (Starmap_DrawOverlay 0x5bcf10, never decompiled), the top bar, the
-  minimap, and text (planet and fleet names, the date): the date and speed show in the
-  window title for now;
+- the top bar, the minimap, and text (planet and fleet names, the date): the date and
+  speed show in the window title for now;
 - the selection markers (sets 3 and 6), the radial menu a click opens, and
   Starmap_RefreshProductionPreview;
 - radar range rings, wormholes (set 7), drifting clouds, Starmap_PulsePlanetSprites,
@@ -82,3 +81,39 @@ Not checked against the original side by side: the lighting table, which is
 approximated as Lambert (see `ui/scene.cpp`).
 
 The core was not changed for this milestone.
+
+## The starmap overlay and the UI boxes (2026-12-14)
+
+Starmap_DrawOverlay (0x5bcf10) had never been decompiled. It and its helpers have now
+been decompiled with Ghidra, with ig2source's names applied, in a headless project at
+`run/vectors/ghidra/` (`analyzeHeadless ... -process ig2nt.exe -noanalysis -postScript`).
+
+- **The overlay** (`Starmap::draw_overlay`) is the overlay object's callback, as in
+  Starmap_Initialize3D. It draws the fleet icons, which the milestone-1 build wrongly
+  hung on the fleet callback object (that object's callback is Starmap_FleetCallback,
+  the fleet panel). It then queues into UI layer 1:
+  - in the planet close-up past its zoom, the big panel and the owner's build rows;
+  - the panel at the bottom left;
+  - the dark box behind the camera pad.
+  It also sets g_Starmap_MenuIconsShown, and from 0x5a4000 the path-dash clock and the
+  set 6 count reset.
+- **The UI boxes** (`ui/uiprim.cpp`):
+  - AddUIPrimitive (0x49ae20), UI_FillRoundedRect, UI_DrawRoundedRectOutline and
+    UI_DrawPanel;
+  - UIPanel_Draw (0x4a25a0), with g_UIPanel_Effects 1: the fill is textured, moved by
+    the panel's offsets, and a hovered panel starts its flash;
+  - UIPanelSet_Reset and UIPanelSet_Update. Starmap_Tick runs the update every UI
+    tick. It keeps the int-read-as-float glow kind and draws from the game's rand(),
+    as the original does;
+  - UIPrim_DrawLayer (0x49a420) for layers 1 to 3, the scene objects placed where
+    Starmap_Initialize3D adds them. The fill texture is g_LastLoadedTextureID
+    (`textures\design_screen\dt.bmp`). Each vertex's alpha is turned over (255 - a),
+    as DrawTexturedTriangles_Cull does.
+- **Core** (`starmap_mark_seen_wormholes`, `core/starmap_sim.cpp`): from 0x5a4000. When
+  the player sees a wormhole end's fleet, the end's flag is set and the fleet is always
+  shown. The simulation reads those flags, so this screen code changes the game. The
+  checker still reaches tick 161,998; it does not run screen code.
+
+Not yet: the planet names (Starmap_DrawPlanetNames 0x5a3b00), the redirect lines
+(0x5a3f40), the fleet paths (DrawLine3D 0x5abda0), the cheat's texts, and the fleet
+order message, which all need DrawText (0x46e620, decompiled) and the font.
