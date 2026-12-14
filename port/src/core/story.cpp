@@ -150,4 +150,58 @@ void story_msg_remove_expired(Game& game)
     }
 }
 
+void story_on_message_answered(Game& game, int message, int answer)
+{
+    auto& m = game.mem;
+    m.at<int32_t>(0xba24bc) = message; // g_StoryTrig_MessageID
+    m.at<int32_t>(0xb835f0) = answer;  // g_StoryTrig_MessageValue
+    m.at<uint8_t>(0xba24ae) = 1;       // g_StoryTrig_MessageAnswered
+    // (Mission_Log "Message selected: %d, %d")
+    update_story_state(game, true);
+}
+
+void story_on_message_step(Game& game, int message, int step)
+{
+    auto& m = game.mem;
+    m.at<int32_t>(0xba24bc) = message;
+    m.at<int32_t>(0xb835f0) = step;
+    m.at<uint8_t>(0xba24b0) = 1; // g_StoryTrig_MessageStep
+    update_story_state(game, true);
+}
+
+void story_on_message_viewed(Game& game, int message)
+{
+    auto& m = game.mem;
+    const uint32_t ids = m.at<uint32_t>(0xb83600);    // g_StoryMsg_ViewedIDs
+    const uint32_t values = m.at<uint32_t>(0xb83604); // g_StoryMsg_ViewedValues
+    const int32_t count = m.at<int32_t>(0xb83608);    // g_StoryMsg_ViewedCount
+    if (ids != 0) {
+        int i = 0;
+        while (i < count && m.at<int32_t>(ids + static_cast<uint32_t>(i) * 4) != message)
+            i++;
+        if (i < count)
+            return; // Mission_Log "Megnezes failed (double): %d"
+    }
+    // (Mission_Log "Megnezes: %d")
+    m.at<int32_t>(0xba24bc) = message;
+    m.at<uint8_t>(0xba24b1) = 1; // g_StoryTrig_MessageViewed
+    const uint32_t size = static_cast<uint32_t>(count) * 4 + 4;
+    const uint32_t new_ids = m.alloc(size), new_values = m.alloc(size);
+    for (int i = 0; i < count; i++) {
+        const uint32_t k = static_cast<uint32_t>(i) * 4;
+        m.at<int32_t>(new_ids + k) = m.at<int32_t>(ids + k);
+        m.at<int32_t>(new_values + k) = m.at<int32_t>(values + k);
+    }
+    m.at<int32_t>(new_values + static_cast<uint32_t>(count) * 4) = 0;
+    m.at<int32_t>(new_ids + static_cast<uint32_t>(count) * 4) = message;
+    m.at<int32_t>(0xb83608) = count + 1;
+    if (ids != 0)
+        m.free(ids);
+    if (values != 0)
+        m.free(values);
+    m.at<uint32_t>(0xb83600) = new_ids;
+    m.at<uint32_t>(0xb83604) = new_values;
+    update_story_state(game, true);
+}
+
 } // namespace ig2

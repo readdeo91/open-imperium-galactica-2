@@ -82,6 +82,14 @@ void localise(Game& game, std::string& s)
 }
 } // namespace
 
+std::string string_create_localized(const Game& game, const std::string& text)
+{
+    std::string s = text;
+    if (game.mem.at<int32_t>(0x6d2c60) == 4)
+        s = fix_hungarian_articles(s);
+    return s;
+}
+
 std::string mem_string(const Game& game, uint32_t address)
 {
     std::string s;

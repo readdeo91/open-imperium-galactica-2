@@ -1064,9 +1064,52 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - Object_Create (0x403ef0) and Object_CreateEmpty reuse the parent's first free slot (no model and hidden, as UnregisterObject leaves it), as the original does; the draw order follows.
   - Scene::sub_object of an empty handle gives an empty handle.
 - **Assets**: clear_texture_cache also clears the model cache. The cached models' materials pointed at the freed texture records, so the starmap drew with freed textures after the colony or research screen (white clouds, a bare minimap frame).
-- **Not ported yet** (logged): the opening's laser boxes (UI_DrawLaserBox) and sparks (UISpark_Draw), the panels' effect polygons (inputs never set), the picture kept for the messages / help / options screens (UI_CaptureScreenToImage), the demo mode's model, and the sounds.
+- **Not ported yet** (logged): the opening's laser boxes (UI_DrawLaserBox) and sparks (UISpark_Draw), the panels' effect polygons (inputs never set), the demo mode's model, and the sounds.
 - **Checked** on save14:
   - F4 opens the lab with the opening animation, the texts and list;
   - Page Down and the arrows change page and item;
   - F2 closes the lab and the starmap draws as before.
 - **Not checked** against the original: the ball. It is additive (Racsszin.bmp is one blue texel) and writes Z like everything under the root (0x1000f), so the items behind its surface are hidden. That follows the original's flags, but no picture of the original has confirmed it.
+
+## The messages screen (view 10)
+
+`ui/messages.{h,cpp}` and `ui/messages_text.cpp` port the messages screen (MessagesUI_ / MessageUI_ / MessageText_, misc.c ≈ 78590–83300). Its state is the original's globals in the image.
+
+- **MessagesUI_EnterScreen** (0x4d53f0), **BuildScene** (0x4d1dd0):
+  - the console (vector\messages\messbck.xvb) opening over the screen before, and the finalinter.bmp overlay;
+  - the open message set from g_CurrentMessageID (the original's bug kept: the open index is the message's id).
+- **EnterStep2 / EnterStep3** (0x4d68a0 / 0x4d6bd0): the UI elements and which of them are on.
+- **The text engine** (`messages_text.cpp`):
+  - MessageUI_LoadMessageFiles (0x4d4dc0): the txt / msg files of the message from uzenetek.dat;
+  - MessageText_AddBlock (0x4d4bb0), MsgBlock_ParseHeader (0x4d4970), AddLine (0x4d3230), CopyLine (0x4d3740), ExpandParams (0x4d30e0, the #n# parameters), GetStyleAtLine (0x4d4ae0): the blocks, the word wrap at 0x36 letters, the "~x" styles;
+  - MessageUI_LoadAnswers (0x4d41e0): the menu's steps and answers.
+- **OpenMessage** (0x4d4e90), **ChooseAnswer** (0x4d6090), **UpdateAnswerHover** (0x4d6270), **Frame** (0x4d6410), **HandleKey** (0x4d9740), **Tick** (0x4d9400):
+  - the list's four rows and its arrows;
+  - a click on the text types the rest at once;
+  - a single answer is taken by itself when the typing ends;
+  - the answer's reply is added and typed.
+  - The original's bug is kept: Viewed is marked at index StoryCount.
+- **MessagesUI_Draw** (0x4d2180), **DrawTexts** (0x4d8510), **DrawOverlay** (0x4d82d0), **DrawMap** (0x4d9350):
+  - the button's push, the camera;
+  - the background picture 0x35 faded in, and 0x36 while a message is open;
+  - the list rows with dates, the outline box, the answers, the typing with its cursor;
+  - the cheat texts, the alien sound line;
+  - the map's cheat numbers (the map itself is not ported).
+- **MessagesUI_LeaveScreen** (0x4d5ee0): the console's closing loop.
+- **Core**:
+  - `story.{h,cpp}`: Story_OnMessageAnswered (0x5dd3c5), Story_OnMessageStep (0x5dd430) and Story_OnMessageViewed (0x5dd457), with its growing id / value arrays at 0xb83600 / 0xb83604.
+  - `notify.{h,cpp}`: String_CreateLocalized (0x466540).
+- **Captures** (UI_CaptureScreenToImage, 0x4f1a00): `Assets::capture_screen_to_image(n)` makes UI image 0x33+n from the screen drawn so far.
+  - Starmap_Exit (0x5adf40) draws the map for capture: into 0x35 (g_Starmap_DrawingForCapture) before the options, messages and help; into 0x34 (g_UI_TransitionActive) before any screen but the colony.
+  - CleanupPlanet draws the colony into 0x35 before those three screens.
+  - The research screen's leave makes 0x34.
+- **Draw2D::fullscreen** (UIImage_DrawFullscreen, 0x496fe0): the picture drawn at the screen's size in screen pixels, not scaled from 640×480. The captured pictures are the screen's size, so the messages and research backgrounds now line up.
+- **Debugging**: `IG2_STORYMSG=3,27` (main.cpp) puts story messages of those message index records into the loaded game, dated now. No save in run/game has story messages.
+- **Not ported** (logged): the videos (Bink: the talk, wait and end animations), the voices and sounds, the message's map (RenderMessageUI, Message_GetMapMarkers), a block's animation files (MessageAnims_GetBlockFiles), the demo mode.
+- **Checked** on save14 with IG2_STORYMSG:
+  - `m` opens the console over the starmap;
+  - a row opens its message and the text is typed;
+  - a click types the rest;
+  - message 21 takes its single answer itself and adds the reply;
+  - message 91 lists three answers, shows the hovered one, and adds the reply to the chosen one.
+- The checker still reaches tick 161,998.

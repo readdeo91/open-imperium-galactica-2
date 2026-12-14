@@ -106,6 +106,10 @@ public:
     UIImage* ui_image(const Memory& m, int id);
     // UIImage_Unload for one image: read again (its table entry may name another file)
     void unload_ui_image(int id) { ui_images_.erase(id); }
+    // UI_CaptureScreenToImage (0x4f1a00)(n): the screen as drawn so far becomes UI
+    // image 0x33 + n (UIImage_CreateBlank at the screen's size, the back buffer
+    // copied in)
+    void capture_screen_to_image(int n);
 
     std::vector<uint8_t> read(const std::string& path) const;
 

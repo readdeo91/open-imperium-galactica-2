@@ -4976,6 +4976,25 @@ void Starmap::leave()
     m.at<int32_t>(0xb4a018) = -1; // g_TankInfo_SelectedModel
     // the planet close-up's zoom back out, and the rest: not ported (the close-up
     // cannot be opened yet)
+    // Starmap_Exit (0x5adf40)'s pictures for the next screen: for the options, the
+    // messages or the help, the map as it is (g_Starmap_DrawingForCapture) into UI
+    // image 0x35; for any screen but the colony, the map with the transition's parts
+    // hidden (g_UI_TransitionActive) into 0x34 (the research screen's background)
+    const int view = m.at<int32_t>(0x99c008);
+    if (view == 0xd || view == 10 || view == 1) {
+        m.at<uint8_t>(0xad2bb0) = 1;
+        m.at<uint8_t>(0x99c580) = 0;
+        draw();
+        assets_.capture_screen_to_image(2);
+    }
+    if (view != 0xb) {
+        m.at<uint8_t>(0xad2bb0) = 0;
+        m.at<uint8_t>(0x99c580) = 1;
+        draw();
+        assets_.capture_screen_to_image(1);
+    }
+    m.at<uint8_t>(0xad2bb0) = 0;
+    m.at<uint8_t>(0x99c580) = 0;
 }
 
 // Starmap_PickObjectAt (0x5a4a40)(x, y, scale, current, &kind, skip_current, enemies):

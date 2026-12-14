@@ -835,7 +835,7 @@ void Research::draw()
         const uint32_t colour = (static_cast<uint32_t>(-(c + 1)) << 16) | (static_cast<uint32_t>(0xff - c) << 8) |
                                 static_cast<uint32_t>(0xff - c) | 0xff000000u;
         // UIImage_DrawFullscreen(0x34): the screen's picture under the scene
-        draw_.tiled(0x34, 0, 0, 0, 0, 640, 480, false, colour);
+        draw_.fullscreen(0x34, colour);
     }
     scene_.render(false);
     if (B(0xa2d5c5) && !pick_item_under_mouse())

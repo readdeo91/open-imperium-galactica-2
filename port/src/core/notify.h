@@ -34,5 +34,8 @@ std::string planet_name(const Game& game, int planet);
 std::string item_name(const Game& game, int item);
 std::string race_name(const Game& game, int empire);
 std::string mem_string(const Game& game, uint32_t address);
+// String_CreateLocalized (0x466540): in Hungarian (g_Language 4) the articles fixed
+// (String_FixHungarianArticles), else the text as it is
+std::string string_create_localized(const Game& game, const std::string& text);
 
 } // namespace ig2

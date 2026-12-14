@@ -676,6 +676,15 @@ void Colony::leave()
     m.at<int32_t>(0x982960) = m.at<int32_t>(0x808ed8);
     m.at<int32_t>(0x830450) = 0; // g_GrWar_BannerTimer
     m.at<uint8_t>(0x830429) = 0; // g_UIRefreshActive
+    const int view = m.at<int32_t>(0x99c008);
+    if (built_ && (view == 10 || view == 1 || view == 0xd)) {
+        // the screen drawn once more (g_UI_TransitionActive) and kept as the next
+        // screen's background (UI_CaptureScreenToImage(2))
+        m.at<uint8_t>(0x99c580) = 1;
+        draw();
+        assets_.capture_screen_to_image(2);
+        m.at<uint8_t>(0x99c580) = 0;
+    }
     buildings_.clear();
     built_ = false;
 }

@@ -67,4 +67,17 @@ void story_tick_timers(Game& game);
 // messages: nothing.
 void story_msg_remove_expired(Game& game);
 
+// The message screen's calls into the story (each sets its trigger and runs a pass,
+// UpdateStoryState(1)):
+// - Story_OnMessageAnswered (0x5dd3c5)(message, answer): g_StoryTrig_MessageID,
+//   g_StoryTrig_MessageValue, g_StoryTrig_MessageAnswered (and a Mission_Log line);
+// - Story_OnMessageStep (0x5dd430)(message, step): the same with
+//   g_StoryTrig_MessageStep;
+// - Story_OnMessageViewed (0x5dd457)(message): once per message: the id joins
+//   g_StoryMsg_ViewedIDs (and a 0 g_StoryMsg_ViewedValues), two heap arrays grown by
+//   one each time, and g_StoryTrig_MessageViewed; a message seen before is only logged.
+void story_on_message_answered(Game& game, int message, int answer);
+void story_on_message_step(Game& game, int message, int step);
+void story_on_message_viewed(Game& game, int message);
+
 } // namespace ig2

@@ -1,5 +1,7 @@
 #include "ui/draw2d.h"
 
+#include <algorithm>
+
 #include "core/memory.h"
 
 namespace ig2::ui {
@@ -39,6 +41,35 @@ void Draw2D::tiled(int image, int sx, int sy, int dx, int dy, int w, int h, bool
     rs.linear = true;
     rs.clamp = true;
     dev_.draw(rs, &t, tri, 6);
+}
+
+void Draw2D::fullscreen(int image, uint32_t colour)
+{
+    Assets::UIImage* u = assets_.ui_image(mem_, image);
+    if (!u || !u->img.w || !u->img.h)
+        return;
+    const int w = std::min(dev_.width(), u->img.w), h = std::min(dev_.height(), u->img.h);
+    const float iw = static_cast<float>(u->img.w), ih = static_cast<float>(u->img.h);
+    TLVertex q[4];
+    for (auto& v : q) {
+        v.z = 0.5f;
+        v.rhw = 0.5f;
+        v.diffuse = colour;
+    }
+    const float x1 = static_cast<float>(w), y1 = static_cast<float>(h);
+    const float u1 = static_cast<float>(w) / iw, v1 = static_cast<float>(h) / ih;
+    q[0].x = 0, q[0].y = 0, q[0].u = 0, q[0].v = 0;
+    q[1].x = x1, q[1].y = 0, q[1].u = u1, q[1].v = 0;
+    q[2].x = x1, q[2].y = y1, q[2].u = u1, q[2].v = v1;
+    q[3].x = 0, q[3].y = y1, q[3].u = 0, q[3].v = v1;
+    const TLVertex tri[6] = {q[0], q[1], q[2], q[0], q[2], q[3]};
+    RenderState rs;
+    rs.blend = false;
+    rs.z_enable = false;
+    rs.z_write = false;
+    rs.linear = true;
+    rs.clamp = true;
+    dev_.draw(rs, &u->opaque, tri, 6);
 }
 
 void Draw2D::sprite_frame(uint32_t table, int id, int frame, int x, int y)

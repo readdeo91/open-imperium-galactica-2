@@ -288,4 +288,21 @@ Assets::UIImage* Assets::ui_image(const Memory& m, int id)
     return &u;
 }
 
+void Assets::capture_screen_to_image(int n)
+{
+    UIImage& u = ui_images_[n + 0x33];
+    dev_.destroy_texture(u.opaque);
+    dev_.destroy_texture(u.keyed);
+    u.img = dev_.read_pixels();
+    for (std::size_t i = 3; i < u.img.rgba.size(); i += 4)
+        u.img.rgba[i] = 0xff;
+    u.opaque = dev_.create_texture(u.img);
+    Image k = u.img;
+    for (std::size_t i = 0; i + 3 < k.rgba.size(); i += 4)
+        if (!k.rgba[i] && !k.rgba[i + 1] && !k.rgba[i + 2])
+            k.rgba[i + 3] = 0;
+    u.keyed = dev_.create_texture(k);
+    u.loaded = true;
+}
+
 } // namespace ig2::ui

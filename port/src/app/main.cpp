@@ -28,6 +28,7 @@
 #include "ui/scene.h"
 #include "ui/starmap.h"
 #include "ui/colony.h"
+#include "ui/messages.h"
 #include "ui/research.h"
 
 #include <SDL3/SDL.h>
@@ -120,6 +121,7 @@ int main(int argc, char** argv)
     ig2::ui::Research research(*game, scene, assets, draw, prims, text, top_bar);
     research.set_starmap(&starmap);
     top_bar.go_to_tech = [&](int tech) { research.go_to_tech(tech); };
+    ig2::ui::Messages messages(*game, scene, assets, draw, prims, text, top_bar);
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
@@ -132,6 +134,34 @@ int main(int argc, char** argv)
                      m.at<float>(0x990a5c), m.at<float>(0x993a24), m.at<float>(0x992c6c), m.at<float>(0x990b00), m.at<float>(0x993f00),
                      m.at<int32_t>(0x6d2cf4), m.at<int32_t>(0x993f04), m.at<int32_t>(0x993a58), m.at<int32_t>(0x6d2c68),
                      m.at<int32_t>(0x999f5c), m.at<int32_t>(0x982960), m.at<int32_t>(0x990c24));
+    if (const char* n = std::getenv("IG2_STORYMSG")) {
+        // debugging: a story message (Story_NewMessage's record, not its call) of each
+        // message index record listed ("3,17": records 3 and 17), dated now, not done
+        int count = 0;
+        for (const char* p = n; *p;) {
+            const int rec = std::atoi(p);
+            const uint32_t r = 0x9dd468 + static_cast<uint32_t>(count) * 0x88; // g_StoryMsg_ID
+            m.at<int32_t>(r) = m.at<int32_t>(0x9e3100 + static_cast<uint32_t>(rec) * 0x44); // g_MsgIndex_ID
+            m.at<uint8_t>(r + 4) = 0;
+            m.at<uint8_t>(r + 5) = 0;
+            m.at<int32_t>(r + 8) = 0;
+            m.at<int32_t>(r + 0xc) = m.at<int32_t>(0x993a14); // the game's clock
+            count++;
+            while (*p && *p != ',')
+                p++;
+            if (*p == ',')
+                p++;
+        }
+        m.at<int32_t>(0x9e09a8) = count; // g_StoryMsg_Count
+    }
+    if (std::getenv("IG2_VERBOSE")) {
+        std::fprintf(stderr, "story messages %d, message index %d\n", m.at<int32_t>(0x9e09a8), m.at<int32_t>(0x9f3abc));
+        for (int i = 0; i < m.at<int32_t>(0x9f3abc) && i < 400; i++) {
+            const uint32_t r = 0x9e3100 + static_cast<uint32_t>(i) * 0x44;
+            std::fprintf(stderr, "  index %d: id %d conv %d auto %d %s\n", i, m.at<int32_t>(r), m.at<uint8_t>(r + 4), m.at<uint8_t>(r + 5),
+                         ig2::mem_cstr(m, r + 7, 20).c_str());
+        }
+    }
     dev.begin_frame(); // the screen's size for the set-up
     m.at<int32_t>(0x830794) = dev.width();  // g_ScreenWidth
     m.at<int32_t>(0x830790) = dev.height(); // g_ScreenHeight
@@ -148,9 +178,10 @@ int main(int argc, char** argv)
     loop.set_screen(2, &starmap);
     loop.set_screen(3, &colony);
     loop.set_screen(4, &research);
+    loop.set_screen(10, &messages);
     std::vector<std::unique_ptr<ig2::ui::Placeholder>> placeholders;
     for (int v = 1; v <= 16; v++)
-        if (v != 2 && v != 3 && v != 4 && v != 12) {
+        if (v != 2 && v != 3 && v != 4 && v != 10 && v != 12) {
             placeholders.push_back(std::make_unique<ig2::ui::Placeholder>(*game, dev, text, v));
             loop.set_screen(v, placeholders.back().get());
         }
@@ -160,6 +191,8 @@ int main(int argc, char** argv)
     starmap.draw_frame = [&] { loop.nested_draw_frame(); };
     research.update_game_logic = [&] { loop.nested_update_game_logic(); };
     research.draw_frame = [&] { loop.nested_draw_frame(); };
+    messages.update_game_logic = [&] { loop.nested_update_game_logic(); };
+    messages.draw_frame = [&] { loop.nested_draw_frame(); };
     loop.set_shot(std::getenv("IG2_SHOT"));
     loop.set_input(std::getenv("IG2_INPUT"));
     // g_Startup_InitialViewMode (the starmap unless ig2.ini's startscreen says otherwise)

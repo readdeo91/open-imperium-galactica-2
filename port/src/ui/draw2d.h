@@ -26,6 +26,13 @@ public:
     // 64x64 textures; one quad over the whole picture draws the same pixels.
     void tiled(int image, int sx, int sy, int dx, int dy, int w, int h, bool blend, uint32_t colour = 0xffffffff);
 
+    // UIImage_DrawFullscreen (0x496fe0)(image, colour): DrawTiledBackground of the
+    // screen's size (g_ScreenWidth x g_ScreenHeight) in screen pixels (not scaled
+    // from 640x480), where the picture has tiles. (The original draws nothing for a
+    // picture not loaded; the port loads pictures on first use.) The captured
+    // screens (UI_CaptureScreenToImage) are the screen's size.
+    void fullscreen(int image, uint32_t colour);
+
     // Sprite_DrawFrameClippedBlend(id, frame, x, y): frame `frame` (from 1) of sprite
     // `id` of the screen's sprite table `table` (ids from 1000 on: the shared table,
     // g_SharedSpriteTable 0x6d2d08). Table records (0x38 bytes): +0 x, +4 y of the first

@@ -1136,7 +1136,7 @@ void Research::leave()
         // the screen drawn once more and kept as the next screen's background
         B(0x99c580) = 1; // g_UI_TransitionActive
         draw();
-        game_.not_ported("research screen: the picture kept for the next screen (UI_CaptureScreenToImage(2))");
+        assets_.capture_screen_to_image(2); // UI_CaptureScreenToImage(2): the picture kept for the next screen
         B(0x99c580) = 0;
     }
     I(kWheelFrontPage) = I(kWheelPages);
