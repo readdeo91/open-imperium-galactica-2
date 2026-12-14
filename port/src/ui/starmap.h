@@ -146,6 +146,7 @@ private:
     TextureRecord* arrow_head_ = nullptr;  // g_Starmap_ArrowHeadTexture (nyilhegy.bmp)
     TextureRecord* arrow_shaft_ = nullptr; // g_Starmap_ArrowShaftTexture (nyilszar.bmp)
     TextureRecord* bermuda_ = nullptr;     // 0xad6afc: the story triangle's (bermuda.bmp)
+    void sync_wormhole_sprites(); // Starmap_SyncWormholeSprites (0x5a2890): set 7
     void object_callback(); // Starmap_ObjectCallback (0x5a2400): the story's triangle
     // ClipAndDrawTriangles (0x4ff9f0): world-space triangles through the view, clipped
     // at the near plane, drawn with blend mode 1 (additive), 2 or 3

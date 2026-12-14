@@ -894,4 +894,17 @@ from 30 to 29.
 - `Starmap::clip_and_draw_triangles` ports ClipAndDrawTriangles (0x4ff9f0): view transform, near-plane clipping (Vertex_LerpToNearPlane with its 16.16 colour lerp), projection with g_Render_DepthEpsilon, and blend modes 1–3.
   - Bug kept: kept and cut triangles take the first triangle's indices, so only a single triangle comes out right. That is all the original ever passes.
 - Not verified on screen: no save at hand has the story triangle active.
-- Still not ported: the wormhole sprites and particle effects (Starmap_SyncWormholeSprites, Starmap_UpdateWormholeEffects, WormholeEmitter_Tick). The emitters live in the core's effect lists, and the port has none yet.
+
+## Wormhole sprites (set 7)
+
+- `Starmap::sync_wormhole_sprites` ports Starmap_SyncWormholeSprites (0x5a2890), called from the starmap's init as in the original:
+  - two points per wormhole (wormholes count from 1), at its two ends;
+  - size 0, coloured from the record's RGB bytes (+0x18..+0x1a);
+  - the count is 2 x g_WormholeCount;
+  - wormhole.bmp as the set's texture, its flag cleared.
+- The size-0 points draw nothing; the visible wormhole effect is particles.
+- Still deferred: the particles.
+  - The emitter list: four per wormhole, rebuilt from the records on load (ProcessSaveData) and by Wormhole_Create.
+  - WormholeEmitter_Tick, Starmap_UpdateWormholeEffects, the swirl and glow lists and DrawParticleSystem (the particles object's callback 0x59fae0).
+  - Why: only campaign story scripts create wormholes, and the port has none of them, so no reachable game state has a wormhole yet.
+  - Note for later: the emitters and glows call rand() on the shared stream, so they must be ported before campaigns are.
