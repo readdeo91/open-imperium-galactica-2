@@ -66,6 +66,7 @@ struct Model {
     std::shared_ptr<XvMesh> mesh; // a mesh model; else a scene of objects
     float S[3] = {1024, 1024, 1024};
     float radius = 0;
+    float fit_extent = 0; // XvModel::fit_extent
     std::vector<Object> objects;
     std::shared_ptr<Model> next; // the next finer level of detail
 };

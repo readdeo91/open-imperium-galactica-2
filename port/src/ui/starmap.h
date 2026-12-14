@@ -144,6 +144,24 @@ private:
         std::shared_ptr<Model> model;
     };
     std::vector<TransferGroup> transfer_groups_;
+    // g_FleetPanel_Groups (+0 design, +4 count, +8 the members: unit or tank stack
+    // numbers), null when not built; the objects, models and scales per group
+    struct FleetGroup {
+        int design;
+        std::vector<int> members;
+    };
+    std::vector<FleetGroup> fleet_groups_;
+    bool fleet_groups_null_ = true;
+    std::vector<Handle> fleet_objs_;
+    std::vector<std::shared_ptr<Model>> fleet_models_;
+    std::vector<float> fleet_scales_;
+    Handle fleet_cursor_; // g_FleetPanel_CursorModelObject
+    std::shared_ptr<Model> place_unit_model(int chassis, int size, Handle& h);
+    void fleet_build_groups();  // FleetPanel_BuildDesignGroups 0x5a5b80
+    void fleet_panel_models();  // FleetPanel_UpdateModels 0x5a5e20
+    void fleet_rows_mouse(int hover);
+    void fleet_tank_count(int x, int y, int f); // FleetPanel_DrawTankCount 0x5a0900
+    void fleet_panel_texts();   // FleetPanel_DrawGroups 0x5a6c70
     // the callback objects the transfer re-creates after its models
     Handle fleet_cb_, layer2_, planet_cb_, texts_, layer3_;
     void add_callback_objects(); // the fleet and planet callbacks, layers 2 and 3, the status texts

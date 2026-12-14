@@ -476,7 +476,7 @@ void Starmap::starmap_commands()
             } else {
                 B(0xb821e8) = 0;  // g_FleetPanel_Open
                 B(0xb821e7) = 1;  // g_FleetPanel_GroupsChanged
-                I(0xb821e4) = 0;  // g_FleetPanel_ModelsReady
+                B(0xb821e4) = 0;  // g_FleetPanel_ModelsReady
                 B(0xb821e6) = 0;  // g_FleetPanel_GroupsBuilt
             }
             close_up_off();
@@ -888,11 +888,13 @@ void Starmap::starmap_panels()
                     if (B(0xb821e8)) { // g_FleetPanel_Open
                         if (B(0xa08924) && B(0xb4a014))
                             glide_back();
-                        if (B(0xb80758)) // g_FleetPanel_CursorModelShown
-                            game_.not_ported("Starmap_HandleMouse: the fleet panel's cursor model");
+                        if (B(0xb80758)) { // g_FleetPanel_CursorModelShown
+                            Scene::unregister(fleet_cursor_);
+                            B(0xb80758) = 0;
+                        }
                         B(0xb821e8) = 0;
                         B(0xb821e7) = 1;
-                        I(0xb821e4) = 0;
+                        B(0xb821e4) = 0;
                         B(0xb821e6) = 0;
                         B(0xa03b74) = 1; // g_Mouse_InUpdateLoop
                         closed = 1;
@@ -915,7 +917,7 @@ void Starmap::starmap_panels()
                             I(0x9965b8) = 0;   // g_FleetPanel_Scroll
                             B(0xb80758) = 0;
                             B(0xb821e6) = 0;
-                            I(0xb821e4) = 0;
+                            B(0xb821e4) = 0;
                             B(0xb821e7) = 0;
                             I(0xb768ac) = -1;  // g_FleetPanel_OpenMinus1_Unused
                         }
@@ -956,8 +958,9 @@ void Starmap::starmap_panels()
         }
     }
     // LAB_005b2cc3 (the build panel's shutting comes here too)
-    if (hover > 0x42 && hover < 0x58 && (B(0xb821e8) || B(0xb800a1)))
-        game_.not_ported("Starmap_HandleMouse: the fleet panel's and tank info's rows");
+    fleet_rows_mouse(hover);
+    if (hover > 0x42 && hover < 0x53 && B(0xb800a1)) // g_TankInfo_Open
+        game_.not_ported("Starmap_HandleMouse: the tank info's rows");
     transfer_rows_mouse(hover);
     // element 9 shuts the transfer (the camera back) or the fleet panel
     if ((B(0x96f4f0) || B(0xb821e8)) && I(0x990394) == 9) {
@@ -969,7 +972,7 @@ void Starmap::starmap_panels()
         } else {
             B(0xb821e8) = 0;
             B(0xb821e7) = 1;
-            I(0xb821e4) = 0;
+            B(0xb821e4) = 0;
             B(0xb821e6) = 0;
             if (B(0xb4a014))
                 glide_back();
@@ -1101,6 +1104,44 @@ void Starmap::cancel_text_edit()
 // ship is a row of its own (the unit's number goes in the command), then ships with
 // +0x36, then tanks. Element 0x57 is the scroll bar (the transfer's when neither the
 // fleet panel nor the tank info is open), rounded up to an even row.
+// Starmap_HandleMouse's fleet panel rows (0x5b2e2b..0x5b3073): elements 0x43..0x52,
+// two per row, with the panel open and a button pressed (or the unit menu open)
+// pick the row: g_FleetPanel_ClickedRow (FleetPanel_DrawGroups makes it the
+// selection), the cursor group (when it is a group) and its model, twice the group's
+// scale, at (150, -150) in view space. On the player's fleet (or with the cheat) and
+// no ship selling disabled by the tutorial, the unit menu opens (not yet).
+void Starmap::fleet_rows_mouse(int hover)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (!(hover > 0x42 && hover < 0x53 && B(0xb821e8) && (B(0xb01d38) || B(0xa03b3b))))
+        return;
+    I(0x70b444) = (hover - 0x43) / 2; // g_FleetPanel_ClickedRow
+    if (I(0x70b444) + I(0x9965b8) < I(0xb82214))
+        I(0xb821f0) = I(0x70b444) + I(0x9965b8); // g_FleetPanel_CursorGroup
+    const int g = I(0xb821f0);
+    if (B(0xb80758)) { // g_FleetPanel_CursorModelShown
+        Scene::unregister(fleet_cursor_);
+        B(0xb80758) = 0;
+    }
+    if (I(0xb82214) != 0) {
+        const std::size_t k = static_cast<std::size_t>(g);
+        const float scale = k < fleet_scales_.size() ? fleet_scales_[k] : 0.04f;
+        fleet_cursor_ = scene_.create_scaled(k < fleet_models_.size() ? fleet_models_[k] : nullptr, scene_.world_model(), scale + scale);
+        B(0xb80758) = 1;
+        Scene::set_rotation(fleet_cursor_, 1.5707963f, 0, 0);
+        Scene::set_world(fleet_cursor_, false);
+        Scene::set_position(fleet_cursor_, 150.0f, -150.0f, -600.0f);
+        const float axis[3] = {1, 0, 0};
+        Scene::rotate_local(fleet_cursor_, axis, -0.5f);
+    }
+    // (PlayClickSound on a press)
+    if (!B(0xbca331) && // g_Tutorial_ShipSellDisabled
+        (game_.fleet(I(0x990c24))[0x15] == I(0x6d2c68) || B(0x99c68c)))
+        game_.not_ported("Starmap_HandleMouse: the fleet panel's unit menu (selling, scrapping)");
+}
+
 void Starmap::transfer_rows_mouse(int hover)
 {
     Memory& m = game_.mem;
@@ -1173,7 +1214,25 @@ void Starmap::transfer_rows_mouse(int hover)
     }
     I(0xb82278) = ticks;
     if (hover == 0x57) {
-        if (!B(0xb821e8) && !B(0xb800a1)) {
+        if (B(0xb821e8)) {
+            // the fleet panel's scroll bar, as the transfer's
+            const int rows = I(0xb82214); // g_FleetPanel_GroupCount
+            int& scroll = I(0x9965b8);
+            if (rows > 8) {
+                const int span = rows - 8;
+                const int h = static_cast<int>(0xa48LL / rows);
+                const int track = 0x149 - h;
+                scroll = (((I(0xa03b78) - h / 2) - 0x1e) * span + track / 2) / track;
+                if (scroll < 0)
+                    scroll = 0;
+                if (span <= scroll)
+                    scroll = span;
+                scroll = static_cast<int>(std::ceil(static_cast<double>(scroll) / 2.0) * 2.0); // (__ftol)
+            } else
+                scroll = 0;
+        } else if (B(0xb800a1)) {
+            game_.not_ported("Starmap_HandleMouse: the tank info's scroll bar");
+        } else {
             const int rows = I(0x982d20);
             int& scroll = I(0x9965b8);
             if (rows > 8) {

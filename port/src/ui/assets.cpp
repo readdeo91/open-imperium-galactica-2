@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+
 #include <cstring>
 
 namespace ig2::ui {
@@ -186,6 +187,49 @@ std::shared_ptr<XvModel> Assets::load_xvb(const std::vector<uint8_t>& b, const s
     }
     if (depth == 0 && !next.empty())
         model->next = load_model(next);
+    if (depth == 0) {
+        bool skip = model->nodes.size() > 1 && !model->nodes[0].mesh;
+        for (const XvModel* l = model.get(); l; l = l->next.get())
+            if (l->frames > 2)
+                skip = true;
+        if (!skip) {
+            float e[3] = {0, 0, 0};
+            const auto walk = [&](auto&& self, const XvModel& sc, const float* pre, const float* off) -> void {
+                // pre: the parent's 3x3 (row-major) times this scene's S scaling
+                for (const XvNode& n : sc.nodes) {
+                    float A[9], t[3];
+                    for (int r = 0; r < 3; r++) {
+                        t[r] = off[r];
+                        for (int c = 0; c < 3; c++) {
+                            t[r] += pre[r * 3 + c] * n.pos[c];
+                            A[r * 3 + c] = 0;
+                            for (int k = 0; k < 3; k++)
+                                A[r * 3 + c] += pre[r * 3 + k] * n.M[k * 3 + c];
+                        }
+                    }
+                    if (n.mesh) {
+                        for (const XvVertex& v : n.mesh->v) {
+                            const float q[3] = {v.x, v.y, v.z};
+                            for (int r = 0; r < 3; r++) {
+                                const float w = t[r] + A[r * 3] * q[0] + A[r * 3 + 1] * q[1] + A[r * 3 + 2] * q[2];
+                                e[r] = std::max(e[r], std::fabs(w));
+                            }
+                        }
+                    } else if (n.sub) {
+                        float B[9];
+                        for (int r = 0; r < 3; r++)
+                            for (int c = 0; c < 3; c++)
+                                B[r * 3 + c] = A[r * 3 + c] * n.sub->S[c] / 1024.0f;
+                        self(self, *n.sub, B, t);
+                    }
+                }
+            };
+            const float D[9] = {model->S[0], 0, 0, 0, model->S[1], 0, 0, 0, model->S[2]};
+            const float z[3] = {0, 0, 0};
+            walk(walk, *model, D, z);
+            model->fit_extent = std::max({e[0], e[1], e[2]});
+        }
+    }
     return model;
 }
 

@@ -108,6 +108,7 @@ std::shared_ptr<Model> Scene::from_xv(const std::shared_ptr<XvModel>& xv)
     m->name = xv->name;
     std::memcpy(m->S, xv->S, sizeof m->S);
     m->radius = xv->radius;
+    m->fit_extent = xv->fit_extent;
     for (const XvNode& n : xv->nodes) {
         Object o;
         std::memcpy(o.pos, n.pos, sizeof o.pos);
@@ -142,17 +143,22 @@ std::shared_ptr<Model> Scene::create_empty_model()
 
 Handle Scene::create_scaled(const std::shared_ptr<Model>& model, Model* parent, float scale)
 {
-    // Object_CreateScaled (0x403ad0): scale matrix diag(S / max S) * scale (a scene's
-    // scale times its size factor +0x44: 1, except that Model_LoadXVFile re-fits a
-    // model whose largest S is 1024 to its bounds and sets the factor to the largest
-    // extent / 1024, which leaves its size as it was; only the centring differs, not
-    // modelled)
+    // Object_CreateScaled (0x404130): scale matrix diag(S / max S) * scale, a scene's
+    // scale times its size factor +0x44. Model_LoadXVFile (0x50c790) re-fits a scene
+    // (unless it skips the bounds) to its bounds: the geometry divided by each axis's
+    // half extent E (in S space), S set to E, the factor to max E / 1024 when the
+    // largest S was 1024, else left at 1. So a re-fitted model whose largest S was
+    // 1024 keeps its size, and any other is drawn at its geometry x S x scale / max E:
+    // its largest half extent at `scale`. (The centring, about the last object's
+    // position, is not modelled.)
     Object o;
     o.model = model;
     float s[3] = {1024, 1024, 1024};
     if (model && !model->mesh)
         std::memcpy(s, model->S, sizeof s);
-    const float mx = std::max({s[0], s[1], s[2], 1e-6f});
+    float mx = std::max({s[0], s[1], s[2], 1e-6f});
+    if (model && !model->mesh && model->fit_extent > 0 && mx != 1024.0f)
+        mx = model->fit_extent;
     o.scale[0] = s[0] / mx * scale;
     o.scale[4] = s[1] / mx * scale;
     o.scale[8] = s[2] / mx * scale;
@@ -375,8 +381,10 @@ void Scene::draw_model(Model* model, const Node& parent, int depth)
         Node n;
         n.flags = (o.own & ~o.mask) | (o.mask & parent.flags);
         n.anim_frame = o.anim_frame < 0 ? parent.anim_frame : o.anim_frame;
+        // the object's matrix (+0x80): Matrix3x3Multiply(scale +0x10, rotation +0x5c),
+        // which is rotation x scale, so the scale works in the object's own axes
         float comb[9];
-        mul(o.scale, o.rot, comb);
+        mul(o.rot, o.scale, comb);
         if (o.world) {
             mul(parent.M, comb, n.M);
             mul(parent.Rot, o.rot, n.Rot);

@@ -623,3 +623,39 @@ from 30 to 29.
   - the scroll bar's track and thumb, in g_FleetPanel_Panels.
 - The fleet panel's layout, from FleetPanel_UpdateModels, is in the same function,
   ready for the fleet panel.
+
+## The fleet panel (2026-12-14)
+
+- **FleetPanel_BuildDesignGroups (0x5a5b80)** is ported (`fleet_build_groups`):
+  - the current fleet's units are grouped by design, then its tank stacks;
+  - the groups are sorted as FleetPanel_CompareGroups (0x5a5af0) does: by kind,
+    small craft last, then by design number.
+- **FleetPanel_UpdateModels (0x5a5e20)** is ported (`fleet_panel_models`):
+  - the recount, the changed-groups teardown and the group models;
+  - the cursor model, at twice the group's scale;
+  - the eight spinning models from the scroll, and the panel frames.
+- The unit model loading is now shared with the transfer (`place_unit_model`).
+- **FleetPanel_DrawGroups (0x5a6c70)** is ported (`fleet_panel_texts`), drawn after
+  the minimap:
+  - the fleet's name, each group's design name and count, and the fleet's tanks;
+  - the selected design's slots and item counts, its type, armour, firepower, speed
+    and tank room.
+  - **Not yet:** the selected row's box (DrawUIBox_Type2).
+- **Starmap_HandleMouse's fleet panel rows** are ported: a click picks the row and
+  sets the cursor model.
+  - Its per-frame turn in Starmap_UpdateSceneObjects is ported.
+  - The fleet panel's scroll bar (element 0x57) is ported.
+  - **Not yet:** the unit menu (sell, scrap: commands 0x34 and 0x35, which the core
+    does not have yet).
+- **Fixes:**
+  - g_FleetPanel_ModelsReady (0xb821e4) is a byte. The port wrote it as an int, which
+    also cleared the three flags after it; this kept the panel's models from showing.
+  - An object's matrix is rotation × scale, as SetObjectRotation's
+    Matrix3x3Multiply(scale, rotation) gives. The port had scale × rotation, which
+    applied a non-uniform scale after the rotation. This made tanks (chassis S of
+    580 x 1119 x 262) stand tall; ships scale uniformly, so they did not show it.
+  - Model_LoadXVFile's re-fit (0x50c790) is modelled for scenes whose largest S is
+    not 1024: they are sized by their largest bounds extent. The centring is still
+    not modelled.
+- Tried on save14: fleet 30's panel, its five groups, and picking the battleship
+  row.

@@ -68,6 +68,10 @@ struct XvModel {
     std::vector<XvNode> nodes;
     std::shared_ptr<XvModel> next;
     float radius = 0; // in model units (S x node space)
+    // Model_LoadXVFile (0x50c790): the largest of the bounds' half extents about the
+    // origin, each axis in S x node space (0: bounds skipped, a scene of more than
+    // one object whose first is a scene, or a level with more than 2 frames)
+    float fit_extent = 0;
 };
 
 class Assets {
