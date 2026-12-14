@@ -992,4 +992,22 @@ void Scene::clip_and_draw_triangles(const TLVertex* in, int n, int mode, Texture
         dev_.draw(rs, tex && tex->loaded ? &tex->tex : nullptr, out.data(), static_cast<int>(out.size()));
 }
 
+void compose_rotation(const float m[9], float out[9], float a, float b)
+{
+    float axis[3] = {b, -a, 0.0f};
+    const float angle = static_cast<float>(std::sqrt(static_cast<double>(b * b + axis[1] * axis[1])));
+    const float len =
+        static_cast<float>(std::sqrt(static_cast<double>(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2])));
+    if (len == 0.0f) {
+        axis[0] = 1.0f;
+    } else {
+        axis[0] /= len;
+        axis[1] /= len;
+        axis[2] /= len;
+    }
+    float r[9];
+    x87::rotation_matrix(axis, angle, r);
+    x87::mat_mul(m, r, out);
+}
+
 } // namespace ig2::ui

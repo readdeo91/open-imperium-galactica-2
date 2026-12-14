@@ -29,6 +29,7 @@
 #include "ui/starmap.h"
 #include "ui/colony.h"
 #include "ui/messages.h"
+#include "ui/info.h"
 #include "ui/research.h"
 
 #include <SDL3/SDL.h>
@@ -122,6 +123,8 @@ int main(int argc, char** argv)
     research.set_starmap(&starmap);
     top_bar.go_to_tech = [&](int tech) { research.go_to_tech(tech); };
     ig2::ui::Messages messages(*game, scene, assets, draw, prims, text, top_bar);
+    ig2::ui::Info info(*game, scene, assets, draw, prims, text, top_bar);
+    info.set_starmap(&starmap);
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
@@ -178,10 +181,11 @@ int main(int argc, char** argv)
     loop.set_screen(2, &starmap);
     loop.set_screen(3, &colony);
     loop.set_screen(4, &research);
+    loop.set_screen(9, &info);
     loop.set_screen(10, &messages);
     std::vector<std::unique_ptr<ig2::ui::Placeholder>> placeholders;
     for (int v = 1; v <= 16; v++)
-        if (v != 2 && v != 3 && v != 4 && v != 10 && v != 12) {
+        if (v != 2 && v != 3 && v != 4 && v != 9 && v != 10 && v != 12) {
             placeholders.push_back(std::make_unique<ig2::ui::Placeholder>(*game, dev, text, v));
             loop.set_screen(v, placeholders.back().get());
         }
@@ -193,6 +197,8 @@ int main(int argc, char** argv)
     research.draw_frame = [&] { loop.nested_draw_frame(); };
     messages.update_game_logic = [&] { loop.nested_update_game_logic(); };
     messages.draw_frame = [&] { loop.nested_draw_frame(); };
+    info.update_game_logic = [&] { loop.nested_update_game_logic(); };
+    info.draw_frame = [&] { loop.nested_draw_frame(); };
     loop.set_shot(std::getenv("IG2_SHOT"));
     loop.set_input(std::getenv("IG2_INPUT"));
     // g_Startup_InitialViewMode (the starmap unless ig2.ini's startscreen says otherwise)

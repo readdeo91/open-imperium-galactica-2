@@ -1113,3 +1113,46 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - message 21 takes its single answer itself and adds the reply;
   - message 91 lists three answers, shows the hovered one, and adds the reply to the chosen one.
 - The checker still reaches tick 161,998.
+
+## The info screen (view 9)
+
+`ui/info.{h,cpp}` and `ui/info_draw.cpp` port the info screen (InfoUI_, misc.c ≈ 58050–63500). Its state is the original's globals in the image; the scene's objects are the port's handles.
+
+- **InfoUI_EnterScreen** (0x4ade50), **BuildScene** (0x4a7490), **LoadRowModels** (0x4a6f90):
+  - the console (vector\info\info.xvb) with its opening, the highlight square, and the budget hexagon;
+  - the eight empire buttons with their races' textures;
+  - each row's planet (bolygo_<row>.xvb) and fleet flag (vector\spacewar\flag<empire>0.xvb), spinning.
+- **EnterStep2 / UpdateControlVisibility** (0x4af9b0 / 0x4b02a0): the 37 UI elements and which of them are on.
+- **Frame** (0x4ae3c0):
+  - the empire shown;
+  - a row opened, its model flying to the front, and back again;
+  - the chart's statistic, the charts / scenario switch;
+  - the tax, autobuild and priority press-and-hold lists (command 0x19);
+  - the budget triangle (command 0x5b, three doubles; `CommandArg(double)` added) and the money limit (0x5c);
+  - the list and the description scrolling, and the scroll bar.
+- **Tick** (0x4b1160): the rows' moves and spins, the opening and the scenario text's fade, the panel sets, the chart lights.
+- **Draw** (0x4b1110), **UpdateScene** (0x4a8ab0):
+  - PlaceRowModels, ShiftRowRotations, HandleRowModelClicks (a planet opens the starmap or the colony, a fleet the starmap; the camera glides to the current planet, the original's bug kept);
+  - FadeOpeningParts, PressButtonModel, HighlightStatButton, UpdateEmpireLights.
+- **The draws** (`info_draw.cpp`):
+  - DrawPanels, DrawLines (the rules, the empire names' underlines, the budget's release triangles);
+  - DrawAssetList, DrawPlanetRow, DrawFleetHeader, DrawPlanetDetails, DrawFleetDetails, with their tickers;
+  - DrawEmpireList, DrawDescriptionLog, DrawChart (the smoothed charts with their running lights);
+  - DrawEmpireSummary, DrawMoneyLimitSlider, DrawBudgetPercentages;
+  - the lists' texts.
+- **The original's bugs kept**:
+  - the row ticker restarts with the current planet, not the row's;
+  - the fleet details' scroll counts lines but does not move them;
+  - the description log reads back from line 184;
+  - IsMouseOverRowModel compares a fleet in screen pixels;
+  - the cheat's "Yours:" reads past the charts.
+- **Shared**: ComposeRotationMatrix moved from research_draw.cpp to `ui/scene.{h,cpp}` (`compose_rotation`).
+- **Not ported** (logged): the empire buttons' effect polygons (DrawPolygon, which the spare panel set's values can turn on), the old info screen (g_Debug_InfoOld), the demo mode, the sounds.
+- The race pictures: BuildScene hides each button's group (background 3 / table / 1), and UpdateScene shows it for the empires the player has met (g_EmpireDiscoveryMatrix).
+- **Checked** on save14:
+  - F9 opens the console;
+  - the rows show the planets with their population and morale tickers;
+  - a row opens its details;
+  - another empire's button shows its fleet with its flag model;
+  - the charts are drawn.
+- No core change.

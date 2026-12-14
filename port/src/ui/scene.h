@@ -85,6 +85,10 @@ struct Handle {
 // CreateRotationMatrixFromEuler (0x401580)
 void rotation_from_euler(float a, float b, float c, float out[9]);
 
+// ComposeRotationMatrix (0x401ce0)(m, out, a, b): m times the turn about the axis
+// (b, -a, 0) by sqrt(a² + b²); out must not be m
+void compose_rotation(const float m[9], float out[9], float a, float b);
+
 class Scene {
 public:
     Scene(Device& dev, Assets& assets, Memory& mem) : dev_(dev), assets_(assets), mem_(mem) {}

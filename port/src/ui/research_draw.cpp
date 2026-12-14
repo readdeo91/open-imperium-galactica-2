@@ -36,25 +36,6 @@ float clamp_t(float t)
     return 0.99f < t ? 1.0f : t;
 }
 
-// ComposeRotationMatrix (0x401ce0)(m, out, a, b): m times the turn about the axis
-// (b, -a, 0) by sqrt(a² + b²)
-void compose_rotation(const float m[9], float out[9], float a, float b)
-{
-    float axis[3] = {b, -a, 0.0f};
-    const float angle = static_cast<float>(std::sqrt(static_cast<double>(b * b + axis[1] * axis[1])));
-    const float len =
-        static_cast<float>(std::sqrt(static_cast<double>(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2])));
-    if (len == 0.0f) {
-        axis[0] = 1.0f;
-    } else {
-        axis[0] /= len;
-        axis[1] /= len;
-        axis[2] /= len;
-    }
-    float r[9];
-    x87::rotation_matrix(axis, angle, r);
-    x87::mat_mul(m, r, out);
-}
 
 } // namespace
 

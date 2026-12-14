@@ -24,6 +24,7 @@ struct CommandArg {
     std::vector<uint8_t> bytes;
     CommandArg(int32_t v) : bytes(4) { std::memcpy(bytes.data(), &v, 4); }
     CommandArg(float v) : bytes(4) { std::memcpy(bytes.data(), &v, 4); }
+    CommandArg(double v) : bytes(8) { std::memcpy(bytes.data(), &v, 8); } // size 8 (the budget's 0x5b, 0x5c)
     // a one-byte argument (size 1)
     struct Byte {
         uint8_t v;
