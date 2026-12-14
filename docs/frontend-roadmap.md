@@ -102,7 +102,8 @@ other view and back, through the original's switch.
       Starmap_RefreshProductionPreview with the production model (gyartas.xvb,
       keyframed, and Starmap_UpdateProductionPanel's preview models).
 - [ ] **The remaining visuals:**
-  - radar range rings;
+  - ~~radar range rings~~ (done: Radar_BuildOutline, the outline sprites and the ring
+    models);
   - wormhole sprites (set 7, Starmap_SyncWormholeSprites);
   - drifting clouds, Starmap_PulsePlanetSprites and the pad's glow;
   - orbit-base models (Starmap_LoadOrbitBaseModels);

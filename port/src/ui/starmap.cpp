@@ -426,7 +426,32 @@ void Starmap::init()
     production_tex_[0] = assets_.load_texture("gyart_gr.bmp");
     production_tex_[1] = assets_.load_texture("gyart_gr_2.bmp");
     production_tex_[2] = assets_.load_texture("gyart_gr_3.bmp");
-    // (the radar's ring models, rang.xvb and rrang2.xvb: not yet)
+    // the radar's rings (with g_Option_RadarRange): a planet's (rrange.xvb at 0.0495)
+    // per planet, a fleet's (rrang2.xvb at 0.0295) for the rest of the 400; each
+    // turned 90 degrees, 0.1 faded, unlit, hidden, flag 0x10 forced on and 8 off
+    radar_rings_.clear();
+    {
+        const int n = m.at<int32_t>(0x993f04); // g_ScenarioNumPlanets
+        if (m.at<uint8_t>(0xb47564)) {
+            radar_rings_.resize(400);
+            const auto ring = [&](const std::shared_ptr<Model>& model, float scale, int i) {
+                Handle h = scene_.create_scaled(model, world, scale);
+                Scene::set_rotation(h, 0, 1.5707963f, 0);
+                Scene::set_transparency(h, 0.1f);
+                Scene::set_lit(h, false);
+                Scene::set_hidden(h, true);
+                Scene::force_on(h, 0x10);
+                Scene::force_off(h, 8);
+                radar_rings_[static_cast<std::size_t>(i)] = h;
+            };
+            auto planet_ring = scene_.load_model("rrange.xvb");
+            for (int i = 0; i < n && i < 400; i++)
+                ring(planet_ring, 0.0495f, i);
+            auto fleet_ring = scene_.load_model("rrang2.xvb");
+            for (int i = 0; i < 400 - n; i++)
+                ring(fleet_ring, 0.0295f, n + i);
+        }
+    }
     // g_Starmap_UnitModelGroup: an empty model at 1.0 under the world, for the build
     // panel's preview models
     unit_group_ = scene_.create_empty_model();
@@ -535,8 +560,8 @@ void Starmap::init()
 // Starmap_Update3D (0x5a3680): the planets on their orbits about their map point
 // (radius g_PlanetOrbit_Table +8, period +0xc, angle g_StarmapSimulationTime / period),
 // placed at (0, x, y); planets the player does not know (and no cheat) are hidden and
-// their sprite takes size 0. (Radar_UpdateEmpireRanges and the radar rings: not
-// ported.)
+// their sprite takes size 0. First Radar_UpdateEmpireRanges; the planets' radar
+// rings are placed here.
 void Starmap::update_3d()
 {
     Memory& m = game_.mem;
@@ -544,10 +569,21 @@ void Starmap::update_3d()
     const float t = m.at<float>(0x993148);           // g_StarmapSimulationTime
     const float scale = m.at<float>(0xb776a4);
     const float ox = m.at<float>(0xb47ce0), oy = m.at<float>(0xb47ce4), oz = m.at<float>(0xb47ce8);
+    radar_update_empire_ranges(game_);
     for (int i = 0; i < max_planets && i < static_cast<int>(planets_.size()); i++) {
         const uint32_t P = planet(i + 1);
         const uint32_t o = kOrbitTable + static_cast<uint32_t>(i) * 0x14;
         const float radius = m.at<float>(o + 8), period = m.at<float>(o + 0xc);
+        // the planet's radar ring at its map point, sized by its owner's range at its
+        // radar level (g_Empire_RadarRangeByLevel) x 0.05 / 50
+        const float range = m.at<float>(0x96f290 + (static_cast<uint32_t>(m.at<uint8_t>(P + 0x6e)) + static_cast<uint32_t>(m.at<uint8_t>(P + 0x20)) * 8) * 4);
+        if (0.0f < range && m.at<uint8_t>(0xb47564) && static_cast<std::size_t>(i) < radar_rings_.size()) {
+            Handle h = radar_rings_[static_cast<std::size_t>(i)];
+            Scene::set_position(h, (m.at<float>(kPlanetObjX + static_cast<uint32_t>(i) * 4) - ox) * scale,
+                                (m.at<float>(P + 0x18) - oy) * scale, (m.at<float>(P + 0x1c) - oz) * scale);
+            const float k = static_cast<float>(static_cast<double>(range) * 0.05 / 50.0 * static_cast<double>(scale));
+            Scene::set_scale(h, k, k, k);
+        }
         const double s = std::sin(static_cast<double>(t / period)), c = std::cos(static_cast<double>(t / period));
         const float x0 = m.at<float>(kPlanetObjX + static_cast<uint32_t>(i) * 4);
         const float y = m.at<float>(P + 0x18) + static_cast<float>(-(s * radius));
@@ -807,9 +843,10 @@ void Starmap::draw()
     m.at<int32_t>(0x993a60) = 0;
     m.at<int32_t>(0x993a2c) = ((scene_.dev().width()) * 639 - 639) / 639;
     m.at<int32_t>(0x993a5c) = ((scene_.dev().height()) * 479 - 479) / 479;
-    // StarmapUI_Draw (0x5c0d30), in part: TankInfo_UpdateModels, (Radar_BuildOutline:
-    // not yet) the fleet panel regroups when the player's fleets changed
+    // StarmapUI_Draw (0x5c0d30), in part: TankInfo_UpdateModels, Radar_BuildOutline,
+    // the fleet panel regroups when the player's fleets changed
     tank_info_models();
+    radar_build_outline();
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     if (B(0xb821e8) && B(0x982d2c) && B(0xb821e4)) {
@@ -1659,6 +1696,289 @@ void Starmap::update_production_panel()
         turn(tank_fade_in_, tank_fade_out_, 0xaecaf4); // g_Starmap_TankModelProgress
     assets_.vector_folder = "vector\\starmap\\";
     assets_.texture_folder = "textures\\starmap\\";
+}
+
+// Radar_AddOutlineCircle (0x5bc9e0): circle n+1 of at most 400 (+0x14 each from 1:
+// x, y, radius, covered, first and last point, owner: a planet, or -fleet) and its
+// points (+0xc each from 1, at most 4000: x, y, circle, owner): 8 x k on the circle
+// (k 2 below radius 35, 3 below 70, else 4), in k steps of a quarter turn / k / 2
+// from half a step, each mirrored into the eight octants.
+void Starmap::radar_add_circle(int owner, float x, float y, float r)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    if (I(0xb18f08) >= 400)
+        return;
+    const int c = ++I(0xb18f08); // g_RadarOutline_CircleCount
+    const uint32_t C = 0xb0e260 + static_cast<uint32_t>(c) * 0x14;
+    m.at<float>(C) = x;
+    m.at<float>(C + 4) = y;
+    m.at<float>(C + 8) = r;
+    m.at<uint8_t>(C + 0xc) = 0;
+    m.at<int16_t>(C + 0x12) = static_cast<int16_t>(owner);
+    int k = r < 70.0f ? (r < 35.0f ? 2 : 3) : 4;
+    int last = I(0xad9230) + k * 8; // g_RadarOutline_PointCount
+    m.at<int16_t>(C + 0xe) = static_cast<int16_t>(I(0xad9230) + 1);
+    if (last > 3999)
+        last = 4000;
+    m.at<int16_t>(C + 0x10) = static_cast<int16_t>(last);
+    const float step = static_cast<float>(static_cast<long double>(static_cast<float>(1.5707964L / static_cast<long double>(static_cast<float>(k)))) / 2.0L);
+    float a = static_cast<float>(static_cast<long double>(step) / 2.0L);
+    for (; k != 0; k--) {
+        const float cx = static_cast<float>(static_cast<long double>(std::cos(static_cast<double>(a))) * r);
+        const float sy = static_cast<float>(static_cast<long double>(std::sin(static_cast<double>(a))) * r);
+        const float px[8] = {cx + x, cx + x, x - cx, x - cx, sy + x, sy + x, x - sy, x - sy};
+        const float py[8] = {sy + y, y - sy, sy + y, y - sy, cx + y, y - cx, cx + y, y - cx};
+        for (int j = 0; j < 8 && I(0xad9230) < 4000; j++) {
+            const int p = ++I(0xad9230);
+            const uint32_t P = 0xb01d40 + static_cast<uint32_t>(p) * 0xc;
+            m.at<float>(P) = px[j];
+            m.at<float>(P + 4) = py[j];
+            m.at<int16_t>(P + 0xa) = static_cast<int16_t>(owner);
+            m.at<int16_t>(P + 8) = static_cast<int16_t>(c);
+        }
+        a = static_cast<float>(static_cast<long double>(a) + step);
+    }
+}
+
+// Radar_UpdateOutline (0x5bc0e0): each uncovered circle against each other uncovered
+// one it meets: the other's points inside it (by a margin of 1 on the squared
+// radius) are struck off, or all of them, and the other covered, when it lies wholly
+// inside (radius larger and the centres nearer than the radii's difference, by 1).
+// Two planet circles of the same radius whose centres are within it give an arc of
+// this one: about the direction to the other, half-width acos(d / 2 / r). With more
+// than two arcs, a sweep from one of them (the one past which the last arc starts,
+// last found: the comparison is always with the last arc) over the arcs it meets;
+// round the full turn, this circle is covered and its points struck off. Then the
+// points left become set 2's sprites (at most 999: planets' red, fleets' blue, faded
+// by g_Starmap_ZoomOutLevel), the zoom fade (1 up to zoom 580, to 0 at 590), and
+// the rings: a planet circle's on its planet, a fleet circle's (the uncovered ones
+// in turn) placed and sized; shown, faded, and hidden again when zoomed in all the
+// way; the fleet rings not used hidden.
+void Starmap::radar_update_outline()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const auto circle = [](int i) { return 0xb0e260 + static_cast<uint32_t>(i) * 0x14; };
+    const auto strike = [&](uint32_t C) { // the circle's points' circle fields cleared
+        int first = m.at<uint16_t>(C + 0xe);
+        const int last = m.at<uint16_t>(C + 0x10);
+        I(0xad6b10) = first; // g_RadarOutline_PointIter
+        if (first <= last) {
+            I(0xad6b10) = last + 1;
+            for (; first <= last; first++)
+                m.at<int16_t>(0xb01d48 + static_cast<uint32_t>(first) * 0xc) = 0;
+        }
+    };
+    for (int a = 1; a <= I(0xb18f08); a++) {
+        const uint32_t A = circle(a);
+        if (B(A + 0xc))
+            continue;
+        if (m.at<int16_t>(A + 0x12) == 0x1f && !(B(0xb101b4) & 1)) {
+            B(0xb101b4) |= 1;
+            I(0xad2bc0) = a; // g_RadarOutline_Planet31Circle_Unused
+        }
+        const float R = F(A + 8), ax = F(A), ay = F(A + 4);
+        const float R2sq = R * R;
+        int arcs = 0;
+        for (int b = 1; b <= I(0xb18f08); b++) {
+            const uint32_t Bc = circle(b);
+            if (B(A + 0xc) || B(Bc + 0xc) || b == a)
+                continue;
+            const float dx = F(Bc) - ax, dy = F(Bc + 4) - ay, r2 = F(Bc + 8);
+            const float d2 = static_cast<float>(static_cast<long double>(dy) * dy + static_cast<long double>(dx) * dx);
+            const float sum = r2 + R;
+            if (static_cast<long double>(sum) * sum < d2)
+                continue;
+            bool partial = R <= r2;
+            if (!partial) {
+                const float diff = R - r2;
+                partial = static_cast<long double>(diff) * diff + 1.0L <= static_cast<long double>(d2);
+            }
+            if (partial) {
+                int first = m.at<uint16_t>(Bc + 0xe);
+                const int last = m.at<uint16_t>(Bc + 0x10);
+                I(0xad6b10) = first;
+                if (first <= last) {
+                    I(0xad6b10) = last + 1;
+                    for (; first <= last; first++) {
+                        const uint32_t P = 0xb01d40 + static_cast<uint32_t>(first) * 0xc;
+                        if (m.at<int16_t>(P + 8) == 0)
+                            continue;
+                        const float px = F(P) - ax, py = F(P + 4) - ay;
+                        if (!(static_cast<long double>(R2sq) - 1.0L < static_cast<long double>(py) * py + static_cast<long double>(px) * px))
+                            m.at<int16_t>(P + 8) = 0;
+                    }
+                }
+            } else {
+                strike(Bc);
+                B(Bc + 0xc) = 1;
+            }
+            if (d2 <= R2sq && R == r2 && a <= I(0xb18f04) && b <= I(0xb18f04) && static_cast<double>(d2) > 0.01) {
+                arcs++;
+                const float dist = static_cast<float>(std::sqrt(static_cast<double>(d2)));
+                const double c = static_cast<double>(static_cast<long double>(dx) / dist);
+                float angle = dy < 0.0f ? static_cast<float>(6.283L - static_cast<long double>(std::acos(c))) : static_cast<float>(std::acos(c));
+                const float half = static_cast<float>(std::acos(static_cast<double>(static_cast<long double>(dist) / 2.0L / R)));
+                if (half > angle)
+                    angle = static_cast<float>(static_cast<long double>(angle) + 6.283L);
+                F(0xb18bc8 + static_cast<uint32_t>(arcs) * 4) = angle - half; // g_RadarOutline_ArcStart
+                F(0xb7fd70 + static_cast<uint32_t>(arcs) * 4) = half + angle; // the arc's end
+                if (!(B(0xb101b4) & 2)) {
+                    B(0xb101b4) |= 2;
+                    I(0xad2ba8) = arcs; // g_RadarOutline_FirstArcCount_Unused
+                }
+            }
+        }
+        if (arcs < 3)
+            continue;
+        const auto start = [&](int i) -> float& { return F(0xb18bc8 + static_cast<uint32_t>(i) * 4); };
+        const auto end = [&](int i) -> float& { return F(0xb7fd70 + static_cast<uint32_t>(i) * 4); };
+        int best = 1;
+        for (int i = 2; i <= arcs; i++)
+            if (start(arcs) < start(best))
+                best = i;
+        F(0xb101e8) = static_cast<float>(static_cast<long double>(start(best)) + 6.283185536L); // g_RadarOutline_ArcSweepEnd
+        m.at<uint32_t>(0xb18bc8 + static_cast<uint32_t>(best) * 4) = 0x461c3c00;                // 9999
+        F(0xb7bbac) = static_cast<float>(static_cast<long double>(end(best)) + 0.005L);            // g_RadarOutline_ArcSweep
+        bool moved;
+        do {
+            moved = false;
+            I(0xaeccac) = arcs + 1; // g_RadarOutline_LoopIndex
+            for (int i = 1; i <= arcs; i++)
+                if (start(i) <= F(0xb7bbac) && !(end(i) < F(0xb7bbac))) {
+                    F(0xb7bbac) = static_cast<float>(static_cast<long double>(end(i)) + 0.005L);
+                    m.at<uint32_t>(0xb18bc8 + static_cast<uint32_t>(i) * 4) = 0x461c3c00;
+                    moved = true;
+                }
+        } while (moved);
+        if (!(F(0xb7bbac) < F(0xb101e8))) {
+            strike(A);
+            B(A + 0xc) = 1;
+        }
+    }
+    // the sprites
+    const float gs = F(0xb776a4); // g_Starmap_GlobalScale
+    I(0xb7bb58) = 0;              // g_RadarOutline_SpriteCount
+    for (int p = 1; p <= I(0xad9230); p++) {
+        const uint32_t P = 0xb01d40 + static_cast<uint32_t>(p) * 0xc;
+        if (I(0xb7bb58) >= 999 || m.at<int16_t>(P + 8) == 0)
+            continue;
+        const uint32_t S = kSprites2Points + static_cast<uint32_t>(I(0xb7bb58)) * 0x4c;
+        F(S) = -F(0xb47ce0) * gs;
+        F(S + 4) = (F(P) - F(0xb47ce4)) * gs;
+        F(S + 8) = (F(P + 4) - F(0xb47ce8)) * gs;
+        const int alpha = static_cast<int>(255.0L - static_cast<long double>(F(0x70bcbc)) * 255.0L);
+        m.at<uint32_t>(S + 0xc) = (static_cast<uint32_t>(alpha) << 24) | (p > I(0xb18f00) ? 0x40c0u : 0xff0000u);
+        F(S + 0x14) = static_cast<float>(static_cast<double>(gs) * 1.3);
+        I(0xb7bb58)++;
+    }
+    // the zoom fade
+    if (F(0x992c6c) > 580.0f) {
+        F(0xb18578) = static_cast<float>(1.0L - (static_cast<long double>(F(0x992c6c)) - 580.0L) / 10.0L);
+        if (F(0xb18578) < 0.0f)
+            F(0xb18578) = 0.0f;
+        else if (F(0xb18578) > 1.0f)
+            F(0xb18578) = 1.0f;
+    } else
+        F(0xb18578) = 1.0f;
+    const bool option = B(0xb47564) != 0 && radar_rings_.size() == 400;
+    const auto fade = [&] { return static_cast<float>(1.0L - static_cast<long double>(F(0xb18578)) * F(0x70bcbc) * 0.1L); };
+    const auto ring = [&](int i) { return radar_rings_[static_cast<std::size_t>(i) % 400]; };
+    for (I(0xaeccac) = 1; I(0xaeccac) <= I(0xb18f04); I(0xaeccac)++) {
+        const uint32_t C = circle(I(0xaeccac));
+        if (B(C + 0xc))
+            continue;
+        const int owner = m.at<int16_t>(C + 0x12);
+        if (option) {
+            Scene::set_hidden(ring(owner - 1), false);
+            Scene::set_transparency(ring(owner - 1), fade());
+        }
+        if (F(0x70bcbc) == 0.0f && option)
+            Scene::set_hidden(ring(owner - 1), true);
+    }
+    const int n = I(0x993f04);
+    int used = 0;
+    for (I(0xaeccac) = I(0xb18f04) + 1; I(0xaeccac) <= I(0xb18f08); I(0xaeccac)++) {
+        const uint32_t C = circle(I(0xaeccac));
+        if (B(C + 0xc))
+            continue;
+        // (past the 400 objects the original writes on into the memory after them;
+        // here the index wraps)
+        if (option) {
+            Handle h = ring(n + used);
+            Scene::set_position(h, -F(0xb47ce0) * gs, (F(C) - F(0xb47ce4)) * gs, (F(C + 4) - F(0xb47ce8)) * gs);
+            const float k = static_cast<float>(static_cast<long double>(F(C + 8)) * 0.05L / 50.0L * gs);
+            Scene::set_scale(h, k, k, k);
+            Scene::set_hidden(h, false);
+            Scene::set_transparency(h, fade());
+        }
+        if (F(0x70bcbc) == 0.0f && option)
+            Scene::set_hidden(ring(n + used), true);
+        used++;
+    }
+    I(0xaeccac) = used;
+    for (; I(0xaeccac) < 400 - n; I(0xaeccac)++)
+        if (option)
+            Scene::set_hidden(ring(n + I(0xaeccac)), true);
+    I(0xaecd30) = I(0xb7bb58); // g_Starmap_Sprites2_Count
+}
+
+// Radar_BuildOutline (0x5bcd20), each frame: each empire's allies (diplomacy relation
+// 5, and itself), Radar_UpdateEmpireRanges, the planet rings hidden, then circles for
+// the player's allies' planets (in the allies' order): a planet of radar level 1
+// owned by that ally, or of level 3 and up whoever owns it (so once per ally), at its
+// owner's range for the level; then the player's fleets (not +0x52 & 0x20) and the
+// story's radar fleet (not +0x18 & 1) with a radar range (+0x7c); then the outline.
+void Starmap::radar_build_outline()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    int count[0x13] = {};
+    int allies[0x13][0x13] = {};
+    const int empires = I(0x6d2cfc); // g_EmpireCount
+    for (int u = 1; u <= empires && u < 0x13; u++)
+        for (int v = 1; v <= empires; v++)
+            if (m.at<uint8_t>(0x9fc46d + static_cast<uint32_t>(u - 1) * 0x2d2 + static_cast<uint32_t>(v - 1) * 0x26) == 5 || u == v) {
+                if (count[u] + 1 < 0x13)
+                    allies[u][count[u] + 1] = v;
+                count[u]++;
+            }
+    radar_update_empire_ranges(game_);
+    I(0xad9230) = 0;
+    I(0xb18f08) = 0;
+    if (m.at<uint8_t>(0xb47564) && radar_rings_.size() == 400)
+        for (int i = 0; i < I(0x993f04); i++)
+            Scene::set_hidden(radar_rings_[static_cast<std::size_t>(i)], true);
+    const int player = I(0x6d2c68);
+    if (player >= 0 && player < 0x13)
+        for (int k = 1; k <= count[player] && k < 0x13; k++) {
+            const int ally = allies[player][k];
+            for (int i = 1; i <= I(0x6d2cf4); i++) {
+                const uint32_t P = planet(i);
+                const uint8_t level = m.at<uint8_t>(P + 0x6e);
+                const uint8_t owner = m.at<uint8_t>(P + 0x20);
+                if (level != 0 && level != 2 && (owner == ally || level > 1))
+                    radar_add_circle(i, m.at<float>(P + 0x18), m.at<float>(P + 0x1c),
+                                     m.at<float>(0x96f290 + (static_cast<uint32_t>(level) + static_cast<uint32_t>(owner) * 8) * 4));
+            }
+        }
+    I(0xb18f04) = I(0xb18f08); // g_RadarOutline_PlanetCircleCount
+    I(0xb18f00) = I(0xad9230); // g_RadarOutline_PlanetPointCount
+    for (int f = 1; f <= I(0x993a58); f++) {
+        const uint8_t* F = game_.fleet(f);
+        float range;
+        std::memcpy(&range, F + 0x7c, 4);
+        if (((F[0x15] == static_cast<uint32_t>(player) && !(F[0x52] & 0x20)) || (I(0xba13c0) == f && !(F[0x18] & 1))) && 0.0f < range) {
+            float x, y;
+            std::memcpy(&x, F + 0x30, 4);
+            std::memcpy(&y, F + 0x34, 4);
+            radar_add_circle(-f, x, y, range);
+        }
+    }
+    radar_update_outline();
 }
 
 // FleetPanel_BuildDesignGroups (0x5a5b80): the current fleet's units by design (each

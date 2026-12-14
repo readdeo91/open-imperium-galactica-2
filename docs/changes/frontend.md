@@ -833,4 +833,40 @@ from 30 to 29.
     "Valami szivas volt a PrShipAdd-dal").
 - **Checked on save14:** opening the build panel on Trantor 5 flies the parts in. The
   Mega tank preview turns in the upper right.
-- **Not yet:** the radar ring models (rang.xvb, rrang2.xvb).
+
+## The radar outline and rings (2026-12-14)
+
+- **Radar_BuildOutline** (0x5bcd20), called each frame from StarmapUI_Draw:
+  - It lists each empire's allies (diplomacy relation 5, and itself) and calls
+    Radar_UpdateEmpireRanges.
+  - **Planet circles:** for each of the player's allies in turn, each planet of
+    radar level 1 that ally owns, at its owner's range for the level.
+    - **A bug kept:** planets of level 3 and up are added whoever owns them, once per
+      ally.
+  - **Fleet circles:** the player's fleets (not +0x52 & 0x20), and the story's radar
+    fleet (not +0x18 & 1), that have a range (+0x7c).
+- **Radar_AddOutlineCircle** (0x5bc9e0): up to 400 circles, each with 16, 24 or 32
+  outline points (at most 4000), by radius.
+- **Radar_UpdateOutline** (0x5bc0e0):
+  - **Overlaps:** points inside another circle are struck off. A circle wholly
+    inside a bigger one is covered.
+  - **Arc sweep:** planet circles of equal radius give arcs. With more than two arcs,
+    the sweep runs round them, and a full turn covers the circle.
+    - **A bug kept:** the sweep's start is picked by always comparing against the
+      last arc.
+  - **Sprite set 2:** the points left, at most 999. Planets' are red, fleets' blue,
+    faded by the zoom-out level.
+  - **The zoom fade:** 1 up to zoom 580, falling to 0 at 590.
+  - **The ring models:** each planet circle's ring is shown and faded. The fleet
+    circles take the fleet rings in turn, placed and sized. The unused fleet rings
+    are hidden.
+- **The ring models** (Starmap_Initialize3D, with g_Option_RadarRange):
+  - 400 rings: rrange.xvb at 0.0495 for each planet, then rrang2.xvb at 0.0295.
+  - Each is turned 90 degrees, faded to 0.1, unlit and hidden, with flag 0x10 on
+    and 8 off.
+  - Starmap_Update3D now calls Radar_UpdateEmpireRanges first. It places each
+    planet's ring at the planet's map point, sized by the owner's range.
+- **A difference:** past the 400 rings the original writes on into the memory after
+  them; the port wraps the index.
+- **Checked on save14:** red planet coverage and blue fleet rings, each with its
+  dotted outline.

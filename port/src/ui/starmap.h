@@ -161,6 +161,12 @@ private:
     // the queues' preview models: g_Starmap_ShipModel_FadeIn / _FadeOut and the tank's
     Handle ship_fade_in_, ship_fade_out_, tank_fade_in_, tank_fade_out_;
     void update_production_panel(); // Starmap_UpdateProductionPanel 0x5a7710
+    // g_Starmap_RadarRingObjects (400, made only with g_Option_RadarRange): the
+    // planets' rings (rrange.xvb), then the fleets' (rrang2.xvb)
+    std::vector<Handle> radar_rings_;
+    void radar_build_outline();  // Radar_BuildOutline 0x5bcd20
+    void radar_add_circle(int owner, float x, float y, float r); // Radar_AddOutlineCircle 0x5bc9e0
+    void radar_update_outline(); // Radar_UpdateOutline 0x5bc0e0
     void production_preview(bool tank);
     // g_Transfer_DesignCountA / B (heap arrays; screen state)
     std::vector<int> transfer_a_, transfer_b_;
