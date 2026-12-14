@@ -73,6 +73,7 @@ private:
     void draw_line_3d(const float a[3], const float b[3], uint32_t colour, float width, int mode);
     void draw_fleet_icons();    // Starmap_DrawFleetIcons (0x5a43b0)
     int pick_object_at(float x, float y, float scale, int current, int* kind, bool skip_current, bool enemies);
+    int pick_own_planet(float x, float y, float scale, int* kind); // Starmap_PickOwnPlanet 0x5a55e0
     // WorldToScreen of a map point (0, x, y), in 640x480 units; false behind the camera
     bool map_to_screen(float x, float y, float& sx, float& sy) const;
 

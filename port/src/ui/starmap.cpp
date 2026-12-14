@@ -4,6 +4,8 @@
 
 #include "core/game.h"
 #include "core/memory.h"
+#include "core/ai_daily.h"
+#include "core/fleets.h"
 #include "core/starmap_sim.h"
 
 #include <cmath>
@@ -1414,16 +1416,359 @@ void Starmap::enter2()
 
 void Starmap::enter3()
 {
+    // StarmapUI_UpdateCommands (0x5b6b00): which of the starmap's elements are on this
+    // frame, the radial menu's four commands, the panels' rows and the cursor's shape
     Memory& m = game_.mem;
-    disable_ui_element_range(game_, 1, m.at<int32_t>(0xa03b84));
-    if (m.at<uint8_t>(0xbca343)) { // g_Tutorial_StarmapDisabled
-        if (m.at<uint8_t>(0xad6b00) || m.at<uint8_t>(0xb4a014)) // g_Starmap_PlanetCloseUp, g_Starmap_PanelCameraMoved
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const auto str = [&](int n) { return game_.text.get(2, 1, n); };
+    disable_ui_element_range(game_, 1, I(0xa03b84));
+    if (B(0xbca343)) { // g_Tutorial_StarmapDisabled
+        if (B(0xad6b00) || B(0xb4a014)) // g_Starmap_PlanetCloseUp, g_Starmap_PanelCameraMoved
             return;
         hide_ui_element_range(game_, 1, 7);
         return;
     }
-    // the rest (the commands of the radial menu, the panels' buttons) is not ported:
-    // every element stays off
+    const int view = I(0x999f5c);   // g_Starmap_CurrentViewMode: 1 a planet, 2 a fleet
+    const int fleet = I(0x990c24);  // g_Starmap_CurrentFleet
+    const int cur_planet = I(0x982960);
+    const uint32_t P = planet(cur_planet);
+    // the own planet in a fleet's reach (20)
+    int near_planet = 0;
+    if (view == 2) {
+        near_planet = find_nearest_planet_to_fleet(game_, fleet, 20.0f, true, true);
+        if (near_planet > 0 && m.at<uint8_t>(planet(near_planet) + 0x20) != static_cast<uint8_t>(I(0x6d2c68)))
+            near_planet = 0;
+    }
+    radar_update_empire_ranges(game_);
+    I(0xb7fd58) = 0; // g_Starmap_MenuCommands (the radial menu's four slots)
+    I(0xb7fd5c) = 0;
+    I(0xb7fd60) = 0;
+    I(0xb7fd64) = 0;
+    B(0xb80d78) = 0; // g_Starmap_TransferButtonShown
+    B(0xad2bb8) = 0; // g_Starmap_ProductionButtonShown
+    I(0xad9228) = 0; // g_Starmap_JoinFleetTarget
+    const auto own_fleet = [&] { return game_.fleet(I(0x990c24))[0x15] == static_cast<uint8_t>(I(0x6d2c68)); };
+    // element 8's tooltip: what the selection is, and (single player) "  " + the
+    // centring hint, cut at 50 characters
+    // (the gotos come to: a fleet's line gets the hint when it is the player's, a
+    // planet's when not in close-up; never in a network game)
+    std::string tip;
+    bool hint = false;
+    if (view == 1) {
+        tip = str(B(0xad6b00) ? 0x2a : 0x29);
+        hint = !B(0xad6b00) && !B(0x99c582);
+    }
+    if (view == 2) {
+        uint8_t* F = game_.fleet(fleet);
+        if (B(0xb821e8)) // g_FleetPanel_Open
+            tip = str(0x2b);
+        else if (F[0x15] == static_cast<uint8_t>(I(0x6d2c68)))
+            tip = str(B(0x96f4f0) ? 0x2c : (F[0x52] & 1) ? 0x2e : 0x2d); // g_Transfer_Open
+        hint = own_fleet() && !B(0x99c582);
+    }
+    if (hint) {
+        tip += "  " + str(0x2f);
+        if (tip.size() > 50)
+            tip.resize(50);
+    }
+    set_ui_element_text(game_, 8, tip.c_str());
+    bool element9 = true;
+    if (!B(0xad6b00)) {
+        if (!B(0xb4a014))
+            hide_ui_element_range(game_, 1, 7);
+        if (!B(0xad6b00) && !B(0x9965bc) && !B(0x96f4f0) && !B(0xb821e8) && (!B(0xb821d8) || !B(0x70b730)) && !B(0xb800a1))
+            element9 = false; // (build panel, transfer, fleet panel, its opening, tank info)
+    }
+    enable_ui_element(game_, 9, element9);
+    const int player = I(0x6d2c68);
+    if (view == 1) {
+        if (m.at<uint8_t>(P + 0x20) == player || B(0x99c68c)) {
+            B(0xad2bb8) = 1;
+            const int f = find_nearest_fleet_to_planet(game_, cur_planet, 20.0f, true, false, false, true, 0);
+            if (f > 0 && m.at<uint8_t>(P + 0x64) == 0) // g_Planet_GroundWarOn
+                B(0xb80d78) = 1;
+        }
+    }
+    if (view == 2) {
+        uint8_t* F = game_.fleet(fleet);
+        if (F[0x15] == player && near_planet > 0 && (F[0x52] & 1) == 0)
+            B(0xb80d78) = 1;
+    }
+    if (B(0xb821d8) && B(0x70b730)) // the build panel opening
+        set_ui_element_text(game_, 9, str(0x23).c_str());
+    if (!B(0x9965bc)) {
+        if (!B(0x96f4f0)) {
+            if (!B(0xb821e8)) {
+                if (!B(0xb800a1)) {
+                    hide_ui_element(game_, 8);
+                    int fl = fleet;
+                    if (view == 1) {
+                        I(0xb7fd5c) = 4;
+                        const uint8_t owner = m.at<uint8_t>(P + 0x20);
+                        if (owner == player)
+                            I(0xb7fd64) = 9;
+                        if (owner != player) {
+                            const uint8_t terraform = B(0xb7bb78); // g_UI_TerraformProjectActive
+                            if ((player != 7 || m.at<uint8_t>(P + 0xcb) != 0) && m.at<uint8_t>(P + 0xc4 + static_cast<uint32_t>(player)) < 1 &&
+                                !terraform && m.at<uint8_t>(0x983da9 + static_cast<uint32_t>(player)) == 5)
+                                I(0xb7fd58) = 5;
+                            if (((player == 7 && m.at<uint8_t>(P + 0xcb) == 0) || m.at<uint8_t>(P + 0xc4 + static_cast<uint32_t>(player)) < 2) &&
+                                !terraform && m.at<uint8_t>(0x983ebd + static_cast<uint32_t>(player)) == 5)
+                                I(0xb7fd58) = 6;
+                            if (owner != 0 && owner != player && owner <= 8 && I(0xba13dc) != 0) { // g_Story_GigabombReady
+                                // Story_IsPlanetUnmapped (0x5d5af4): not in the story's planet map
+                                int k = 1;
+                                while (k <= I(0xba27e8) && m.at<uint8_t>(0xb84fbc + static_cast<uint32_t>(k) * 8) != cur_planet)
+                                    k++;
+                                if (k > I(0xba27e8))
+                                    I(0xb7fd60) = 0x12;
+                            }
+                        }
+                        if (owner == 0) {
+                            if (!B(0xb15e48) && (I(0x99c434 + static_cast<uint32_t>(player) * 4) > 0 || I(0x990ab4 + static_cast<uint32_t>(player) * 4) > 0)) {
+                                // (a colonizer already on its way, or tag -0x2094: none)
+                                if (!can_colonize_planet(game_, player, cur_planet) && !planet_has_info_tag(game_, I(0x982960), -0x2094)) {
+                                    if (I(0x99c434 + static_cast<uint32_t>(player) * 4) > 0) // colonizers
+                                        I(0xb7fd64) = 8;
+                                    if (I(0x990ab4 + static_cast<uint32_t>(player) * 4) > 0) // terraformers
+                                        I(0xb7fd60) = 7;
+                                }
+                            }
+                        } else if (owner == player) {
+                            I(0xb7fd58) = 2;
+                            I(0xb7fd60) = 3;
+                        }
+                        fl = I(0x990c24);
+                    } else {
+                        uint8_t* F = game_.fleet(fleet);
+                        if (F[0x15] == player) {
+                            if (field<int32_t>(F, 0x54) > 1)
+                                I(0xb7fd58) = 0xd;
+                            // the nearest other own fleet within 20 (|dx| + |dy|): join
+                            int best = 0x14;
+                            for (int f = 1; f <= I(0x993a58); f++) {
+                                uint8_t* G = game_.fleet(f);
+                                if (G[0x15] == player && (G[0x52] & 1) == 0 && fleet != f) {
+                                    uint8_t* C = game_.fleet(I(0x990c24));
+                                    const double dx = std::fabs(static_cast<double>(field<float>(game_.fleet(fleet), 0x30) - field<float>(G, 0x30)));
+                                    const double dy = std::fabs(static_cast<double>(field<float>(C, 0x34) - field<float>(G, 0x34)));
+                                    const int d = static_cast<int>(dy + dx);
+                                    if (d < best) {
+                                        I(0xad9228) = f;
+                                        best = d;
+                                    }
+                                }
+                            }
+                            if (near_planet > 0)
+                                I(0xb7fd60) = 1;
+                            if (I(0xad9228) > 0)
+                                I(0xb7fd5c) = 0xe;
+                            if (game_.fleet(fleet)[0x53] & 0x20)
+                                I(0xb7fd60) = 0x11;
+                        } else if (I(0xba13c8) != 0 && F[0x15] == 9 && field<int16_t>(F, 0x16) >= 10000 && field<int16_t>(F, 0x16) < 11000) {
+                            // the virus fleet in the player's radar over its infected target
+                            const int target = static_cast<int>(field<float>(F, 0x44));
+                            const int radar = radar_update_empire_ranges(game_);
+                            uint8_t* C = game_.fleet(I(0x990c24));
+                            const uint32_t T = planet(target);
+                            if (field<int16_t>(C, 0x40) == 1 && field<int16_t>(C, 0x42) == 1 && m.at<int16_t>(T + 0xb8) > 0) {
+                                const float dx = field<float>(C, 0x30) - m.at<float>(T + 0x18);
+                                const float dy = field<float>(C, 0x34) - m.at<float>(T + 0x1c);
+                                const float r = m.at<float>(0x6d3ad8 + static_cast<uint32_t>(radar) * 4); // g_RadarLevel_Range
+                                if (dx * dx + dy * dy < r * r)
+                                    I(0xb7fd58) = 0x10;
+                            }
+                        }
+                        // a fleet in a battle: no splitting, joining or landing
+                        if (game_.fleet(I(0x990c24))[0x52] & 1) {
+                            if (I(0xb7fd58) == 0xd)
+                                I(0xb7fd58) = 0;
+                            if (I(0xb7fd5c) == 0xe)
+                                I(0xb7fd5c) = 0;
+                            if (I(0xb7fd60) == 1)
+                                I(0xb7fd60) = 0;
+                        }
+                        fl = I(0x990c24);
+                    }
+                    // a redirect being picked blinks its command; an order of a fleet not
+                    // the player's is dropped
+                    if (view == 1) {
+                        if (I(0xad45c4) > 0) { // g_Starmap_RedirectPicking
+                            if (m.at<uint8_t>(P + 0x20) == player) {
+                                if (B(0x99c55c))
+                                    I(0xb7fd5c) = 3;
+                            } else
+                                I(0xad45c4) = 0;
+                        }
+                    } else if (I(0x99c430) > 0 && game_.fleet(fl)[0x15] != player) // g_Starmap_FleetOrder
+                        I(0x99c430) = 0;
+                    enable_ui_element(game_, 0x35, !B(0xad6b00));
+                    if (B(0xad6b00)) {
+                        // the close-up: the orbit's units listed (elements 0x65..)
+                        if (m.at<uint8_t>(planet(I(0x982960)) + 0x20) == player)
+                            hide_ui_element_range(game_, 0x5a, 99);
+                        hide_ui_element(game_, 0x64);
+                        hide_ui_element(game_, 0x6f);
+                        set_ui_element_text(game_, 9, str(0x28).c_str());
+                        const uint32_t Q = planet(I(0x982960));
+                        const int orbit = m.at<int32_t>(Q + 0x114); // g_Planet_OrbitCount
+                        hide_ui_element_range(game_, 0x65, orbit + 100);
+                        const uint32_t designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(player) * 4);
+                        for (int i = 1; i <= m.at<int32_t>(planet(I(0x982960)) + 0x114); i++) {
+                            const int unit = m.at<int16_t>(planet(I(0x982960)) + 0xfe + static_cast<uint32_t>(i) * 2);
+                            set_ui_element_text(game_, i + 100, mem_cstr(m, designs + static_cast<uint32_t>(unit) * 0x84, 0x84).c_str());
+                        }
+                    }
+                } else {
+                    // the tank info panel: its rows
+                    hide_ui_element(game_, 8);
+                    int rows = I(0xb80094) - I(0xb80754);
+                    if (rows >= 9)
+                        rows = 8;
+                    else if (rows < 0)
+                        rows = 0;
+                    hide_ui_element_range(game_, 0x43, rows * 2 + 0x42);
+                    for (int i = 1; i < 0x10; i += 2)
+                        show_ui_element(game_, i + 0x43);
+                    hide_ui_element_range(game_, 0x57, 0x59);
+                    update_ui_element_position(game_, 0x58, 0x18, 0x18, 0x139, 0x153);
+                    set_ui_element_text(game_, 9, str(0x28).c_str());
+                    for (int i = 0; i < 0x10; i++)
+                        set_ui_element_text(game_, i + 0x43, str(0x27).c_str());
+                }
+            } else {
+                // the fleet panel: its groups
+                hide_ui_element(game_, 8);
+                int rows = I(0xb82214);
+                if (rows > 8)
+                    rows = 8;
+                hide_ui_element_range(game_, 0x43, rows * 2 + 0x42);
+                for (int i = 1; i < 0x10; i += 2)
+                    show_ui_element(game_, i + 0x43);
+                hide_ui_element_range(game_, 0x57, 0x59);
+                update_ui_element_position(game_, 0x58, 0x18, 0x18, 0x139, 0x153);
+                set_ui_element_text(game_, 9, str(0x26).c_str());
+                for (int i = 0; i < 0x10; i++)
+                    set_ui_element_text(game_, i + 0x43, str(0x27).c_str());
+            }
+        } else {
+            // the transfer panel
+            hide_ui_element(game_, 8);
+            int rows = I(0x982d20);
+            if (rows > 8)
+                rows = 8;
+            hide_ui_element_range(game_, 0x43, rows * 2 + 0x42);
+            hide_ui_element_range(game_, 0x57, 0x59);
+            update_ui_element_position(game_, 0x58, 0x18, 0x18, 0x250, 0x153);
+            set_ui_element_text(game_, 9, str(0x24).c_str());
+            for (int i = 0; i < 0x10; i++)
+                set_ui_element_text(game_, i + 0x43, str(0x25).c_str());
+        }
+    } else {
+        // the build panel: the production slots in use
+        hide_ui_element(game_, 8);
+        hide_ui_element_range(game_, 0xc, 0x36);
+        for (int e = 0x1a; e - 0x1a <= 3; e++)
+            if (m.at<int16_t>(0x96f564 + static_cast<uint32_t>(I(0x982960)) * 0x188 + static_cast<uint32_t>(e) * 2) == 0) {
+                show_ui_element(game_, e - 0xc);
+                show_ui_element(game_, e);
+                show_ui_element(game_, e + 8);
+            }
+        for (int e = 0x1e; e - 0x1e <= 3; e++)
+            if (m.at<int16_t>(0x96f564 + static_cast<uint32_t>(I(0x982960)) * 0x188 + static_cast<uint32_t>(e) * 2) == 0) {
+                show_ui_element(game_, e - 0xc);
+                show_ui_element(game_, e);
+                show_ui_element(game_, e + 8);
+                show_ui_element(game_, e - 8);
+            }
+        set_ui_element_text(game_, 9, str(0x23).c_str());
+    }
+    if (B(0xb80d78))
+        hide_ui_element(game_, 0xa);
+    if (B(0xad2bb8))
+        hide_ui_element(game_, 0xb);
+    // the cursor over the map (element 0x35): 5 over an object, 6 (Alt: 2) for an
+    // attack, 2 for a move; picking a redirect target 6, 7 over an own planet
+    if (I(0x990394) == 0x35) {
+        const float mx = static_cast<float>(I(0x6e175c)), my = static_cast<float>(I(0x6e1760));
+        int kind = 0;
+        int obj;
+        if (!B(0x9965bc))
+            obj = pick_object_at(mx, my, 1.0f, I(0x999f5c) != 2 ? -I(0x982960) : I(0x990c24), &kind, false, false);
+        else
+            obj = pick_own_planet(mx, my, 1.0f, &kind);
+        const int v = I(0x999f5c);
+        bool done = false;
+        if (kind < 1) {
+            if (v == 2) {
+                if (game_.fleet(I(0x990c24))[0x15] == player)
+                    I(0xa08920) = 2;
+                done = true;
+            }
+        } else {
+            I(0xa08920) = 5;
+            if (v == 2) {
+                uint8_t* C = game_.fleet(I(0x990c24));
+                done = true;
+                if (C[0x15] == player) {
+                    bool attack = false;
+                    if (kind == 2)
+                        attack = game_.fleet(obj)[0x15] != player;
+                    else if (kind == 1 && m.at<uint8_t>(planet(obj) + 0x20) != player) {
+                        if (m.at<uint8_t>(planet(obj) + 0x20) == 0 || field<int32_t>(C, 0x5c) == 0)
+                            I(0xa08920) = 2;
+                        else
+                            attack = true;
+                    }
+                    if (attack)
+                        I(0xa08920) = B(0x982d2d) ? 2 : 6;
+                }
+            }
+        }
+        if (!done && v == 1 && I(0xad45c4) > 0) {
+            I(0xa08920) = 6;
+            if (kind == 1 && m.at<uint8_t>(planet(obj) + 0x20) == player)
+                I(0xa08920) = 7;
+        }
+    }
+    if (B(0xbc8198)) // g_TutorialWaitClickFlag
+        disable_ui_element_range(game_, 0x5a, 99);
+}
+
+// Starmap_PickOwnPlanet (0x5a55e0)(x, y, scale, &kind): the player's known planet
+// nearest the screen point within max(225, (zoom / 20)^2 x scale^2) squared; kind 1
+// when found, else 0 and 0.
+int Starmap::pick_own_planet(float x, float y, float scale, int* kind)
+{
+    Memory& m = game_.mem;
+    const float zoom = m.at<float>(0x992c6c);
+    const float s2 = (zoom / 20.0f) * (zoom / 20.0f) * scale * scale;
+    float best = 225.0f;
+    if (225.0f < s2)
+        best = s2;
+    const int player = m.at<int32_t>(0x6d2c68);
+    int found = -1;
+    for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) {
+        const uint32_t Q = planet(p);
+        if (m.at<uint8_t>(Q + 0x20) != player)
+            continue;
+        if (!(m.at<int16_t>(Q + 0xd8 + static_cast<uint32_t>(player) * 2) > 0 || m.at<uint8_t>(0x99c68c)))
+            continue;
+        float sx, sy;
+        map_to_screen(m.at<float>(Q + 0x18), m.at<float>(Q + 0x1c), sx, sy);
+        const float d = (y - sy) * (y - sy) + (x - sx) * (x - sx);
+        if (d < best) {
+            found = p;
+            best = d;
+        }
+    }
+    if (found != -1) {
+        *kind = 1;
+        return found;
+    }
+    *kind = 0;
+    return 0;
 }
 
 void Starmap::frame()

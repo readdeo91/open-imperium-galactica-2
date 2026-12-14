@@ -21,6 +21,8 @@ void create_ui_element(Game& game, int number, int mask, int x, int y, int w, in
                        uint32_t flags);
 // SetUIElementText (0x4e0150): the tooltip
 void set_ui_element_text(Game& game, int number, const char* text);
+// UpdateUIElementPosition (0x4e0190)(number, x, y, w, h): w and h only when >= 0
+void update_ui_element_position(Game& game, int number, int x, int y, int w, int h);
 // EnableUIElement (0x4e02a0): on clears flag 0x40, off sets it
 void enable_ui_element(Game& game, int number, bool on);
 // HideUIElement (0x4e0210) clears flag 0x40 and ShowUIElement (0x4e01f0) sets it: the

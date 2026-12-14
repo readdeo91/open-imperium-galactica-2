@@ -44,6 +44,17 @@ void set_ui_element_text(Game& game, int number, const char* text)
         m.at<char>(rec(number) + 0x10 + static_cast<uint32_t>(i)) = text[i];
 }
 
+void update_ui_element_position(Game& game, int number, int x, int y, int w, int h)
+{
+    Memory& m = game.mem;
+    m.at<int32_t>(rec(number) + 0x00) = x;
+    m.at<int32_t>(rec(number) + 0x04) = y;
+    if (w > -1)
+        m.at<int32_t>(rec(number) + 0x08) = w;
+    if (h > -1)
+        m.at<int32_t>(rec(number) + 0x0c) = h;
+}
+
 void enable_ui_element(Game& game, int number, bool on)
 {
     uint32_t& f = game.mem.at<uint32_t>(rec(number) + 0x78);

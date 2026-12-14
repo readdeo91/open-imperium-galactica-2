@@ -302,3 +302,21 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
   - a click on the pause button pauses and the '3' key sets speed 3;
   - the starmap re-enters cleanly.
 - The core was not changed.
+
+## StarmapUI_UpdateCommands (2026-12-14)
+
+- `Starmap::enter3` is now the whole of StarmapUI_UpdateCommands (0x5b6b00):
+  - the selection's tooltip line (element 8) and the panel title (element 9);
+  - the radial menu's four commands (g_Starmap_MenuCommands..4) for a planet (build,
+    satellites, the gigabomb, colonize / terraform) and for a fleet (split, join the
+    nearest own fleet within 20, land, the story's commands, the virus fleet);
+  - the build, transfer, fleet-panel and tank-info panels' rows;
+  - the close-up's orbit list;
+  - the transfer and production buttons;
+  - the cursor shape over the map.
+- New: Starmap_PickOwnPlanet (0x5a55e0), UpdateUIElementPosition (0x4e0190), and
+  Story_IsPlanetUnmapped (0x5d5af4) inline.
+- HideUIElement / ShowUIElement arguments that Ghidra lost are read from the
+  disassembly.
+- Core: `can_colonize_planet` (CanColonizePlanet 0x51f160) is now a free function.
+  The checker still reaches tick 161,998.
