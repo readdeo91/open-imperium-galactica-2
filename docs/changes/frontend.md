@@ -1187,3 +1187,30 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - r makes a copy: edit mode, the OK / cancel / auto-design / empty buttons, the pods lit, the name's edit;
   - Escape drops the edit;
   - setup_check still stops at tick 161998.
+
+## The trade screen (view 8)
+
+- `ui/trade.{h,cpp}`, `ui/trade_draw.cpp`, `ui/trade_globals.h`. The screen's state stays in the original's globals (g_TradeUI_*, the market's g_MarketSlots). The C++ side holds only the scene's objects and lights.
+- **Ported**:
+  - EnterScreen, HandleTradeUISelection (the elements), HandleTradeUIScroll (which are on), LeaveScreen (the closing loop and the capture), HandleInput, HandleTradeUIKeyboardInput, Tick;
+  - the lists: CountOffers, DrawOfferRows, DrawScrollBar, the Select{Ship,Tank}OfferRow pair, Find{Next,Previous}AvailableMarketItem, UpdateShownOffer;
+  - the destination planet list (DrawPlanetList, RefreshTradeUI) and the pod list (DrawTradeUITooltip);
+  - BuildScene, UpdateScene (the opening, the lights, the ticker's panel, the goods, the tint), UpdateTradeUIForItem, UpdateTradeUIObjectPosition;
+  - HandleTradeUIMouseInput (the offer's details);
+  - DrawTicker, QueueTickerText;
+  - Draw, DrawTexts (the orders in their viewport).
+- **Commands**: buying is command 0x51 with the 0x98-byte order (g_TradeMessageData_Buffer) through sync_multiplayer_state. The core's trade code acts on it. A hull-5 buy signals tutorial event 0x27.
+- **The original's bugs kept**:
+  - the item lines of the details move by −d where the rest moves by +d;
+  - the preview's two panels take their x from stale stack slots: 1 − alpha, and the last OpenFrame / 50;
+  - Find{Next,Previous} scroll by only one row;
+  - a list switch keeps the old row number and clamps it to the new list's count;
+  - the preview stays up after its offer is sold out (the selection is gone).
+- **Not ported**: the sounds. An unknown chassis (> 0x19) loads no model; the original reads an uninitialised name.
+- **Core**: no changes.
+- **Checked** on save14:
+  - F8 opens the screen with both lists;
+  - a click selects an offer: the model slides in with its details; + and the keys work;
+  - holding Cél lists the trade planets, and releasing it sets the destination and the delivery time;
+  - OK buys: the money drops, the offer leaves the market, the order shows in the orders panel;
+  - leaving and coming back plays the closing and opening animations.

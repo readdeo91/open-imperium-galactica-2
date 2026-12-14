@@ -30,6 +30,7 @@
 #include "ui/colony.h"
 #include "ui/messages.h"
 #include "ui/design.h"
+#include "ui/trade.h"
 #include "ui/info.h"
 #include "ui/research.h"
 
@@ -127,6 +128,7 @@ int main(int argc, char** argv)
     ig2::ui::Info info(*game, scene, assets, draw, prims, text, top_bar);
     info.set_starmap(&starmap);
     ig2::ui::Design design(*game, scene, assets, draw, prims, text, top_bar);
+    ig2::ui::Trade trade(*game, scene, assets, draw, prims, text, top_bar);
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
@@ -184,11 +186,12 @@ int main(int argc, char** argv)
     loop.set_screen(3, &colony);
     loop.set_screen(4, &research);
     loop.set_screen(5, &design);
+    loop.set_screen(8, &trade);
     loop.set_screen(9, &info);
     loop.set_screen(10, &messages);
     std::vector<std::unique_ptr<ig2::ui::Placeholder>> placeholders;
     for (int v = 1; v <= 16; v++)
-        if (v != 2 && v != 3 && v != 4 && v != 5 && v != 9 && v != 10 && v != 12) {
+        if (v != 2 && v != 3 && v != 4 && v != 5 && v != 8 && v != 9 && v != 10 && v != 12) {
             placeholders.push_back(std::make_unique<ig2::ui::Placeholder>(*game, dev, text, v));
             loop.set_screen(v, placeholders.back().get());
         }
@@ -204,6 +207,8 @@ int main(int argc, char** argv)
     info.draw_frame = [&] { loop.nested_draw_frame(); };
     design.update_game_logic = [&] { loop.nested_update_game_logic(); };
     design.draw_frame = [&] { loop.nested_draw_frame(); };
+    trade.update_game_logic = [&] { loop.nested_update_game_logic(); };
+    trade.draw_frame = [&] { loop.nested_draw_frame(); };
     loop.design_end_name_edit = [&] { design.end_name_edit(); };
     loop.design_cancel_edit = [&] { design.cancel_edit(); };
     game->design_list_rebuild = [&] { design.rebuild_list(); };

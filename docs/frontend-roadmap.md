@@ -151,7 +151,7 @@ tick, draw, mouse and keys, and its own UI images.
 | 5 | 5 | design | DesignUI_ 33 K | **done** (not the opening's laser boxes and sparks, the demo mode); ship and tank designs; the core has `designs.cpp` |
 | 6 | 6 | diplomacy | DiplomacyUI_ 47 K | conversations; the core has `diplomacy.cpp` |
 | 7 | 7 | spies | SpyUI_ 34 K | the core has `espionage.cpp` / `spies.cpp` |
-| 8 | 8 | trade | TradeUI_ 13 K | the core has `trade.cpp` |
+| 8 | 8 | trade | TradeUI_ 13 K | **done** (not the sounds); the market, the preview, buying (command 0x51), the orders, the ticker |
 | 9 | 13 | options | OptionsUI_ 17 K | the settings switches (Options_ReadSwitchValues), saved as the port's settings file |
 | 10 | 1 | help | HelpUI_ 11 K | HELP.DAT |
 
