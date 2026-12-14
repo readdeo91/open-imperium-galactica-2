@@ -121,6 +121,93 @@ void TopBar::update_buttons()
     show_ui_element(game_, -0x15);
 }
 
+void TopBar::status_bar_tick()
+{
+    Memory& m = game_.mem;
+    if (m.at<uint8_t>(0x96e31c) && m.at<int32_t>(0x99658c) == 1) // editing in the bar
+        return;
+    if (m.at<uint8_t>(0x990a61) || m.at<uint8_t>(0x96e40c)) // g_ViewSwitchPending, g_UI_AnimInProgress
+        return;
+    // a timed status message: shown for 300 ticks
+    if (m.at<char>(0xa9db8c) != m.at<char>(0xa9dd3c)) {
+        if (++m.at<int32_t>(0xa9dd24) < 0x12d) // g_StatusMessage_Ticks
+            return;
+        m.at<char>(0xa9db8c) = 0;
+        return;
+    }
+    // no new notification while a story message waits where it is shown
+    const int view = m.at<int32_t>(0x99c008);
+    bool tanks_test = true;
+    if (view == 0xb && !m.at<uint8_t>(0x99c582)) {
+        tanks_test = false;
+    } else if (view != 10 && view != 0xd) {
+        if (story_msg_any_pending()) {
+            bool to_tanks = false;
+            if (view == 0xb || (view == 3 && planet_occupied_by_player()))
+                to_tanks = !m.at<uint8_t>(0x99c68c);
+            if (!to_tanks) {
+                if (view != 10)
+                    return;
+                if (m.at<int32_t>(0x9f3af0) == 0 && m.at<uint8_t>(0x9e30c4) != 0)
+                    return;
+                tanks_test = false;
+            }
+        }
+    }
+    if (tanks_test && view == 3 && m.at<int32_t>(0xba144c) != 0)
+        return;
+    char* text = &m.at<char>(0xa9dc5c);        // g_StatusBar_Text
+    float& pos = m.at<float>(0xa9dd30);        // g_StatusBar_ScrollPos
+    float& speed = m.at<float>(0xa9dd2c);      // g_StatusBar_ScrollSpeed
+    float& centre = m.at<float>(0xa9dd28);     // g_StatusBar_CentrePos
+    // the line on show has scrolled past (or there is none): the next one
+    if (!(pos < static_cast<float>(static_cast<int>(std::strlen(text)))) || text[0] == 0) {
+        int32_t& count = m.at<int32_t>(0xa9dc54); // g_StatusBar_QueueCount
+        if (count < 1) {
+            text[0] = 0;
+        } else {
+            const uint32_t first = 0xa9d908; // g_StatusBar_Queue
+            pos = -53.0f;
+            std::strcpy(text, &m.at<char>(first));
+            m.at<uint8_t>(0xa9db88) = m.at<uint8_t>(first + 0x3c); // g_StatusBar_TextUrgent
+            const std::size_t len = std::strlen(text);
+            speed = static_cast<float>(std::sqrt(static_cast<double>(len + 0x35) * 0.0146));
+            centre = -static_cast<float>(static_cast<double>(static_cast<float>(0x35 - static_cast<uint32_t>(len))) / 2.0);
+            // its spoken version, SOUNDS\SCROLL_HUMAN_%04d.WAV (SCROLL_BRUTAL_ for empire
+            // 5), except messages 1, 0x14, 0x15 and 0x1a: no sound yet
+            count--;
+            for (int k = 0; k < count; k++)
+                std::memmove(m.ptr(first + static_cast<uint32_t>(k) * 0x40, 0x40), m.ptr(first + static_cast<uint32_t>(k + 1) * 0x40, 0x40), 0x40);
+        }
+    }
+    if (text[0] == 0)
+        return;
+    // in from the right, slowing to the centre (to at least 0.02), 400 ticks still,
+    // then out to the left speeding up
+    if (centre <= pos) {
+        if (pos == centre) {
+            speed = static_cast<float>(static_cast<double>(speed) - 1.0);
+            if (speed == 0.0f) {
+                speed = 0.2f;
+                pos = static_cast<float>(static_cast<double>(pos) + 0.01);
+                return;
+            }
+        } else {
+            pos = speed + pos;
+            speed = static_cast<float>(static_cast<double>(speed) + 0.0146);
+        }
+    } else {
+        pos = speed + pos;
+        speed = static_cast<float>(static_cast<double>(speed) - 0.0146);
+        if (speed < 0.02f)
+            speed = 0.02f;
+        if (centre <= pos) {
+            pos = centre;
+            speed = 400.0f;
+        }
+    }
+}
+
 void TopBar::draw_status_icons()
 {
     Memory& m = game_.mem;

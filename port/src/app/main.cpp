@@ -21,6 +21,7 @@
 #include "ui/assets.h"
 #include "ui/device.h"
 #include "ui/draw2d.h"
+#include "core/notify.h"
 #include "ui/elements.h"
 #include "ui/options.h"
 #include "ui/topbar.h"
@@ -138,6 +139,8 @@ int main(int argc, char** argv)
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
+    if (const char* n = std::getenv("IG2_NOTIFY")) // debugging: AddGameMessage(n) of uzenet.txt, %1 "TEST"
+        ig2::add_game_message(*game, std::atoi(n), "TEST", true, false), std::fprintf(stderr, "queue %d [%s] lang %d\n", m.at<int32_t>(0xa9dc54), &m.at<char>(0xa9d908), m.at<int32_t>(0x6d2c60));
     if (std::getenv("IG2_VERBOSE"))
         std::fprintf(stderr, "camera x %g y %g zoom %g rotation %g tilt %g; planets %d/%d fleets %d player %d view %d planet %d fleet %d\n",
                      m.at<float>(0x990a5c), m.at<float>(0x993a24), m.at<float>(0x992c6c), m.at<float>(0x990b00), m.at<float>(0x993f00),
@@ -241,6 +244,8 @@ int main(int argc, char** argv)
         while (now - ui_tick > 10) {
             ui_tick += 10;
             starmap.ui_tick();
+            if (m.at<int32_t>(0x99c008) < 0xe)
+                top_bar.status_bar_tick(); // the UI tick's StatusBar_Tick
         }
         while (now - game_tick > 50) {
             game_tick += 50;
@@ -267,6 +272,9 @@ int main(int argc, char** argv)
         m.at<int32_t>(0x99314c) =
             static_cast<int32_t>((std::sin(static_cast<double>(m.at<int32_t>(0x99c550)) * 3.1415 / 300.0) + 1.0) * 50.0);
         dev.begin_frame();
+        // the display mode's g_ScreenWidth / g_ScreenHeight (the window can be resized)
+        m.at<int32_t>(0x830794) = dev.width();
+        m.at<int32_t>(0x830790) = dev.height();
         top_bar.update_buttons(); // Game_Draw's TopBar_UpdateButtons
         starmap.draw_frame();
         // IG2_SHOT=FILE.bmp:N: the Nth frame is written to FILE.bmp and the program ends

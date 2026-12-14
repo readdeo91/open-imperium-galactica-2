@@ -28,6 +28,11 @@ public:
     // take the mouse, and the messages button's tooltip.
     void update_buttons();
 
+    // StatusBar_Tick (0x55af10), on the main loop's 10 ms UI tick below screen 14: the
+    // timed status message's clock, and the notification line (the next queued one
+    // when the line on show has scrolled past, then its scrolling)
+    void status_bar_tick();
+
     // UI_DrawStatusIcons: the starmap's g_UI_StatusIconsObject callback
     void draw_status_icons();
     // UI_DrawStatusTexts: g_UI_StatusTextsObject's callback

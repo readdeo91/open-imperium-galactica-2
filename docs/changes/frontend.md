@@ -226,3 +226,28 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
 - Checked: the checker still reaches tick 161,998. At the tick-160,800 snapshot the
   message list (0xa9d608..) matches the original line for line. The snapshot
   difference fell from 200,579 to 200,511 bytes.
+
+## The notification ticker (2026-12-14)
+
+- **StatusBar_Tick** (`TopBar::status_bar_tick`) runs on the main loop's 10 ms UI
+  tick below screen 14, after Starmap_Tick, as in the original's list:
+  - A timed status message is shown for 300 ticks.
+  - Otherwise, when the line on show has scrolled past, the next queued notification
+    starts at -53 and takes over the urgent flag. Its speed is
+    sqrt((length + 53) * 0.0146), and its centre is -(53 - length) / 2.
+  - The line slows to the centre (speed at least 0.02), stands for 400 ticks, then
+    leaves to the left, speeding up.
+  - It doesn't run while a story message waits on a screen that shows that message
+    instead.
+- The spoken version of each line (SOUNDS\SCROLL_HUMAN/BRUTAL_<id>.WAV) is not
+  played: the port has no sound yet.
+- **Also fixed on the way:**
+  - g_ScreenWidth / g_ScreenHeight were never set (0 in the exe), so the status
+    line's viewport was empty. The app now sets them from the screen size every
+    frame.
+  - g_Language now comes from the mounted language folder (core, game.cpp), so a
+    Hungarian install gets the article fixing and the Hungarian glyph order.
+- `IG2_NOTIFY=<id>` (debugging) queues uzenet.txt line <id>, urgent, with "TEST" for
+  %1.
+- Checked: with IG2_NOTIFY=5 on save14, the line scrolls in, stands centred pulsing
+  red, and leaves; the accented letters draw.
