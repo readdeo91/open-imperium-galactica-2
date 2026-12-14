@@ -651,9 +651,110 @@ void Starmap::draw()
     m.at<int32_t>(0x993a60) = 0;
     m.at<int32_t>(0x993a2c) = ((scene_.dev().width()) * 639 - 639) / 639;
     m.at<int32_t>(0x993a5c) = ((scene_.dev().height()) * 479 - 479) / 479;
+    // StarmapUI_Draw (0x5c0d30), in part: (TankInfo_UpdateModels, Radar_BuildOutline:
+    // not yet) the fleet panel regroups when the player's fleets changed
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (B(0xb821e8) && B(0x982d2c) && I(0xb821e4)) {
+        if (!B(0xb821e7))
+            B(0xb821e5) = 1; // g_FleetPanel_Recount
+        I(0x9965b8) = 0;
+    }
+    if (B(0x96f4f0))
+        transfer_recount();
+    // (the selection markers' circle, set 3: not yet)
     update_3d();
+    // the close-up keeps the camera on the planet going round its orbit
+    if (B(0xad6b00) && !B(0xad3f10)) {
+        const int p = I(0x982960);
+        const uint32_t o = 0xaebb38 + static_cast<uint32_t>(p) * 0x14;
+        const float r = m.at<float>(o);
+        const double t = static_cast<double>(m.at<float>(0x993148) / m.at<float>(o + 4));
+        const long double s = std::sin(t), c = std::cos(t);
+        const double rot = static_cast<double>(m.at<float>(0x990b00));
+        const long double c1 = std::cos(rot), s1 = std::sin(rot), c2 = std::cos(rot), s2 = std::sin(rot);
+        const uint32_t P = planet(p);
+        m.at<float>(0x992c6c) = 599.0f;
+        const float ox = static_cast<float>(-(s * r)), oy = static_cast<float>(c * r);
+        const float a = static_cast<float>(static_cast<long double>(static_cast<double>(c1 * 0.35L / 1.3L)) - s1 * 0.12L / 1.3L);
+        const float b = static_cast<float>(s2 * 0.35L / 1.3L + static_cast<long double>(static_cast<double>(c2 * 0.12L / 1.3L)));
+        m.at<float>(0x990a5c) = static_cast<float>((static_cast<long double>(ox) + m.at<float>(P + 0x18)) - a);
+        m.at<float>(0x993a24) = static_cast<float>((-static_cast<long double>(m.at<float>(P + 0x1c)) - oy) - b);
+    }
+    // (UI_DrawOverlayPanels: not yet)
     update_scene_objects();
     scene_.render();
+}
+
+// StarmapUI_Draw's transfer part: a new step of the fleets' contents regroups the
+// transfer panel (scroll back to the top); on a recount (or that change) each design's
+// units and tanks on the two sides are counted again (g_Transfer_DesignCountA / B,
+// the units' and tank stacks' fleet against g_Transfer_SideA / B); then the rows: the
+// designs either side has, ships without +0x36, ships with it, then tanks (kind 2);
+// ships only between two fleets, and nothing at all in the empire screen's starmap
+// unless it is with a planet.
+void Starmap::transfer_recount()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (B(0x999f70) && B(0xb821da)) { // g_FleetContentsChanged, g_Transfer_ModelsReady
+        if (!B(0xb821dc))
+            B(0xb821dd) = 1; // g_Transfer_Regroup
+        I(0x9965b8) = 0;
+    }
+    const int player = I(0x6d2c68);
+    const int n = I(0x9828f0 + static_cast<uint32_t>(player) * 4);
+    if (static_cast<int>(transfer_a_.size()) < n + 1) {
+        transfer_a_.resize(static_cast<std::size_t>(n + 1));
+        transfer_b_.resize(static_cast<std::size_t>(n + 1));
+    }
+    if (B(0x96e32c) || B(0x999f70)) {
+        for (int d = 1; d <= n; d++)
+            transfer_a_[static_cast<std::size_t>(d)] = transfer_b_[static_cast<std::size_t>(d)] = 0;
+        const int a = I(0x99beec), b = I(0x99bee8);
+        for (int i = 1; i <= I(0x990004); i++) { // g_FleetUnitCount
+            int16_t f, d;
+            std::memcpy(&f, game_.fleet_unit(i), 2);
+            std::memcpy(&d, game_.fleet_unit(i) + 2, 2);
+            if (d == 0x7fff)
+                continue;
+            if (f == a)
+                transfer_a_.at(static_cast<std::size_t>(d))++;
+            if (f == b)
+                transfer_b_.at(static_cast<std::size_t>(d))++;
+        }
+        for (int s = 1; s <= I(0x96df60); s++) { // g_TankStackCount
+            const uint32_t S = 0x999fa0 + static_cast<uint32_t>(s) * 8;
+            const int16_t f = m.at<int16_t>(S), d = m.at<int16_t>(S + 2);
+            if (d == 0x7fff)
+                continue;
+            if (f == a)
+                transfer_a_.at(static_cast<std::size_t>(d)) += I(S + 4);
+            if (f == b)
+                transfer_b_.at(static_cast<std::size_t>(d)) += I(S + 4);
+        }
+    }
+    I(0x982d20) = 0; // g_Transfer_RowCount
+    if (!B(0x993a20) || B(0x96e3bc))
+        for (int kind = 1; kind < 4; kind++)
+            for (int d = 1; d <= n; d++)
+                if ((transfer_a_[static_cast<std::size_t>(d)] > 0 || transfer_b_[static_cast<std::size_t>(d)] > 0) && transfer_row_kind(d) == kind)
+                    I(0x982d20)++;
+}
+
+// the transfer's row kind of a design: 1 a ship without +0x36 and 2 one with it (both
+// only between two fleets), 3 a tank; 0 none
+int Starmap::transfer_row_kind(int d)
+{
+    Memory& m = game_.mem;
+    const uint8_t* r = design(m.at<int32_t>(0x6d2c68), d);
+    const int16_t chassis_kind = field<int16_t>(const_cast<uint8_t*>(r), 0x16);
+    if (chassis_kind == 2)
+        return 3;
+    if (chassis_kind == 1 && !m.at<uint8_t>(0x96e3bc))
+        return field<uint8_t>(const_cast<uint8_t*>(r), 0x36) ? 2 : 1;
+    return 0;
 }
 
 bool Starmap::map_to_screen(float x, float y, float& sx, float& sy) const

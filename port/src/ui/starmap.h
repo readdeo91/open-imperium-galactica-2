@@ -76,6 +76,8 @@ public:
     void fleet_callback();
     void build_planet_problem_list();
     void build_panel_texts();
+    void transfer_recount();               // StarmapUI_Draw 0x5c0d30 (the transfer part)
+    int transfer_row_kind(int design);
     void planet_info_texts(int x, int y);  // PlanetInfo_DrawTexts 0x5b9e90
     std::string info_str_text(int id);     // InfoStr_GetText 0x524170
     void close_up_enter();                 // Starmap_HandleMouse 0x5b226e
@@ -127,6 +129,8 @@ private:
     std::vector<Handle> planets_, clouds_, clouds2_;
     Handle pad_;
     int pad_orange_ = -1, pad_blue_ = -1;
+    // g_Transfer_DesignCountA / B (heap arrays; screen state)
+    std::vector<int> transfer_a_, transfer_b_;
 };
 
 } // namespace ig2::ui

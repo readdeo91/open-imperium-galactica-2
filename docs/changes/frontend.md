@@ -544,3 +544,14 @@ from 30 to 29.
   need the fleet panel's groups. They are logged as not ported.
 - Checked on save14: in planet 16's close-up the tax list opened; letting go on
   "Magas" set the tax.
+
+## StarmapUI_Draw's missing parts (2026-12-14)
+
+- **The close-up keeps the camera on the planet** as it moves round its orbit
+  (zoom 599), as StarmapUI_Draw (0x5c0d30) does each frame.
+- **The transfer recount** (`Starmap::transfer_recount`) is ported:
+  - each design's ships and tanks on the two sides (g_Transfer_DesignCountA / B,
+    kept in the starmap because they are screen state);
+  - the row count;
+  - the regroup flag when the fleets' contents change.
+- **The fleet panel's recount flag** is set when the player's fleets change.
