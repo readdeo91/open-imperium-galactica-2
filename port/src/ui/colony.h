@@ -78,6 +78,7 @@ private:
     // the draw callbacks (colony_draw.cpp)
     void draw_hud();            // Colony_DrawHud (0x45cb30)
     void draw_info_panel();     // Colony_DrawInfoPanel (0x45d810)
+    void draw_selection_info(int x, int y); // Colony_DrawSelectionInfo (0x4649d0)
     void draw_placement_info(); // Colony_DrawPlacementInfo (0x45e140)
     void draw_build_list();     // Colony_DrawBuildList (0x45e7c0)
     void draw_building_names(); // Colony_DrawBuildingNames (0x44a390)

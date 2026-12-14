@@ -12,6 +12,7 @@
 #include "ui/uiprim.h"
 
 #include "core/buildings.h"
+#include "core/ai_daily.h"
 #include "core/economy.h"
 #include "core/game.h"
 #include "core/memory.h"
@@ -727,12 +728,113 @@ void Colony::draw_info_panel()
     if (B(0x808ef2))
         starmap_->planet_info_texts(0x140, 0x22);
     // SelectionInfo_Draw(0x32, 0x1a8, 0): in the colony with a selection, its own lines
-    if (I(0x809ac0) != 0)
-        game_.not_ported("colony: the selection's lines (Colony_DrawSelectionInfo)");
+    if (I(0x99c008) == 3 && I(0x809ac0) != 0) // g_CurrentViewMode, g_Colony_SelectionKind
+        draw_selection_info(0x32, 0x1a8);
     else
         starmap_->selection_info(0x32, 0x1a8, 0);
     // (then the viewport and the screen halves go to the preview's box, 27..169 x
     // 40..136, for the preview pass, which is not ported)
+}
+
+void Colony::draw_selection_info(int x, int y)
+{
+    // Colony_DrawSelectionInfo (0x4649d0)(x, y): the selection's lines in the box at
+    // the bottom left. Editing the planet's name with a selection ends the edit, the
+    // name back from its copy (0x990b18).
+    Memory& m = game_.mem;
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const int kind = I(0x809ac0);
+    bool building = kind == 2;
+    if (B(0x96e31c) && I(0x99658c) == 0x1f) {
+        if (kind == 1 || kind == 2) {
+            B(0x96e31c) = 0;
+            const std::string saved = mem_cstr(m, 0x990b18, 0x100);
+            std::memcpy(text_edit_buffer(game_), saved.c_str(), saved.size() + 1);
+        } else {
+            building = false;
+        }
+    }
+    if (building) {
+        const int sel = I(0x992ccc);
+        if (sel < 1)
+            return;
+        const BuildingRecord b = bld(sel);
+        const uint32_t t = 0x6a2288 + static_cast<uint32_t>(b.type()) * 0x24; // g_BuildingTypeData
+        const uint8_t item = B(t);
+        const int mafia = item - 0x51;
+        if ((b.raw[0x19] & 0x10) && mafia >= 1 && mafia <= 0x3f)
+            text_.draw(mem_cstr(m, m.at<uint32_t>(0x7faa28 + static_cast<uint32_t>(mafia) * 4), 0x100).c_str(), x, y + 3, 0x13,
+                       2, 0xc, 0x22);
+        else
+            text_.draw(mem_cstr(m, kItemName + item * 0x114u, 0x45).c_str(), x, y + 3, 0x13, 2, 0xc, 0x22);
+        // a bar: 48 wide, colour 7 above half, 3 above a quarter, else 6
+        const auto bar = [&](int bx, int by, float frac) {
+            draw_.box(bx, by, 0x32, 5, 0, 0xff, false);
+            const int colour = frac <= 0.5f ? (frac <= 0.25f ? 6 : 3) : 7;
+            draw_.box(bx + 1, by + 1, static_cast<int>(frac * 48.0f), 3, colour, 0xff, false);
+        };
+        const int hp = m.at<int32_t>(t + 8); // g_BuildingType_HitPoints
+        bar(x + 0x30, y + 0x18, static_cast<float>(hp - b.get<int32_t>(4)) / static_cast<float>(hp));
+        text_.draw(game_.text.get(3, 2, 0xb).c_str(), x, y + 0x18, 0x13, 1, 0xc, 0x23);
+        const uint8_t produces = B(t + 1);
+        if (!(b.raw[0x19] & 1)) {
+            if (b.get<int16_t>(8) == 0) {
+                text_.draw(game_.text.get(3, 2, 0xe).c_str(), x, y + 0xf, 0x13, 1, 0xc, 0x23);
+                if (produces)
+                    text_.draw(game_.text.get(3, 2, 0xf).c_str(), x, y + 0x21, 0x13, 1, 0xc, 0x23);
+            } else { // being built
+                text_.draw(game_.text.get(3, 2, 0x10).c_str(), x, y + 0xf, 0x13, 1, 0xc, 0x23);
+                text_.draw(game_.text.get(3, 2, 0x11).c_str(), x, y + 0x21, 0x13, 1, 0xc, 0x23);
+                const int total = m.at<int32_t>(t + 4);
+                bar(x + 0x30, y + 0x21,
+                    static_cast<float>(total - b.get<uint16_t>(8) / 0x32) / static_cast<float>(total));
+            }
+        } else {
+            // working: "efficiency" (its "%" cut) and the building's efficiency
+            const std::string label = game_.text.get(3, 2, 0xc);
+            std::string shown = label;
+            if (!shown.empty() && shown.back() == '%')
+                shown.pop_back();
+            text_.draw(shown.c_str(), x, y + 0xf, 0, 1, 0xc, 0x23);
+            const int v = b.get<int16_t>(0x1e) * 100;
+            const int eff = (v + ((v >> 31) & 0xff)) >> 8;
+            const std::string pct = std::to_string(eff) + mem_cstr(m, eff == 100 ? 0x6bb13c : 0x6bb138, 4);
+            text_.draw(pct.c_str(), x + static_cast<int>(label.size()) * 6, y + 0xf, 4, 1, 0xe, eff == 100 ? 0x23 : 6);
+            if (produces) {
+                const std::string what = game_.text.get(3, 2, 0xd);
+                text_.draw(what.c_str(), x, y + 0x21, 0xf, 1, 0xc, 0x23);
+                const int raw = b.raw[0x18] * m.at<int32_t>(t + 0x14) * b.get<int16_t>(0x1e);
+                int out = (raw + ((raw >> 31) & 0xff)) >> 8;
+                if (produces == 3)
+                    out = (planet_get_production_percent(game_, I(0x982960)) * out) / 100;
+                if (b.type() == 6 && planet_has_info_tag(game_, I(0x982960), -0x215c))
+                    out = 5000;
+                if (b.type() == 7 && planet_has_info_tag(game_, I(0x982960), -0x215c))
+                    out = 7000;
+                const uint32_t icons[4] = {0x830584, 0x6bb140, 0x6bb144, 0x6bb148};
+                char buf[100];
+                std::snprintf(buf, sizeof buf, "%s%d", mem_cstr(m, icons[produces & 3], 4).c_str(), out);
+                text_.draw(buf, x + static_cast<int>(what.size()) * 6, y + 0x20, 7, 2, 0xc, 0x23);
+            }
+        }
+    }
+    if (I(0x809ac0) == 1) {
+        if (selection_is_one_buildings_turrets()) {
+            // the turrets' building in their place
+            I(0x809ac0) = 2;
+            for (int i = 0; i < group_count(); i++)
+                if (const GroundUnit* g = group(i); g && (g->raw[0x188] & 8)) {
+                    I(0x992ccc) = g->get<int32_t>(0x238);
+                    break;
+                }
+            draw_selection_info(x, y);
+            I(0x809ac0) = 1;
+            I(0x992ccc) = 0;
+        } else {
+            game_.not_ported("colony: the ground groups' selection lines (Colony_DrawSelectionInfo, kind 1)");
+        }
+    }
 }
 
 } // namespace ig2::ui
