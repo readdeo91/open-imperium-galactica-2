@@ -39,7 +39,7 @@ a rough guide to the work involved.
 
 ## Phase 0: loose ends
 
-- [ ] Fix the stale header comment of `Starmap::draw_overlay` (`ui/starmap.cpp`,
+- [x] Fix the stale header comment of `Starmap::draw_overlay` (`ui/starmap.cpp`,
       around line 660). It still says the planet names and the lines are "not yet".
 - [ ] Try the time buttons with the mouse in a live window.
 - [ ] Look at the waypoint dashes and wormhole lines on screen. No save has shown
@@ -52,7 +52,7 @@ a rough guide to the work involved.
 Nothing past the starmap can work until the main loop switches screens as the
 original's does.
 
-- [ ] **The frame dispatcher.** Port Game_DrawFrame 0x4b9f20 (1.9 KB) and the screen
+- [x] **The frame dispatcher.** Port Game_DrawFrame 0x4b9f20 (1.9 KB) and the screen
       switch in MainGameLoop_Update 0x4c1140 (1.5 KB):
   - g_RequestedViewMode → g_CurrentViewMode;
   - g_ViewSwitchPending and g_UI_AnimInProgress;
@@ -61,17 +61,17 @@ original's does.
   - the overlay screens' return views (help, messages, options).
 
   The view numbers are in ig2source `docs/debug.md` ("View numbers").
-- [ ] **The input pass.** Input_HandleKeys (7 KB): the F-keys and screen keys, Esc,
+- [x] **The input pass.** Input_HandleKeys (7 KB): the F-keys and screen keys, Esc,
       Pause, +/-.
   - Mouse_UpdateState, as a port of the original's snapshot and edge flags, in place
     of the app's direct SDL handling.
   - The held-button loop and g_UI_HoverLocked, from the main loop's input pass.
-- [ ] **Click masks.** g_UI_MaskResource / g_UI_MaskPixels, so that
+- [x] **Click masks.** g_UI_MaskResource / g_UI_MaskPixels, so that
       `find_ui_element_at_mouse` hits mask elements. Many screens are mostly mask
       elements.
 - [ ] **The mouse cursor.** MOUSE.BMP, with the shape and animation rules in
       ig2source `docs/rendering.md`.
-- [ ] **Tooltips.** The element tooltip text and its timing.
+- [x] **Tooltips.** The element tooltip text and its timing.
 - [ ] **The rest of the frame:** the version text, the cheat profiler grid, and the
       three blink flags (100, 200 and 300 ticks).
 - [ ] **Program start (InitializeApplication, 5 KB):** ig2.ini, the language (the core
@@ -104,7 +104,7 @@ other view and back, through the original's switch.
 - [ ] **Starmap_ObjectCallback** (the story triangle). It calls `rand()`, so its
       draws must be in the right place once a story triangle is active.
 - [ ] **The cheat's texts** in Starmap_DrawOverlay.
-- [ ] **InitGameVariables after a camera glide.** It is named in `game.missing`.
+- [x] **InitGameVariables after a camera glide.** It is named in `game.missing`.
 
 Done when a game can be played on the starmap alone: fleets moved, planets attacked,
 invasions run (simulated), time passed.

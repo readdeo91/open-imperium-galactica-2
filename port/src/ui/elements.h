@@ -14,6 +14,8 @@ struct Game;
 
 namespace ig2::ui {
 
+class Assets;
+
 // CreateUIElement (0x4e00a0)(number, mask, x, y, w, h, tooltip, type, flags)
 void create_ui_element(Game& game, int number, int mask, int x, int y, int w, int h, const char* tooltip, uint8_t type,
                        uint32_t flags);
@@ -30,11 +32,18 @@ void show_ui_element(Game& game, int number);
 void hide_ui_element_range(Game& game, int first, int last);
 void disable_ui_element_range(Game& game, int first, int last);
 
+// UI_SetClickMask (0x496910)(image): the screen's click mask (g_UI_MaskPixels,
+// 640 bytes a row, one a pixel) is that UI image's. The masks are .RAW images
+// (UIImage_Load 0x496380: the file under screen\, its first 800 bytes skipped, then
+// 640 x 480 bytes).
+void set_click_mask(Game& game, Assets& assets, int image);
+
 // UI_FindElementAtMouse (0x4dff00): the lowest id from 1 to g_UI_ElementCount + 0x1e
 // that is enabled and holds the mouse (g_LastMouseX / Y): by its rectangle, or, with
-// a mask value, where the screen's click mask has that value. 0 for none. The port
-// has no click masks yet: the original then compares with whatever ecx held, here 0,
-// which no mask element has.
+// a mask value, where the screen's click mask has that value. 0 for none. Without a
+// mask (g_UI_MaskResource 0, or none loaded) or with the mouse off the screen the
+// original compares with whatever ecx held; the port takes 0, which no mask element
+// has.
 int find_ui_element_at_mouse(Game& game);
 
 } // namespace ig2::ui

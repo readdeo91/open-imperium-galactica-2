@@ -251,3 +251,54 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
   %1.
 - Checked: with IG2_NOTIFY=5 on save14, the line scrolls in, stands centred pulsing
   red, and leaves; the accented letters draw.
+
+## The main loop and the screen switch (2026-12-14)
+
+- **WinMain's loop** (`app/mainloop.cpp`, from InitializeApplication 0x4c17a0) is
+  ported with its gotos:
+  - the idle loop and its mouse-event tests;
+  - the held-button loop;
+  - the switch: g_RequestedViewMode, g_ViewSwitchPending, g_UI_AnimInProgress;
+  - each screen's leave hook, then its three enter steps and its frame handler.
+- **The window procedure** (0x4becf0) takes SDL's events as window messages. The
+  mouse is in 640x480 units, keys are virtual-key codes, and text comes as cp1250
+  WM_CHARs. It keeps the original's 20-entry key queue, the button snapshot, Esc's
+  rules per screen, and the Shift/Ctrl/Alt flags.
+- **Mouse_UpdateState** (0x4dfc50) sets the edge flags.
+- **MainGameLoop_Update** (0x4c1140):
+  - the starmap's pending switch, the 500 ms clamps, and the diplomacy/spy/trade locks;
+  - the 10 ms UI tick: Input_HandleKeys with the F-keys, Space/P, 1-3, O, M and V, then
+    every screen's tick and StatusBar_Tick, the camera keys and the edge scroll;
+  - the 50 ms game tick, through the core.
+- **Game_DrawFrame** (0x4b9f20): the blink flags and pulses, the tooltip's timing and
+  text, the sprite clip (with the original's height-for-width bug), the version text,
+  and the screen's third enter step and its draw.
+- **Screens** (`ui/screen.h`) are the original's per-view calls. The starmap is split
+  into Starmap_Enter, Starmap_CreateUIElements (its 99 elements),
+  StarmapUI_UpdateCommands (the first part), a stand-in for Starmap_HandleMouse, and
+  Starmap_Exit. Every other view is a placeholder (`ui/placeholder.cpp`) that names
+  the view; Esc and F2 lead back.
+- **Click masks:** UI_SetClickMask reads `screen\` RAW files, and
+  find_ui_element_at_mouse hits mask elements.
+- The app sets SingleStartGame's flags and runs the command line's "load" path.
+- **Fixed on the way:**
+  - Starmap_Initialize3D's colour loops ran one record too far. The original's bound
+    is on the count field (+0x10), and entering the starmap a second time crashed on
+    it.
+  - The sprite sets' texture numbers now go with the scene, so they don't go stale
+    across entries.
+  - InitGameVariables now runs at a camera glide's end.
+- **Port-side differences:**
+  - The window keeps drawing when it loses focus.
+  - The cursor counts as centred while it is outside the window.
+  - GetTickCount is the program's time plus an hour.
+  - UI images load when first drawn.
+  - The system cursor stands in for MOUSE.BMP.
+- `IG2_INPUT` (debugging) plays scripted window messages at given frames and can
+  write shots (see `app/mainloop.h`).
+- Checked with IG2_INPUT on save14:
+  - F4 → placeholder → F2 → starmap, twice;
+  - Esc → options placeholder → Esc → back;
+  - a click on the pause button pauses and the '3' key sets speed 3;
+  - the starmap re-enters cleanly.
+- The core was not changed.

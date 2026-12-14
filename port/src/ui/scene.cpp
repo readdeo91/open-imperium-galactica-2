@@ -92,6 +92,9 @@ void Scene::reset()
     Object w;
     w.model = world_model_;
     top_->objects.push_back(std::move(w));
+    // the sprite sets' texture numbers go with the scene (the screen's set-up clears
+    // the texture cache before building a new one)
+    textures_.clear();
 }
 
 std::shared_ptr<Model> Scene::from_xv(const std::shared_ptr<XvModel>& xv)

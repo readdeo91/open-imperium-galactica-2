@@ -77,11 +77,13 @@ if(SDL3_FOUND)
         src/ui/text.cpp
         src/ui/elements.cpp
         src/ui/topbar.cpp
+        src/ui/screen.cpp
+        src/ui/placeholder.cpp
         src/ui/options.cpp
     )
     target_include_directories(ig2ui PUBLIC src)
     target_link_libraries(ig2ui PUBLIC ig2core SDL3::SDL3 OpenGL::GL)
-    add_executable(ig2 src/app/main.cpp)
+    add_executable(ig2 src/app/main.cpp src/app/mainloop.cpp)
     target_link_libraries(ig2 PRIVATE ig2ui)
 else()
     message(STATUS "SDL3 not found: building the core and tests only")

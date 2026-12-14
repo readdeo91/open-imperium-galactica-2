@@ -1,5 +1,7 @@
 #include "ui/starmap.h"
 
+#include "ui/elements.h"
+
 #include "core/game.h"
 #include "core/memory.h"
 #include "core/starmap_sim.h"
@@ -461,13 +463,13 @@ void Starmap::init()
     layer3->callback = [this] { prims_.draw_layer(3); };
 
     // every point takes its colour to return to (+0x48)
-    for (uint32_t rec = kStarmapSprites; rec < 0xaecf28; rec += 0x38) {
+    for (uint32_t rec = kStarmapSprites; rec + 0x10 < 0xaecf28; rec += 0x38) { // (the loop runs on the count field)
         const int c = set_count(m, rec);
         const uint32_t pts = set_points(m, rec);
         for (int i = 0; i < c && pts; i++)
             m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0xc) = m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0x48);
     }
-    for (uint32_t rec = kPlanetSprites; rec < 0xb80d48; rec += 0x38) {
+    for (uint32_t rec = kPlanetSprites; rec + 0x10 < 0xb80d48; rec += 0x38) {
         const int c = set_count(m, rec);
         const uint32_t pts = set_points(m, rec);
         for (int i = 0; i < c && pts; i++)
@@ -581,14 +583,14 @@ void Starmap::update_scene_objects()
         tilt = (m.at<float>(0xb80b5c) - tilt) / 2.0f + tilt;
         if (ticks < 0) {
             m.at<uint8_t>(0xb821e9) = 0;
-            // InitGameVariables and g_Game_InitializationComplete = 0: not ported
-            game_.not_ported("InitGameVariables (camera glide end)");
+            init_game_variables(game_);
+            m.at<uint8_t>(0x9903b4) = 0; // g_Game_InitializationComplete
         }
     }
     twinkle_stars();
 }
 
-void Starmap::draw_frame()
+void Starmap::draw()
 {
     // SetupViewport: the whole screen (g_Viewport_Left, Top, Right, Bottom)
     Memory& m = game_.mem;
@@ -658,14 +660,13 @@ void Starmap::draw_fleet_icons()
 }
 
 // Starmap_DrawOverlay (0x5bcf10, the overlay object's callback, after the planets,
-// particles and sprites): the planet names (Starmap_DrawPlanetNames 0x5a3b00, not
-// yet), the redirect lines (0x5a3f40, not yet), the fleet icons, the fleet paths
-// (0x5a4000: the lines not yet; its wormhole part is starmap_mark_seen_wormholes),
-// then into UI layer 1: in the planet close-up past its zoom, the big panel and the
-// owner's build rows; the panel at the bottom left (panel 1 after the close-up's,
-// else 0); the dark box behind the camera pad. Not yet: the cheat's texts and the
-// fleet order message (DrawText). g_Starmap_MenuIconsShown is set when the menu is
-// open, its animation done and a button held.
+// particles and sprites): the planet names and wormhole lines
+// (Starmap_DrawPlanetNames 0x5a3b00), the redirect lines (0x5a3f40), the fleet icons,
+// the fleet paths (0x5a4000), then into UI layer 1: in the planet close-up past its
+// zoom, the big panel and the owner's build rows; the panel at the bottom left (panel
+// 1 after the close-up's, else 0); the dark box behind the camera pad; the fleet order
+// message. Not yet: the cheat's texts. g_Starmap_MenuIconsShown is set when the menu
+// is open, its animation done and a button held.
 void Starmap::draw_overlay()
 {
     Memory& m = game_.mem;
@@ -1019,7 +1020,7 @@ void Starmap::draw_line_3d(const float a[3], const float b[3], uint32_t colour, 
 // Starmap_Tick (0x5c7120) on the starmap (g_CurrentViewMode 2): the clocks. Not yet:
 // the drifting clouds, the wormholes, the speech bubbles, the panels, the build
 // panel's close, InitGameVariables after a glide.
-void Starmap::ui_tick()
+void Starmap::tick()
 {
     Memory& m = game_.mem;
     if (m.at<int32_t>(0x99c008) == 2) {
@@ -1032,8 +1033,6 @@ void Starmap::ui_tick()
         m.at<float>(0xb776a0) += 0.0002f;      // g_Starmap_SlowClock
         m.at<float>(0xb821f8) += 1.0f;         // g_Starmap_AnimClock
     }
-    camera_keys();
-    edge_scroll();
 }
 
 // Starmap_UpdateCameraKeys (0x5b87b0): zoom (numpad + / -, held or 20 ticks of = / -)
@@ -1206,16 +1205,248 @@ void Starmap::key(int vk, int ch, bool down)
         m.at<uint8_t>(0xb7bba9) = down ? 20 : 0;
 }
 
-void Starmap::mouse_move(int x, int y)
+void Starmap::enter()
 {
-    game_.mem.at<int32_t>(0xa03b7c) = x; // g_LastMouseX
-    game_.mem.at<int32_t>(0xa03b78) = y; // g_LastMouseY
+    Memory& m = game_.mem;
+    // (from the space battle screen its objects are removed first: that screen is not
+    // ported)
+    if (m.at<int32_t>(0xb82264) == 0xb || m.at<uint8_t>(0xb8226e)) // g_Starmap_QueuedView, g_Starmap_OverlayFlag
+        m.at<int32_t>(0xad2570) = m.at<int32_t>(0x96e328);          // g_SpaceBattle_ViewBefore = g_SetUpViewMode
+    else
+        m.at<int32_t>(0xad2570) = 2;
+    m.at<int32_t>(0xb821e0) = 0; // g_NewFleetCreationCounter
+    for (uint32_t i = 0; i < 8; i++)
+        m.at<int32_t>(0xb49ff0 + i * 4) = -1; // g_TankInfo_RowModel
+    m.at<uint8_t>(0xad6af8) = 0;   // g_TankInfo_ModelsActive
+    m.at<int32_t>(0xb4a018) = -1;  // g_TankInfo_SelectedModel
+    m.at<uint8_t>(0xb800a1) = 0;   // g_TankInfo_Open
+    m.at<int32_t>(0xb80754) = 0;   // g_TankInfo_Scroll
+    m.at<int32_t>(0xad5bc4) = 0;   // g_TankInfo_Selected
+    m.at<uint8_t>(0xb768b0) = 0;   // g_Starmap_ZoomOutHeld
+    m.at<uint8_t>(0xb4a01c) = 0;   // g_Starmap_ZoomInHeld
+    m.at<uint8_t>(0xb7bba9) = 0;   // g_Starmap_ZoomOutTicks
+    m.at<int32_t>(0xb49fd8) = 0;   // g_Starmap_ZoomInTicks
+    m.at<int32_t>(0xb7fd50) = 0;   // g_Starmap_TiltUpKeyHeld
+    m.at<uint8_t>(0xad4211) = 0;   // g_Starmap_TiltDownKeyHeld
+    m.at<uint8_t>(0xb7bb5c) = 0;   // g_Starmap_RotateLeftHeld
+    m.at<uint8_t>(0xb821c8) = 0;   // g_Starmap_RotateRightHeld
+    // Tutorial_SignalEvent(0x1a): no tutorial is running in the port's games
+    m.at<uint8_t>(0xb8226d) = 0;   // g_Starmap_InitCleared_Unused
+    m.at<uint8_t>(0x9903b4) = 1;   // g_Game_InitializationComplete
+    m.at<uint8_t>(0x990a60) = 1;   // g_Starmap_HoldDeferredInit
+    // (the mouse is put back on the screen when outside 1..0x27b x 1..0x1d9: the
+    // port's window has no such edge)
+    // Music_PlayNextGameTrack(0, 0): no sound yet
+    m.at<int32_t>(0xb80728) = 0;   // g_Starmap_OverlayObject
+    m.at<int32_t>(0xb80730) = 0;   // g_Starmap_ProductionCallbackObject
+    m.at<uint32_t>(0x99c694) = 0x70b450; // g_CurrentScreen_SpriteTable = g_StarmapUI_SpriteTable
+    m.at<int32_t>(0x96df68) = 0xc; // g_Screen_EnterValue_Unused
+    // UIImage_Load(0x1c..0x1f): the port loads UI images when first drawn
+    set_click_mask(game_, assets_, 0x1f); // UI_SetClickMask(0x1f)
+    const int sw = m.at<int32_t>(0x830794), sh = m.at<int32_t>(0x830790); // g_ScreenWidth / Height
+    m.at<int32_t>(0x993a30) = 0; // g_Viewport_Left
+    m.at<int32_t>(0x993a60) = 0; // g_Viewport_Top
+    m.at<uint8_t>(0xb49fe0) = 0; // g_Starmap_ShipModelShown
+    m.at<uint8_t>(0xb0e258) = 0; // g_Starmap_TankModelShown
+    m.at<uint8_t>(0xad6b08) = 0; // g_Starmap_ShipModelCreate
+    m.at<int32_t>(0x993a2c) = (sw * 0x27f - 0x27f) / 0x27f; // g_Viewport_Right
+    m.at<uint8_t>(0xb7bba8) = 0; // g_Starmap_TankModelCreate
+    m.at<uint8_t>(0xb7bb70) = 0; // g_Starmap_ShipModelRemove
+    m.at<uint8_t>(0xad3e90) = 0; // g_Starmap_TankModelRemove
+    m.at<int32_t>(0x993a5c) = (sh * 0x1df - 0x1df) / 0x1df; // g_Viewport_Bottom
+    m.at<int32_t>(0x99c430) = 0; // g_Starmap_FleetOrder
+    m.at<int32_t>(0x993f2c) = m.at<int32_t>(0x993a2c) + 1; // g_Viewport_Width
+    m.at<int32_t>(0x993f10) = m.at<int32_t>(0x993a5c) + 1; // g_Viewport_Height
+    m.at<uint32_t>(0xad9234) = 0x42c80000; // g_Starmap_TankModelSavedMatrix (100.0)
+    m.at<uint32_t>(0xb101c0) = 0x42c80000; // g_Starmap_ShipModelSavedMatrix
+    m.at<uint8_t>(0xad45c4) = 0; // g_Starmap_RedirectPicking
+    m.at<uint8_t>(0x9965bc) = 0; // g_Starmap_BuildPanelOpen
+    m.at<uint8_t>(0xb4a014) = 0; // g_Starmap_PanelCameraMoved
+    m.at<int32_t>(0xb82244) = 0; // g_Starmap_BuildPanelFrame
+    m.at<uint8_t>(0x96f4f0) = 0; // g_Transfer_Open
+    m.at<uint8_t>(0xb821da) = 0; // g_Transfer_ModelsReady
+    m.at<uint8_t>(0xb821dc) = 0; // g_Transfer_GroupsChanged
+    m.at<uint8_t>(0xb821dd) = 0; // g_Transfer_Regroup
+    m.at<uint8_t>(0xb821db) = 0; // g_Transfer_GroupsBuilt
+    m.at<uint8_t>(0x98fffc) = 0; // g_StarmapPopup_DesignListOpen
+    m.at<int32_t>(0x982d20) = 0; // g_Transfer_RowCount
+    m.at<uint8_t>(0xb821e8) = 0; // g_FleetPanel_Open
+    m.at<uint8_t>(0xb821e4) = 0; // g_FleetPanel_ModelsReady
+    m.at<uint8_t>(0xb821e7) = 0; // g_FleetPanel_GroupsChanged
+    m.at<uint8_t>(0xb821e5) = 0; // g_FleetPanel_Recount
+    m.at<uint8_t>(0xb821e6) = 0; // g_FleetPanel_GroupsBuilt
+    m.at<uint8_t>(0xb82261) = 0; // g_Starmap_TwinklePhase's second byte
+    m.at<int32_t>(0xad9228) = 0; // g_Starmap_JoinFleetTarget
+    m.at<uint8_t>(0xb15e48) = 0; // g_UI_ColonizationFleetActive
+    m.at<uint8_t>(0xb7bb78) = 0; // g_UI_TerraformProjectActive
+    m.at<uint8_t>(0xb47540) = 0; // g_Starmap_MenuOpen
+    m.at<uint8_t>(0xb821d8) = 0; // g_Starmap_BuildPanelAnimating
+    m.at<uint8_t>(0xad6b00) = 0; // g_Starmap_PlanetCloseUp
+    m.at<uint8_t>(0xad3f10) = 0; // g_Starmap_CloseUpAnimating
+    m.at<uint8_t>(0xb80141) = 1; // g_UI_RefreshNeeded
+    init();                      // Starmap_Initialize3D
+    for (uint32_t a : {0xb800a0u, 0xb49fe1u, 0xb80140u, 0xb7bb69u, 0xb7bb68u, 0xb01d38u, 0xad4210u})
+        m.at<uint8_t>(a) = 0; // the tax, auto-build, priority, orbit unit, planet, fleet unit and tank stack lists
+    init_game_variables(game_);
+    m.at<uint8_t>(0x9903b4) = 0;  // g_Game_InitializationComplete
+    m.at<uint8_t>(0x990a60) = 0;  // g_Starmap_HoldDeferredInit
+    m.at<int32_t>(0x70b448) = -1; // g_Starmap_ProductionPressedPart
+    m.at<int32_t>(0x6ea100) = 0x640; // g_Render_LodThreshold
+    // Debug_ClearProfilerCounters, Starmap_LoadFleetFlagModel, the planet globe model
+    // (bolygo1.xvb), InfoUI_LoadPlanetTextures and the tank models: not ported (their
+    // panels are not)
+    m.at<float>(0xb18578) = 1.0f; // g_Starmap_ZoomFade
+    prims_.set_reset(0xb80158);   // UIPanelSet_Reset(g_FleetPanel_Panels)
+    prims_.set_reset(kStarmapPanels);
+    m.at<uint8_t>(0xb80758) = 0; // g_FleetPanel_CursorModelShown
+    m.at<int32_t>(0xad6b14) = 0; // g_FleetPanel_CursorModelSpin
+    m.at<int32_t>(0xb7bb7c) = 0; // g_Starmap_OverlayLineCount_Unused
+    // the race's start speech (SOUNDS\START\fajNstart.WAV): no sound yet
 }
 
-void Starmap::mouse_button(bool down)
+void Starmap::enter2()
 {
-    mouse_down_ = down;
-    game_.mem.at<uint8_t>(0xa03b40) = down; // g_Mouse_AnyButtonDown
+    Memory& m = game_.mem;
+    m.at<int32_t>(0xa03b84) = 0x6f; // g_UI_ElementCount
+    m.at<int32_t>(0xa03b70) = 0x1f; // g_UI_MaskResource
+    const auto t = [&](int a, int b, int c) { return game_.text.get(a, b, c).c_str(); };
+    create_ui_element(game_, 0x1, 0xf, 0x0, 0x14, 0x280, 0x1b8, t(2, 1, 1), 1, 1);
+    create_ui_element(game_, 0x2, 0x10, 0x0, 0x14, 0x280, 0x1b8, t(2, 1, 2), 0, 1);
+    create_ui_element(game_, 0x3, 0x11, 0x0, 0x14, 0x280, 0x1b8, t(2, 1, 3), 0, 1);
+    create_ui_element(game_, 0x4, 0x12, 0x0, 0x14, 0x280, 0x1b8, t(2, 1, 4), 1, 1);
+    create_ui_element(game_, 0x5, 0xb, 0xd4, 0x179, 0x28, 0x20, t(2, 1, 5), 0, 1);
+    create_ui_element(game_, 0x6, 0xc, 0xd4, 0x179, 0x28, 0x20, t(2, 1, 6), 0, 1);
+    create_ui_element(game_, 0x7, 0xd, 0x105, 0x16f, 0x76, 0x53, t(2, 1, 7), 0, 1);
+    create_ui_element(game_, 0x8, 0x0, 0x0, 0x1a8, 0xa6, 0x38, t(2, 1, 8), 0, 1);
+    create_ui_element(game_, 0x9, 0x0, 0x1bd, 0x17c, 0xa4, 0x3c, t(2, 1, 9), 0, 1);
+    create_ui_element(game_, 0xa, 0x0, 0xae, 0x1b0, 0x2c, 0x2c, t(2, 1, 10), 1, 1);
+    create_ui_element(game_, 0xb, 0x0, 0x1a6, 0x1b0, 0x2c, 0x2c, t(2, 1, 11), 1, 1);
+    create_ui_element(game_, 0xc, 0x0, 0xfe, 0x25, 0x16, 0x25, t(2, 1, 12), 1, 1);
+    create_ui_element(game_, 0xd, 0x0, 0x16b, 0x25, 0x16, 0x25, t(2, 1, 13), 1, 1);
+    create_ui_element(game_, 0xe, 0x0, 0x99, 0xa4, 0x15, 0x18, t(2, 1, 14), 1, 1);
+    create_ui_element(game_, 0xf, 0x0, 0x99, 0xee, 0x15, 0x15, t(2, 1, 14), 1, 1);
+    create_ui_element(game_, 0x10, 0x0, 0x99, 0x125, 0x15, 0x15, t(2, 1, 14), 1, 1);
+    create_ui_element(game_, 0x11, 0x0, 0x99, 0x15d, 0x15, 0x15, t(2, 1, 14), 1, 1);
+    create_ui_element(game_, 0x12, 0x0, 0x1d4, 0xa4, 0x15, 0x18, t(2, 1, 14), 1, 1);
+    create_ui_element(game_, 0x13, 0x0, 0x1d4, 0xee, 0x15, 0x15, t(2, 1, 14), 1, 1);
+    create_ui_element(game_, 0x14, 0x0, 0x1d4, 0x125, 0x15, 0x15, t(2, 1, 14), 1, 1);
+    create_ui_element(game_, 0x15, 0x0, 0x1d4, 0x15d, 0x15, 0x15, t(2, 1, 14), 1, 1);
+    create_ui_element(game_, 0x16, 0x0, 0x1d5, 0x86, 0x13, 0xd, t(2, 1, 15), 1, 1);
+    create_ui_element(game_, 0x17, 0x0, 0x1d5, 0xd0, 0x13, 0xe, t(2, 1, 15), 1, 1);
+    create_ui_element(game_, 0x18, 0x0, 0x1d5, 0x107, 0x13, 0xe, t(2, 1, 15), 1, 1);
+    create_ui_element(game_, 0x19, 0x0, 0x1d5, 0x13e, 0x13, 0xe, t(2, 1, 15), 1, 1);
+    create_ui_element(game_, 0x1a, 0x0, 0x87, 0x84, 0x1c, 0x33, t(2, 1, 16), 0, 1);
+    create_ui_element(game_, 0x1b, 0x0, 0x87, 0xcd, 0x1c, 0x33, t(2, 1, 16), 0, 1);
+    create_ui_element(game_, 0x1c, 0x0, 0x87, 0x103, 0x1c, 0x33, t(2, 1, 16), 0, 1);
+    create_ui_element(game_, 0x1d, 0x0, 0x87, 0x13a, 0x1c, 0x33, t(2, 1, 16), 0, 1);
+    create_ui_element(game_, 0x1e, 0x0, 0x1c2, 0x84, 0x1c, 0x33, t(2, 1, 16), 0, 1);
+    create_ui_element(game_, 0x1f, 0x0, 0x1c2, 0xcd, 0x1c, 0x33, t(2, 1, 16), 0, 1);
+    create_ui_element(game_, 0x20, 0x0, 0x1c2, 0x103, 0x1c, 0x33, t(2, 1, 16), 0, 1);
+    create_ui_element(game_, 0x21, 0x0, 0x1c2, 0x13a, 0x1c, 0x33, t(2, 1, 16), 0, 1);
+    create_ui_element(game_, 0x22, 0x0, 0xa3, 0x84, 0x1c, 0x33, t(2, 1, 17), 0, 1);
+    create_ui_element(game_, 0x23, 0x0, 0xa3, 0xcd, 0x1c, 0x33, t(2, 1, 17), 0, 1);
+    create_ui_element(game_, 0x24, 0x0, 0xa3, 0x103, 0x1c, 0x33, t(2, 1, 17), 0, 1);
+    create_ui_element(game_, 0x25, 0x0, 0xa3, 0x13a, 0x1c, 0x33, t(2, 1, 17), 0, 1);
+    create_ui_element(game_, 0x26, 0x0, 0x1de, 0x84, 0x1c, 0x33, t(2, 1, 17), 0, 1);
+    create_ui_element(game_, 0x27, 0x0, 0x1de, 0xcd, 0x1c, 0x33, t(2, 1, 17), 0, 1);
+    create_ui_element(game_, 0x28, 0x0, 0x1de, 0x103, 0x1c, 0x33, t(2, 1, 17), 0, 1);
+    create_ui_element(game_, 0x29, 0x0, 0x1de, 0x13a, 0x1c, 0x33, t(2, 1, 17), 0, 1);
+    create_ui_element(game_, 0x2a, 0x0, 0xb, 0x7d, 0x78, 0x3c, t(2, 1, 18), 0, 1);
+    create_ui_element(game_, 0x2b, 0x0, 0xb, 0xce, 0x78, 0x32, t(2, 1, 18), 0, 1);
+    create_ui_element(game_, 0x2c, 0x0, 0xb, 0x105, 0x78, 0x32, t(2, 1, 18), 0, 1);
+    create_ui_element(game_, 0x2d, 0x0, 0xb, 0x13c, 0x78, 0x32, t(2, 1, 18), 0, 1);
+    create_ui_element(game_, 0x2e, 0x0, 0x1ff, 0x7d, 0x78, 0x3c, t(2, 1, 18), 0, 1);
+    create_ui_element(game_, 0x2f, 0x0, 0x1ff, 0xce, 0x78, 0x32, t(2, 1, 18), 0, 1);
+    create_ui_element(game_, 0x30, 0x0, 0x1ff, 0x105, 0x78, 0x32, t(2, 1, 18), 0, 1);
+    create_ui_element(game_, 0x31, 0x0, 0x1ff, 0x13c, 0x78, 0x32, t(2, 1, 18), 0, 1);
+    create_ui_element(game_, 0x32, 0x0, 0x114, 0x20, 0x57, 0x2f, t(2, 1, 19), 0, 1);
+    create_ui_element(game_, 0x33, 0x0, 0x0, 0x50, 0xc3, 0x124, "", 0, 0);
+    create_ui_element(game_, 0x34, 0x0, 0x1bd, 0x50, 0xc3, 0x124, "", 0, 0);
+    create_ui_element(game_, 0x35, 0x0, 0x0, 0x0, 0x280, 0x1e0, "", 0, 0);
+    create_ui_element(game_, 0x36, 0x0, 0x0, 0x0, 0x280, 0x1e0, t(2, 1, 20), 1, 1);
+    create_ui_element(game_, 0x43, 0x0, 0x1c, 0x3c, 0x7c, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x44, 0x0, 0x152, 0x3c, 0x8b, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x45, 0x0, 0x98, 0x3c, 0x8b, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x46, 0x0, 0x1e7, 0x3c, 0x79, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x47, 0x0, 0x1c, 0x82, 0x7c, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x48, 0x0, 0x152, 0x82, 0x8b, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x49, 0x0, 0x98, 0x82, 0x8b, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x4a, 0x0, 0x1e7, 0x82, 0x79, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x4b, 0x0, 0x1c, 0xc8, 0x7c, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x4c, 0x0, 0x152, 0xc8, 0x8b, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x4d, 0x0, 0x98, 0xc8, 0x8b, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x4e, 0x0, 0x1e7, 0xc8, 0x79, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x4f, 0x0, 0x1c, 0x10e, 0x7c, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x50, 0x0, 0x152, 0x10e, 0x8b, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x51, 0x0, 0x98, 0x10e, 0x8b, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x52, 0x0, 0x1e7, 0x10e, 0x79, 0x46, t(2, 1, 21), 0, 1);
+    create_ui_element(game_, 0x53, 0x0, 0x33, 0x65, 0x3d, 0x21, t(2, 1, 22), 1, 1);
+    create_ui_element(game_, 0x54, 0x0, 0x33, 0x87, 0x3d, 0x21, t(2, 1, 23), 1, 1);
+    create_ui_element(game_, 0x55, 0x0, 0x210, 0x65, 0x3d, 0x21, t(2, 1, 22), 1, 1);
+    create_ui_element(game_, 0x56, 0x0, 0x210, 0x87, 0x3d, 0x21, t(2, 1, 23), 1, 1);
+    create_ui_element(game_, 0x57, 0x0, 0x133, 0x1e, 0x1a, 0x149, t(2, 1, 24), 0, 1);
+    create_ui_element(game_, 0x58, 0x0, 0x18, 0x18, 0x139, 0x153, "", 0, 0);
+    create_ui_element(game_, 0x59, 0x0, 0x0, 0x0, 0x280, 0x1e0, "", 1, 0);
+    create_ui_element(game_, 0x5a, 0x0, 0x190, 0x121, 0x64, 0x10, t(2, 1, 25), 0, 1);
+    create_ui_element(game_, 0x5b, 0x0, 0x1fa, 0x121, 0x1e, 0x10, t(2, 1, 26), 1, 1);
+    create_ui_element(game_, 0x5c, 0x0, 0x21e, 0x121, 0x14, 0x10, t(2, 1, 27), 1, 1);
+    create_ui_element(game_, 0x5d, 0x0, 0x238, 0x121, 0x14, 0x10, t(2, 1, 28), 1, 1);
+    create_ui_element(game_, 0x5e, 0x0, 0x190, 0x137, 0x64, 0x10, t(2, 1, 29), 0, 1);
+    create_ui_element(game_, 0x5f, 0x0, 0x1fa, 0x137, 0x1e, 0x10, t(2, 1, 30), 1, 1);
+    create_ui_element(game_, 0x60, 0x0, 0x190, 0x14d, 0x64, 0x10, t(2, 1, 31), 0, 1);
+    create_ui_element(game_, 0x61, 0x0, 0x1fa, 0x14d, 0x1e, 0x10, t(2, 1, 32), 1, 1);
+    create_ui_element(game_, 0x62, 0x0, 0x21e, 0x14d, 0x14, 0x10, t(2, 1, 33), 1, 1);
+    create_ui_element(game_, 0x63, 0x0, 0x238, 0x14d, 0x14, 0x10, t(2, 1, 34), 1, 1);
+    create_ui_element(game_, 0x64, 0x0, 0x140, 0x22, 0x12c, 0x144, "", 1, 0);
+    create_ui_element(game_, 0x65, 0x0, 0x0, 0x28, 0x64, 0x14, "Space base 1", 0, 1);
+    create_ui_element(game_, 0x66, 0x0, 0x0, 0x46, 0x64, 0x14, "Space base 2", 0, 1);
+    create_ui_element(game_, 0x67, 0x0, 0x0, 0x64, 0x64, 0x14, "Space base 3", 0, 1);
+    create_ui_element(game_, 0x68, 0x0, 0x0, 0x82, 0x64, 0x14, "Space base 4", 0, 1);
+    create_ui_element(game_, 0x69, 0x0, 0x0, 0xa0, 0x64, 0x14, "Space base 5", 0, 1);
+    create_ui_element(game_, 0x6a, 0x0, 0x0, 0xbe, 0x64, 0x14, "Space base 6", 0, 1);
+    create_ui_element(game_, 0x6b, 0x0, 0x0, 0xdc, 0x64, 0x14, "Space base 7", 0, 1);
+    create_ui_element(game_, 0x6c, 0x0, 0x0, 0xfa, 0x64, 0x14, "Space base 8", 0, 1);
+    create_ui_element(game_, 0x6d, 0x0, 0x0, 0x118, 0x64, 0x14, "Space base 9", 0, 1);
+    create_ui_element(game_, 0x6e, 0x0, 0x0, 0x136, 0x64, 0x14, "Space base 10", 0, 1);
+    create_ui_element(game_, 0x6f, 0x0, 0x0, 0x0, 0x280, 0x1e0, "", 0, 0);
+
+}
+
+void Starmap::enter3()
+{
+    Memory& m = game_.mem;
+    disable_ui_element_range(game_, 1, m.at<int32_t>(0xa03b84));
+    if (m.at<uint8_t>(0xbca343)) { // g_Tutorial_StarmapDisabled
+        if (m.at<uint8_t>(0xad6b00) || m.at<uint8_t>(0xb4a014)) // g_Starmap_PlanetCloseUp, g_Starmap_PanelCameraMoved
+            return;
+        hide_ui_element_range(game_, 1, 7);
+        return;
+    }
+    // the rest (the commands of the radial menu, the panels' buttons) is not ported:
+    // every element stays off
+}
+
+void Starmap::frame()
+{
+    // Starmap_HandleMouse is not ported. Until it is, a left button let go over no
+    // element picks a fleet or planet there.
+    Memory& m = game_.mem;
+    if (m.at<int32_t>(0x99c008) != 2)
+        return;
+    if (m.at<uint8_t>(0xa08924) && m.at<int32_t>(0x993e68) == 0) // g_Mouse_LeftButtonReleased, g_UI_HoverElementID
+        click(m.at<int32_t>(0xa03b7c), m.at<int32_t>(0xa03b78));
+}
+
+void Starmap::leave()
+{
+    Memory& m = game_.mem;
+    for (uint32_t a : {0xb800a0u, 0xb49fe1u, 0xb80140u, 0xb7bb69u, 0xb7bb68u, 0xb01d38u, 0xad4210u, 0x98fffcu})
+        m.at<uint8_t>(a) = 0; // every list closed
+    m.at<int32_t>(0xb4a010) = -1; // g_Starmap_WormholeTexture (set 8 times over)
+    m.at<uint8_t>(0xad6af8) = 0;  // g_TankInfo_ModelsActive
+    m.at<int32_t>(0xb4a018) = -1; // g_TankInfo_SelectedModel
+    // the planet close-up's zoom back out, and the rest: not ported (the close-up
+    // cannot be opened yet)
 }
 
 // Starmap_PickObjectAt (0x5a4a40)(x, y, scale, current, &kind, skip_current, enemies):

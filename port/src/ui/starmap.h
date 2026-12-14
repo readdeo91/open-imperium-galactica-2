@@ -10,6 +10,7 @@
 
 #include "ui/draw2d.h"
 #include "ui/scene.h"
+#include "ui/screen.h"
 #include "ui/text.h"
 #include "ui/topbar.h"
 #include "ui/uiprim.h"
@@ -22,29 +23,37 @@ struct Game;
 
 namespace ig2::ui {
 
-class Starmap {
+class Starmap : public Screen {
 public:
     Starmap(Game& game, Scene& scene, Assets& assets, Draw2D& draw, UIPrims& prims, Text& text, TopBar& top_bar)
         : game_(game), scene_(scene), assets_(assets), draw_(draw), prims_(prims), text_(text), top_bar_(top_bar)
     {
     }
 
+    // Starmap_Enter (0x5ad740): the screen's state reset, Starmap_Initialize3D.
+    void enter() override;
+    // Starmap_CreateUIElements (0x5b5260): elements 1..0x6f, click mask 0x1f.
+    void enter2() override;
+    // StarmapUI_UpdateCommands (0x5b6b00), before every draw.
+    void enter3() override;
+    // Starmap_HandleMouse (0x5af320), on each mouse event.
+    void frame() override;
+    // Starmap_Exit (0x5adf40).
+    void leave() override;
+    // Starmap_Tick (0x5c7120), on the 10 ms UI tick.
+    void tick() override;
+    // StarmapUI_Draw (0x5c0d30): Starmap_Update3D, Starmap_UpdateSceneObjects, the
+    // scene drawn.
+    void draw() override;
+    // Starmap_HandleInput (0x5b7c50)(key, character, down): the camera keys.
+    void key(int vk, int ch, bool down) override;
+
     // Starmap_Initialize3D (0x5a2910): the scene, from the loaded game.
     void init();
-
-    // The main loop's 10 ms UI tick on this screen: Starmap_Tick (0x5c7120),
-    // Starmap_UpdateCameraKeys (0x5b87b0) and Starmap_EdgeScroll (0x5b4b40).
-    void ui_tick();
-
-    // One frame: Starmap_Update3D, Starmap_UpdateSceneObjects, the scene drawn.
-    void draw_frame();
-
-    // a key (Windows virtual-key code and character) down or up
-    // (Starmap_HandleInput's camera keys)
-    void key(int vk, int ch, bool down);
-    // the mouse in 640x480 units (g_LastMouseX / Y) and its buttons
-    void mouse_move(int x, int y);
-    void mouse_button(bool down);
+    // the UI tick's Starmap_UpdateCameraKeys (0x5b87b0) and Starmap_EdgeScroll
+    // (0x5b4b40), which run whatever the view and check it themselves
+    void camera_keys();
+    void edge_scroll();
     // a left click on the map: Starmap_PickObjectAt (0x5a4a40) and the selection
     // (in Starmap_HandleMouse)
     void click(int x, int y);
@@ -63,8 +72,6 @@ private:
     // moved by the origin and scale), `width` wide
     void draw_line_3d(const float a[3], const float b[3], uint32_t colour, float width, int mode);
     void draw_fleet_icons();    // Starmap_DrawFleetIcons (0x5a43b0)
-    void camera_keys();         // Starmap_UpdateCameraKeys
-    void edge_scroll();         // Starmap_EdgeScroll
     int pick_object_at(float x, float y, float scale, int current, int* kind, bool skip_current, bool enemies);
     // WorldToScreen of a map point (0, x, y), in 640x480 units; false behind the camera
     bool map_to_screen(float x, float y, float& sx, float& sy) const;
@@ -86,7 +93,6 @@ private:
     std::vector<Handle> planets_, clouds_, clouds2_;
     Handle pad_;
     int pad_orange_ = -1, pad_blue_ = -1;
-    bool mouse_down_ = false;
 };
 
 } // namespace ig2::ui
