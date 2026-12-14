@@ -130,14 +130,25 @@ void handle_empire_defeat(Game& game, int e)
     for (int f = 1; f <= m.at<int32_t>(0x993a58); f++)
         if (game.fleet(f)[0x15] == e)
             fleet_delete(game, f);
-    // CloseDiplomacyEventForEmpire (0x47f6a0 area): the conversation open with it ends
+    // CloseDiplomacyEventForEmpire (0x4807d0): the conversation open with it (its event
+    // record is the last with its ID, g_CurrentDiplomaticEventIndex) ends: the
+    // conversation's state goes back to none
     if (e < 9) {
         int found = -1;
         for (int k = 0; k < m.at<int32_t>(0x834504); k++) // g_NumDiplomaticEvents
             if (m.at<int32_t>(0x8aa638 + static_cast<uint32_t>(k) * 0xc4) == e)
                 found = k;
-        if (found != -1 && m.at<int32_t>(0x6c81c8) == found) // g_CurrentDiplomaticEventIndex
-            throw std::logic_error("CloseDiplomacyEventForEmpire: the open conversation (not ported)");
+        if (found != -1 && m.at<int32_t>(0x6c81c8) == found) { // g_CurrentDiplomaticEventIndex
+            m.at<uint8_t>(0x8a76f5) = 0;  // g_Diplomacy_TextLookupFlag_Unused
+            m.at<uint8_t>(0x8ab599) = 0;  // g_DiploConv_ProposalReady
+            m.at<int32_t>(0x6c81d8) = -1; // g_DiploMenu_ActiveSub
+            m.at<int32_t>(0x6c81dc) = -1; // g_DiploOffer_SavedActiveSub
+            m.at<uint8_t>(0x8aa651 + static_cast<uint32_t>(found) * 0xc4) = 0; // g_DiplomaticEvents_RestoreMenus_NeverSet
+            m.at<int32_t>(0x833ad4) = -1; // g_DiploConv_ActionSubmenu
+            m.at<int32_t>(0x8a94e0) = -1; // g_DiploConv_Action
+            m.at<int32_t>(0x8ab594) = 0;  // g_DiploConv_ExchangeStage
+            m.at<int32_t>(0x6c81c8) = -1;
+        }
     }
     m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e)) = 0; // g_EmpireActiveFlags
     if (e == player && m.at<uint8_t>(0x99c581))

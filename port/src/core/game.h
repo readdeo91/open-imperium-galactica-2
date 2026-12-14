@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <array>
 #include <ctime>
+#include <deque>
 #include <functional>
 #include <string>
 #include <vector>
@@ -55,6 +56,12 @@ struct Game {
     // Built by PathMap_Build from the terrain and the surface alone, so a game loaded
     // with the built flag (+0x20) set and no maps here builds them again on first use.
     std::vector<std::vector<uint16_t>> path_maps = std::vector<std::vector<uint16_t>>(256);
+    // GrWar_FindEnemyInRange's reads past a smaller enemy's member list (heap memory,
+    // ig2source bugs.md): when a recording gave them (the checker's S lines), the values
+    // in order (enemy group, value, the reader's member count); else the port picks
+    // with 0 and 0x7fffffff and stops when the picks differ.
+    bool stray_members_known = false;
+    std::deque<std::array<int32_t, 3>> stray_members;
 
     // Image slots that hold a heap pointer in the original (CStrings, lists): the
     // port marks them (0 or a non-zero marker) and keeps the object itself in Game.

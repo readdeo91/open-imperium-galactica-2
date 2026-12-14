@@ -1338,8 +1338,10 @@ void space_battle_setup_forces(Game& game, uint32_t battle)
             const int16_t d = m.at<int16_t>(S + 2);
             if (d == 0x7fff)
                 continue;
+            if (m.at<int16_t>(S) != f) // (another fleet's stack: its design is not read)
+                continue;
             const uint8_t* D = game.design(owner, d);
-            if (m.at<int16_t>(S) != f || !D[0x36])
+            if (!D[0x36])
                 continue;
             std::size_t w = 0;
             while (w < wings.size() && !(m.at<int16_t>(S) == wings[w].fleet && d == wings[w].design))

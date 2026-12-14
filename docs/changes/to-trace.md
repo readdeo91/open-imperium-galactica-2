@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  152,977 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  161,998 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -570,11 +570,25 @@ Still open:
     Ruled out on the way: the target choice (no near ties), the damage path
     (`ApplyDamageToShip` matches the machine code), the global shot lists; a replay
     from the slot-15 save (tick 142,785) drifts from the recording at 149,165.
-  - **Tick 152,822, worked around (2026-12-14):** `GrWar_FindEnemyInRange` read past a
-    smaller target's member list (heap memory, bugs.md). The port now picks with the
-    unknown value as 0 and as 0x7fffffff and stops only when the two picks differ.
-  - **Tick 152,977:** stream 2 0..0 at 0x41224a (line 2753) in the original, 0..1 in
-    the port.
+  - **Tick 152,822, solved (2026-12-14):** `GrWar_FindEnemyInRange` read past a
+    smaller target's member list (heap memory, bugs.md). Bracketing the value (0 and
+    0x7fffffff, stop when the picks differ) got to 152,977, where a group of two
+    aimed at another one-member group than in the original (its shot then hit a group
+    one hit early: stream 2 0..0 at 0x41224a, `ApplyDamageToUnit`): the heap value
+    was outside the bracket. The recorder has written each such read's value since
+    version 8 (`REC_STRAY_READ`, `STRAY_MEMBERS`); tick-vectors now writes them as
+    `S site ok index x y` lines, the checker queues them (`Game::stray_members`) and
+    the port takes them in order, stopping when one is missing or left over. Without
+    a recording the bracket stays. (212,800 S lines in the freegame vectors.)
+  - **Tick 157,092, solved:** `CloseDiplomacyEventForEmpire` (0x4807d0, not 0x47f6a0
+    as the comment had it) with the conversation open: ported (it resets the
+    conversation globals and `g_CurrentDiplomaticEventIndex`).
+  - **Tick 156,589 from the tick-1,200 start, solved:** `SpaceBattle_SetupForces` read
+    a tank stack's design from the fleet owner's design table before checking the
+    stack is the fleet's; another empire's design index ran past it. The original
+    computes the address but reads it only after the fleet check.
+  - **Tick 161,998:** the port draws stream 2 0..4 where the original draws nothing
+    more in the step.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

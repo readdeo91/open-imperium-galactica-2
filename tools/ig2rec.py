@@ -1702,6 +1702,11 @@ def cmd_tick_vectors(args):
                 tick_rand, _n_frames, n_states = FRAME_RAND.unpack_from(p)
                 frames = struct.unpack_from("<%dI" % n_states, p, FRAME_RAND.size)
                 out.write("C %08x%s\n" % (tick_rand, "".join(" %08x" % f for f in frames)))
+            elif rtype == REC_STRAY_READ and ticks:
+                # `S site ok index x y`: what a ground battle's read past a list gave
+                # (recorder/record.h RecStrayRead), in the order of the step's reads
+                _tick, site, ok, index, x, y = STRAY_READ.unpack_from(p)
+                out.write("S %d %d %d %d %d\n" % (site, ok, index, x, y))
             elif rtype == REC_SCREEN_WRITES and ticks:
                 # `W addr hex`: screen writes since the last tick that land in what the
                 # simulation reads (CHECKER_SCREEN_RANGES), clipped to it

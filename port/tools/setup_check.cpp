@@ -332,6 +332,19 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 std::memcpy(game.buildings[static_cast<std::size_t>(planet)][static_cast<std::size_t>(slot)].raw.data() + 0x14, z, 4);
             continue;
         }
+        if (line[0] == 'S') {
+            // a ground battle's read past a list (tick-vectors): GrWar_FindEnemyInRange's
+            // (site 2: index the enemy, x the value, y the reader's member count)
+            int site = 0, ok = 0;
+            long long index = 0, x = 0, y = 0;
+            std::sscanf(line, "S %d %d %lld %lld %lld", &site, &ok, &index, &x, &y);
+            if (site == 2) {
+                game.stray_members_known = true;
+                game.stray_members.push_back({static_cast<int32_t>(index), static_cast<int32_t>(static_cast<uint32_t>(x)),
+                                              static_cast<int32_t>(y)});
+            }
+            continue;
+        }
         if (line[0] == 'W') {
             run_commands(); // the screens write after Net_AdvanceStep
             // the screens' writes since the last tick to values the step reads
@@ -653,6 +666,13 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     return 1;
                 }
                 sim++;
+                if (!game.stray_members.empty()) {
+                    std::printf("tick %d (after %d steps): %zu reads past a member list left over (GrWar_FindEnemyInRange)\n",
+                                tick, sim, game.stray_members.size());
+                    if (!keep)
+                        return 1;
+                    game.stray_members.clear();
+                }
                 // IG2_MISSING_FROM=t: every unported step from tick t on, not only each first one
                 const char* all_from = std::getenv("IG2_MISSING_FROM");
                 for (const auto& w : game.missing)

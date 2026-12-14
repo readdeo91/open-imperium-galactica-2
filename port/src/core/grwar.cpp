@@ -2105,19 +2105,27 @@ void update_tank_position(GroundUnit& u, int x, int y)
 // (0x20000) only when visible (+0x28c) or spotted by the owner (battle +0x8d8 + e).
 // The hit points read are the target's member at the index of the searching group's
 // last member (its count - 1), over the target's own count when it has fewer: a read
-// past the target's list. 10000: none. The port does not have that memory: it picks
-// with the value as 0 and as 0x7fffffff and stops when the two picks differ.
-static int find_enemy_in_range_with(Game& game, int p, int i, const int32_t* past);
+// past the target's list. 10000: none. The port does not have that memory: it takes
+// the recording's values (Game::stray_members), else picks with the value as 0 and as
+// 0x7fffffff and stops when the two picks differ.
+template <class Past> static int find_enemy_in_range_with(Game& game, int p, int i, Past past);
 int find_enemy_in_range(Game& game, int p, int i)
 {
-    const int32_t low = 0, high = 0x7fffffff;
-    const int a = find_enemy_in_range_with(game, p, i, &low);
-    if (a == find_enemy_in_range_with(game, p, i, &high))
+    if (game.stray_members_known)
+        return find_enemy_in_range_with(game, p, i, [&](int k, int count) {
+            if (game.stray_members.empty() || game.stray_members.front()[0] != k || game.stray_members.front()[2] != count)
+                throw std::logic_error("GrWar_FindEnemyInRange: a read past a member list that the recording does not have");
+            const int32_t v = game.stray_members.front()[1];
+            game.stray_members.pop_front();
+            return v;
+        });
+    const int a = find_enemy_in_range_with(game, p, i, [](int, int) { return 0; });
+    if (a == find_enemy_in_range_with(game, p, i, [](int, int) { return 0x7fffffff; }))
         return a;
     throw std::logic_error("GrWar_FindEnemyInRange: reads past a smaller target's member list (heap memory)");
 }
 
-static int find_enemy_in_range_with(Game& game, int p, int i, const int32_t* past)
+template <class Past> static int find_enemy_in_range_with(Game& game, int p, int i, Past past)
 {
     auto& m = game.mem;
     const uint32_t b = grwar_battle(p);
@@ -2137,7 +2145,7 @@ static int find_enemy_in_range_with(Game& game, int p, int i, const int32_t* pas
         const int count = u.get<int32_t>(0x190);
         if (count - 1 < 0)
             continue;
-        const int hp = (count > static_cast<int>(t.list154.size()) ? *past : t.list154[static_cast<std::size_t>(count - 1)]) / count;
+        const int hp = (count > static_cast<int>(t.list154.size()) ? past(k, count) : t.list154[static_cast<std::size_t>(count - 1)]) / count;
         const float dx = static_cast<float>(u.get<int32_t>(0x1a0) - t.get<int32_t>(0x1a0));
         const float dy = static_cast<float>(u.get<int32_t>(0x1a4) - t.get<int32_t>(0x1a4));
         float d = static_cast<float>(std::sqrt(static_cast<double>(dx) * dx + static_cast<double>(dy) * dy));
