@@ -600,3 +600,17 @@ from 30 to 29.
   (`transfer_count_sides`).
 - Tried on save14: planet 42's transfer, minelayer tanks from the planet into the
   fleet, stopping at the fleet's room.
+
+## The minimap (2026-12-14)
+
+- **Starmap_DrawMinimap (0x5c1210)** is ported (`Starmap::draw_minimap`), drawn at
+  the end of the planet callback as in the original:
+  - every fleet seen as a 2 x 1 box and every known planet as a 2 x 2 box, in their
+    owners' colours;
+  - the selection blinks, and everything fades with the space battle's entry;
+  - the view's outline is four lines clipped to the minimap box.
+- **Kept from the original:** Camera_ScreenToWorld is given pixel coordinates, which
+  it scales again. So at sizes other than 640x480 the outline is too large.
+- New drawing calls: DrawBox (0x46dee0, alpha-blended) and DrawLine2D (0x498a50).
+  DrawLine2D keeps its bug of scaling y1 by the width. Also new: a line-list draw in
+  the device.

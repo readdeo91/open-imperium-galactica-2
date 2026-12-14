@@ -199,7 +199,15 @@ void Device::submit(const TLVertex* v, int n, const uint16_t* idx, int n_idx)
     if (idx)
         glDrawElements(GL_TRIANGLES, n_idx, GL_UNSIGNED_SHORT, idx);
     else
-        glDrawArrays(GL_TRIANGLES, 0, n);
+        glDrawArrays(lines_ ? GL_LINES : GL_TRIANGLES, 0, n);
+}
+
+void Device::draw_lines(const RenderState& rs, const Texture* tex, const TLVertex* v, int n)
+{
+    apply(rs, tex);
+    lines_ = true;
+    submit(v, n, nullptr, 0);
+    lines_ = false;
 }
 
 void Device::draw(const RenderState& rs, const Texture* tex, const TLVertex* v, int n)

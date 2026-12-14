@@ -39,6 +39,16 @@ public:
     // 640x480 units, scaled with (W - 1) / 639 and (H - 1) / 479.
     void colored_box(int x, int y, int w, int h, int colour, bool no_scale);
 
+    // DrawBox (0x46dee0)(x, y, w, h, colour, alpha, noScale): as DrawColoredBox but
+    // alpha-blended (SRCALPHA / INVSRCALPHA) with `alpha`.
+    void box(int x, int y, int w, int h, int colour, int alpha, bool no_scale);
+
+    // DrawLine2D (0x498a50)(x1, y1, x2, y2, colour, intensity): a line in 640x480 units
+    // (x1, x2 and, a bug kept, y1 scaled with (W - 1) / 639; y2 with (H - 1) / 479),
+    // clipped to g_Viewport_*, colour table entry ftol(colour) times intensity / 256
+    // with intensity as alpha, additive (ONE / ONE), Z off.
+    void line(float x1, float y1, float x2, float y2, float colour, uint32_t intensity);
+
     // the viewport (g_Viewport_Left..Bottom) in screen pixels; the whole screen here
     int view_left = 0, view_top = 0, view_right = 639, view_bottom = 479;
 

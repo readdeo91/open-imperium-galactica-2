@@ -105,4 +105,106 @@ void Draw2D::colored_box(int x, int y, int w, int h, int colour, bool no_scale)
     dev_.draw(rs, nullptr, tri, 6);
 }
 
+void Draw2D::box(int x, int y, int w, int h, int colour, int alpha, bool no_scale)
+{
+    if (!no_scale) {
+        x = ((dev_.width() - 1) * x) / 0x27f;
+        y = ((dev_.height() - 1) * y) / 0x1df;
+        w = ((dev_.width() - 1) * w) / 0x27f;
+        h = ((dev_.height() - 1) * h) / 0x1df;
+    }
+    const int k = mem_.at<int32_t>(0x6ca1f0); // g_ColorIntensityMultiplier
+    const uint32_t c = static_cast<uint32_t>(colour) * 4;
+    const uint32_t r = static_cast<uint32_t>(static_cast<int>(mem_.at<uint8_t>(0x6bb328 + c)) * k / 100);
+    const uint32_t g = static_cast<uint32_t>(static_cast<int>(mem_.at<uint8_t>(0x6bb329 + c)) * k / 100);
+    const uint32_t b = static_cast<uint32_t>(static_cast<int>(mem_.at<uint8_t>(0x6bb32a + c)) * k / 100);
+    const uint32_t argb = (((r | (static_cast<uint32_t>(alpha) & 0xff) << 8) << 8 | g) << 8) | b;
+    TLVertex q[4];
+    for (auto& v : q) {
+        v.z = 0.5f;
+        v.rhw = 0.5f;
+        v.diffuse = argb;
+    }
+    const float x0 = static_cast<float>(x), y0 = static_cast<float>(y);
+    const float x1 = static_cast<float>(x + w), y1 = static_cast<float>(y + h);
+    q[0].x = x0, q[0].y = y0;
+    q[1].x = x1, q[1].y = y0;
+    q[2].x = x0, q[2].y = y1;
+    q[3].x = x1, q[3].y = y1;
+    const TLVertex tri[6] = {q[0], q[1], q[2], q[1], q[2], q[3]};
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kSrcAlpha;
+    rs.dst = kInvSrcAlpha;
+    rs.z_enable = false;
+    rs.z_write = false;
+    dev_.draw(rs, nullptr, tri, 6);
+}
+
+void Draw2D::line(float x1, float y1, float x2, float y2, float colour, uint32_t intensity)
+{
+    const int ci = static_cast<int>(colour); // __ftol
+    const float W = static_cast<float>(mem_.at<int32_t>(0x830794) - 1);
+    const float H = static_cast<float>(mem_.at<int32_t>(0x830790) - 1);
+    float a = (W * x1) / 639.0f, b = (W * y1) / 639.0f; // (y1 with the width)
+    float c = (W * x2) / 639.0f, d = (H * y2) / 479.0f;
+    if (c < a) {
+        std::swap(a, c);
+        std::swap(b, d);
+    }
+    const float vl = static_cast<float>(mem_.at<int32_t>(0x993a30)), vr = static_cast<float>(mem_.at<int32_t>(0x993a2c));
+    const float vt = static_cast<float>(mem_.at<int32_t>(0x993a60)), vb = static_cast<float>(mem_.at<int32_t>(0x993a5c));
+    if (a < vl || vr < c || b < vt || vb < b || d < vt || vb < d) {
+        if (c < vl || vr < a)
+            return;
+        if (b < vt && d < vt)
+            return;
+        if (vb < b && vb < d)
+            return;
+        if (a < vl) {
+            b = ((d - b) * (vl - a)) / (c - a) + b;
+            a = vl;
+        }
+        if (vr < c) {
+            d = ((d - b) * (vr - c)) / (c - a) + d;
+            c = vr;
+        }
+        const int dy = static_cast<int>(b - d); // __ftol
+        if (0.001 < static_cast<double>(dy < 0 ? -dy : dy)) {
+            if (b < vt) {
+                a = ((c - a) * (vt - b)) / (d - b) + a;
+                b = vt;
+            }
+            if (d < vt) {
+                c = ((c - a) * (vt - d)) / (d - b) + c;
+                d = vt;
+            }
+            if (vb < b) {
+                a = ((c - a) * (vb - b)) / (d - b) + a;
+                b = vb;
+            }
+            if (vb < d) {
+                c = ((c - a) * (vb - d)) / (d - b) + c;
+                d = vb;
+            }
+        }
+        if (a < vl || vr < c || b < vt || vb < b || d < vt || vb < d)
+            return;
+    }
+    const uint32_t i = intensity & 0xff;
+    const uint32_t cc = static_cast<uint32_t>(ci) * 4;
+    const uint32_t r = mem_.at<uint8_t>(0x6bb328 + cc), g = mem_.at<uint8_t>(0x6bb329 + cc), bl = mem_.at<uint8_t>(0x6bb32a + cc);
+    const uint32_t argb = ((((r * i) >> 8 | i << 8) << 8 | (g * i) >> 8) << 8) | (bl * i) >> 8;
+    TLVertex v[2];
+    v[0].x = a, v[0].y = b, v[0].z = 0, v[0].diffuse = argb;
+    v[1].x = c, v[1].y = d, v[1].z = 0, v[1].diffuse = argb;
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kOne;
+    rs.dst = kOne;
+    rs.z_enable = false;
+    rs.z_write = false;
+    dev_.draw_lines(rs, nullptr, v, 2);
+}
+
 } // namespace ig2::ui

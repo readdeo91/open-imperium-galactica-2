@@ -828,6 +828,115 @@ void Starmap::transfer_texts()
     B(0x982d2c) = 0;    // g_UI_PlayerFleetsChanged
 }
 
+// Starmap_DrawMinimap (0x5c1210), while the space battle's entry is below 1 and no
+// screen change, animation or demo model loop is on: the map's -300..300 in the box
+// (274..366, 388..453) as x' = -x * s / 100 / 3 * 92 / 2 + 320, y' = y * s / 100 / 3 *
+// 65 / 2 + 420 with s = entry * 8 + 1. Each fleet seen (or every one with the cheat)
+// a 2 x 1 box in its owner's colour, each known planet a 2 x 2 box (colour 0xc
+// unowned), faded out with the battle's entry, the selected one blinking (g_UI_
+// Pulse100). Then the view's outline: the screen corners at y 20 and 480 on the map's
+// plane (Camera_ScreenToWorld, given pixels that it scales again: off at other
+// sizes than 640 x 480), kept while the battle's entry runs; four lines clipped to the
+// box.
+void Starmap::draw_minimap()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const float p = F(0xb821f4); // g_SpaceBattle_EnterProgress
+    if (!(p < 1.0f) || B(0x96e40c) || B(0x990a61) || (B(0x99c68e) && !(I(0xbc9658) == 3 && !B(0xb821c9))))
+        return;
+    const int player = I(0x6d2c68);
+    const auto mx = [&](float x) {
+        const long double s = static_cast<long double>(p) * 8.0L + 1.0L;
+        return static_cast<float>((((-(s * x)) / 100.0L) / 3.0L) * 92.0L / 2.0L + 320.0L);
+    };
+    const auto my = [&](float y) {
+        const long double s = static_cast<long double>(p) * 8.0L + 1.0L;
+        return static_cast<float>((((s * y) / 100.0L) / 3.0L) * 65.0L / 2.0L + 420.0L);
+    };
+    const auto inside = [](float x, float y) { return 274.0f < x && x < 366.0f && 388.0f < y && y < 453.0f; };
+    const auto alpha = [&](bool selected) {
+        long double v = 1.0L - static_cast<long double>(p);
+        if (selected)
+            v = v * static_cast<float>(I(0x993164)) * 255.0L / 100.0L;
+        else
+            v = v * 255.0L;
+        return static_cast<int>(v); // __ftol
+    };
+    for (int i = 1; i <= I(0x993a58); i++) { // g_FleetCount
+        const uint8_t* f = game_.fleet(i);
+        if (f[0x15] == 0xff)
+            continue;
+        if (!((((f[0x53] & 1) || I(0xba3400) || f[0x19 + player]) && !(f[0x18] & 1)) || B(0x99c68c)))
+            continue;
+        const float x = mx(field<float>(const_cast<uint8_t*>(f), 0x30)), y = my(field<float>(const_cast<uint8_t*>(f), 0x34));
+        if (inside(x, y))
+            draw_.box(static_cast<int>(x - 1.0f), static_cast<int>(y - 1.0f), 2, 1, f[0x15] + 0xf,
+                      alpha(i == I(0x990c24) && I(0x999f5c) == 2), false);
+    }
+    for (int i = 1; i <= I(0x6d2cf4); i++) { // g_MaxPlanets_Global
+        const uint32_t P = planet(i);
+        if (!(m.at<int16_t>(P + 0xd8 + static_cast<uint32_t>(player) * 2) > 0 || B(0x99c68c)))
+            continue;
+        const float x = mx(m.at<float>(P + 0x18)), y = my(m.at<float>(P + 0x1c));
+        if (inside(x, y)) {
+            const int owner = m.at<uint8_t>(P + 0x20);
+            draw_.box(static_cast<int>(x - 1.0f), static_cast<int>(y - 1.0f), 2, 2, owner == 0 ? 0xc : owner + 0xf,
+                      alpha(i == I(0x982960) && I(0x999f5c) == 1), false);
+        }
+    }
+    const int W = I(0x830794), H = I(0x830790);
+    float tl[2], tr[2], bl[2], br[2];
+    if (p == 0.0f) {
+        float o[3];
+        const float top = (static_cast<float>(H - 1) * 20.0f) / 479.0f, bottom = (static_cast<float>(H - 1) * 480.0f) / 479.0f;
+        const float right = (static_cast<float>(W - 1) * 640.0f) / 639.0f;
+        screen_to_world(0, top, 0, o);
+        tl[0] = o[1], tl[1] = o[2];
+        screen_to_world(right, top, 0, o);
+        tr[0] = o[1], tr[1] = o[2];
+        screen_to_world(0, bottom, 0, o);
+        bl[0] = o[1], bl[1] = o[2];
+        screen_to_world(right, bottom, 0, o);
+        br[0] = o[1], br[1] = o[2];
+        F(0xb15e58) = bl[0]; // g_Minimap_ViewBottomLeftX / Y
+        F(0xb15e5c) = bl[1];
+    } else {
+        tl[0] = F(0xb15e60), tl[1] = F(0xb15e64);
+        tr[0] = F(0xb18ef8), tr[1] = F(0xb18efc);
+        bl[0] = F(0xb15e58), bl[1] = F(0xb15e5c);
+        br[0] = F(0xb18ef0), br[1] = F(0xb18ef4);
+    }
+    const auto vx = [&](float x) {
+        const long double s = static_cast<long double>(p) * 8.0L + 1.0L;
+        return static_cast<float>((((x * s) / -100.0L) / 3.0L) * 92.0L / 2.0L + 320.0L);
+    };
+    I(0x993a30) = (W * 0x112 - 0x112) / 0x27f; // g_Viewport_Left
+    I(0x993a2c) = (W * 0x16d - 0x16d) / 0x27f; // g_Viewport_Right
+    I(0x993a60) = (H * 0x184 - 0x184) / 0x1df; // g_Viewport_Top
+    I(0x993a5c) = (H * 0x1c4 - 0x1c4) / 0x1df; // g_Viewport_Bottom
+    I(0x993f2c) = I(0x993a2c) - I(0x993a30) + 1;
+    I(0x993f10) = I(0x993a5c) - I(0x993a60) + 1;
+    F(0xb15e60) = tl[0], F(0xb15e64) = tl[1];
+    F(0xb18ef0) = br[0], F(0xb18ef4) = br[1];
+    F(0xb18ef8) = tr[0], F(0xb18efc) = tr[1];
+    const float x1 = vx(tl[0]), y1 = my(tl[1]), x2 = vx(tr[0]), y2 = my(tr[1]);
+    const float x3 = vx(bl[0]), y3 = my(bl[1]), x4 = vx(br[0]), y4 = my(br[1]);
+    const auto glow = [&] { return static_cast<uint32_t>(static_cast<int>((1.0L - static_cast<long double>(p)) * 255.0L)); };
+    draw_.line(x1, y1, x2, y2, 1.0f, glow());
+    draw_.line(x1, y1, x3, y3, 1.0f, glow());
+    draw_.line(x3, y3, x4, y4, 1.0f, glow());
+    draw_.line(x2, y2, x4, y4, 1.0f, glow());
+    I(0x993a30) = 0;
+    I(0x993a60) = 0;
+    I(0x993a2c) = (W * 0x27f - 0x27f) / 0x27f;
+    I(0x993a5c) = (H * 0x1df - 0x1df) / 0x1df;
+    I(0x993f2c) = I(0x993a2c) + 1;
+    I(0x993f10) = I(0x993a5c) + 1;
+}
+
 void Starmap::add_callback_objects()
 {
     Model* world = scene_.world_model();
@@ -1233,6 +1342,8 @@ void Starmap::planet_callback()
             idx++;
         }
     }
+    draw_minimap();
+    // (FleetPanel_DrawGroups, TankInfo_DrawList: not yet)
 }
 
 void Starmap::production_callback()

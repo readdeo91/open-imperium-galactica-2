@@ -65,8 +65,11 @@ public:
     // A triangle list (n a multiple of 3), or indexed triangles.
     void draw(const RenderState& rs, const Texture* tex, const TLVertex* v, int n);
     void draw_indexed(const RenderState& rs, const Texture* tex, const TLVertex* v, const uint16_t* idx, int n_idx);
+    // A line list (D3DPT_LINELIST), n a multiple of 2.
+    void draw_lines(const RenderState& rs, const Texture* tex, const TLVertex* v, int n);
 
 private:
+    bool lines_ = false;
     void apply(const RenderState& rs, const Texture* tex);
     void submit(const TLVertex* v, int n, const uint16_t* idx, int n_idx);
     SDL_Window* window_ = nullptr;
