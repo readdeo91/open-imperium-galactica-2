@@ -33,6 +33,12 @@ public:
     // down, +0x20 frames a row, +0x24 UI image. Clipped to the viewport, blended.
     void sprite_frame(uint32_t table, int id, int frame, int x, int y);
 
+    // DrawColoredBox (0x46d750)(x, y, w, h, colour, noScale): a solid quad in colour
+    // table entry `colour` scaled by g_ColorIntensityMultiplier, Z off, no texture
+    // (the blend state is set but blending is off). Without noScale the box is in
+    // 640x480 units, scaled with (W - 1) / 639 and (H - 1) / 479.
+    void colored_box(int x, int y, int w, int h, int colour, bool no_scale);
+
     // the viewport (g_Viewport_Left..Bottom) in screen pixels; the whole screen here
     int view_left = 0, view_top = 0, view_right = 639, view_bottom = 479;
 

@@ -1131,6 +1131,78 @@ void Starmap::selection_info(int x, int y, int flags)
     done();
 }
 
+// Starmap_FleetCallback's build panel part (from 0x5bf8c2): the planet's name at the
+// top (font 3 for 12 characters or fewer, else 2); for the ship (left) and tank
+// (right) lines: the capacity (or text 2/4/2 when there is none), the title (2/4/3),
+// the four queue slots (the design's name, colour 6 when the design list is open on
+// it; the count, times 5 for a design with +0x36, the first slot less what is built;
+// the price "$" + count * the design's +0x24), and the progress bar (76 wide; its
+// unbuilt part pulses with g_UI_Pulse300 when there is no capacity), which also sets
+// g_Starmap_ShipModelProgress / g_Starmap_TankModelProgress. Then the design list's
+// box.
+void Starmap::build_panel_texts()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const int cur = I(0x982960);
+    const uint32_t P = planet(cur);
+    const auto draw_int = [&](int v, int x, int y, int len, int font, int flags, int colour) { // DrawInt 0x499da0
+        text_.draw(std::to_string(v).c_str(), x, y, len, font, flags, colour);
+    };
+    const std::string name = mem_cstr(m, P, 0x20);
+    if (name.size() <= 0xc)
+        text_.draw(name.c_str(), 0x140, 0x30, 0xc, 3, 7, 1);
+    else
+        text_.draw(name.c_str(), 0x140, 0x32, 0x14, 2, 7, 1);
+    const int ys[4] = {0x8d, 0xd6, 0x10f, 0x146};
+    const uint32_t player_designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(I(0x6d2c68)) * 4);
+    const uint32_t owner_designs = m.at<uint32_t>(0x990a00 + static_cast<uint32_t>(m.at<uint8_t>(P + 0x20)) * 4);
+    for (int s = 0; s < 2; s++) {
+        const uint32_t su = static_cast<uint32_t>(s);
+        const int x = s * 500;
+        const int cap = I(P + 0x70 + su * 4); // g_Planet_ShipProductionCapacity
+        if (cap > 0)
+            draw_int(cap, x + 0x45, 0x69, 8, 3, 7, 1);
+        else
+            text_.draw(game_.text.get(2, 4, 2).c_str(), x + 0x45, 0x69, 8, 3, 7, 1);
+        text_.draw(game_.text.get(2, 4, 3).c_str(), x + 0x29, 0x5e, 10, 2, 5, 1);
+        for (int k = 0; k < 4; k++) {
+            const uint32_t ku = static_cast<uint32_t>(k);
+            const int d = m.at<int16_t>(P + 0x78 + su * 8 + ku * 2);
+            if (d <= 0)
+                continue;
+            const uint32_t du = static_cast<uint32_t>(d) * 0x84;
+            const int mult = m.at<uint8_t>(player_designs + du + 0x36) ? 5 : 1;
+            int count = m.at<uint8_t>(P + 0x88 + su * 4 + ku);
+            if (k == 0)
+                count -= m.at<uint8_t>(P + 0xa8 + su);
+            int colour = 3;
+            if (m.at<uint8_t>(0x98fffc) && s == I(0x96f288) && k == I(0x99c0bc))
+                colour = 6;
+            const int y = ys[k], ex = s * 0x1f5 + 0x1f;
+            text_.draw(mem_cstr(m, owner_designs + du, 0x20).c_str(), ex, y + 2, 0x12, 2, 4, colour);
+            draw_int(count * mult, s * 0x13b + 0xa3, y + 0xc, 3, 2, 7, 1);
+            const std::string price = "$" + std::to_string(I(owner_designs + du + 0x24) * count);
+            text_.draw(price.c_str(), ex, y + 0x14 + (s == 0 ? 2 : 0), 10, 2, 4, 1);
+        }
+        const int16_t q = m.at<int16_t>(P + 0x78 + su * 8);
+        if (q > 0) {
+            const int w = 0x4c - (I(P + 0xa0 + su * 4) * 0x4c) / I(owner_designs + 0x20 + static_cast<uint32_t>(q) * 0x84);
+            m.at<float>(s == 0 ? 0xb80740 : 0xaecaf4) = static_cast<float>(static_cast<double>(w) / 76.0);
+            draw_.colored_box(x + 0x20, 0x98, w, 4, 3, false);
+            I(0x6ca1f0) = cap > 0 ? 0 : I(0x99314c); // g_UI_Pulse300
+            draw_.colored_box(x + w + 0x20, 0x98, 0x4c - w, 4, 6, false);
+            I(0x6ca1f0) = 100;
+        }
+    }
+    if (m.at<uint8_t>(0x98fffc)) { // the design list's box
+        I(0x6d1718) = 2;
+        prims_.panel(I(0x70b398) - 6, I(0x70b39c) - 2, (I(0xb821cc) + 1) * I(0xb821d4) * 6 + 3, I(0xb821d0) * 0xd + 4, 0, 10,
+                     0, 0x3c, 0, 5, 0, 0x1e, false);
+        I(0x6d1718) = 1;
+    }
+}
+
 void Starmap::fleet_callback()
 {
     Memory& m = game_.mem;
@@ -1157,7 +1229,10 @@ void Starmap::fleet_callback()
     // the redirect being picked: its icon blinks
     if (m.at<int32_t>(0xad45c4) && m.at<uint8_t>(0x99c55d))
         draw_.sprite_frame(kStarmapSpriteTable, 9, m.at<int32_t>(0x70b3b4), 0x1d7, 0x1ae);
-    // (the text edit, the transfer and fleet panels' texts: not yet)
+    // (the text edit, the transfer and fleet panels' texts, the multiplayer and game
+    // info lines: not yet)
+    if ((!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0)) && m.at<uint8_t>(0x9965bc))
+        build_panel_texts();
     if (m.at<uint8_t>(0xb47540) && 30.0f <= m.at<float>(0xb82224) && m.at<uint8_t>(0xb821d9) &&
         (!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0))) {
         for (uint32_t i = 0; i * 4 < 0xd; i++) {

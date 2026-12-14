@@ -69,7 +69,8 @@ public:
     void save_camera_and_glide(float x, float y, bool split);
     void starmap_panels();
     void fleet_callback();
-    void build_planet_problem_list();      // Starmap_BuildPlanetProblemList 0x5b9db0
+    void build_planet_problem_list();
+    void build_panel_texts();              // Starmap_FleetCallback's build panel part      // Starmap_BuildPlanetProblemList 0x5b9db0
     void selection_info(int x, int y, int flags); // SelectionInfo_Draw 0x5bafd0
     void production_callback();            // Starmap_ProductionCallback 0x5bd930
     std::string sell_line(int unit);

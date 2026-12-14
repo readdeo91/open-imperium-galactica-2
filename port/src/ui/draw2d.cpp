@@ -68,4 +68,41 @@ void Draw2D::sprite_frame(uint32_t table, int id, int frame, int x, int y)
     tiled(image, cx - x + sx, cy - y + sy, cx, cy, x1 - cx + 1, y1 - cy + 1, true);
 }
 
+void Draw2D::colored_box(int x, int y, int w, int h, int colour, bool no_scale)
+{
+    if (!no_scale) {
+        x = ((dev_.width() - 1) * x) / 0x27f;
+        y = ((dev_.height() - 1) * y) / 0x1df;
+        w = ((dev_.width() - 1) * w) / 0x27f;
+        h = ((dev_.height() - 1) * h) / 0x1df;
+    }
+    const int k = mem_.at<int32_t>(0x6ca1f0); // g_ColorIntensityMultiplier
+    const uint32_t c = static_cast<uint32_t>(colour) * 4;
+    const uint32_t r = static_cast<uint32_t>(static_cast<int>(mem_.at<uint8_t>(0x6bb328 + c)) * k / 100) & 0xff;
+    const uint32_t g = static_cast<uint32_t>(static_cast<int>(mem_.at<uint8_t>(0x6bb329 + c)) * k / 100);
+    const uint32_t b = static_cast<uint32_t>(static_cast<int>(mem_.at<uint8_t>(0x6bb32a + c)) * k / 100);
+    const uint32_t argb = ((((0xffu << 8) | r) << 8 | g) << 8) | b;
+    TLVertex q[4];
+    for (auto& v : q) {
+        v.z = 0.5f;
+        v.rhw = 0.5f;
+        v.diffuse = argb;
+    }
+    const float x0 = static_cast<float>(x), y0 = static_cast<float>(y);
+    const float x1 = static_cast<float>(x + w), y1 = static_cast<float>(y + h);
+    q[0].x = x0, q[0].y = y0;
+    q[1].x = x1, q[1].y = y0;
+    q[2].x = x0, q[2].y = y1;
+    q[3].x = x1, q[3].y = y1;
+    // the indices 0 1 2, 1 2 3
+    const TLVertex tri[6] = {q[0], q[1], q[2], q[1], q[2], q[3]};
+    RenderState rs;
+    rs.blend = false;
+    rs.src = kSrcAlpha;
+    rs.dst = kInvSrcAlpha;
+    rs.z_enable = false;
+    rs.z_write = false;
+    dev_.draw(rs, nullptr, tri, 6);
+}
+
 } // namespace ig2::ui

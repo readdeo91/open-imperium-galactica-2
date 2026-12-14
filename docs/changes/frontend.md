@@ -449,3 +449,17 @@ from 30 to 29.
 - Checked on save14: fleet 30 shows "Conqueror", its race, "Mozgás: űrbe", its
   units and its speed. Planet Nebulae 1 shows its owner, population and satellite
   level. The player's Centaury 3 shows its morale.
+
+## The build panel's texts (2026-12-14)
+
+- **Starmap_FleetCallback's build panel part (from 0x5bf8c2)** is ported, decoded
+  from the disassembly:
+  - the planet's name;
+  - each line's capacity and title;
+  - the four queue slots: the design, the count (times 5 for +0x36 designs, less
+    what is built), and the price;
+  - the progress bars, which also set the production models' progress;
+  - the design list's box.
+- **DrawColoredBox (0x46d750)** is in `Draw2D::colored_box`.
+- Checked on save14: planet 16 (Centaury 3) shows its name and "Kapacitás: NINCS" on
+  both lines. It has no shipyard.
