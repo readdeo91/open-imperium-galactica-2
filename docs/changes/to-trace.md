@@ -662,11 +662,12 @@ Still open:
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,
     `ApplyDamageToShip`, `PlayRaceSpeech`; none came up in this battle's last steps.
-  - The colony screen's part of `GrWar_Tick` (`GrWarAI_Update`,
-    `GrWar_UpdateProjectiles` for the shown planet, about 1,600 lines; without a
-    ground war it clears the planet's AI tactic table). It is not ported, so the
-    checker leaves the port's `g_CurrentViewMode` as the start state had it. The
-    348 bytes of `g_GrWarAI_Tactic_E1` differ in every snapshot for this reason.
+  - ~~The colony screen's part of `GrWar_Tick`~~ Done: `grwar_tick` has it
+    (`grwar_ai_update`, `grwar_update_projectiles`, the tactic table cleared without a
+    ground war), and the checker now sets `g_CurrentViewMode` to 3 for every colony
+    screen, not only one opened through `g_RequestedViewMode` (the planet shown comes
+    in the W lines). The run from s1200 stays at 0 differences, and the snapshots have
+    29,949 fewer differing bytes in all.
   - `Fleet_AddWaypoint`, `AddGameMessage`, the unit orientation matrices.
   - The 16 colony-screen ticks without a step that the T lines cannot tell apart
     from `IsPlanetOccupiedByPlayer`'s no-step path (`Planets_RepairBuildings` and
@@ -689,8 +690,16 @@ start-up:
   (`g_PathMaps_*`);
 - text-loaded names in data tables: the item names (+0 of each item record), the
   default unit designs' names (`g_DefaultUnitDesigns` +0), the diplomacy lines;
-- every planet's ground battle record +0x1e8 is -1 in the original and 0 in the port
-  (not found yet who sets it; the save does not carry it);
+- ~~every planet's ground battle record +0x1e8 is -1 in the original and 0 in the port~~
+  Done: the C runtime's static constructors set it. `GrBattle`'s constructor (0x465d40)
+  runs over the 200 ground battle records (0x789240), 0x465bb0 over the 200 records at
+  0x76cb80 (+0xbc = -1) and `SpaceBattle_Construct` (0x58fb60, which is
+  `SpaceBattle_ClearRecord`) over the 10 space battle records (0xa9e6c8). The exe's
+  data section has them all zero. `Game::open_game_dir` now runs the three, and all
+  three arrays match the original's start-up snapshot (`war4/setup.txt.before`) byte
+  for byte. The other constructor arrays are strings (`StringConstructor`) or zero;
+  the rest of the start-up difference is screen tables (fog, sqrt, the colony effect
+  tables), the texts and the items below;
 - `g_Language` (1 in the port, 4 in the original).
 
 Which of these the simulation reads has not been checked one by one.

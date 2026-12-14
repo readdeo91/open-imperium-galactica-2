@@ -576,12 +576,14 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         m.at<int32_t>(0x982960) = m.at<int32_t>(0x96df64);            // g_CurrentPlanetID
                     m.at<int32_t>(0x96df64) = 0;
                     m.at<int32_t>(0x98fd50) = 0;
-                    if (view == 3) {
-                        if (colony_kept_view < 0)
-                            colony_kept_view = m.at<int32_t>(0x99c008);
-                        m.at<int32_t>(0x99c008) = 3; // g_CurrentViewMode
-                    }
-                } else if (colony_kept_view >= 0 && view != 3) {
+                }
+                // any colony screen becomes g_CurrentViewMode (the planet on screen comes
+                // in the W lines), so GrWar_Tick does its part for the shown planet
+                if (view == 3) {
+                    if (colony_kept_view < 0)
+                        colony_kept_view = m.at<int32_t>(0x99c008);
+                    m.at<int32_t>(0x99c008) = 3; // g_CurrentViewMode
+                } else if (colony_kept_view >= 0) {
                     m.at<int32_t>(0x99c008) = colony_kept_view;
                     colony_kept_view = -1;
                 }
