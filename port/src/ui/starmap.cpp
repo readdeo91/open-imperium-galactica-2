@@ -455,7 +455,8 @@ void Starmap::init()
     Handle layer1 = scene_.create_empty(world); // UI_AddLayer1Object: g_UI_Layer1Object
     layer1->callback = [this] { prims_.draw_layer(1); };
     // Starmap_LoadOrbitBaseModels: not yet
-    scene_.create_empty(world); // g_Starmap_FleetCallbackObject (Starmap_FleetCallback: the fleet panel, not ported)
+    Handle fleet_cb = scene_.create_empty(world); // g_Starmap_FleetCallbackObject
+    fleet_cb->callback = [this] { fleet_callback(); };
     Handle layer2 = scene_.create_empty(world); // UI_AddLayer2Object
     layer2->callback = [this] { prims_.draw_layer(2); };
     scene_.create_empty(world); // g_Starmap_PlanetCallbackObject (Starmap_PlanetCallback: not ported)
@@ -669,6 +670,26 @@ void Starmap::draw_fleet_icons()
 // 1 after the close-up's, else 0); the dark box behind the camera pad; the fleet order
 // message. Not yet: the cheat's texts. g_Starmap_MenuIconsShown is set when the menu
 // is open, its animation done and a button held.
+// Starmap_FleetCallback (0x5bee60), the part drawn so far: the radial menu's icons
+// (sprite 9, frame g_Starmap_CommandIconFrames[command]) at g_Starmap_MenuIconX/Y
+// from the menu's corner, once the menu is 30 ticks open. The loop runs while the
+// byte offset is below 0xd: items 0..3. Not yet: the popups, the side panel and tank
+// info titles, the minimap, the fleet panel's groups and the tank list.
+void Starmap::fleet_callback()
+{
+    Memory& m = game_.mem;
+    if (m.at<uint8_t>(0xb47540) && 30.0f <= m.at<float>(0xb82224) && m.at<uint8_t>(0xb821d9) &&
+        (!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0))) {
+        for (uint32_t i = 0; i * 4 < 0xd; i++) {
+            const int cmd = m.at<int32_t>(0xb7fd58 + i * 4); // g_Starmap_MenuCommands
+            if (cmd > 0)
+                draw_.sprite_frame(kStarmapSpriteTable, 9, m.at<int32_t>(0x70b3a8 + static_cast<uint32_t>(cmd) * 4),
+                                   m.at<int32_t>(0x70b420 + i * 4) + m.at<int32_t>(0xb768b4),
+                                   m.at<int32_t>(0x70b434 + i * 4) + m.at<int32_t>(0xb768d8));
+        }
+    }
+}
+
 void Starmap::draw_overlay()
 {
     Memory& m = game_.mem;
@@ -1024,17 +1045,70 @@ void Starmap::draw_line_3d(const float a[3], const float b[3], uint32_t colour, 
 // panel's close, InitGameVariables after a glide.
 void Starmap::tick()
 {
+    // Starmap_Tick (0x5c7120)
     Memory& m = game_.mem;
-    if (m.at<int32_t>(0x99c008) == 2) {
-        m.at<int32_t>(0xb82248)++;            // g_Starmap_GridSweepTimer
-        // (the fleet panel's set is updated while that panel is open: not ported)
-        prims_.set_update(kStarmapPanels);
-        if (m.at<int32_t>(0xad3848) > 0) // g_Starmap_OrderMessageTimer
-            m.at<int32_t>(0xad3848)--;
-        m.at<float>(0xb82218) += 0.006666667f; // g_Starmap_PlanetSpinClock
-        m.at<float>(0xb776a0) += 0.0002f;      // g_Starmap_SlowClock
-        m.at<float>(0xb821f8) += 1.0f;         // g_Starmap_AnimClock
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    if (I(0x99c008) != 2)
+        return;
+    I(0xb82248)++; // g_Starmap_GridSweepTimer
+    // Starmap_DriftClouds and Starmap_UpdateWormholeEffects (no switch under way):
+    // not ported
+    // the speech queue's delays counted down every 10th tick (no sound yet)
+    I(0xb822a0)++; // g_Starmap_SpeechTick
+    if ((B(0xb821e8) && B(0xb821e6) && I(0xb821e4)) || (B(0x96f4f0) && (!B(0x99c580) || B(0xad2bb0)) && B(0xb821db)) || B(0xb800a1)) {
+        prims_.set_update(kFleetPanels);
+        F(0xad6b14) = static_cast<float>(static_cast<double>(F(0xad6b14)) + 0.01); // g_FleetPanel_CursorModelSpin
     }
+    prims_.set_update(kStarmapPanels);
+    F(0xb82218) += 0.006666667f; // g_Starmap_PlanetSpinClock
+    F(0xb776a0) += 0.0002f;      // g_Starmap_SlowClock
+    F(0xb821f8) += 1.0f;         // g_Starmap_AnimClock
+    // the build panel shuts when the selection is not the player's planet
+    const int player = I(0x6d2c68);
+    if ((B(0x9965bc) || (B(0xb821d8) && B(0x70b730))) &&
+        (I(0x999f5c) != 1 || (m.at<uint8_t>(planet(I(0x982960)) + 0x20) != player && !B(0x99c68c)))) {
+        B(0xb821d8) = 1;
+        B(0x70b730) = 0;
+        I(0xb82244) = 0x11;
+        B(0x9965bc) = 0;
+        B(0x9903b4) = 1;
+    }
+    // the transfer shuts when a ground war starts on the planet
+    if (B(0x96f4f0) && m.at<uint8_t>(planet(I(0x982960)) + 0x64) && I(0xb821da)) {
+        if (B(0xb4a014)) {
+            F(0xb7bb64) = F(0xb47cf0);
+            F(0xaffde8) = F(0xb15e4c);
+            F(0xb0d8cc) = F(0xb10510);
+            B(0xb821e9) = 1;
+            I(0xb0e25c) = 8;
+            F(0xb47cf0) = F(0xb80b70);
+            F(0xad4214) = F(0xb101e4);
+            F(0xb80b5c) = F(0xad2bbc);
+            B(0xb4a014) = 0;
+            B(0x9903b4) = 1;
+            // PlayClickSound(5)
+        }
+        transfer_close();
+    }
+    // the deferred InitGameVariables, once nothing moves
+    if (B(0x9903b4) && !B(0x990a60) && !B(0xb821e9) && !B(0xb821d8) && !I(0xad3f10)) {
+        init_game_variables(game_);
+        B(0x9903b4) = 0;
+    }
+    // the radial menu opens or shuts over 50 ticks
+    if (I(0xb82238) == 1) {
+        F(0xb82224) += 1.0f;
+        if (50.0f < F(0xb82224))
+            F(0xb82224) = 50.0f;
+    } else if (I(0xb82238) == 2) {
+        F(0xb82224) -= 1.0f;
+        if (F(0xb82224) < 0.0f)
+            F(0xb82224) = 0.0f;
+    }
+    if (I(0xad3848) > 0) // g_Starmap_OrderMessageTimer
+        I(0xad3848)--;
 }
 
 // Starmap_UpdateCameraKeys (0x5b87b0): zoom (numpad + / -, held or 20 ticks of = / -)

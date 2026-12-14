@@ -354,3 +354,30 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
 - Checked on save14: a right click at (320, 300) gave the current fleet a move order
   to the map point under the mouse. The order line is drawn to exactly that point,
   and the "Mozgás: űrbe" message shows.
+
+## The starmap's commands, Starmap_Tick and the radial menu's icons (2026-12-14)
+
+- **The menu's commands** (Starmap_HandleMouse from 0x5b16d0):
+  - 1, the transfer: opens between the fleet and its nearest planet (or the planet and
+    its nearest own fleet) and stops the fleet (command 0x15 with zeros), or closes
+    it (Transfer_Close 0x5ade20, with the camera's glide back);
+  - 2, the build panel: opens or shuts;
+  - 3, the production redirect: picking on or off;
+  - 4: the colony screen;
+  - 5 / 6: a satellite or spy satellite (command 0x18);
+  - 7 / 8: terraform or colonize (command 0x16);
+  - 9: the tank info;
+  - 0xd, split: a new fleet (command 0x14) and the panel's camera glide;
+  - 0xe, join: the transfer between two fleets, both stopped.
+  - The cheat and story commands 0x10 to 0x12 are logged as not ported.
+  - The panels these open are not drawn yet.
+- **Starmap_Tick (0x5c7120)** is now whole except the clouds, wormholes and speech:
+  - the fleet panel set's update;
+  - the build panel shuts off a foreign planet;
+  - a ground war closes the transfer;
+  - the deferred InitGameVariables waits for the camera, the build panel and the
+    close-up;
+  - the radial menu's 50-tick animation.
+- **Starmap_FleetCallback (0x5bee60)**, first part: the radial menu's icons, sprite 9 at
+  g_Starmap_MenuIconX/Y. Checked on save14: a held left click on a fleet shows its
+  icon next to the cursor once the menu is 30 ticks open.

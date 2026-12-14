@@ -65,6 +65,11 @@ public:
     void refresh_production_preview();  // Starmap_RefreshProductionPreview 0x5c9bc0
     void production_panel_mouse(int hover); // Starmap_HandleMouse's panels (from 0x5af747)
     void starmap_commands();               // Starmap_HandleMouse's commands (from 0x5b16d0)
+    void later_commands(int cmd);         // Starmap_HandleMouse's commands 5..0x12
+    void save_camera_and_glide(float x, float y, bool split);
+    void starmap_panels();
+    void fleet_callback();                 // Starmap_FleetCallback 0x5bee60 (part)                 // Starmap_HandleMouse's panels (from 0x5b204e)
+    void transfer_close();                 // Transfer_Close 0x5ade20
 
 private:
     void generate_stars_and_clouds(); // Starmap_GenerateStarsAndClouds (0x5a13f0)

@@ -5,6 +5,7 @@
 #include "ui/starmap.h"
 
 #include "core/designs.h"
+#include "core/fleets.h"
 #include "core/game.h"
 #include "core/memory.h"
 #include "ui/elements.h"
@@ -142,12 +143,315 @@ void Starmap::production_panel_mouse(int hover)
     (void)hover;
 }
 
+// Transfer_Close (0x5ade20): the transfer panel shut; an emptied current fleet gives
+// way to the other side, and (between two fleets, single player) an emptied own
+// fleet is deleted
+void Starmap::transfer_close()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    if (!m.at<uint8_t>(0x96f4f0))
+        return;
+    m.at<uint8_t>(0x96f4f0) = 0;
+    m.at<uint8_t>(0xb821dc) = 1; // g_Transfer_GroupsChanged
+    m.at<uint8_t>(0xb821da) = 0; // g_Transfer_ModelsReady
+    m.at<uint8_t>(0xb821db) = 0; // g_Transfer_GroupsBuilt
+    const auto ships = [&](int f) { return field<int32_t>(game_.fleet(f), 0x54); };
+    if (ships(I(0x990c24)) < 1 && I(0x990c24) == I(0x99bee8) && I(0x99beec) > 0)
+        I(0x990c24) = I(0x99beec);
+    if (ships(I(0x990c24)) < 1 && I(0x990c24) == I(0x99beec) && I(0x99bee8) > 0)
+        I(0x990c24) = I(0x99bee8);
+    if (!m.at<uint8_t>(0x96e3bc) && !m.at<uint8_t>(0x99c582)) { // g_Transfer_WithPlanet
+        if (m.at<uint8_t>(0xbc81a4)) // g_TutorialWaitTimer
+            tutorial_signal_event(game_, 5);
+        const int player = I(0x6d2c68);
+        if (game_.fleet(I(0x99beec))[0x15] == player && ships(I(0x99beec)) < 1)
+            fleet_delete(game_, I(0x99beec));
+        if (game_.fleet(I(0x99bee8))[0x15] == player && ships(I(0x99bee8)) < 1)
+            fleet_delete(game_, I(0x99bee8));
+    }
+}
+
+// the camera's view saved (the first time a panel moves it) and the glide to the
+// panel's view of a point (zoom 590); split counts a new fleet between the two
+void Starmap::save_camera_and_glide(float x, float y, bool split)
+{
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    if (!m.at<uint8_t>(0xb4a014)) {
+        F(0xb7bb64) = F(0x992c6c);
+        F(0xb15e4c) = F(0x990a5c);
+        F(0xb80b70) = F(0x992c6c);
+        F(0xb10510) = F(0x993a24);
+        F(0xb101e4) = F(0x990b00);
+        F(0xad2bbc) = F(0x993f00);
+        m.at<uint8_t>(0x9903b4) = 1;
+        // PlayClickSound
+    }
+    F(0xad4214) = F(0x990b00);
+    F(0xb0d8cc) = -y;
+    if (split)
+        m.at<int32_t>(0xb821e0)++; // g_NewFleetCreationCounter
+    m.at<uint8_t>(0xb821e9) = 1;
+    m.at<int32_t>(0xb0e25c) = 8;
+    F(0xb47cf0) = bits_float(0x44138000); // 590
+    F(0xb80b5c) = F(0x993f00);
+    m.at<uint8_t>(0xb4a014) = 1;
+    F(0xaffde8) = x;
+}
+
 void Starmap::starmap_commands()
 {
-    // Starmap_HandleMouse from 0x5b16d0: the commands (g_Starmap_Command) and the
-    // panels. Not ported yet.
-    if (game_.mem.at<int32_t>(0xb82200) != 0)
-        game_.not_ported("Starmap_HandleMouse: command " + std::to_string(game_.mem.at<int32_t>(0xb82200)));
+    // Starmap_HandleMouse from 0x5b16d0: the command chosen (g_Starmap_Command)
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const int player = I(0x6d2c68);
+    const int cmd = I(0xb82200);
+    // the camera's view saved before a panel's glide (the first time)
+    const auto save_camera = [&](bool glide_start_zoom) {
+        if (!B(0xb4a014)) { // g_Starmap_PanelCameraMoved
+            F(0xb15e4c) = F(0x990a5c); // g_Starmap_SavedCameraX
+            F(0xb10510) = F(0x993a24); // g_Starmap_SavedCameraY
+            if (glide_start_zoom)
+                F(0xb7bb64) = F(0x992c6c); // g_Starmap_GlideStartZoom
+            F(0xb101e4) = F(0x990b00); // g_Starmap_SavedRotation
+            F(0xb80b70) = F(0x992c6c); // g_Starmap_SavedZoom
+            F(0xad2bbc) = F(0x993f00); // g_Starmap_SavedTilt
+            B(0x9903b4) = 1;           // g_Game_InitializationComplete
+            // PlayClickSound
+        }
+    };
+    // the glide to a panel's view of a point (zoom 590)
+    const auto glide_to = [&](float x, float y) {
+        F(0xb0d8cc) = -y;
+        B(0xb821e9) = 1;
+        I(0xb0e25c) = 8;
+        F(0xb47cf0) = bits_float(0x44138000); // 590
+        F(0xad4214) = F(0x990b00);
+        F(0xb80b5c) = F(0x993f00);
+        B(0xb4a014) = 1;
+        F(0xaffde8) = x;
+    };
+    // the glide back to the saved view
+    const auto glide_back = [&] {
+        if (B(0xb4a014)) {
+            F(0xb7bb64) = F(0xb47cf0);
+            F(0xaffde8) = F(0xb15e4c);
+            F(0xb0d8cc) = F(0xb10510);
+            B(0xb821e9) = 1;
+            I(0xb0e25c) = 8;
+            F(0xb47cf0) = F(0xb80b70);
+            F(0xad4214) = F(0xb101e4);
+            F(0xb80b5c) = F(0xad2bbc);
+            B(0xb4a014) = 0;
+            B(0x9903b4) = 1;
+            // PlayClickSound
+        }
+    };
+    const auto close_up_off = [&] {
+        if (B(0xad6b00)) { // g_Starmap_PlanetCloseUp
+            F(0xad556c + static_cast<uint32_t>(I(0x982960)) * 4) = F(0xb80d7c); // the planet's scale back
+            F(0xb80b70) = F(0xaebb38); // g_Starmap_SavedZoom = g_Starmap_CloseUpReturnZoom
+            B(0xb80141) = 1;           // g_UI_RefreshNeeded
+            F(0xb15e4c) = F(0xb80750);
+            F(0xb10510) = F(0xb820c0);
+            B(0xad6b00) = 0;
+        }
+    };
+    const auto zero_order = [&](int fleet) {
+        sync_multiplayer_state(game_, 0x15, player, {fleet, I(0x99c684), I(0x99c684), I(0x99c688), I(0x99c688)});
+    };
+    const bool build_shown = B(0x9965bc) || (B(0xb821d8) && B(0x70b730));
+
+    if (cmd == 1) {
+        // the transfer between the fleet and the planet (or back)
+        B(0xb800a1) = 0;
+        if (!B(0x96f4f0))
+            I(0xad922c) = 0; // g_Transfer_GroupCount
+        if (build_shown) {
+            I(0xb82244) = 0x11; // g_Starmap_BuildPanelFrame
+            B(0xb821d8) = 1;
+            B(0x70b730) = 0;
+            B(0x9965bc) = 0;
+            B(0x9903b4) = 1;
+            if (B(0xb0e258))
+                B(0xad3e90) = 1;
+            if (B(0xb49fe0))
+                B(0xb7bb70) = 1;
+        }
+        if (!B(0x96f4f0) || !B(0x96e3bc)) {
+            if (!B(0xb821e8)) {
+                if (!B(0x96f4f0)) {
+                    float x, y;
+                    if (I(0x999f5c) == 2) {
+                        uint8_t* C = game_.fleet(I(0x990c24));
+                        y = field<float>(C, 0x34);
+                        x = field<float>(C, 0x30);
+                    } else {
+                        x = m.at<float>(planet(I(0x982960)) + 0x18);
+                        y = m.at<float>(planet(I(0x982960)) + 0x1c);
+                    }
+                    save_camera(true);
+                    glide_to(x, y);
+                } else
+                    transfer_close();
+            } else {
+                B(0xb821e8) = 0;  // g_FleetPanel_Open
+                B(0xb821e7) = 1;  // g_FleetPanel_GroupsChanged
+                I(0xb821e4) = 0;  // g_FleetPanel_ModelsReady
+                B(0xb821e6) = 0;  // g_FleetPanel_GroupsBuilt
+            }
+            close_up_off();
+            I(0x99c430) = 0;
+            int other;
+            if (I(0x999f5c) == 2) {
+                I(0x99beec) = I(0x990c24); // g_Transfer_SideA
+                other = find_nearest_planet_to_fleet(game_, I(0x990c24), 20.0f, true, false);
+            } else {
+                I(0x99beec) = find_nearest_fleet_to_planet(game_, I(0x982960), 20.0f, true, false, false, true, 0);
+                other = I(0x982960);
+            }
+            I(0x99bee8) = -other; // g_Transfer_SideB: the planet
+            B(0x96f4f0) = 1;
+            F(0xad5bc8) = 1.0f;   // g_Transfer_TanksOpenedOnce
+            B(0xb821db) = 0;
+            B(0xb821da) = 0;
+            B(0x96e3bc) = 1;      // g_Transfer_WithPlanet
+            I(0x96e32c) = 1;      // g_Transfer_Recount
+            I(0x982d20) = 0;      // g_Transfer_RowCount
+            I(0x9965b8) = 0;      // g_FleetPanel_Scroll
+            zero_order(I(0x99beec)); // the fleet stops
+        } else {
+            glide_back();
+            transfer_close();
+        }
+    }
+    if (cmd == 2) {
+        // the build panel opened or shut
+        if (!B(0xbca326)) { // g_Tutorial_ProductionDisabled
+            B(0xb800a1) = 0;
+            if (build_shown) {
+                if (B(0xb0e258))
+                    B(0xad3e90) = 1;
+                if (B(0xb49fe0))
+                    B(0xb7bb70) = 1;
+            }
+            if (B(0x96f4f0)) {
+                glide_back();
+                transfer_close();
+            }
+            if (!B(0x9965bc) && (!B(0xb821d8) || !B(0x70b730))) {
+                B(0x70b730) = 1;
+                I(0xb82244) = 0;
+            } else {
+                B(0x70b730) = 0;
+                I(0xb82244) = 0x11;
+                B(0x9965bc) = 0;
+            }
+            B(0xb821d8) = 1;
+            B(0x9903b4) = 1;
+            close_up_off();
+        }
+    }
+    if (cmd == 3) // the production redirect picked (or not)
+        I(0xad45c4) = 1 - I(0xad45c4);
+    if (cmd == 4) {
+        // the colony screen
+        if (!B(0xbc968f)) { // g_UI_ScreenLocked_Colony
+            if (I(0xbca2b8) == 0x1c) { // the tutorial waits for this planet's colony
+                if (mem_cstr(m, planet(I(0x982960)), 0x20) != mem_cstr(m, 0xbca2c0, 0x40)) {
+                    tutorial_signal_event(game_, 0x1c);
+                    I(0x98fd50) = 3;
+                }
+            } else
+                I(0x98fd50) = 3;
+        }
+        // (the other commands are in the else of this one)
+    } else
+        later_commands(cmd);
+    starmap_panels();
+}
+
+void Starmap::later_commands(int cmd)
+{
+    // Starmap_HandleMouse from LAB_005b1b18: commands 5 to 0x12 (each returning to
+    // LAB_005b204e, the panels, where the original jumps there)
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const int player = I(0x6d2c68);
+    if (cmd == 5 || cmd == 6) {
+        // a satellite (5) or spy satellite (6)
+        sync_multiplayer_state(game_, 0x18, player, {I(0x982960), cmd == 5 ? 1 : 2});
+        tutorial_signal_event(game_, 0x2b);
+        B(0xb7bb78) = 1; // g_UI_TerraformProjectActive
+    }
+    if (cmd == 7 || cmd == 8) {
+        // terraform (7) or colonize (8)
+        sync_multiplayer_state(game_, 0x16, player, {I(0x982960), cmd == 7 ? 2 : 1});
+        B(0xb15e48) = 1; // g_UI_ColonizationFleetActive
+    }
+    if (cmd == 9) {
+        // the tank info panel
+        B(0xb800a1) = 1;
+        I(0xb80754) = 0; // g_TankInfo_Scroll
+        I(0xad5bc4) = 0; // g_TankInfo_Selected
+        I(0xb80094) = 0; // g_TankInfo_RowCount
+        I(0xb4a018) = -1; // g_TankInfo_SelectedModel
+        for (uint32_t i = 0; i < 8; i++)
+            I(0xb49ff0 + i * 4) = -1; // g_TankInfo_RowModel
+    }
+    if (cmd == 0xd) {
+        // split: a new fleet (command 0x14) and the fleet panel's view
+        if (B(0xbca325) || I(0xb821e0) != 0) // g_Tutorial_SplitFleetDisabled, g_NewFleetCreationCounter
+            return; // (to the panels)
+        uint8_t* C = game_.fleet(I(0x990c24));
+        const float x = field<float>(C, 0x30), y = field<float>(C, 0x34);
+        save_camera_and_glide(x, y, true);
+        sync_multiplayer_state(game_, 0x14, player, {I(0x990c24)});
+    }
+    if (cmd == 0xe) {
+        // join the nearest own fleet: the transfer between the two, both stopped
+        B(0xb800a1) = 0;
+        uint8_t* C = game_.fleet(I(0x990c24));
+        const float x = field<float>(C, 0x30), y = field<float>(C, 0x34);
+        save_camera_and_glide(x, y, false);
+        I(0x99c430) = 0;
+        B(0x96f4f0) = 1;
+        B(0xb821db) = 0;
+        B(0xb821da) = 0;
+        B(0xb821dc) = 0;
+        I(0xad922c) = 0;
+        B(0x96e3bc) = 0;
+        I(0x96e32c) = 1;
+        I(0x99beec) = I(0xad9228); // the join target
+        I(0x99bee8) = I(0x990c24);
+        I(0x982d20) = 0;
+        I(0x9965b8) = 0;
+        for (int f : {I(0x990c24), I(0xad9228)})
+            sync_multiplayer_state(game_, 0x15, player, {f, I(0x99c684), I(0x99c684), I(0x99c688), I(0x99c688)});
+    }
+    if (cmd == 0x10) {
+        if (B(0x99c582))
+            return;
+        // the virus fleet sent to a planet with an owner, picked at random
+        // (Random_WeightedPick: not ported)
+        game_.not_ported("Starmap command 0x10 (Random_WeightedPick)");
+    }
+    if (cmd == 0x11 && !B(0x99c582)) {
+        // the fleet's unit of design 0x1c used: Story_TriggerSpecialEvent(0x11, fleet)
+        // and the unit removed (not ported)
+        game_.not_ported("Starmap command 0x11 (Story_TriggerSpecialEvent)");
+    } else if (cmd == 0x12)
+        game_.not_ported("Starmap command 0x12 (Story_TriggerSpecialEvent)");
+}
+
+void Starmap::starmap_panels()
+{
+    // Starmap_HandleMouse from LAB_005b204e: the transfer, fleet panel, tank info and
+    // build panel rows. Not ported yet.
 }
 
 void Starmap::cancel_text_edit()
