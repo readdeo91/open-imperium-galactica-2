@@ -147,6 +147,25 @@ void write_battle_dump(ig2::Game& game, std::FILE* f, int tick)
     std::fflush(f);
 }
 
+// A mine's height from a G line, until a mine stands at that slot and cell.
+struct MineHeight {
+    int planet, slot, x, y;
+    uint32_t z;
+};
+
+static void apply_mine_heights(ig2::Game& game, std::vector<MineHeight>& hs)
+{
+    std::erase_if(hs, [&](const MineHeight& h) {
+        if (h.planet < 1 || static_cast<std::size_t>(h.planet) > game.ground_units.size())
+            return true;
+        ig2::GroundUnit* u = ig2::grwar_unit(game, h.planet, h.slot);
+        if (!u || !(u->get<uint32_t>(0x188) & 0x20000) || u->get<int32_t>(0x1a0) != h.x || u->get<int32_t>(0x1a4) != h.y)
+            return false;
+        u->set<uint32_t>(0x1dc, h.z);
+        return true;
+    });
+}
+
 static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const char* game_dir)
 {
     struct RecDraw {
@@ -178,6 +197,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     std::vector<RecDraw> pending;
     std::vector<ig2::RandomTable::Step> log;
     char line[65536]; // P lines carry a step's commands (2,411 characters in freegame)
+    std::vector<MineHeight> mine_heights;
     int sim = 0, bad_ticks = 0;
     std::vector<std::string> missing_seen;
     bool stepped = false;
@@ -260,6 +280,18 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 ig2::grwar_land_unit(game, planet, x, y, empire);
             else
                 ig2::grwar_land_troops(game, planet, x, y, empire, kind == 2);
+            continue;
+        }
+        if (line[0] == 'G') {
+            // a mine's height (+0x1dc): the colony screen writes it, shots aim at it.
+            // Kept until a mine stands at that slot and cell (it may be laid in the step).
+            MineHeight h{};
+            unsigned long z = 0;
+            std::sscanf(line, "G %d %d %d %d %lx", &h.planet, &h.slot, &h.x, &h.y, &z);
+            const uint32_t v = static_cast<uint32_t>(z);
+            h.z = static_cast<uint32_t>((v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0xff0000u) | (v << 24)); // bytes
+            mine_heights.push_back(h);
+            apply_mine_heights(game, mine_heights);
             continue;
         }
         if (line[0] == 'Z') {
@@ -412,6 +444,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             }
             game.crt.set_state(static_cast<uint32_t>(st)); // the screen frames' rand() calls: not the port's
         } else if (line[0] == 'T') {
+            apply_mine_heights(game, mine_heights);
             int tick = 0, clock = 0, day = 0, view = 0, speed = 0, paused = 0, sim_ticks = 0;
             int pos = 0;
             std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);

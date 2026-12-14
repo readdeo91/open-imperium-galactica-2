@@ -1644,6 +1644,7 @@ def cmd_tick_vectors(args):
     data_start = 0  # from the header record
     pending_t = None  # the last T line, written after the tick's held records
     z_known = {}  # planet -> slot -> the building height bytes last written
+    mine_known = {}  # (planet, slot) -> (x, y, the mine height bytes) last written
     with open(args.output, "w") as out:
         for rtype, offset, p in iter_records(args.rec):
             if pending_t is not None and rtype != REC_HELD:
@@ -1658,7 +1659,19 @@ def cmd_tick_vectors(args):
                 # and shots aim at. From the held building tables (recorder format 7),
                 # written after the tick's record: put before its T line, so the
                 # checker has them for the step, as the screen did.
-                tick, kind, _res, planet, _index, size = HELD.unpack_from(p)
+                tick, kind, _res, planet, index, size = HELD.unpack_from(p)
+                if kind == 1 and ticks and size >= 0x1e0:
+                    # `G planet slot x y hex`: a mine's height (+0x1dc), which only the
+                    # colony screen writes (UpdateGroundWarObjects: GetTerrainHeight under
+                    # the mine's model); shots aim at it. With the mine's cell, as the
+                    # slot may be another group's until the mine is laid.
+                    o = HELD.size
+                    if struct.unpack_from("<I", p, o + 0x188)[0] & 0x20000:
+                        cx, cy = struct.unpack_from("<2i", p, o + 0x1a0)
+                        z = p[o + 0x1dc:o + 0x1e0]
+                        if mine_known.get((planet, index)) != (cx, cy, z):
+                            mine_known[(planet, index)] = (cx, cy, z)
+                            out.write("G %d %d %d %d %s\n" % (planet, index, cx, cy, z.hex()))
                 if kind == 4 and ticks:
                     known = z_known.setdefault(planet, {})
                     for slot in range(size // 0x20):

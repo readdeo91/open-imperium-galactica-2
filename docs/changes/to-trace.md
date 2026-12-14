@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  111,679 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  112,103 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -507,8 +507,15 @@ Still open:
     - A mine that explodes with the colony view up: `CreateVisualEffect` and 16
       `DrawParticle`, 49 `rand()` (+32 with the battle's +0x334), then a wreck
       (vtable 0x67e3c0) unless the group is a turret.
-  - **Tick 111,679:** a hit picks among 1 member in the original, 5 in the port
-    (stream 2, 0x41224a): a different target.
+  - **Tick 111,679, solved (2026-12-14):** a mine's height (+0x1dc) is written only by
+    the colony screen (`UpdateGroundWarObjects`: `GetTerrainHeight` under the mine's
+    model, when it is laid in view or the scene is built). Shells aim at it, so with 0
+    a tank's shell at mine 34 landed a pass late. Now `G planet slot x y hex` lines in
+    the tick vectors (from the held objects with flag 0x20000; the held record's planet
+    is the planet number), applied by the checker once a mine stands at that slot
+    and cell.
+  - **Tick 112,103:** `AI_AssignUnitsToGroups` reads a post from the stack word the
+    original leaves unset.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,
