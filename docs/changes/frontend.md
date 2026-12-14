@@ -1058,6 +1058,7 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - the panels, the labs needed by the selected item, the door, the background picture 0x34, and the ball's drag.
 - **DrawPage** (0x4f9c50): the spark rays (DrawSparkRays, with the starmap's DrawArrow2D), the item's three info lines typed out, the prerequisites line, the page's list with percentages and the selection box, the labs needed and had, the active research (name, cost, days, pulsing) and the selected item's days and cost.
 - **ResearchUI_LeaveScreen** (0x4f7670): with the opening animation on, the lab closes (the frame drawn and the game run until it is shut) before any view but 10, 1 and 13.
+- **Top bar**: the research list's ResearchUI_GoToTech now turns the research screen to the item.
 - **Starmap**: Starmap_LoadArrowTextures and DrawArrow2D (0x5ab9e0) are public; DrawLine3D's tail is DrawArrow2D.
 - **Scene**:
   - Object_Create (0x403ef0) and Object_CreateEmpty reuse the parent's first free slot (no model and hidden, as UnregisterObject leaves it), as the original does; the draw order follows.

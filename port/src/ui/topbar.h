@@ -7,6 +7,8 @@
 // The state is the original's globals in the game's memory image.
 #pragma once
 
+#include <functional>
+
 #include "ui/draw2d.h"
 #include "ui/text.h"
 #include "ui/uiprim.h"
@@ -43,6 +45,8 @@ public:
     // screen list (element 6), the message list or the messages screen (7) and the
     // research list (8)
     void handle_menus();
+    // ResearchUI_GoToTech (the research screen's), for the research list
+    std::function<void(int)> go_to_tech;
     // UI_DrawOverlayPanels (0x55a0f0), from each screen's draw: the tooltip's box and
     // the open lists' boxes, and the three boxes behind the bar's texts
     void draw_overlay_panels(UIPrims& prims);

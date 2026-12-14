@@ -119,6 +119,7 @@ int main(int argc, char** argv)
     colony.set_starmap(&starmap);
     ig2::ui::Research research(*game, scene, assets, draw, prims, text, top_bar);
     research.set_starmap(&starmap);
+    top_bar.go_to_tech = [&](int tech) { research.go_to_tech(tech); };
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;

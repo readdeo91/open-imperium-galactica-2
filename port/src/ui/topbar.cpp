@@ -618,7 +618,8 @@ void TopBar::handle_menus()
                     ui::sync_multiplayer_state(game_, 0x29, player, {active});
             }
         } else if (active == 0 && m.at<uint8_t>(item_rec(item) + 0x45 + static_cast<uint32_t>(player)) == 3 && labs_enough(item)) {
-            game_.not_ported("ResearchUI_GoToTech"); // the research screen's page and wheel
+            if (go_to_tech) // ResearchUI_GoToTech: the research screen's page and wheel
+                go_to_tech(item);
             ui::sync_multiplayer_state(game_, 0x2a, player, {item});
             if (view == 4 && I(0x992c68) == item) { // g_Research_SelectedTechIndex
                 I(0x6e8a48) = 0xcc;                 // g_ResearchUI_PressedButton
