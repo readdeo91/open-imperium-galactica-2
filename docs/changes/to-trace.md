@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  142,180 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  149,260 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -538,8 +538,15 @@ Still open:
     (`planet_resolve_revolt`), for the spy missions 9 and 12 and the economy's revolt
     counter (all three pass "no morale stop", so the morale roll is drawn but never
     stops it; the economy's result 2 or 3 triggers story event 0x15 or 0x16).
-  - **Tick 142,180:** the port draws (stream 2, 0..4) in a step where the original
-    draws nothing.
+  - **Tick 142,180, solved (2026-12-14):** the commands of a step ran after the
+    window's screen frames in the checker. The original runs them in Net_AdvanceStep at
+    the end of the main loop's pass that ran the previous step, before the next screen
+    frames: a move order (0x22) to a group whose pod touched down in those frames was
+    refused there (+0x278 bit 8 still set) but taken by the port, and the group drove
+    off. The checker now applies them at the window's first W or L line (else at its T
+    line); their draws stay the step's first. Checked from tick 1,200 too.
+  - **Tick 149,260:** ProcessShipWeaponry (0x57a080): the original draws stream 6
+    0..20 at 0x57a227 (line 6115) where the port draws 0..1.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

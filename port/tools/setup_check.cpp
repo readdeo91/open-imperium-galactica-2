@@ -238,6 +238,27 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     std::optional<uint32_t> tone_saved; // stream 9 while GetDiplomaticRelationship draws
     ig2::PodDraws pod_draws; // the landing pods' drop heights rolled by the frames since the last W line
     int frames_since_w = 0;  // the screen frames run before the W line (at a landing click)
+    // The commands of a step run in Net_AdvanceStep, at the end of the main loop's pass
+    // that ran the previous step: before the screen frames of this step's window (a
+    // move order to a group whose pod lands in those frames is refused: +0x278 bit 8).
+    // They are applied at the first line that runs frames, else at the T line.
+    bool commands_done = false;
+    const auto run_commands = [&] {
+        if (!stepped || commands_done)
+            return;
+        commands_done = true;
+        log.clear(); // their draws are the step's first
+        auto* was = game.rng.log;
+        game.rng.log = &log;
+        game.missing.clear();
+        ig2::net_step_commands(game, step_commands);
+        game.rng.log = was;
+        for (const auto& w : game.missing)
+            if (std::find(missing_seen.begin(), missing_seen.end(), w) == missing_seen.end()) {
+                missing_seen.push_back(w);
+                std::printf("tick %d: not ported: %s\n", last_tick, w.c_str());
+            }
+    };
     // stream 6 at the first screen-frame draw of AddShipToSpaceBattle (a formation
     // picked in a battle's formation phase redeploys the player's ships): the W line of
     // the pick comes after those draws, and the port's redeploy makes them again
@@ -267,6 +288,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             continue;
         }
         if (line[0] == 'L') {
+            run_commands();
             // the colony screen's landing click (tick-vectors, from the recorder's notes):
             // 0 a left click (one waiting unit), 1 a right click (the waiting units), 2 a
             // right click with every unit
@@ -311,6 +333,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             continue;
         }
         if (line[0] == 'W') {
+            run_commands(); // the screens write after Net_AdvanceStep
             // the screens' writes since the last tick to values the step reads
             // (tick-vectors CHECKER_SCREEN_RANGES): the planet on screen, the starmap
             // view mode, the diplomatic event records, the battle options
@@ -471,18 +494,12 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 x = static_cast<uint32_t>(v);
                 q += n;
             }
-            log.clear();
+            if (!commands_done)
+                run_commands(); // (no frames in the window)
+            if (!commands_done)
+                log.clear();
             game.rng.log = &log;
-            if (stepped) {
-                // the previous step's commands, after its snapshot
-                game.missing.clear();
-                ig2::net_step_commands(game, step_commands);
-                for (const auto& w : game.missing)
-                    if (std::find(missing_seen.begin(), missing_seen.end(), w) == missing_seen.end()) {
-                        missing_seen.push_back(w);
-                        std::printf("tick %d: not ported: %s\n", last_tick, w.c_str());
-                    }
-            }
+            commands_done = false;
             step_commands = {};
             stepped = true;
             // The screen showing (the T line's view) is not written to g_CurrentViewMode:
@@ -638,6 +655,24 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 }
             }
             game.rng.log = nullptr;
+            // IG2_GROUND_DUMP=planet:from:to: after each step in the range, the planet's
+            // ground groups (compare with the recording's held objects of that tick)
+            if (const char* gd = std::getenv("IG2_GROUND_DUMP")) {
+                int pl = 0, from = 0, to = 0;
+                std::sscanf(gd, "%d:%d:%d", &pl, &from, &to);
+                if (tick >= from && tick <= to && pl >= 1 && static_cast<std::size_t>(pl) <= game.ground_units.size()) {
+                    const auto& g = game.ground_units[static_cast<std::size_t>(pl - 1)];
+                    for (std::size_t i = 0; i < g.used.size(); i++)
+                        if (g.used[i]) {
+                            const auto& u = *g.units[i];
+                            std::printf("GRD %d %zu f %08x cell %d %d goal %d %d tgt %d %d pos %.4f %.4f %.4f path %d 278 %x z %.4f\n",
+                                        tick, i, u.get<uint32_t>(0x188), u.get<int32_t>(0x1a0), u.get<int32_t>(0x1a4),
+                                        u.get<int32_t>(0x1b0), u.get<int32_t>(0x1b4), u.get<int32_t>(0x1bc),
+                                        u.get<int32_t>(0x23c), u.get<float>(0x1d4), u.get<float>(0x1d8), u.get<float>(0x1dc),
+                                        u.get<int32_t>(0x1b8), u.get<uint32_t>(0x278), u.get<float>(0x26c));
+                        }
+                }
+            }
             // IG2_DRAWS_AT=t: every draw of tick t, the original's and the port's side by side
             if (const char* at = std::getenv("IG2_DRAWS_AT"); at && std::atoi(at) == tick)
                 for (std::size_t i = 0; i < std::max(log.size(), pending.size()); i++) {
