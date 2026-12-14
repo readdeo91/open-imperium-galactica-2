@@ -534,10 +534,20 @@ void Starmap::update_3d()
         planets_[i]->hidden = unknown;
         clouds_[i]->hidden = unknown;
         clouds2_[i]->hidden = unknown;
-        if (k < 0)
-            continue;
-        m.at<float>(pts + 0x14 + static_cast<uint32_t>(idx) * 0x4c) =
-            unknown ? 0.0f : scale * m.at<float>(kPlanetSpriteSize + static_cast<uint32_t>(i) * 4);
+        if (k >= 0)
+            m.at<float>(pts + 0x14 + static_cast<uint32_t>(idx) * 0x4c) =
+                unknown ? 0.0f : scale * m.at<float>(kPlanetSpriteSize + static_cast<uint32_t>(i) * 4);
+        // (0x5a39e5) the current planet on the planet view, while g_UI_RefreshNeeded:
+        // the selection ring (set 3) moved by its place on the map
+        if (p == m.at<int32_t>(0x982960) && m.at<int32_t>(0x999f5c) == 1 && m.at<uint8_t>(0xb80141)) {
+            const float dx = (m.at<float>(P + 0x18) - m.at<float>(0xb47ce4)) * scale;
+            const float dy = (m.at<float>(P + 0x1c) - m.at<float>(0xb47ce8)) * scale;
+            for (int r = 0; r < 40; r++) {
+                const uint32_t pt = kSprites3Points + static_cast<uint32_t>(r) * 0x4c;
+                m.at<float>(pt + 4) = dx + m.at<float>(pt + 4);
+                m.at<float>(pt + 8) = dy + m.at<float>(pt + 8);
+            }
+        }
     }
 }
 
@@ -545,9 +555,9 @@ void Starmap::update_3d()
 // (0, camera x, -camera y), offset (0, 0, 600 - zoom), angles (rotation, tilt, pi/2),
 // the screen centre (W - 1) x 320 / 639, (H - 1) x 250 / 479, near plane 0.4), the
 // planets' and clouds' spin, the pad's lights, the sets' size 100, the camera glide,
-// the stars' twinkle, the build panel's animation. Not yet: the selection markers
-// (sets 3, 6), the build panel's frame model, Starmap_PulsePlanetSprites, the pad's
-// glow.
+// the stars' twinkle, the build panel's animation, the selection ring's (set 3) and
+// the wormhole marks' (set 6) sweeps. Not yet: the build panel's frame model,
+// Starmap_PulsePlanetSprites, the pad's glow.
 void Starmap::update_scene_objects()
 {
     Memory& m = game_.mem;
@@ -556,6 +566,56 @@ void Starmap::update_scene_objects()
     float& cam_y = m.at<float>(0x993a24);
     float& rotation = m.at<float>(0x990b00);
     float& tilt = m.at<float>(0x993f00);
+    // (0x5aad04) the selection ring (set 3, 40 sprites): its alpha 255 - a, where a is
+    // 255, or in a close-up zoomed past the return zoom 255 - t^2 x 255 with t the way
+    // from it to 600; while the camera glides after a panel (0xb82261) 0xe1 - 23 x the
+    // glide ticks; 0x40 with the fleet panel open (which sets 0xb82261). Every third
+    // tick (g_Starmap_GridSweepTimer) the sweep steps: of the 40 the step's and the one
+    // 20 on get size 2, the others shrink by 0.2 down to 0.5; yellow, light blue on the
+    // planet view; the sizes kept divided by sqrt(focal x 0.3 / (600 - zoom)). (Their
+    // places: the original never builds the ring (Starmap_BuildSelectionRing is not
+    // called), so they are where Starmap_Update3D and the fleet view move them.)
+    {
+        int a = 0xff;
+        if (m.at<uint8_t>(0xad6b00) && zoom > m.at<float>(0xaebb38)) {
+            const float t = (zoom - m.at<float>(0xaebb38)) / (600.0f - m.at<float>(0xaebb38));
+            a = ftol(255.0 - static_cast<double>(t * t) * 255.0);
+        }
+        if (m.at<uint8_t>(0xb82261)) {
+            if (m.at<uint8_t>(0xb821e9))
+                a = 0xe1 - m.at<int32_t>(0xb0e25c) * 0x17;
+            else
+                m.at<uint8_t>(0xb82261) = 0;
+        }
+        if (m.at<uint8_t>(0xb821e8)) {
+            a = 0x40;
+            m.at<uint8_t>(0xb82261) = 1;
+        }
+        if (m.at<int32_t>(0xb82248) >= 3) {
+            float& step = m.at<float>(0xb821fc);
+            step += 1.0f;
+            m.at<int32_t>(0xb82248) = 0;
+            const int k = ftol(step - static_cast<float>(ftol(step / 40.0f) * 40));
+            int k2 = k + 0x14;
+            if (k2 >= 0x28)
+                k2 -= 0x28;
+            const float div = static_cast<float>(std::sqrt(static_cast<double>(scene_.focal * 0.3f / (600.0f - zoom))));
+            const int view = m.at<int32_t>(0x999f5c);
+            for (int i = 0; i < 40; i++) {
+                const uint32_t pt = kSprites3Points + static_cast<uint32_t>(i) * 0x4c;
+                float& size = m.at<float>(pt + 0x14);
+                const float v = m.at<float>(0x70bcb4) * size; // g_Starmap_Sprites3_LastZoomScale
+                size = v;
+                if (k == i || k2 == i)
+                    size = 2.0f;
+                else if (v > 0.5f)
+                    size = static_cast<float>(static_cast<double>(v) - 0.2);
+                m.at<uint32_t>(pt + 0xc) = static_cast<uint32_t>(-(a + 1)) << 24 | (view == 1 ? 0x2080ffu : 0xffff00u);
+                size = size / div;
+            }
+            m.at<float>(0x70bcb4) = div;
+        }
+    }
     scene_.pivot[0] = 0;
     scene_.pivot[1] = cam_x;
     scene_.pivot[2] = -cam_y;
@@ -577,6 +637,21 @@ void Starmap::update_scene_objects()
         Scene::set_rotation(clouds2_[static_cast<std::size_t>(i)], spin * o * 3.0f, 0, 0);
     }
     scene_.near_z = 0.4f;
+    // (0x5aaf9e) the wormhole marks (set 6) pulse in tens: g_Starmap_ListSweepStep
+    // 0..9; the marks whose index % 10 is it get size 2.5, the others shrink by 0.3
+    // down to 1.2
+    {
+        int32_t& sweep = m.at<int32_t>(0xb82234);
+        if (++sweep > 9)
+            sweep = 0;
+        for (int i = 0; i < m.at<int32_t>(0xaece10); i++) {
+            float& size = m.at<float>(kSprites6Points + 0x14 + static_cast<uint32_t>(i) * 0x4c);
+            if (std::fmod(static_cast<double>(i), 10.0) == static_cast<double>(sweep))
+                size = 2.5f;
+            else if (static_cast<double>(size) > 1.2)
+                size = static_cast<float>(static_cast<double>(size) - 0.3);
+        }
+    }
     for (int s = 0; s < 7; s++)
         set_size(m, kStarmapSprites + static_cast<uint32_t>(s) * 0x38) = 100.0f;
     for (int s = 0; s < 8; s++)
@@ -593,6 +668,15 @@ void Starmap::update_scene_objects()
         const float b[3] = {static_cast<float>(std::sin(static_cast<double>(slow * 20.0f) + 1.57075) * 300.0),
                             static_cast<float>(std::cos(static_cast<double>(slow * 20.0f) + 1.57075) * 200.0), 0};
         Scene::set_light_vector(pad_, pad_blue_, b);
+    }
+    // on the fleet view the ring moves by the current fleet's +0x30 / +0x34 every frame
+    if (m.at<int32_t>(0x999f5c) == 2) {
+        uint8_t* f = game_.fleet(m.at<int32_t>(0x990c24));
+        for (int i = 0; i < 40; i++) {
+            const uint32_t pt = kSprites3Points + static_cast<uint32_t>(i) * 0x4c;
+            m.at<float>(pt + 4) = field<float>(f, 0x30) + m.at<float>(pt + 4);
+            m.at<float>(pt + 8) = m.at<float>(pt + 8) + field<float>(f, 0x34);
+        }
     }
     if (m.at<uint8_t>(0xb821e9)) { // g_Starmap_CameraGliding
         int32_t& ticks = m.at<int32_t>(0xb0e25c);
@@ -689,7 +773,6 @@ void Starmap::draw()
     }
     if (B(0x96f4f0))
         transfer_recount();
-    // (the selection markers' circle, set 3: not yet)
     update_3d();
     // the close-up keeps the camera on the planet going round its orbit
     if (B(0xad6b00) && !B(0xad3f10)) {

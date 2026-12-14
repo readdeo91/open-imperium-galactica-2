@@ -767,3 +767,28 @@ from 30 to 29.
   blinking cursor bar.
 - **Checked on save14:** renaming fleet 30 from "Conqueror" by typing A, b, Left, c
   and Enter gives "Acb".
+
+## The selection ring's and wormhole marks' sweeps (2026-12-14)
+
+- **The selection ring (set 3, 40 sprites)**, ported from Starmap_UpdateSceneObjects
+  0x5aad04:
+  - **Alpha:**
+    - 255 − a, where a is 255 normally, or 255 − t² × 255 in a close-up zoomed past
+      the return zoom.
+    - While the camera glides after a panel: 0xe1 − 23 × ticks.
+    - With the fleet panel open: 0x40.
+  - **Every third tick** the sweep steps:
+    - Two sprites, 20 apart, get size 2.
+    - The others shrink by 0.2, down to 0.5.
+    - The colour is yellow, or light blue on the planet view.
+    - Sizes are scaled by sqrt(focal × 0.3 / (600 − zoom)).
+  - **Its place:**
+    - Starmap_Update3D moves it by the current planet's map place on the planet view
+      while g_UI_RefreshNeeded is set.
+    - On the fleet view it moves by the current fleet's +0x30 / +0x34 every frame.
+    - The original never calls Starmap_BuildSelectionRing, so the ring is never laid
+      out as a circle. The port keeps that.
+- **The wormhole marks (set 6)** pulse in groups of ten: g_Starmap_ListSweepStep runs
+  0..9.
+  - The marks whose index % 10 equals it get size 2.5.
+  - The others shrink by 0.3, down to 1.2.
