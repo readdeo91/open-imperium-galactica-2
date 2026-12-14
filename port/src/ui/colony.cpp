@@ -245,6 +245,7 @@ void Colony::init_scene()
     }
     Handle bg_sub = Scene::sub_object(background_, 0);
     TextureRecord* bg_texture = object_texture(bg_sub); // g_Colony_BackgroundTexture
+    bg_texture_ = bg_texture;
     scene_.add_light(background_, 0, 0, nullptr);       // g_ColonyLight_BackgroundAmbient (black)
     {
         const float v[3] = {10, 10, -10};
@@ -841,7 +842,25 @@ void Colony::update_scene()
     B(0x78923f + pd) = visible; // g_PlanetData_IsVisibleOrSyncNeeded
     if (I(0x99ec70) != 0 && cur == I(0x99ec74))
         B(0x78923f + pd) = 1;
-    // Colony_UpdatePreviewObject, the groups under the mouse, the placement: not ported
+    // Colony_UpdatePreviewObject: not ported. The group under the mouse
+    // (GrWar_CheckCoordinateCollision on the units' objects, not ported): none
+    I(0x824be0) = -1; // g_Colony_MouseObject
+    {
+        // g_Colony_OwnObjectSelected: the first selected group is the player's
+        B(0x8249e0) = 0;
+        for (int i = 0; i < group_count(); i++)
+            if (GroundUnit* g = group(i); g && (g->get<uint32_t>(0x188) & 8)) {
+                if (i != 10000) {
+                    B(0x8249e0) = 1;
+                    if (g->get<int32_t>(0x194) != player)
+                        B(0x8249e0) = 0;
+                }
+                break;
+            }
+    }
+    // UpdateColonyVisuals, the roads, the buildings' construction and markers, the
+    // groups' selection marks and GrWar_RenderHUD: not ported
+    update_placement();
     if (!B(0x7f8ab0)) { // g_ColonyUI_BuildListOpen
         if ((B(0x77f5ae) || B(0x777029)) && B(0x6aea88)) {
             F(0x76080c) = F(0x9961ec); // g_ColonyCam_DragStartYaw
@@ -986,8 +1005,52 @@ void Colony::update_scene()
             Scene::force_off(h, 0x80);
     }
     B(0x8304cd) = 0; // g_Colony_SceneNotYetDrawn
-    scene_.render();
-    // the mouse's cell under the cursor, the panels' texts and the rest: not ported
+    // the render picks the point under the mouse (Scene_Render's pick)
+    scene_.begin_pick(static_cast<float>(dev.width() - 1) * static_cast<float>(I(0xa03b7c)) / 639.0f,
+                      static_cast<float>(dev.height() - 1) * static_cast<float>(I(0xa03b78)) / 479.0f);
+    scene_.render(true); // Scene_Render(-1, 0, mouse, &pick, 1): the look-at camera
+    scene_.pick_active = false;
+    float wy = scene_.pick_world[1], wz = scene_.pick_world[2];
+    const float cw = F(0x6aea8c), ch = F(0x6aea90);
+    const auto cell_of = [&](float py, float pz, int& gx, int& gy) {
+        gx = ftol(std::floor(static_cast<double>(((((cw / 2.0f - py) * 99.0f) / cw) / 100.0f) * 198.0f)));
+        gy = ftol(std::floor(static_cast<double>(((((ch / 2.0f + pz) * 99.0f) / ch) / 100.0f) * 198.0f)));
+    };
+    if (6000.0f < std::fabs(wy) || scene_.pick_world[0] == 12345678.0f) {
+        B(0x8249f8) = 1; // g_Colony_MouseCellInvalid
+        wy = 0;
+        wz = 0;
+    } else {
+        int gx, gy;
+        cell_of(wy, wz, gx, gy);
+        if (!B(0x750800) || find_placement_spot(gx, gy))
+            B(0x8249f8) = 0;
+        else {
+            B(0x8249f8) = 1;
+            if (placement_)
+                Scene::set_hidden(placement_, true);
+            B(0x6aea94) = 0;
+        }
+    }
+    I(0x8304c4) = ftol(wy); // g_Colony_MousePointX
+    I(0x8304c8) = ftol(wz);
+    {
+        int gx, gy;
+        cell_of(wy, wz, gx, gy);
+        I(0x6aea98) = gx; // g_Colony_MouseCellX
+        I(0x6aea9c) = gy;
+    }
+    // HandleGroundWarInput: not ported
+    // the building under the mouse (g_Colony_MouseBuildingIdx0): the first of the hit
+    // object and its parents that is a building's object
+    int hit = -1;
+    for (auto it = scene_.pick_path.rbegin(); it != scene_.pick_path.rend() && hit == -1; ++it)
+        for (std::size_t k = 0; k < buildings_.size(); k++)
+            if (buildings_[k] && &buildings_[k].obj() == *it)
+                hit = static_cast<int>(k);
+    I(0x6aeaa0) = hit;
+    // the preview pass (the selection's model in its panel), the panels' texts and the
+    // rest: not ported
 }
 
 void Colony::draw()

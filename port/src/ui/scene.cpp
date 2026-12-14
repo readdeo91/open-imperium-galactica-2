@@ -468,16 +468,47 @@ bool Scene::project(const float v[3], float& sx, float& sy) const
     return true;
 }
 
-void Scene::render()
+void Scene::render(bool look_at)
 {
     // Scene_RenderView (0x510fd0): Camera_SetEuler, the view origin (where the world
     // origin lands in view space), then Render_DrawObject on the top model with the
     // matrix diag(1024) x the view rotation, flags 0x1000f.
-    rotation_from_euler(angles[0], angles[1], angles[2], view_rot);
-    float np[3] = {-pivot[0], -pivot[1], -pivot[2]};
-    apply(view_rot, np, view_origin);
-    for (int i = 0; i < 3; i++)
-        view_origin[i] -= offset[i];
+    if (!look_at) {
+        rotation_from_euler(angles[0], angles[1], angles[2], view_rot);
+        float np[3] = {-pivot[0], -pivot[1], -pivot[2]};
+        apply(view_rot, np, view_origin);
+        for (int i = 0; i < 3; i++)
+            view_origin[i] -= offset[i];
+    } else {
+        // Camera_LookAt (0x5054c0)(eye, target, roll 0): d the way to the target, s =
+        // d x (1, 0, 0) and t = d x s (CreateViewMatrixFromVectors), both normalised;
+        // the view's rows are s, -t, -d, and its origin the eye
+        float d[3] = {pivot[0] - offset[0], pivot[1] - offset[1], pivot[2] - offset[2]};
+        {
+            const float n = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); // VectorNormalize
+            if (n != 0.0f)
+                for (float& c : d)
+                    c /= n;
+        }
+        const float u[3] = {1, 0, 0};
+        float sv[3] = {u[2] * d[1] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - u[0] * d[1]};
+        float n = std::sqrt(sv[0] * sv[0] + sv[1] * sv[1] + sv[2] * sv[2]);
+        if (n != 0.0f)
+            for (float& c : sv)
+                c /= n;
+        float tv[3] = {sv[2] * d[1] - sv[1] * d[2], sv[0] * d[2] - sv[2] * d[0], sv[1] * d[0] - sv[0] * d[1]};
+        n = std::sqrt(tv[0] * tv[0] + tv[1] * tv[1] + tv[2] * tv[2]);
+        if (n != 0.0f)
+            for (float& c : tv)
+                c /= n;
+        for (int k = 0; k < 3; k++) {
+            view_rot[k] = sv[k];
+            view_rot[3 + k] = -tv[k];
+            view_rot[6 + k] = -d[k];
+        }
+        float ne[3] = {-offset[0], -offset[1], -offset[2]};
+        apply(view_rot, ne, view_origin);
+    }
     focal = 600.0f * static_cast<float>(dev_.width()) / 640.0f; // g_FocalLength: 600 x g_Render_ScreenScale
     dev_.clear_z();
     Node root;
@@ -561,9 +592,12 @@ void Scene::draw_model(Model* model, const Node& parent, int depth)
                 apply(parent.Rot, l.v, v.v); // the parent's rotation (Render_DrawObject)
             n.lights.push_back(v);
         }
+        path_.push_back(&o);
         if (Model* m = o.model.get()) {
-            if (m->mesh)
+            if (m->mesh) {
+                pick_current_ = &o;
                 draw_mesh(*m->mesh, n);
+            }
             else {
                 // level of detail: the projected size against 1600, 6.25e4.. (x30 a level)
                 Model* use = m;
@@ -581,6 +615,7 @@ void Scene::draw_model(Model* model, const Node& parent, int depth)
             draw_sprite_sets(o.sprite_sets, o.sprite_set_count, n);
         if (o.callback)
             o.callback();
+        path_.pop_back();
     }
 }
 
@@ -689,6 +724,10 @@ void Scene::draw_mesh(const XvMesh& mesh, const Node& n)
                     poly[np++] = c;
                 }
             }
+            if (pick_active && (n.flags & 0x80))
+                for (int k = 1; k + 1 < np; k++)
+                    pick_triangle(poly[0].p.x, poly[0].p.y, poly[0].p.z, poly[k].p.x, poly[k].p.y, poly[k].p.z,
+                                  poly[k + 1].p.x, poly[k + 1].p.y, poly[k + 1].p.z, static_cast<int>(end));
             for (int k = 1; k + 1 < np; k++)
                 for (const CV* c : {&poly[0], &poly[k], &poly[k + 1]}) {
                     const uint32_t cc = (static_cast<uint32_t>(c->a) << 24) | (static_cast<uint32_t>(c->r) << 16) |
@@ -703,6 +742,42 @@ void Scene::draw_mesh(const XvMesh& mesh, const Node& n)
             dev_.draw(rs, tr ? &tr->tex : nullptr, verts_.data(), static_cast<int>(verts_.size()));
         start = end;
     }
+}
+
+void Scene::pick_triangle(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, int face)
+{
+    // Pick_TestTriangles32 (0x...100430): a drawn triangle holding the pick point on
+    // the screen (IsPointInTriangle2D) is hit by the view ray through it
+    // (RayTriangleIntersection); the nearest hit (largest view z) is kept, and its
+    // world point is R^T (hit + offset) + pivot
+    const auto sx = [&](float x, float z) { return half_w + x * (focal / -z); };
+    const auto sy = [&](float y, float z) { return half_h + y * (focal / -z); };
+    const float x0 = sx(ax, az), y0 = sy(ay, az), x1 = sx(bx, bz), y1 = sy(by, bz), x2 = sx(cx, cz), y2 = sy(cy, cz);
+    const auto side = [](float px, float py, float qx, float qy, float rx, float ry) {
+        return (qx - px) * (ry - py) - (qy - py) * (rx - px);
+    };
+    const float d0 = side(x0, y0, x1, y1, pick_x, pick_y), d1 = side(x1, y1, x2, y2, pick_x, pick_y),
+                d2 = side(x2, y2, x0, y0, pick_x, pick_y);
+    if (!((d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0)))
+        return;
+    const float dx = (pick_x - half_w) / focal, dy = (pick_y - half_h) / focal, dz = -1.0f;
+    const float ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const float den = nx * dx + ny * dy + nz * dz;
+    if (den == 0.0f)
+        return;
+    const float t = (nx * ax + ny * ay + nz * az) / den;
+    const float h[3] = {t * dx, t * dy, t * dz};
+    if (!(pick_view[2] < h[2]))
+        return;
+    std::memcpy(pick_view, h, sizeof pick_view);
+    // (the camera's position plus the hit turned back by the view's rotation)
+    const float hv[3] = {h[0] - view_origin[0], h[1] - view_origin[1], h[2] - view_origin[2]};
+    for (int i = 0; i < 3; i++)
+        pick_world[i] = view_rot[i] * hv[0] + view_rot[3 + i] * hv[1] + view_rot[6 + i] * hv[2];
+    pick_object = pick_current_;
+    pick_path = path_;
+    pick_face = face;
 }
 
 void Scene::draw_sprite_sets(uint32_t sets, int count, const Node& n)

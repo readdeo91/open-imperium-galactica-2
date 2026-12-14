@@ -10,9 +10,9 @@ namespace {
 constexpr uint32_t kGrid = 0x760820; // g_Colony_PlacementGrid, 200 x 200
 constexpr uint32_t kGroundRecords = 0x76cac0; // g_ColonyGround_Records: 0xc0 per planet
 
-uint8_t& cell(Game& game, int x, int y)
+uint8_t& cell(Game& game, int x, int y, uint32_t grid = kGrid)
 {
-    return game.mem.at<uint8_t>(static_cast<uint32_t>(static_cast<int64_t>(kGrid) + y * 200 + x));
+    return game.mem.at<uint8_t>(static_cast<uint32_t>(static_cast<int64_t>(grid) + y * 200 + x));
 }
 
 // MSVC's x % 2 for the original's "& 0x80000001" sequences.
@@ -70,7 +70,7 @@ void colony_grid_mark_footprint(Game& game, int x, int y, int w, int h, bool mar
 }
 
 // ColonyGrid_IsBorderBlocked (0x440cd0) on the placement grid.
-static bool border_blocked(Game& game, int x, int y, int w, int h)
+static bool border_blocked(Game& game, int x, int y, int w, int h, uint32_t grid = kGrid)
 {
     if (w == 3 && h == 3)
         return false;
@@ -81,20 +81,20 @@ static bool border_blocked(Game& game, int x, int y, int w, int h)
     // (w or h of 1 would loop forever in the original; callers pass w + 2, h + 2)
     for (int i = x0; i < x1; i += w - 1)
         for (int j = y0; j < y1; j++)
-            if (cell(game, i, j) & 0x1f)
+            if (cell(game, i, j, grid) & 0x1f)
                 return true;
     for (int i = x0; i < x1; i++)
         for (int j = y0; j < y1; j += h - 1)
-            if (cell(game, i, j) & 0x1f)
+            if (cell(game, i, j, grid) & 0x1f)
                 return true;
     return false;
 }
 
-static bool area_blocked(Game& game, int x, int y, int w, int h)
+static bool area_blocked(Game& game, int x, int y, int w, int h, uint32_t grid = kGrid)
 {
     if (x < 15 || y < 15 || y >= 185 || x >= 185)
         return true;
-    if (border_blocked(game, x, y, w + 2, h + 2))
+    if (border_blocked(game, x, y, w + 2, h + 2, grid))
         return true;
     const int i0 = x - w / 2, i1 = w / 2 + rem2(w) + x - 1;
     const int j0 = y - h / 2 - rem2(h), j1 = h / 2 + y - 1;
@@ -102,7 +102,7 @@ static bool area_blocked(Game& game, int x, int y, int w, int h)
         return false;
     for (int i = i0; i <= i1; i++)
         for (int j = j0; j <= j1; j++)
-            if (cell(game, i, j) != 0)
+            if (cell(game, i, j, grid) != 0)
                 return true;
     return false;
 }
@@ -162,9 +162,14 @@ static bool find_nearest_free(Blocked blocked, int x, int y, int& out_x, int& ou
     return false;
 }
 
-bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int w, int h)
+bool colony_grid_area_blocked(Game& game, int x, int y, int w, int h, uint32_t grid)
 {
-    return find_nearest_free([&](int cx, int cy, int ww, int hh) { return area_blocked(game, cx, cy, ww, hh); }, x, y,
+    return area_blocked(game, x, y, w, h, grid);
+}
+
+bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int w, int h, uint32_t grid)
+{
+    return find_nearest_free([&](int cx, int cy, int ww, int hh) { return area_blocked(game, cx, cy, ww, hh, grid); }, x, y,
                              out_x, out_y, w, h);
 }
 

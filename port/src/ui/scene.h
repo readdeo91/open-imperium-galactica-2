@@ -150,7 +150,32 @@ public:
     float half_w = 320, half_h = 240; // g_ScreenWidthHalf / Height (screen pixels)
 
     // Scene_RenderView: draws the top model.
-    void render();
+    // With look_at (Scene_Render's last argument, Scene_RenderView's param_3): the
+    // camera is Camera_LookAt's, at `offset` looking at `pivot`, the angles unused.
+    void render(bool look_at = false);
+    // Scene_Render's pick (g_Pick_*): with pick_active, the render finds the nearest
+    // drawn triangle of an object with flag 0x80 under the screen point (pick_x,
+    // pick_y); pick_world stays at 12345678 (0x4b3c614e) when nothing is hit
+    bool pick_active = false;
+    float pick_x = 0, pick_y = 0;
+    float pick_view[3] = {0, 0, 0}, pick_world[3] = {0, 0, 0};
+    const Object* pick_object = nullptr;
+    // the hit object and its parents (the original walks up from the hit mesh node)
+    std::vector<const Object*> pick_path;
+    int pick_face = 0;
+    void begin_pick(float x, float y)
+    {
+        pick_active = true;
+        pick_x = x;
+        pick_y = y;
+        pick_view[0] = pick_view[1] = 0;
+        pick_view[2] = -1e13f; // 0xd51184e7
+        pick_world[0] = 12345678.0f;
+        pick_world[1] = pick_world[2] = 0;
+        pick_object = nullptr;
+        pick_path.clear();
+        pick_face = 0;
+    }
 
     // the view of the frame being drawn (for callbacks and the 2D screens)
     float view_rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; // g_ViewRotation_M00..
@@ -185,6 +210,9 @@ private:
     void draw_model(Model* model, const Node& parent, int depth);
     void draw_mesh(const XvMesh& mesh, const Node& node);
     void draw_sprite_sets(uint32_t sets, int count, const Node& node);
+    void pick_triangle(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, int face);
+    const Object* pick_current_ = nullptr;
+    std::vector<const Object*> path_;
     std::shared_ptr<Model> from_xv(const std::shared_ptr<XvModel>& xv);
 
     Device& dev_;

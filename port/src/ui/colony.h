@@ -35,7 +35,10 @@ public:
     {
     }
 
-    void enter() override; // ColonyUI_EnterScreen (0x4561d0)
+    void enter() override;  // ColonyUI_EnterScreen (0x4561d0)
+    void enter2() override; // ColonyUI_EnterStep2 (0x45b4d0): the screen's UI elements
+    void enter3() override; // ColonyUI_EnterStep3 (0x45b890): which of them are on
+    void frame() override;  // ColonyUI_Frame (0x456c30): a mouse event on an element
     void draw() override;  // ColonyUI_Draw (0x45ed00)
     void leave() override; // CleanupPlanet (0x44c2a0), in part
     // Colony_UpdateSelectionKind and ColonyView_Tick (0x45f2a0), every UI tick
@@ -53,6 +56,23 @@ private:
     // ColonyGrid_MarkOccupancyFootprint (0x4444d0): ColonyGrid_MarkFootprint on
     // g_Colony_OccupancyGrid (0x77f5b0)
     void mark_occupancy(int x, int y, int w, int h, bool mark_border);
+    // the current planet's ground groups (g_PlanetData +0x180 count, +0x188 used,
+    // +0x330 pointers): null for an unused slot
+    int group_count();
+    GroundUnit* group(int i);
+    // GetFleetOwnerID (0x408900)(battle): the selected live groups are all turrets of
+    // one building (and there is one)
+    bool selection_is_one_buildings_turrets();
+    // Colony_GetObjectIDAtMousePosition (0x44a730)(x, y): the ground units' click and
+    // orders; returns the building slot under the mouse (0 for none)
+    int object_at_mouse(float x, float y);
+    // Colony_FindPlacementSpot (0x441b80)(&x, &y): the nearest free spot of the
+    // building being placed on g_Colony_OccupancyGrid, the live groups' cells taken
+    bool find_placement_spot(int& x, int& y);
+    // Colony_UpdateScene's placement model: made, removed and moved to the spot
+    void update_placement();
+    // SetStatusMessage (0x55b760)
+    void set_status_message(const char* text);
     // LoadUnitModelXVB (0x4038d0) with Model_GetOrLoad's cache: one model a name
     std::shared_ptr<Model> unit_model(const std::string& name);
 
@@ -72,6 +92,9 @@ private:
     TextureRecord* selected_texture_ = nullptr; // g_SelectedTexture_ID: epkij.bmp
     bool built_ = false;
     PodDraws pod_draws_; // live: GrWar_UpdateEffects draws its own
+    Handle placement_;          // g_Colony_PlacementModel
+    int placement_light_ = -1;  // g_ColonyLight_PlacementAmbient
+    TextureRecord* bg_texture_ = nullptr; // the buildings' _B_ / _C_ parts' texture
 };
 
 } // namespace ig2::ui

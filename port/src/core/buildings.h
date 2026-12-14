@@ -59,7 +59,10 @@ void colony_grid_mark_footprint(Game& game, int x, int y, int w, int h, bool mar
 // (0x440e00): searches square rings around (x, y) for a w x h area of free cells
 // whose surrounding border has no cell with (cell & 0x1f) != 0. False when (x, y) is
 // within 10 cells of the edge or nothing is free.
-bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int w, int h);
+// The colony view's Colony_FindPlacementSpot searches g_Colony_OccupancyGrid
+// (0x77f5b0) the same way (ColonyGrid_IsAreaBlocked 0x441270 is the same test on it).
+bool colony_grid_find_free(Game& game, int x, int y, int& out_x, int& out_y, int w, int h, uint32_t grid = 0x760820);
+bool colony_grid_area_blocked(Game& game, int x, int y, int w, int h, uint32_t grid = 0x760820);
 
 // ColonyGrid_FindNearestFree with GrWar's proximity test (0x420050, the planet's
 // proximity grid byte, g_ColonyGrid_ProximityRecord): the nearest cell around (x, y)

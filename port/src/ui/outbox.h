@@ -24,6 +24,11 @@ struct CommandArg {
     std::vector<uint8_t> bytes;
     CommandArg(int32_t v) : bytes(4) { std::memcpy(bytes.data(), &v, 4); }
     CommandArg(float v) : bytes(4) { std::memcpy(bytes.data(), &v, 4); }
+    // a one-byte argument (size 1)
+    struct Byte {
+        uint8_t v;
+    };
+    CommandArg(Byte b) : bytes(1, b.v) {}
 };
 
 void sync_multiplayer_state(Game& game, int type, int empire, std::initializer_list<CommandArg> args);
