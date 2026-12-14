@@ -6,17 +6,21 @@
 #include "core/grwar.h"
 #include "core/session.h"
 #include "core/tick.h"
+#include "core/designs.h"
 #include "ui/device.h"
 #include "ui/elements.h"
 #include "ui/options.h"
 #include "ui/outbox.h"
 #include "ui/text.h"
+#include "ui/textedit.h"
 #include "ui/topbar.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <string>
 #include <exception>
 
 namespace ig2::app {
@@ -663,9 +667,55 @@ void MainLoop::input_handle_keys()
                     break;
                 default: global_handle_input(code, 0, true); break;
                 }
-            } else {
-                // the text being edited (g_TextEdit_*): not ported yet
-            }
+            } else if (code == 0x0d) {
+                // Enter: the console's line run (field 1); the save name, the lobby's
+                // chat, the main menu's and IRC's fields and the design name are their
+                // screens' (not ported); on the starmap the planet's (0x15) and fleet's
+                // (0x16) names signal the tutorial (3, 4) and the edit ends, as on the
+                // colony screen
+                m.at<uint8_t>(0x9828ec) = 0; // g_TextEdit_ReplaceOnType
+                const int field = m.at<int32_t>(0x99658c);
+                if (field == 1) {
+                    m.at<uint8_t>(kTextEditActive) = 0;
+                    if (m.at<uint8_t>(0x9a2f24) != 0) // g_Console_Line
+                        game_.not_ported("Console_ProcessCommand");
+                } else {
+                    if (view == 0xd || view == 0xe || view == 0xf || view == 0x10 || view == 5)
+                        game_.not_ported("Input_HandleKeys: Enter in the text edit of view " + std::to_string(view));
+                    if (view == 2) {
+                        if (field == 0x16)
+                            tutorial_signal_event(game_, 4);
+                        if (field == 0x15)
+                            tutorial_signal_event(game_, 3);
+                        m.at<uint8_t>(kTextEditActive) = 0;
+                    }
+                    if (view == 3)
+                        m.at<uint8_t>(kTextEditActive) = 0;
+                }
+            } else if (code == 0x1b) {
+                // Escape, when no screen switch is under way: the console closed; the
+                // lobby back to the main menu; on the starmap the text saved when the
+                // edit began (0x990b18) put back; elsewhere (not the options, main menu,
+                // IRC and design screens, not ported) the edit ends
+                m.at<uint8_t>(0x9828ec) = 0;
+                if (!m.at<uint8_t>(kPending) && !m.at<uint8_t>(kAnim) && m.at<int32_t>(kRequested) < 1) {
+                    if (m.at<int32_t>(0x99658c) == 1)
+                        m.at<uint8_t>(kTextEditActive) = 0;
+                    else if (view == 0xd || view == 0xf || view == 5)
+                        game_.not_ported("Input_HandleKeys: Escape in the text edit of view " + std::to_string(view));
+                    else if (view == 0xe)
+                        m.at<int32_t>(kRequested) = 0xf;
+                    else if (view != 0x10) {
+                        if (view == 2) {
+                            const std::string saved = mem_cstr(m, 0x990b18, 200);
+                            m.at<uint8_t>(kTextEditActive) = 0;
+                            std::memcpy(ui::text_edit_buffer(game_), saved.c_str(), saved.size() + 1);
+                        } else
+                            m.at<uint8_t>(kTextEditActive) = 0;
+                    }
+                }
+            } else
+                ui::text_edit_key(game_, code);
         } else if (type == 0) {
             if (!m.at<uint8_t>(kTextEditActive)) {
                 if (code == 0x6f || code == 0x4f) { // o: options
@@ -694,9 +744,8 @@ void MainLoop::input_handle_keys()
                     if (!done)
                         global_handle_input(0, code, true);
                 }
-            } else {
-                // typing into the text being edited: not ported yet
-            }
+            } else
+                ui::text_edit_char(game_, code);
         } else if (type == 2)
             global_handle_input(code, 0, false);
     }

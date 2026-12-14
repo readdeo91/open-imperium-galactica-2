@@ -14,6 +14,7 @@
 #include "ui/elements.h"
 #include "ui/outbox.h"
 #include "ui/screen.h"
+#include "ui/textedit.h"
 
 #include <cmath>
 #include <cstdio>
@@ -924,7 +925,13 @@ void Starmap::starmap_panels()
             B(0xb800a1) = 0;
             // PlayClickSound(5)
             if (I(0x990394) == 8 && both) {
-                game_.not_ported("Starmap_HandleMouse: renaming the planet (the text edit)");
+                // the planet's name edited (field 0x15) under the selection info, the
+                // old name kept to put back; the first key replaces it
+                const uint32_t name = planet(I(0x982960));
+                B(0x96e31c) = 1;    // g_TextEdit_Active
+                I(0x99658c) = 0x15; // g_TextEdit_FieldID
+                m.at<uint32_t>(0x996964) = name; // g_TextEdit_Buffer
+                start_text_edit(0xf, 0x22);
             } else {
                 if (B(0x9965bc) || (B(0xb821d8) && B(0x70b730))) {
                     B(0xb821d8) = 1;
@@ -966,8 +973,14 @@ void Starmap::starmap_panels()
                     cancel_text_edit();
                 int closed = 0;
                 if (I(0x990394) == 8 && both) {
-                    if (field<uint8_t>(f, 0x15) == player)
-                        game_.not_ported("Starmap_HandleMouse: renaming the fleet (the text edit)");
+                    if (field<uint8_t>(f, 0x15) == player) {
+                        // the fleet's name (field 0x16), the fleet marked renamed (+0x53 | 8)
+                        B(0x96e31c) = 1;
+                        I(0x99658c) = 0x16;
+                        m.at<uint32_t>(0x996964) = kTextEditFleets + static_cast<uint32_t>(I(0x990c24)) * 0x80;
+                        field<uint8_t>(f, 0x53) |= 8;
+                        start_text_edit(0x13, 3);
+                    }
                 } else {
                     if (B(0xb821e8)) { // g_FleetPanel_Open
                         if (B(0xa08924) && B(0xb4a014))
@@ -1168,13 +1181,35 @@ void Starmap::starmap_panels()
     F(0x990b00) = static_cast<float>(std::fmod(static_cast<double>(F(0x990b00)), 6.283));
 }
 
+// the rest of a name edit's start (Starmap_HandleMouse 0x5b2140, 0x5b28a5): the text
+// saved (199 characters) for Escape, the cursor at its end, at most `max_len`
+// characters, drawn at (0x32, 0x1ab) in font 2 and `colour`, the first key replacing
+// it; g_Mouse_InUpdateLoop set
+void Starmap::start_text_edit(int max_len, int colour)
+{
+    Memory& m = game_.mem;
+    const char* b = text_edit_buffer(game_);
+    char saved[200] = {};
+    std::strncpy(saved, b, 199);
+    std::memcpy(m.ptr(0x990b18, 199), saved, 199); // (strncpy: no NUL past 199)
+    m.at<int32_t>(0x993a18) = static_cast<int32_t>(std::strlen(b)); // g_TextEdit_Cursor
+    m.at<int32_t>(0x990064) = max_len;                              // g_TextEdit_MaxLen
+    m.at<int32_t>(0x992ce0) = 0x32;                                 // g_TextEdit_X
+    m.at<int32_t>(0x992ce4) = 0x1ab;                                // g_TextEdit_Y
+    m.at<int32_t>(0x993e64) = 2;                                    // g_TextEdit_Font
+    m.at<int32_t>(0x990c18) = colour;                               // g_TextEdit_Color
+    m.at<uint8_t>(0x9828ec) = 1;                                    // g_TextEdit_ReplaceOnType
+    m.at<uint8_t>(0xa03b74) = 1;                                    // g_Mouse_InUpdateLoop
+}
+
 void Starmap::cancel_text_edit()
 {
     // g_TextEdit_Active off and the field's text (g_TextEdit_Target) back to the text
     // saved when the edit began (0x990b18)
     Memory& m = game_.mem;
     m.at<uint8_t>(0x96e31c) = 0;
-    mem_strcpy(m, m.at<uint32_t>(0x996964), mem_cstr(m, 0x990b18, 200));
+    const std::string saved = mem_cstr(m, 0x990b18, 200);
+    std::memcpy(text_edit_buffer(game_), saved.c_str(), saved.size() + 1);
 }
 
 // Starmap_HandleMouse from 0x5b340c: the transfer panel's rows (elements 0x43..0x52,

@@ -82,6 +82,7 @@ if(SDL3_FOUND)
         src/ui/placeholder.cpp
         src/ui/outbox.cpp
         src/ui/options.cpp
+        src/ui/textedit.cpp
     )
     target_include_directories(ig2ui PUBLIC src)
     target_link_libraries(ig2ui PUBLIC ig2core SDL3::SDL3 OpenGL::GL)

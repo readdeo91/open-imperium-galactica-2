@@ -741,3 +741,29 @@ from 30 to 29.
   - The production preview is refreshed.
 - **Checked on save14:** releasing on Magellan 8 from Trantor 5's panel moved the
   panel and the camera there.
+
+## The text edit: renaming planets and fleets (2026-12-14)
+
+- **Starting an edit.** Both buttons on element 8 start editing a name. Ported from
+  Starmap_HandleMouse 0x5b2140 and 0x5b28a5.
+  - The planet's name is field 0x15, at most 15 characters, in colour 0x22.
+  - The player's fleet's name is field 0x16, at most 19 characters. The fleet is
+    marked renamed (+0x53 | 8).
+  - The old name is saved at 0x990b18 for Escape.
+  - The first key replaces the name.
+- **Representing the buffer.** g_TextEdit_Buffer holds a pointer. A fleet's name is
+  written as 0xf0000000 + fleet × 0x80, because the port keeps g_Fleets outside the
+  original's memory. `ui::text_edit_buffer` resolves it.
+- **Keys** (Input_HandleKeys 0x4bdc40):
+  - Backspace, Delete, Home, End, Left and Right work as the original does, including
+    its handling of a text that is to be replaced.
+  - Typed characters are inserted at the cursor. Field 0x98 accepts only letters,
+    digits and '_'.
+  - **Enter on the starmap:** signals the tutorial (4 for a fleet's name, 3 for a
+    planet's) and ends the edit. On the colony screen it just ends the edit.
+  - **Escape on the starmap:** puts the old name back.
+  - The other screens' fields and the console are named in game.missing.
+- **Drawing** (Starmap_FleetCallback 0x5bf057): the replace box, the text and the
+  blinking cursor bar.
+- **Checked on save14:** renaming fleet 30 from "Conqueror" by typing A, b, Left, c
+  and Enter gives "Acb".

@@ -2,6 +2,7 @@
 
 #include "ui/elements.h"
 #include "ui/outbox.h"
+#include "ui/textedit.h"
 
 #include "core/game.h"
 #include "core/memory.h"
@@ -2707,7 +2708,8 @@ void Starmap::fleet_callback()
     // the redirect being picked: its icon blinks
     if (m.at<int32_t>(0xad45c4) && m.at<uint8_t>(0x99c55d))
         draw_.sprite_frame(kStarmapSpriteTable, 9, m.at<int32_t>(0x70b3b4), 0x1d7, 0x1ae);
-    // (the text edit: not yet)
+    if (m.at<uint8_t>(0x96e31c) && m.at<int32_t>(0x99658c) / 10 == 2) // a planet's or fleet's name edited
+        draw_text_edit(game_, draw_, text_);
     transfer_texts();
     // (the fleet panel's texts, the multiplayer and game info lines: not yet)
     if ((!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0)) && m.at<uint8_t>(0x9965bc))

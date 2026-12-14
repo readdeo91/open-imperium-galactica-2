@@ -67,6 +67,7 @@ public:
     // the text being edited (field 2x) given up: its old text back (an inline copy in
     // Starmap_HandleMouse)
     void cancel_text_edit();
+    void start_text_edit(int max_len, int colour);
     void fit_camera_to_known_planets(); // Starmap_FitCameraToKnownPlanets 0x5b4310
     void update_starmap_bounds();       // UpdateStarmapBounds 0x5b4520
     void refresh_production_preview();  // Starmap_RefreshProductionPreview 0x5c9bc0
