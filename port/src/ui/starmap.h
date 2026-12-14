@@ -79,6 +79,8 @@ public:
     void transfer_recount();               // StarmapUI_Draw 0x5c0d30 (the transfer part)
     void transfer_models();                // Starmap_UpdateSceneObjects 0x5a9f20 (the transfer part)
     void transfer_counts_fit();
+    void transfer_count_sides();
+    void transfer_rows_mouse(int hover); // Starmap_HandleMouse from 0x5b340c
     void transfer_texts();                 // Starmap_FleetCallback 0x5bee60 (the transfer part)
     int transfer_row_kind(int design);
     void planet_info_texts(int x, int y);  // PlanetInfo_DrawTexts 0x5b9e90

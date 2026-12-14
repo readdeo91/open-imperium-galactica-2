@@ -954,8 +954,11 @@ void Starmap::starmap_panels()
             if (B(0xb49fe0))
                 B(0xb7bb70) = 1;
         }
-    } else if (hover > 0x42 && hover < 0x58 && (B(0xb821e8) || B(0xb800a1)))
-        game_.not_ported("Starmap_HandleMouse: the fleet panel's rows");
+    }
+    // LAB_005b2cc3 (the build panel's shutting comes here too)
+    if (hover > 0x42 && hover < 0x58 && (B(0xb821e8) || B(0xb800a1)))
+        game_.not_ported("Starmap_HandleMouse: the fleet panel's and tank info's rows");
+    transfer_rows_mouse(hover);
     // element 9 shuts the transfer (the camera back) or the fleet panel
     if ((B(0x96f4f0) || B(0xb821e8)) && I(0x990394) == 9) {
         // PlayClickSound
@@ -1086,6 +1089,108 @@ void Starmap::cancel_text_edit()
     Memory& m = game_.mem;
     m.at<uint8_t>(0x96e31c) = 0;
     mem_strcpy(m, m.at<uint32_t>(0x996964), mem_cstr(m, 0x990b18, 200));
+}
+
+// Starmap_HandleMouse from 0x5b340c: the transfer panel's rows (elements 0x43..0x52,
+// two per row: side A's, side B's). Held on a row, the units of that row go to the
+// other side as command 0x1c {from, to, design, unit, count}: on the first tick and
+// from the 8th on, (ticks - 7) / 8 + 1 at a time (the right button: all, 1000000);
+// pressing again, or another row or side, starts over. The sides are counted again
+// first, and the row found again by walking the designs as the panel lists them. In
+// the empire screen's starmap between two fleets (g_EmpireUI_StarmapFlag) each plain
+// ship is a row of its own (the unit's number goes in the command), then ships with
+// +0x36, then tanks. Element 0x57 is the scroll bar (the transfer's when neither the
+// fleet panel nor the tank info is open), rounded up to an even row.
+void Starmap::transfer_rows_mouse(int hover)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    int ticks = I(0xb82278); // g_Transfer_HoldTicks
+    if (hover > 0x42 && hover < 0x53 && !B(0xa03b50) && B(0x96f4f0)) {
+        if (I(0xbca2b8) == 5) // g_Tutorial_WaitEvent
+            B(0xbc81a4) = 1;  // g_TutorialWaitTimer
+        const int row = (hover - 0x43) / 2 + 1 + I(0x9965b8);
+        const bool right = (hover - 0x43) % 2 == 1;
+        if (B(0xa03b3b) || I(0x70bcc0) != row || (B(0xb8227c) != 0) != right)
+            I(0xb82278) = 0;
+        ticks = I(0xb82278) + 1;
+        I(0x70bcc0) = row; // g_Transfer_HoldRow
+        B(0xb8227c) = right;
+        if (ticks == 1 || ticks > 7) {
+            int count = (I(0xb82278) - 7) / 8 + 1;
+            if (!B(0xa03b6a)) // g_Mouse_LeftButtonDown
+                count = 1000000;
+            const int a = I(0x99beec), b = I(0x99bee8);
+            const int from = right ? b : a, to = right ? a : b;
+            const int player = I(0x6d2c68);
+            const int n = I(0x9828f0 + static_cast<uint32_t>(player) * 4);
+            I(0xb82278) = ticks;
+            transfer_count_sides();
+            const auto A = [&](int d) { return transfer_a_[static_cast<std::size_t>(d)]; };
+            const auto Bc = [&](int d) { return transfer_b_[static_cast<std::size_t>(d)]; };
+            int found = 0, d = 0, unit = 0;
+            if (!B(0x993a20) || B(0x96e3bc)) {
+                for (int kind = 1; kind < 4 && found < row; kind++)
+                    for (d = 0; d < n && found < row;) {
+                        d++;
+                        if ((A(d) > 0 || Bc(d) > 0) && transfer_row_kind(d) == kind)
+                            found++;
+                    }
+            } else {
+                for (d = 0; d < n && found < row;) {
+                    d++;
+                    const int ca = A(d);
+                    if (!(ca > 0 || Bc(d) > 0))
+                        continue;
+                    uint8_t* r = const_cast<uint8_t*>(design(player, d));
+                    if (field<int16_t>(r, 0x16) == 1 && !field<uint8_t>(r, 0x36) && (ca > 0 || Bc(d) != 0))
+                        for (int i = 1; i <= I(0x990004) && found < row; i++) {
+                            int16_t uf, ud;
+                            std::memcpy(&uf, game_.fleet_unit(i), 2);
+                            std::memcpy(&ud, game_.fleet_unit(i) + 2, 2);
+                            if (ud != 0x7fff && ud == d && (uf == a || uf == b)) {
+                                found++;
+                                unit = i;
+                            }
+                        }
+                }
+                for (int kind = 1; kind < 4 && found < row; kind++)
+                    for (d = 0; d < n && found < row;) {
+                        d++;
+                        if (!(A(d) > 0 || Bc(d) > 0))
+                            continue;
+                        uint8_t* r = const_cast<uint8_t*>(design(player, d));
+                        const int16_t ck = field<int16_t>(r, 0x16);
+                        if ((kind == 1 && ck == 1 && field<uint8_t>(r, 0x36)) || (kind == 2 && ck == 2))
+                            found++;
+                    }
+            }
+            if (found == row)
+                sync_multiplayer_state(game_, 0x1c, player, {from, to, d, unit, count});
+            ticks = I(0xb82278);
+        }
+    }
+    I(0xb82278) = ticks;
+    if (hover == 0x57) {
+        if (!B(0xb821e8) && !B(0xb800a1)) {
+            const int rows = I(0x982d20);
+            int& scroll = I(0x9965b8);
+            if (rows > 8) {
+                const int span = rows - 8;
+                const int h = static_cast<int>(0xa48LL / rows);
+                const int track = 0x149 - h;
+                scroll = (((I(0xa03b78) - h / 2) - 0x1e) * span + track / 2) / track;
+                if (scroll < 0)
+                    scroll = 0;
+                if (span <= scroll)
+                    scroll = span;
+                scroll = static_cast<int>(std::ceil(static_cast<double>(scroll) / 2.0) * 2.0); // (__ftol)
+            } else
+                scroll = 0;
+        }
+        B(0xa03b6c) = 1; // g_UI_HoverLocked
+    }
 }
 
 void Starmap::screen_to_world(float x, float y, float plane_x, float out[3]) const

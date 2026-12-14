@@ -702,7 +702,24 @@ void Starmap::transfer_recount()
         transfer_a_.resize(static_cast<std::size_t>(n + 1));
         transfer_b_.resize(static_cast<std::size_t>(n + 1));
     }
-    if (B(0x96e32c) || B(0x999f70)) {
+    if (B(0x96e32c) || B(0x999f70))
+        transfer_count_sides();
+    I(0x982d20) = 0; // g_Transfer_RowCount
+    if (!B(0x993a20) || B(0x96e3bc))
+        for (int kind = 1; kind < 4; kind++)
+            for (int d = 1; d <= n; d++)
+                if ((transfer_a_[static_cast<std::size_t>(d)] > 0 || transfer_b_[static_cast<std::size_t>(d)] > 0) && transfer_row_kind(d) == kind)
+                    I(0x982d20)++;
+}
+
+// each design's units and tanks on side A and side B (g_Transfer_DesignCountA / B)
+void Starmap::transfer_count_sides()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    transfer_counts_fit();
+    const int n = I(0x9828f0 + static_cast<uint32_t>(I(0x6d2c68)) * 4);
+    {
         for (int d = 1; d <= n; d++)
             transfer_a_[static_cast<std::size_t>(d)] = transfer_b_[static_cast<std::size_t>(d)] = 0;
         const int a = I(0x99beec), b = I(0x99bee8);
@@ -728,12 +745,6 @@ void Starmap::transfer_recount()
                 transfer_b_.at(static_cast<std::size_t>(d)) += I(S + 4);
         }
     }
-    I(0x982d20) = 0; // g_Transfer_RowCount
-    if (!B(0x993a20) || B(0x96e3bc))
-        for (int kind = 1; kind < 4; kind++)
-            for (int d = 1; d <= n; d++)
-                if ((transfer_a_[static_cast<std::size_t>(d)] > 0 || transfer_b_[static_cast<std::size_t>(d)] > 0) && transfer_row_kind(d) == kind)
-                    I(0x982d20)++;
 }
 
 // Starmap_FleetCallback (0x5bee60) from 0x5bf14a: the transfer panel's texts. The two

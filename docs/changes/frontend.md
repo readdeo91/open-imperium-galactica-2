@@ -586,3 +586,17 @@ from 30 to 29.
 - The three flags the original clears there each frame (g_Transfer_Recount,
   g_FleetContentsChanged, g_UI_PlayerFleetsChanged) are now cleared too. Before
   this, nothing in the port cleared them.
+
+## The transfer panel's rows (2026-12-14)
+
+- **Starmap_HandleMouse from 0x5b340c** (`Starmap::transfer_rows_mouse`) is ported.
+  Holding a row's side moves its units to the other side as command 0x1c:
+  - one at the first tick, then (ticks - 7) / 8 + 1 at a time from the 8th tick;
+  - a right click moves all of them;
+  - in the empire screen's starmap between two fleets, each plain ship is a row of
+    its own.
+- **The transfer's scroll bar** (element 0x57) is ported, rounded up to an even row.
+- The side counting is shared with StarmapUI_Draw's recount
+  (`transfer_count_sides`).
+- Tried on save14: planet 42's transfer, minelayer tanks from the planet into the
+  fleet, stopping at the fleet's room.
