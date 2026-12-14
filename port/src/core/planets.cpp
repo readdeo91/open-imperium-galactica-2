@@ -9,6 +9,7 @@
 #include "core/game.h"
 #include "core/research.h"
 
+#include <cstdlib>
 #include <stdexcept>
 
 namespace ig2 {
@@ -180,6 +181,65 @@ void init_game_subsystems(Game& game)
     name_star_systems(game, g::ScenarioNumPlanets(m));
     initialize_all_planets(game);
     g::NewGame_GalaxyBuilt(m) = 1;
+}
+
+int planet_resolve_revolt(Game& game, int planet, int spy_empire, bool no_morale_stop)
+{
+    auto& m = game.mem;
+    const uint32_t R = g::kPlanetRecords + static_cast<uint32_t>(planet) * g::kPlanetRecordSize;
+    const bool net = m.at<uint8_t>(0x99c582) != 0; // g_IsNetworkGame
+    const int owner = m.at<uint8_t>(R + 0x20);
+    if (!(owner < 9 && m.at<uint8_t>(R + 0x187) == 0) && !net) // Planet_CanChangeOwner
+        return 4;
+    int total = 0, chosen = 0;
+    m.at<int32_t>(0x993280) = 0; // g_WeightedPick_Count
+    m.at<int32_t>(0x98fd54) = 0; // g_WeightedPick_TotalWeight
+    const float px = m.at<float>(R + 0x18), py = m.at<float>(R + 0x1c);
+    for (int e = 1; e < 9; e++) {
+        if (e == owner || !m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(owner) * 0x13 + static_cast<uint32_t>(e)))
+            continue; // g_EmpireDiscoveryMatrix
+        float sum = 0.0f, n = 0.0f;
+        for (int q = 1; q <= m.at<int32_t>(0x6d2cf4); q++) { // g_MaxPlanets_Global
+            const uint32_t Q = g::kPlanetRecords + static_cast<uint32_t>(q) * g::kPlanetRecordSize;
+            if (m.at<uint8_t>(Q + 0x20) != e)
+                continue;
+            n = static_cast<float>(n + 1.0f);
+            // the differences in the x87's precision, truncated
+            const int dx = static_cast<int>(static_cast<long double>(px) - m.at<float>(Q + 0x18));
+            const int dy = static_cast<int>(static_cast<long double>(py) - m.at<float>(Q + 0x1c));
+            sum = static_cast<float>(static_cast<float>(std::abs(dx) + std::abs(dy)) + sum);
+        }
+        const float avg = n != 0.0f ? static_cast<float>(sum / n) : 0.0f;
+        if (!m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e)) || !(n > 0.0f)) // g_EmpireActiveFlags
+            continue;
+        const int weight = static_cast<int>(1000.0L / (static_cast<long double>(avg) + 1.0L));
+        total += weight;
+        m.at<int32_t>(0x993280)++;
+        m.at<int32_t>(0x98fd54) = total;
+        if (game.rng.draw(1, 1, total) <= weight)
+            chosen = e;
+    }
+    if (game.rng.draw(8, 1, 100) < m.at<int32_t>(R + 0x30) / 20 && !no_morale_stop) {
+        m.at<int32_t>(R + 0x174) = 400; // g_Planet_MoralePenalty
+        m.at<int32_t>(R + 0x178) = 1;   // g_Planet_MoralePenaltyStep
+        return 4;
+    }
+    int result = game.rng.draw(8, 1, 3);
+    int to = chosen;
+    if (chosen == 0) {
+        result = 2;
+        to = 10;
+    } else if (result == 1) {
+        if (spy_empire > 0)
+            to = spy_empire;
+    } else if (result == 2)
+        to = 10;
+    planet_change_owner(game, planet, to);
+    if (to == m.at<int32_t>(0x6d2c68)) // g_Player_EmpireID
+        game.not_ported("AddGameMessage 0x13 (a planet joins the player)");
+    if (to == spy_empire && spy_empire > 0)
+        result = 1;
+    return result;
 }
 
 void planet_change_owner(Game& game, int planet, int owner)

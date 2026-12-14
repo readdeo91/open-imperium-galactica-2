@@ -1,6 +1,7 @@
 #include "core/espionage.h"
 
 #include "core/commands.h"
+#include "core/planets.h"
 #include "core/story.h"
 
 #include "core/ai_daily.h"
@@ -553,7 +554,10 @@ void Spies::mission_end(int e, int s)
                 fail(999);
                 break;
             }
-            throw std::logic_error("Planet_ResolveRevolt (a spy's revolt) is not ported yet");
+            planet_resolve_revolt(game, A, e, true);
+            if (tgt == player())
+                message("AddGameMessage 0x8b (a revolt)");
+            break;
         case 10: { // kill a spy
             game.pick.reset();
             int k = 0;
@@ -603,7 +607,7 @@ void Spies::mission_end(int e, int s)
                             game.pick.pick(game.rng, 4, 100000 / (m.at<int32_t>(planet(p) + 0x30) + 100)))
                             pl = p;
                     if (pl > 0)
-                        throw std::logic_error("Planet_ResolveRevolt (a spy's revolts) is not ported yet");
+                        planet_resolve_revolt(game, pl, e, true);
                     k++;
                 } while (k <= game.rng.draw(4, 2, 4)); // a new bound each round
             }

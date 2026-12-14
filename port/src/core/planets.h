@@ -67,4 +67,16 @@ void init_game_subsystems(Game& game);
 // (computer owners). Screens: the build panel and colony lists close.
 void planet_change_owner(Game& game, int planet, int owner);
 
+// Planet_ResolveRevolt (0x521750)(planet, spy empire, no morale stop): nothing (4)
+// when the owner is not 1..8 or the planet is locked (+0x187), single player. Each
+// empire 1..8 that knows the owner and is active, with planets, is weighted
+// ftol(1000 / (its planets' average Manhattan distance to this one + 1)), and a
+// running weighted pick (stream 1, GetRandom(1, 1, total) <= weight) chooses one.
+// Then GetRandom(8, 1, 100) < morale / 20 stops it (morale penalty 400, step 1;
+// result 4) unless no_morale_stop. GetRandom(8, 1, 3): 1 the spy's empire (the
+// chosen one without a spy), 2 the rebels (10; also when none was chosen), 3 the
+// chosen one. Planet_ChangeOwner; a message 0x13 when the player gains it. Result:
+// the roll (2 when none was chosen), 1 when the spy's empire got it.
+int planet_resolve_revolt(Game& game, int planet, int spy_empire, bool no_morale_stop);
+
 } // namespace ig2

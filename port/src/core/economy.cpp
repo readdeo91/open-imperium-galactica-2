@@ -5,6 +5,8 @@
 #include "core/campaign.h"
 #include "core/game.h"
 #include "core/globals.h"
+#include "core/planets.h"
+#include "core/story.h"
 #include "core/trade.h"
 
 #include <algorithm>
@@ -397,7 +399,11 @@ void recalculate_empire_economy(Game& game, bool full, int only)
                     if (revolt > 30) {
                         if (owner == player)
                             game.not_ported("AddGameMessage (revolt)");
-                        throw std::logic_error("Planet_ResolveRevolt is not ported yet");
+                        const int r = planet_resolve_revolt(game, p, 0, true);
+                        if (r == 2)
+                            story_trigger_special(game, 0x15, p);
+                        else if (r == 3)
+                            story_trigger_special(game, 0x16, p);
                     }
                 }
             }

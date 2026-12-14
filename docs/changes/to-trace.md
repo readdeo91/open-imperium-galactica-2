@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  128,309 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  142,180 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -534,7 +534,12 @@ Still open:
       `TopBar_UpdateButtons` (in `Game_DrawFrame`) after the pods. When the last pod
       reaches orbit, that second call starts the end countdown (+0x148 = 0x50), so the
       next step's clock stands. The port's frame now makes both calls.
-  - **Tick 128,309:** `Planet_ResolveRevolt` (a spy's revolt) is not ported.
+  - **Tick 128,309, solved (2026-12-14):** `Planet_ResolveRevolt` (0x521750) ported
+    (`planet_resolve_revolt`), for the spy missions 9 and 12 and the economy's revolt
+    counter (all three pass "no morale stop", so the morale roll is drawn but never
+    stops it; the economy's result 2 or 3 triggers story event 0x15 or 0x16).
+  - **Tick 142,180:** the port draws (stream 2, 0..4) in a step where the original
+    draws nothing.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,
