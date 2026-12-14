@@ -54,9 +54,17 @@ public:
     // (0x5b4b40), which run whatever the view and check it themselves
     void camera_keys();
     void edge_scroll();
-    // a left click on the map: Starmap_PickObjectAt (0x5a4a40) and the selection
-    // (in Starmap_HandleMouse)
-    void click(int x, int y);
+    // Camera_ScreenToWorld (0x4fca40)(screen point in 640x480 units, plane x, out):
+    // where the eye's ray through the point meets the plane x = plane_x
+    void screen_to_world(float x, float y, float plane_x, float out[3]) const;
+    // the text being edited (field 2x) given up: its old text back (an inline copy in
+    // Starmap_HandleMouse)
+    void cancel_text_edit();
+    void fit_camera_to_known_planets(); // Starmap_FitCameraToKnownPlanets 0x5b4310
+    void update_starmap_bounds();       // UpdateStarmapBounds 0x5b4520
+    void refresh_production_preview();  // Starmap_RefreshProductionPreview 0x5c9bc0
+    void production_panel_mouse(int hover); // Starmap_HandleMouse's panels (from 0x5af747)
+    void starmap_commands();               // Starmap_HandleMouse's commands (from 0x5b16d0)
 
 private:
     void generate_stars_and_clouds(); // Starmap_GenerateStarsAndClouds (0x5a13f0)

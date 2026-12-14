@@ -1771,17 +1771,6 @@ int Starmap::pick_own_planet(float x, float y, float scale, int* kind)
     return 0;
 }
 
-void Starmap::frame()
-{
-    // Starmap_HandleMouse is not ported. Until it is, a left button let go over no
-    // element picks a fleet or planet there.
-    Memory& m = game_.mem;
-    if (m.at<int32_t>(0x99c008) != 2)
-        return;
-    if (m.at<uint8_t>(0xa08924) && m.at<int32_t>(0x993e68) == 0) // g_Mouse_LeftButtonReleased, g_UI_HoverElementID
-        click(m.at<int32_t>(0xa03b7c), m.at<int32_t>(0xa03b78));
-}
-
 void Starmap::leave()
 {
     Memory& m = game_.mem;
@@ -1918,21 +1907,4 @@ int Starmap::pick_object_at(float x, float y, float scale, int current, int* kin
 // its kind and g_CurrentPlanetID or g_Starmap_CurrentFleet. Not yet: the build panel's
 // own-planet pick, the menu that opens there, the race's speech,
 // Starmap_RefreshProductionPreview.
-void Starmap::click(int x, int y)
-{
-    Memory& m = game_.mem;
-    int current = m.at<int32_t>(0x990c24);
-    if (m.at<int32_t>(0x999f5c) != 2)
-        current = -m.at<int32_t>(0x982960);
-    int kind = 0;
-    const int id = pick_object_at(static_cast<float>(x), static_cast<float>(y), 1.0f, current, &kind, false, false);
-    if (kind > 0) {
-        m.at<int32_t>(0x999f5c) = kind;
-        if (kind == 1)
-            m.at<int32_t>(0x982960) = id;
-        else
-            m.at<int32_t>(0x990c24) = id;
-    }
-}
-
 } // namespace ig2::ui

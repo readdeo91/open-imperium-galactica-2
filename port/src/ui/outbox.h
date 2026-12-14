@@ -1,0 +1,34 @@
+// The player's commands on their way to the simulation.
+//
+// SyncMultiplayerState (0x4e5fd0)(type, empire, (size, pointer)..., 0) appends a
+// command to the outgoing buffer: type:2 empire:2 (size:2 data:size)* 0:2. In a
+// single-player game too, a command is not acted on where it is given: it runs in
+// Net_AdvanceStep's command processors (the core's net_step_commands) at the next
+// step. The main loop takes the buffer at each game tick.
+#pragma once
+
+#include <cstdint>
+#include <cstring>
+#include <initializer_list>
+#include <vector>
+
+namespace ig2 {
+struct Game;
+struct StepCommands;
+} // namespace ig2
+
+namespace ig2::ui {
+
+// An argument: its size and its bytes (an int32 is the usual one).
+struct CommandArg {
+    std::vector<uint8_t> bytes;
+    CommandArg(int32_t v) : bytes(4) { std::memcpy(bytes.data(), &v, 4); }
+    CommandArg(float v) : bytes(4) { std::memcpy(bytes.data(), &v, 4); }
+};
+
+void sync_multiplayer_state(Game& game, int type, int empire, std::initializer_list<CommandArg> args);
+
+// The buffer so far, as one step's commands; the buffer is emptied.
+void take_outbox(StepCommands& commands);
+
+} // namespace ig2::ui

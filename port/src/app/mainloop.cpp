@@ -9,6 +9,7 @@
 #include "ui/device.h"
 #include "ui/elements.h"
 #include "ui/options.h"
+#include "ui/outbox.h"
 #include "ui/text.h"
 #include "ui/topbar.h"
 
@@ -821,6 +822,7 @@ void MainLoop::main_game_loop_update()
                 m.at<int32_t>(0xb822a4) = 0; // g_Desync_BattleStepCount
             }
             StepCommands commands;
+            ui::take_outbox(commands); // the player's commands of the last step
             net_step_commands(game_, commands);
         } catch (const std::exception& ex) {
             stopped_ = ex.what();

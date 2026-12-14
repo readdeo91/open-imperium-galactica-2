@@ -35,6 +35,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -149,7 +150,15 @@ int main(int argc, char** argv)
     // g_Startup_InitialViewMode (the starmap unless ig2.ini's startscreen says otherwise)
     loop.run(m.at<int32_t>(0x710650) > 0 ? m.at<int32_t>(0x710650) : 2);
     if (std::getenv("IG2_VERBOSE"))
-        std::fprintf(stderr, "clock %d\n", m.at<int32_t>(0x993a14));
+    {
+        uint8_t* f = game->fleet(m.at<int32_t>(0x990c24));
+        float tx, ty;
+        std::memcpy(&tx, f + 0x44, 4);
+        std::memcpy(&ty, f + 0x48, 4);
+        std::fprintf(stderr, "clock %d view %d planet %d fleet %d (order %d/%d target %g %g) message \"%s\"\n", m.at<int32_t>(0x993a14),
+                     m.at<int32_t>(0x999f5c), m.at<int32_t>(0x982960), m.at<int32_t>(0x990c24), *reinterpret_cast<int16_t*>(f + 0x40),
+                     *reinterpret_cast<int16_t*>(f + 0x42), tx, ty, ig2::mem_cstr(m, 0xad4218, 100).c_str());
+    }
     dev.shutdown();
     SDL_DestroyWindow(window);
     SDL_Quit();

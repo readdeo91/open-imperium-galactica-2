@@ -320,3 +320,37 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
   disassembly.
 - Core: `can_colonize_planet` (CanColonizePlanet 0x51f160) is now a free function.
   The checker still reaches tick 161,998.
+
+## Starmap_HandleMouse, part 1: the map and the camera pad (2026-12-14)
+
+- `ui/starmap_mouse.cpp` ports Starmap_HandleMouse (0x5af320) up to the panels:
+  - **the camera pad:** fit the known planets (Starmap_FitCameraToKnownPlanets), turn,
+    the default view (UpdateStarmapBounds), zoom, tilt, and the minimap jump;
+  - **a left click on the map:** the object there is selected and the radial menu
+    opens (g_Starmap_MenuOpen, its position, its animation);
+  - **a right click** (or a left click while picking): the fleet's order as command
+    0x15 (Fleet_SetOrder):
+    - a move to a point, a planet or a fleet;
+    - an attack (Ctrl, or an enemy target);
+    - waypoints (Shift; on the fleet itself, clearing them);
+    - Alt for a point;
+    - the order's message line;
+  - **a planet's right click:** the production redirect (command 0x400);
+  - **the menu:** the command under the mouse while it is open; on release, the
+    command chosen;
+  - the transfer and production buttons (commands 1 and 2).
+- **Commands reach the simulation** the original's way (`ui/outbox.cpp`):
+  SyncMultiplayerState appends to the outgoing buffer, and the main loop hands the
+  buffer to the core's net_step_commands at the next game tick.
+- **Camera_ScreenToWorld** (0x4fca40) is ported on the port's scene. The port's world
+  x axis (the map's normal) points the other way from the original's, so the
+  original's guard (any step in x above -0.01 becomes -0.01: a bug kept) is applied
+  in the original's frame.
+- **Starmap_RefreshProductionPreview** (0x5c9bc0) is ported. It sets the model flags;
+  the models themselves are not made yet.
+- **Not yet:** the production panel, the planet list, the close-up's buttons, and the
+  execution of the menu's commands (named in `game.missing`). The click sounds and
+  race speech are marked where they belong.
+- Checked on save14: a right click at (320, 300) gave the current fleet a move order
+  to the map point under the mouse. The order line is drawn to exactly that point,
+  and the "Mozgás: űrbe" message shows.
