@@ -108,6 +108,7 @@ public:
 
     static void set_position(Handle h, float x, float y, float z); // SetObjectPosition (/1024)
     static void set_rotation(Handle h, float a, float b, float c); // SetObjectRotation
+    static void add_rotation(Handle h, float a, float b, float c); // AddObjectRotation (0x404550)
     static void set_scale(Handle h, float x, float y, float z);    // SetObjectScaleNonUniform
     static void force_off(Handle h, uint32_t f);                   // SetObjectFlags
     static void force_on(Handle h, uint32_t f);                    // ClearObjectFlags

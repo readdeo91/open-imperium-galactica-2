@@ -593,7 +593,7 @@ void Starmap::init()
     icons->callback = [this] { top_bar_.draw_status_icons(); };
     Handle layer1 = scene_.create_empty(world); // UI_AddLayer1Object: g_UI_Layer1Object
     layer1->callback = [this] { prims_.draw_layer(1); };
-    // Starmap_LoadOrbitBaseModels: not yet
+    load_orbit_base_models();
     add_callback_objects();
     transfer_groups_.clear();
 
@@ -897,6 +897,7 @@ void Starmap::update_scene_objects()
         Scene::set_position(fleet_cursor_, static_cast<float>(m.at<int32_t>(0xb8063c) + 0x96),
                             static_cast<float>(m.at<int32_t>(0xb806b4) - 0x96), -600.0f);
     }
+    update_orbit_models();
 }
 
 void Starmap::draw()
@@ -3689,6 +3690,95 @@ void Starmap::sync_wormhole_sprites()
     }
     set_points(m, kStarmapSprites + 7 * 0x38) = 0xad3f18; // g_Starmap_Sprites7
     set_count(m, kStarmapSprites + 7 * 0x38) = n * 2;
+}
+
+// Starmap_LoadOrbitBaseModels (0x59fee0): from vector\talalmanyok\ (textures from
+// textures\talalmanyok\), for each of ten orbit slots ur_kurbazis, ur_urbazis and
+// ur_nehezur, each its own load, at 0.04 under the world, in view space, turned
+// (1.57075, 0, 0), hidden; then the folders back to the starmap's.
+void Starmap::load_orbit_base_models()
+{
+    assets_.vector_folder = "vector\\talalmanyok\\";
+    assets_.texture_folder = "textures\\talalmanyok\\";
+    static const char* const kNames[3] = {"ur_kurbazis.xvb", "ur_urbazis.xvb", "ur_nehezur.xvb"};
+    for (int slot = 0; slot < 10; slot++)
+        for (int k = 0; k < 3; k++) {
+            Handle& h = orbit_bases_[static_cast<std::size_t>(slot * 3 + k)];
+            h = scene_.create_scaled(scene_.load_model(kNames[k]), scene_.world_model(), 0.04f);
+            Scene::set_world(h, false);
+            Scene::set_rotation(h, 1.57075f, 0, 0); // 0x3fc90e56
+            Scene::set_hidden(h, true);
+        }
+    assets_.vector_folder = "vector\\starmap\\";
+    assets_.texture_folder = "textures\\starmap\\";
+}
+
+// Starmap_UpdateOrbitModels (0x59fb00), from Starmap_UpdateSceneObjects: elements
+// 0x65..0x6e get flag 0x40 (ShowUIElement) and all thirty models are hidden. In the
+// planet view's close-up of one of the player's planets, each orbit unit i (of
+// +0x114) shows its slot's model by the design's +0x48 - 0x4d (at most 2), with
+// b = 2, or (600 - zoom) / 20 + 1 above zoom 580, and transparency b - 1 held to
+// 0..1. Above zoom 580 the unit also gets element 0x65 + i: 80 x 80 at its screen
+// point less 40, the design's name as the tooltip, then flag 0x40 cleared
+// (HideUIElement). (A "<text 2/5> %d" line is formatted for nothing.) The model goes
+// round at (sin a x b x 150 - 180, cos a x b x 150 - 75, -700), a = (slow clock / 4
+// + i / count + (b - 1) / 10) x 6.283, and turns 0.01 about y.
+void Starmap::update_orbit_models()
+{
+    Memory& m = game_.mem;
+    for (int k = 0; k < 10; k++) {
+        show_ui_element(game_, k + 0x65);
+        for (int j = 0; j < 3; j++)
+            Scene::set_hidden(orbit_bases_[static_cast<std::size_t>(k * 3 + j)], true);
+    }
+    const int p = m.at<int32_t>(0x982960); // g_CurrentPlanetID
+    const uint32_t P = planet(p);
+    if (m.at<int32_t>(0x999f5c) != 1 || !m.at<uint8_t>(0xad6b00) || m.at<uint8_t>(P + 0x20) != m.at<int32_t>(0x6d2c68))
+        return;
+    const int count = m.at<int32_t>(P + 0x114); // g_Planet_OrbitCount
+    const float zoom = m.at<float>(0x992c6c);
+    float b = 2.0f;
+    const float countf = static_cast<float>(count);
+    if (zoom > 580.0f)
+        b = static_cast<float>((600.0f - zoom) / 20.0 + 1.0);
+    float t = b - 1.0f;
+    if (t > 1.0f)
+        t = 1.0f;
+    else if (t < 0.0f)
+        t = 0.0f;
+    const double tenth = static_cast<double>(t) / 10.0;
+    for (int i = 0; i < count; i++) {
+        const int owner = m.at<uint8_t>(planet(m.at<int32_t>(0x982960)) + 0x20);
+        const int d = m.at<int16_t>(planet(m.at<int32_t>(0x982960)) + 0x100 + static_cast<uint32_t>(i) * 2);
+        uint8_t* rec = const_cast<uint8_t*>(design(owner, d));
+        int kind = field<int32_t>(rec, 0x48) - 0x4d;
+        if (kind > 2)
+            kind = 2;
+        const int slot = kind + i * 3;
+        if (slot < 0) // (the original would take the object before the table; no orbit design has +0x48 below 0x4d)
+            continue;
+        Handle h = orbit_bases_[static_cast<std::size_t>(slot)];
+        Scene::set_transparency(h, t);
+        Scene::set_hidden(h, false);
+        if (zoom > 580.0f) {
+            // GetObjectPosition_Fast, WorldToScreen, to 640 x 480
+            const float f = scene_.focal / h->pos[2];
+            float sx = -f * h->pos[0] + scene_.half_w;
+            float sy = -f * h->pos[1] + scene_.half_h;
+            sx = (sx * 639.0f) / static_cast<float>(scene_.dev().width() - 1);
+            sy = (sy * 479.0f) / static_cast<float>(scene_.dev().height() - 1);
+            create_ui_element(game_, i + 0x65, 0, static_cast<int>(sx - 40.0f), static_cast<int>(sy - 40.0f), 0x50, 0x50,
+                              std::string(reinterpret_cast<const char*>(rec), strnlen(reinterpret_cast<const char*>(rec), 0x84)).c_str(), 0, 1);
+            hide_ui_element(game_, i + 0x65);
+        }
+        const float fi = static_cast<float>(i) / countf;
+        const long double base = static_cast<long double>(m.at<float>(0xb776a0)) / 4.0f + fi; // g_Starmap_SlowClock
+        const double ay = static_cast<double>((base + static_cast<long double>(tenth)) * 6.283L);
+        const float y = static_cast<float>(static_cast<long double>(std::cos(ay)) * b * 150.0L - 75.0L);
+        const float x = static_cast<float>(static_cast<long double>(std::sin(ay)) * b * 150.0L - 180.0L);
+        Scene::set_position(h, x, y, -700.0f);
+        Scene::add_rotation(h, 0, 0.01f, 0);
+    }
 }
 
 // Starmap_ObjectCallback (0x5a2400), drawn with the scene: while the story's triangle

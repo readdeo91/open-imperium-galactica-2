@@ -908,3 +908,17 @@ from 30 to 29.
   - WormholeEmitter_Tick, Starmap_UpdateWormholeEffects, the swirl and glow lists and DrawParticleSystem (the particles object's callback 0x59fae0).
   - Why: only campaign story scripts create wormholes, and the port has none of them, so no reachable game state has a wormhole yet.
   - Note for later: the emitters and glows call rand() on the shared stream, so they must be ported before campaigns are.
+
+## Orbit base models in the close-up
+
+- **Starmap_LoadOrbitBaseModels (0x59fee0)** is ported as `Starmap::load_orbit_base_models`, called from the starmap init where the original calls it.
+  - It loads ten orbit slots, each with three models: ur_kurbazis, ur_urbazis and ur_nehezur, from vector\talalmanyok\.
+  - Each model is at 0.04 scale, in view space, turned 1.57075 about x, and hidden.
+- **Starmap_UpdateOrbitModels (0x59fb00)** is ported as `Starmap::update_orbit_models`, called at the end of Starmap_UpdateSceneObjects.
+  - It hides all thirty models, and sets flag 0x40 on elements 0x65..0x6e.
+  - In the planet view's close-up of one of the player's planets, each orbit unit shows its model (design +0x48 - 0x4d), fading in from zoom 580 to 600.
+  - The model goes round at (sin a·b·150 − 180, cos a·b·150 − 75, −700) and turns 0.01 about y.
+  - Above zoom 580, each unit gets an 80×80 element at its screen point, with the design's name as the tooltip.
+  - The "<text 2/5> %d" line the original formats there is never used, so it is left out.
+- **New in the scene:** `Scene::add_rotation` (AddObjectRotation 0x404550).
+- Checked on save23, planet 51 (Nebulae 4, one orbit unit): the base shows in front of the planet in the close-up.

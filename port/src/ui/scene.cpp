@@ -207,6 +207,15 @@ void Scene::set_rotation(Handle h, float a, float b, float c)
     rotation_from_euler(a, b, c, h->rot);
 }
 
+// AddObjectRotation (0x404550): the angles added to the object's Euler angles, and
+// its rotation from them.
+void Scene::add_rotation(Handle h, float a, float b, float c)
+{
+    if (!h)
+        return;
+    set_rotation(h, a + h->euler[0], b + h->euler[1], c + h->euler[2]);
+}
+
 void Scene::set_scale(Handle h, float x, float y, float z)
 {
     if (!h)

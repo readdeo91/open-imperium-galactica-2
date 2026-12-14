@@ -172,6 +172,11 @@ private:
     // g_Starmap_RadarRingObjects (400, made only with g_Option_RadarRange): the
     // planets' rings (rrange.xvb), then the fleets' (rrang2.xvb)
     std::vector<Handle> radar_rings_;
+    // g_Starmap_OrbitBaseObjects (0xb820d8): ten orbit slots of three models each
+    // (ur_kurbazis, ur_urbazis, ur_nehezur)
+    std::array<Handle, 30> orbit_bases_{};
+    void load_orbit_base_models(); // Starmap_LoadOrbitBaseModels (0x59fee0)
+    void update_orbit_models();    // Starmap_UpdateOrbitModels (0x59fb00)
     void radar_build_outline();  // Radar_BuildOutline 0x5bcd20
     void radar_add_circle(int owner, float x, float y, float r); // Radar_AddOutlineCircle 0x5bc9e0
     void radar_update_outline(); // Radar_UpdateOutline 0x5bc0e0
