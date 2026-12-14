@@ -805,7 +805,7 @@ void load_original_save(Game& game, const std::filesystem::path& file)
     read_original_save(game, file);
 }
 
-void recorder_state_save_effects(Game& game)
+void save_write_effects(Game& game)
 {
     auto& m = game.mem;
     for (int p = 1; p <= 200; p++) {

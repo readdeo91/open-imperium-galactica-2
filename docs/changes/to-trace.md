@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  161,998 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  178,395 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -587,8 +587,18 @@ Still open:
     a tank stack's design from the fleet owner's design table before checking the
     stack is the fleet's; another empire's design index ran past it. The original
     computes the address but reads it only after the fleet check.
-  - **Tick 161,998:** the port draws stream 2 0..4 where the original draws nothing
-    more in the step.
+  - **Tick 161,998, solved:** the port drew stream 2 0..4 (a ground tank's reload)
+    where the original drew nothing more in the step. The half-year autosave at
+    161,788 writes the ground battles through `SaveGroundWarState` /
+    `GrWar_SerializeUnitGroup`, which set every group's turret rate (+0xe0) to 0.65
+    and clear +0x8cc / +0x125 on the way; the port's autosave did not. The effects
+    the checker already applied at the recorder's snapshot saves
+    (`save_write_effects`, was `recorder_state_save_effects`) now also run in
+    `game_day_began`'s autosave. Found by comparing the port's planet 41 groups
+    (`IG2_GROUND_BIN`) with the recording's held records.
+  - **Tick 178,395:** a played space battle's step reaches
+    `ShotEffects_MoveTypeShots`' area-shot damage, not ported. Non-fatal gaps on the
+    way: command 0x14 from empire 7 (174,266) and `Fleet_AddWaypoint` (175,419).
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

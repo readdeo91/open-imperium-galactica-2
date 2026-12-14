@@ -25,7 +25,10 @@
 `setup_check` options added 2026-12-13: `IG2_BATTLE_DUMP=FILE[:FROM:TO]` (the current
 battle's record, objects and shot lists at each tick start in that tick range, for
 `battle_diff.py`) and `IG2_PEEK=addr[:len],...` (those image bytes at each snapshot, the
-port's and the original's).
+port's and the original's). `IG2_GROUND_BIN=planet:tick` (added 2026-12-14): after
+that step, the planet's used ground groups to `ground<planet>_<tick>.bin` in the
+current directory, each as its slot (u32) and the group's 0x290 bytes, to compare
+with the recording's held records (`REC_HELD` kind 1).
 
 Script-building details in `ig2rec.py`: `SCREEN_SIM_RANGES` (what screens may write
 into the simulation, each with its reason), `START_OPTION_RANGES`,

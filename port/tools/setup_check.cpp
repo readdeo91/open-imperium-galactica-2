@@ -705,6 +705,23 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         }
                 }
             }
+            // IG2_GROUND_BIN=planet:tick: after that step, the planet's ground groups to
+            // ground<planet>_<tick>.bin (slot u32, then 0x290 bytes each), to compare
+            // byte for byte with the recording's held objects
+            if (const char* gb = std::getenv("IG2_GROUND_BIN")) {
+                int pl = 0, at = 0;
+                std::sscanf(gb, "%d:%d", &pl, &at);
+                if (tick == at && pl >= 1 && static_cast<std::size_t>(pl) <= game.ground_units.size()) {
+                    const auto& g = game.ground_units[static_cast<std::size_t>(pl - 1)];
+                    std::ofstream of("ground" + std::to_string(pl) + "_" + std::to_string(tick) + ".bin", std::ios::binary);
+                    for (std::size_t i = 0; i < g.used.size(); i++)
+                        if (g.used[i] && g.units[i]) {
+                            const uint32_t slot = static_cast<uint32_t>(i);
+                            of.write(reinterpret_cast<const char*>(&slot), 4);
+                            of.write(reinterpret_cast<const char*>(g.units[i]->raw.data()), 0x290);
+                        }
+                }
+            }
             // IG2_DRAWS_AT=t: every draw of tick t, the original's and the port's side by side
             if (const char* at = std::getenv("IG2_DRAWS_AT"); at && std::atoi(at) == tick)
                 for (std::size_t i = 0; i < std::max(log.size(), pending.size()); i++) {
@@ -782,7 +799,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 }
             // the recorder saved the game just before the snapshot (IG2REC_STATE)
             if (g_from_state)
-                ig2::recorder_state_save_effects(game);
+                ig2::save_write_effects(game);
             int diff = 0;
             for (std::size_t i = 0; i < want.size(); i++)
                 diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];

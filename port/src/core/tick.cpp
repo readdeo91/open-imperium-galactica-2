@@ -16,6 +16,7 @@
 #include "core/grwar.h"
 #include "core/research.h"
 #include "core/save.h"
+#include "core/original_save.h"
 #include "core/starmap_sim.h"
 #include "core/story.h"
 #include "core/trade.h"
@@ -55,6 +56,10 @@ bool game_day_began(Game& game)
         // CleanupGameResources, which rebuilds the fleet and planet unit totals from
         // the ship and tank lists. A fleet's tank strength (+0x68) is a sum of
         // truncated terms, so the rebuild can differ from the running total by one.
+        // Writing the save also goes through SaveGroundWarState and
+        // GrWar_SerializeUnitGroup, which change the battles as they write them (every
+        // group's turret rate back to 0.65, among others).
+        save_write_effects(game);
         game.resize_fleets(m.at<int32_t>(0x993a58) + 100);       // g_FleetCount
         game.resize_fleet_units(m.at<int32_t>(0x990004) + 100);  // g_FleetUnitCount
         cleanup_game_resources(game);
