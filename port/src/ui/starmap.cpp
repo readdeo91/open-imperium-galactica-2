@@ -586,6 +586,12 @@ void Starmap::update_scene_objects()
 
 void Starmap::draw_frame()
 {
+    // SetupViewport: the whole screen (g_Viewport_Left, Top, Right, Bottom)
+    Memory& m = game_.mem;
+    m.at<int32_t>(0x993a30) = 0;
+    m.at<int32_t>(0x993a60) = 0;
+    m.at<int32_t>(0x993a2c) = ((scene_.dev().width()) * 639 - 639) / 639;
+    m.at<int32_t>(0x993a5c) = ((scene_.dev().height()) * 479 - 479) / 479;
     update_3d();
     update_scene_objects();
     scene_.render();
@@ -660,6 +666,8 @@ void Starmap::draw_overlay()
 {
     Memory& m = game_.mem;
     m.at<float>(0xad6b0c) = 0; // g_Starmap_SidePanelSlide
+    draw_planet_names();
+    // 0x5a3f40, the redirect lines from the player's planets: not yet (DrawLine3D)
     draw_fleet_icons();
     if (!m.at<uint8_t>(0xb8226c)) { // g_Starmap_ZoomedInHide
         // 0x5a4000: the path dashes' clock (0xb82258) moves every second frame; the
@@ -714,9 +722,82 @@ void Starmap::draw_overlay()
     }
     if ((!m.at<uint8_t>(0x99c68e) || m.at<int32_t>(0xbc9658) == 3) && shown) // g_DemoMode, g_DemoMode_ModelKind
         prims_.add(0x10f, 0x181, 0x62, 0x47, 0, 0, 0, 0x40, false);
+    // the cheat's texts (the virus time, the difficulty and the story's ids, missions,
+    // history and timers): not yet
     m.at<uint8_t>(0xb821d9) = 0; // g_Starmap_MenuIconsShown
     if (m.at<uint8_t>(0xb47540) && !(m.at<float>(0xb82224) < 30.0f) && m.at<uint8_t>(0xa03b68) && shown)
         m.at<uint8_t>(0xb821d9) = 1;
+    // the fleet order message (g_Starmap_OrderMessage), fading with its timer: colour 6
+    // for an attack order (g_Starmap_OrderMessageOrder 2), else 7
+    const int timer = m.at<int32_t>(0xad3848); // g_Starmap_OrderMessageTimer
+    if (timer > 0) {
+        m.at<int32_t>(0x6ca1f0) = timer; // g_ColorIntensityMultiplier
+        char msg[0x101];
+        for (uint32_t k = 0; k < 0x100; k++)
+            msg[k] = static_cast<char>(m.at<uint8_t>(0xad4218 + k));
+        msg[0x100] = 0;
+        text_.draw(msg, 6, 0x19c, 100, 2, 4, m.at<int32_t>(0xb7bb74) != 2 ? 7 : 6);
+        m.at<int32_t>(0x6ca1f0) = 100;
+    }
+}
+
+// Starmap_DrawPlanetNames (0x5a3b00): each planet the player knows (or the cheat) is
+// shown, and if its map point is in front of the camera: its name, centred, sqrt(zoom
+// / 5) below the point, in font 1, colour 15 + owner, clipped to the viewport, when
+// it has an owner, the story or the tutorial asks, or it blinks (+0xba, then at
+// g_UI_Pulse300); beyond zoom 590 the names fade out. An attacked planet (+0xb8)
+// gets sprite 4's frame (tick / 200) % 4 + 1 at the point - 13. Not yet: the
+// wormhole lines (DrawLine3D).
+void Starmap::draw_planet_names()
+{
+    Memory& m = game_.mem;
+    const int saved = m.at<int32_t>(0x6ca1f0); // g_ColorIntensityMultiplier
+    const int max_planets = m.at<int32_t>(0x6d2cf4);
+    const int player = m.at<int32_t>(0x6d2c68);
+    const float scale = m.at<float>(0xb776a4);
+    const float ox = m.at<float>(0xb47ce0), oy = m.at<float>(0xb47ce4), oz = m.at<float>(0xb47ce8);
+    const float zoom = m.at<float>(0x992c6c);
+    const bool shown = !m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0);
+    for (int p = 1; p <= max_planets; p++) {
+        const uint32_t P = planet(p);
+        if (!(m.at<int16_t>(P + 0xd8 + static_cast<uint32_t>(player) * 2) > 0) && !m.at<uint8_t>(0x99c68c))
+            continue;
+        const std::size_t i = static_cast<std::size_t>(p - 1);
+        if (i < planets_.size()) { // SubObject_Show
+            planets_[i]->hidden = false;
+            clouds_[i]->hidden = false;
+            clouds2_[i]->hidden = false;
+        }
+        const float w[3] = {-ox * scale, (m.at<float>(P + 0x18) - oy) * scale, (m.at<float>(P + 0x1c) - oz) * scale};
+        float v[3];
+        scene_.to_view(w, v);
+        if (!(v[2] < 0.0f))
+            continue;
+        const float f = scene_.focal / v[2];
+        const float sx = -f * v[0] + scene_.half_w, sy = -f * v[1] + scene_.half_h; // WorldToScreen
+        const float x640 = static_cast<float>(static_cast<double>(sx * 639.0f) / static_cast<float>(scene_.dev().width() - 1));
+        const float y640 = static_cast<float>(static_cast<double>(sy * 479.0f) / static_cast<float>(scene_.dev().height() - 1));
+        const uint8_t owner = m.at<uint8_t>(P + 0x20), blink = m.at<uint8_t>(P + 0xba);
+        if (owner || m.at<int32_t>(0xba13e4) || m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198) || blink) {
+            // (g_Story_ShowPlanetNames_NeverSet, g_TutorialEventActive, g_TutorialWaitClickFlag)
+            m.at<int32_t>(0x6ca1f0) = blink ? m.at<int32_t>(0x99314c) : saved; // g_UI_Pulse300
+            if (!(zoom < 590.0f))
+                m.at<int32_t>(0x6ca1f0) = ftol(100.0 - (static_cast<double>(zoom) - 590.0) / 9.1 * 100.0);
+            const int below = ftol(std::sqrt(static_cast<double>(zoom / 5.0f)));
+            if (shown && !m.at<uint8_t>(0xb8226c)) {
+                char name[0x19];
+                for (uint32_t k = 0; k < 0x18; k++)
+                    name[k] = static_cast<char>(m.at<uint8_t>(P + k));
+                name[0x18] = 0;
+                text_.draw(name, ftol(x640), ftol(static_cast<float>(below) + y640), 0x14, 1, 0xf, owner + 0xf);
+            }
+        }
+        if (m.at<int16_t>(P + 0xb8) != 0) {
+            const int frame = (m.at<int32_t>(0x99c550) / 200) % 4 + 1; // g_CurrentTickCount
+            draw_.sprite_frame(kStarmapSpriteTable, 4, frame, ftol(x640 - 13.0f), ftol(y640 - 13.0f));
+        }
+    }
+    m.at<int32_t>(0x6ca1f0) = saved;
 }
 
 // Starmap_Tick (0x5c7120) on the starmap (g_CurrentViewMode 2): the clocks. Not yet:
@@ -729,6 +810,8 @@ void Starmap::ui_tick()
         m.at<int32_t>(0xb82248)++;            // g_Starmap_GridSweepTimer
         // (the fleet panel's set is updated while that panel is open: not ported)
         prims_.set_update(kStarmapPanels);
+        if (m.at<int32_t>(0xad3848) > 0) // g_Starmap_OrderMessageTimer
+            m.at<int32_t>(0xad3848)--;
         m.at<float>(0xb82218) += 0.006666667f; // g_Starmap_PlanetSpinClock
         m.at<float>(0xb776a0) += 0.0002f;      // g_Starmap_SlowClock
         m.at<float>(0xb821f8) += 1.0f;         // g_Starmap_AnimClock

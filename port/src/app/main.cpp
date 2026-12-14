@@ -29,6 +29,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -129,7 +130,8 @@ int main(int argc, char** argv)
     ig2::ui::Scene scene(dev, assets, m);
     ig2::ui::Draw2D draw(dev, assets, m);
     ig2::ui::UIPrims prims(*game, dev);
-    ig2::ui::Starmap starmap(*game, scene, assets, draw, prims);
+    ig2::ui::Text text(*game, dev, assets);
+    ig2::ui::Starmap starmap(*game, scene, assets, draw, prims, text);
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
     if (std::getenv("IG2_VERBOSE"))
@@ -218,6 +220,7 @@ int main(int argc, char** argv)
         }
 
         now = SDL_GetTicks();
+        m.at<int32_t>(0x99c550) = static_cast<int32_t>(now); // g_CurrentTickCount = GetTickCount()
         if (ui_tick + 500 < now)
             ui_tick = now - 500;
         if (game_tick + 500 < now)
@@ -247,6 +250,9 @@ int main(int argc, char** argv)
             report_missing();
         }
 
+        // Game_DrawFrame: g_UI_Pulse300 = (sin(tick * 3.1415 / 300) + 1) * 50
+        m.at<int32_t>(0x99314c) =
+            static_cast<int32_t>((std::sin(static_cast<double>(m.at<int32_t>(0x99c550)) * 3.1415 / 300.0) + 1.0) * 50.0);
         dev.begin_frame();
         starmap.draw_frame();
         // IG2_SHOT=FILE.bmp:N: the Nth frame is written to FILE.bmp and the program ends

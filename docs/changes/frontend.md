@@ -66,8 +66,8 @@ What it covers:
 
 Not yet drawn or run:
 
-- the top bar, the minimap, and text (planet and fleet names, the date): the date and
-  speed show in the window title for now;
+- the top bar, the minimap, the fleet names and the date: the date and speed show in
+  the window title for now;
 - the selection markers (sets 3 and 6), the radial menu a click opens, and
   Starmap_RefreshProductionPreview;
 - radar range rings, wormholes (set 7), drifting clouds, Starmap_PulsePlanetSprites,
@@ -114,6 +114,35 @@ been decompiled with Ghidra, with ig2source's names applied, in a headless proje
   shown. The simulation reads those flags, so this screen code changes the game. The
   checker still reaches tick 161,998; it does not run screen code.
 
-Not yet: the planet names (Starmap_DrawPlanetNames 0x5a3b00), the redirect lines
-(0x5a3f40), the fleet paths (DrawLine3D 0x5abda0), the cheat's texts, and the fleet
-order message, which all need DrawText (0x46e620, decompiled) and the font.
+Not yet: the redirect lines (0x5a3f40) and the fleet paths, which need DrawLine3D
+(0x5abda0, decompiled).
+
+## Text (2026-12-14)
+
+- **DrawText** (0x46e620, `ui/text.cpp`), ported from the disassembly. Ghidra's output
+  is unreadable here because of the function's 36 KB stack frame.
+  - Arguments: text, x, y, length, font 1..4, flags, colour 1..42.
+  - Glyphs come from the charset UI image (54), using its top-left 256 x 256 as
+    g_DrawText_FontTexture.
+  - The character map is built once from g_Font_GlyphOrder (the Hungarian order for
+    g_Language 4); characters not in it are glyph 0x4c.
+  - Sizes come from the per-font tables at 0x6d2c7c..0x6d2ce0.
+  - Alignment is flags & 3. Flag 8 clips whole characters to the viewport; the
+    viewport's top and bottom are scaled by the width, as in the original.
+  - Colour comes from g_ColourTable (or g_DrawText_Rgb), scaled by
+    g_ColorIntensityMultiplier.
+  - It draws additively (ONE / ONE), point sampled. Positions are converted to
+    pixels per character with the original's truncations.
+  - g_Render_HalfTexelFix is left at 0. The original sets it from a test of the
+    Direct3D device, and its result on the reference machine is not known.
+- **Starmap_DrawPlanetNames** (0x5a3b00): the names of planets the player knows:
+  - centred, below the map point by sqrt(zoom / 5), in font 1, colour 15 + owner;
+  - fading beyond zoom 590;
+  - a blinking planet pulses with g_UI_Pulse300;
+  - an attacked planet gets sprite 4's frames.
+  The wormhole lines are not yet drawn.
+- **The fleet order message** at (6, 412), faded by g_Starmap_OrderMessageTimer, which
+  Starmap_Tick counts down. Nothing in the port writes the message yet: the order menu
+  that does is not ported, so this has not been seen on screen.
+- The main loop now keeps g_CurrentTickCount (GetTickCount). Game_DrawFrame's
+  g_UI_Pulse300 and SetupViewport's g_Viewport_* (the whole screen) are kept too.
