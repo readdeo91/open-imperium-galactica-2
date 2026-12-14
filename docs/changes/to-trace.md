@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  178,395 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  180,408 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -596,9 +596,18 @@ Still open:
     (`save_write_effects`, was `recorder_state_save_effects`) now also run in
     `game_day_began`'s autosave. Found by comparing the port's planet 41 groups
     (`IG2_GROUND_BIN`) with the recording's held records.
-  - **Tick 178,395:** a played space battle's step reaches
-    `ShotEffects_MoveTypeShots`' area-shot damage, not ported. Non-fatal gaps on the
-    way: command 0x14 from empire 7 (174,266) and `Fleet_AddWaypoint` (175,419).
+  - **Tick 178,395, solved:** the Anti-matter ray's area damage in
+    `ShotEffects_MoveTypeShots` (weapon 0xb: every unit of every ship within a third
+    of the shot sprite's scaled size, `ApplyDamageToShip` each step).
+  - **Tick 179,401, solved:** the original paused for a ground battle on planet 58
+    that the port's fleet 38 reached 450 steps late. The player's fleets use
+    waypoints from 175,419 on; `Fleet_AddWaypoint`, `Fleet_PopWaypoint`,
+    `Waypoint_Alloc` and `Waypoint_FreeChain` are now ported (`fleets.cpp`, the
+    records in `game.fleet_waypoints`). A start state at 178,800
+    (`run/vectors/freegame/s178800`) reproduces this stretch in seconds.
+  - **Tick 180,408:** `FireSpecialWeapon`, a computer player's laser or air strike in
+    a ground battle, is not ported. Command 0x14 from empire 7 (174,266) is still
+    skipped as a non-fatal gap.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

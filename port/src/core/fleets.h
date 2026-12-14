@@ -50,8 +50,8 @@ void create_quick_start_fleets(Game& game);
 const std::string& default_fleet_name(const Game& game);
 
 // Fleet_SetOrder (0x51ddd0)(fleet, order, target kind, target, target 2): orders 13
-// and 14 add a waypoint to a fleet moving to a point (not ported); otherwise they
-// become order 1. A colonizer or terraformer fleet (+0x52 bits 3, 4) gives its unit
+// and 14 add a waypoint to a fleet moving to a point (Fleet_AddWaypoint; 14 also
+// sets the patrol flag, +0x52 bit 1); otherwise they become order 1. A colonizer or terraformer fleet (+0x52 bits 3, 4) gives its unit
 // back to the empire's count (g_EmpireTotalColonizers 0x99c434, ..Terraformers
 // 0x990ab4); +0x52 bit 5 is cleared for human empires and when the fleet holds only
 // such units. Sets +0x40 order, +0x42 kind, +0x44/+0x48 the target (raw 32-bit
@@ -59,8 +59,8 @@ const std::string& default_fleet_name(const Game& game);
 void fleet_set_order(Game& game, int fleet, int order, int kind, uint32_t target, uint32_t target2);
 inline void fleet_stop(Game& game, int fleet) { fleet_set_order(game, fleet, 0, 0, 0, 0); }
 
-// Fleet_NextWaypoint (0x51df70): the next waypoint of a fleet moving to a point,
-// else the order 0.
+// Fleet_NextWaypoint (0x51df70): a fleet moving to a point that has waypoints goes
+// on to the first (Fleet_PopWaypoint), else the order 0.
 void fleet_next_waypoint(Game& game, int fleet);
 
 // Fleet_Delete (0x51d7f0): fleets attacking it stop, its ships are removed
