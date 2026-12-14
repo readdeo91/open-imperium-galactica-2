@@ -614,8 +614,24 @@ Still open:
   - **The end of the recording:** from the tick-178,800 start state the checker runs
     the rest of the freegame vectors (12,002 steps) with no difference. What is
     left on the way is screen-side only (`AddGameMessage`, `PlayRaceSpeech`, the
-    colony screen's lists and building blast). Command 0x14 from empire 7 (174,266)
-    is still skipped as a non-fatal gap.
+    colony screen's lists and building blast).
+  - **Command 0x14, solved: split a fleet** (`UpdateStarmapVisuals`). If the sender
+    owns the fleet, `g_NewFleetCreationCounter` goes down by one and
+    `CreateNewFleet` makes an empty fleet at the fleet's place. The new fleet gets
+    the default name and the old fleet's story id, and the old fleet stops
+    (`Fleet_SetOrder(fleet, 0, ...)`). For the player the transfer window opens
+    with the two fleets. When the screen closes that window, `Transfer_Close` deletes
+    an empty side of the player's at once (single player, no command). The tick
+    vectors now carry the window's flag and fleets (`CHECKER_SCREEN_RANGES`), and
+    the checker runs the port's `transfer_close` when the flag goes to 0. The
+    freegame vectors were regenerated for this (no other line changed; the
+    regenerated `F` lines now also list the autosaves, which the checker skips).
+    From tick 1,200 the full run has no difference and no fleet record differing.
+  - **Not ported, no recording has it: the beam weapon (0xc) in space battles.**
+    `ShotEffects_MoveTypeShots` attaches a 0x7c-byte effect object to every ship
+    within a distance of the beam (ship +0x244, the shot at +0x248, a counter of 9
+    at +0x24c). `SpaceBattle_MoveShips` and `FighterGroup_Update` then act on it
+    (their `unported_step`s). This needs a recording with the weapon to check it.
   - **The player's saves.** Writing any save changes the game, not only the
     half-year autosave: the ground battles' save effects, the fleet lists resized
     and `CleanupGameResources` rebuilding the fleets' strengths (+0x68 is a sum of

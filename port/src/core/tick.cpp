@@ -304,6 +304,39 @@ void starmap_commands(Game& game, StepCommands& cmds)
                 m.at<uint8_t>(0xb15e48) = 0;          // g_UI_ColonizationFleetActive
             break;
         }
+        case 0x14: { // (fleet): split: an empty fleet of the owner at the fleet's place
+            // (named g_DefaultFleetName, its story id copied); the old fleet stops. For
+            // the player the transfer screen opens with the two fleets.
+            const int fleet = c.arg<int32_t>(0);
+            if (game.fleet(fleet)[0x15] != c.empire)
+                break;
+            m.at<int32_t>(0xb821e0)--; // g_NewFleetCreationCounter
+            const uint8_t* F = game.fleet(fleet);
+            int16_t story = 0;
+            std::memcpy(&story, F + 0x16, 2);
+            float x = 0, y = 0;
+            std::memcpy(&x, F + 0x30, 4);
+            std::memcpy(&y, F + 0x34, 4);
+            const int split = create_new_fleet(game, default_fleet_name(game), c.empire, story, x, y, 0.0f);
+            fleet_set_order(game, fleet, 0, 0, 0, 0);
+            if (c.empire != m.at<int32_t>(0x6d2c68)) // g_Player_EmpireID
+                break;
+            m.at<int32_t>(0x99c430) = 0;     // g_Starmap_FleetOrder
+            m.at<uint8_t>(0x96e3bc) = 0;     // g_Transfer_WithPlanet
+            m.at<int32_t>(0x982d20) = 0;     // g_Transfer_RowCount
+            m.at<int32_t>(0x9965b8) = 0;     // g_FleetPanel_Scroll
+            m.at<uint8_t>(0xb821da) = 0;     // g_Transfer_ModelsReady
+            m.at<uint8_t>(0xb821db) = 0;     // g_Transfer_GroupsBuilt
+            m.at<int32_t>(0x990c24) = split; // g_Starmap_CurrentFleet
+            m.at<uint8_t>(0x96f4f0) = 1;     // g_Transfer_Open
+            m.at<uint8_t>(0x96e32c) = 1;     // g_Transfer_Recount
+            m.at<int32_t>(0x99beec) = fleet; // g_Transfer_SideA
+            m.at<int32_t>(0x99bee8) = split; // g_Transfer_SideB
+            // a fleet name being typed (field 20..29) is put back and the typing ends
+            if (m.at<uint8_t>(0x96e31c) && m.at<int32_t>(0x99658c) / 10 == 2) // g_TextEdit_Active, _FieldID
+                game.not_ported("command 0x14: the fleet name being typed");
+            break;
+        }
         case 0x15: { // (fleet, order, target kind, target, target 2): Fleet_SetOrder
             fleet_set_order(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2), c.arg<uint32_t>(3), c.arg<uint32_t>(4));
             if (m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198)) // the tutorial's "fleet sent out of radar" check

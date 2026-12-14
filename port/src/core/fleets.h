@@ -67,6 +67,9 @@ void fleet_next_waypoint(Game& game, int fleet);
 // (Fleet_RemoveUnit), the record is freed (owner 0xff) and the owner's fleet count
 // lowered; its tank stacks are deleted (Tanks_Delete).
 void fleet_delete(Game& game, int fleet);
+// Transfer_Close (0x5ade20): the transfer window closing (the screen's); deletes the
+// player's empty side in a single-player game.
+void transfer_close(Game& game);
 
 // (Fleet_RemoveUnit: ai_daily.h)
 

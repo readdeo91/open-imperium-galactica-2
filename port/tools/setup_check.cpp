@@ -9,6 +9,7 @@
 // the port made as many random draws as the original (the next recorded draw finds
 // its stream in the port's state), then compares the globals the step wrote with
 // the snapshot.
+#include "core/fleets.h"
 #include "core/galaxy.h"
 #include "core/original_save.h"
 #include "core/game.h"
@@ -409,6 +410,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         return 1;
                 }
             }
+            // the transfer window closed (g_Transfer_Open to 0): Transfer_Close deletes
+            // the player's empty side, on the heap
+            if (from == 0x96f4f0 && line[pos] == '0' && line[pos + 1] == '0' && m.at<uint8_t>(from))
+                ig2::transfer_close(game);
             for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2, at++) {
                 unsigned v = 0;
                 std::sscanf(q, "%2x", &v);

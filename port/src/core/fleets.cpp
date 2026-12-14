@@ -706,4 +706,35 @@ int find_nearest_fleet_to_planet(Game& game, int planet, float max_dist, bool sa
     return best;
 }
 
+// Transfer_Close (0x5ade20): the fleet transfer window closes (screen code, no
+// command). The starmap's current fleet moves to the side that still has ships, and
+// in a single-player game an empty side of the player's (left by a split, 0x14) is
+// deleted at once.
+void transfer_close(Game& game)
+{
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(0x96f4f0)) // g_Transfer_Open
+        return;
+    m.at<uint8_t>(0x96f4f0) = 0;
+    m.at<uint8_t>(0xb821dc) = 1;
+    m.at<uint8_t>(0xb821da) = 0; // g_Transfer_ModelsReady
+    m.at<uint8_t>(0xb821db) = 0; // g_Transfer_GroupsBuilt
+    const int a = m.at<int32_t>(0x99beec), b = m.at<int32_t>(0x99bee8); // g_Transfer_SideA, _SideB
+    auto units = [&](int f) { return field<int32_t>(game.fleet(f), 0x54); };
+    int32_t& cur = m.at<int32_t>(kCurrentFleet);
+    if (units(cur) <= 0 && cur == b && a > 0)
+        cur = a;
+    if (units(cur) <= 0 && cur == a && b > 0)
+        cur = b;
+    if (m.at<uint8_t>(0x96e3bc) || m.at<uint8_t>(0x99c582)) // g_Transfer_WithPlanet, g_IsNetworkGame
+        return;
+    if (m.at<uint8_t>(0xbc81a4))
+        game.not_ported("Transfer_Close: the tutorial's event 5");
+    const int player = m.at<int32_t>(0x6d2c68); // g_Player_EmpireID
+    if (game.fleet(a)[0x15] == player && units(a) <= 0)
+        fleet_delete(game, a);
+    if (game.fleet(b)[0x15] == player && units(b) <= 0)
+        fleet_delete(game, b);
+}
+
 } // namespace ig2

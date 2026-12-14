@@ -848,6 +848,13 @@ CHECKER_SCREEN_RANGES += [(0xa9e6c8 + b * 0x2dec + e * 0x6c + lo, 0xa9e6c8 + b *
                            "battle %d empire %d status" % (b, e))
                           for b in range(10) for e in range(19) for lo, hi in ((0, 1), (0x54, 0x58), (0x68, 0x69))]
 CHECKER_SCREEN_RANGES += [(0xa9e6c8 + b * 0x2dec + 0x2de8, 0xa9e6c8 + b * 0x2dec + 0x2de9, "battle %d once flag" % b) for b in range(10)]
+# The fleet transfer window (g_Transfer_Open, its two fleets g_Transfer_SideB/A and
+# g_Transfer_WithPlanet): command 0x14 (split) opens it for the player, and when the
+# screen closes it, Transfer_Close deletes an empty side of the player's at once (no
+# command); the checker runs that when the flag goes to 0 (freegame: the split at
+# 174,266 left an empty fleet the original deleted).
+CHECKER_SCREEN_RANGES += [(0x96f4f0, 0x96f4f1, "transfer window open"), (0x99bee8, 0x99bef0, "transfer window fleets"),
+                          (0x96e3bc, 0x96e3bd, "transfer window with a planet")]
 
 
 SCREEN_SIM_RANGES = [
