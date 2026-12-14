@@ -573,3 +573,16 @@ from 30 to 29.
 - **Fix in Object_CreateScaled:** the port multiplied in the model's largest S / 1024.
   The original only uses the ratios S / max S. Every model loaded until now had a
   largest S of 1024, so nothing else changes.
+
+## The transfer panel's texts (2026-12-14)
+
+- **Starmap_FleetCallback's transfer part** (`Starmap::transfer_texts`, from
+  0x5bf14a) is ported:
+  - the two sides' names;
+  - each fleet's tanks (FleetPanel_DrawTankCount 0x5a0900), or the planet's;
+  - each row's name and the two sides' counts, in the row kind's colour (tanks in
+    colour 6 when that fleet's tanks are full);
+  - the row count.
+- The three flags the original clears there each frame (g_Transfer_Recount,
+  g_FleetContentsChanged, g_UI_PlayerFleetsChanged) are now cleared too. Before
+  this, nothing in the port cleared them.

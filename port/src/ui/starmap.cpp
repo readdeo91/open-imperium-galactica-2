@@ -736,6 +736,87 @@ void Starmap::transfer_recount()
                     I(0x982d20)++;
 }
 
+// Starmap_FleetCallback (0x5bee60) from 0x5bf14a: the transfer panel's texts. The two
+// sides' names (side B a planet when negative), each fleet's tanks (FleetPanel_
+// DrawTankCount 0x5a0900; a planet's from its +0x58), then the rows as the models'
+// groups: the name (a design with +0x1c, " (" text 2/4/1 ")") in colour 3 for ships,
+// 7 for ships with +0x36, 1 for tanks, over both columns, and each side's count (in
+// colour 6 for tanks when that fleet's tanks are full). The rows are counted even
+// when not drawn. Then, open or not, g_Transfer_Recount, g_FleetContentsChanged and
+// g_UI_PlayerFleetsChanged are cleared.
+void Starmap::transfer_texts()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const auto fleet_name = [&](int f) {
+        const char* p = reinterpret_cast<const char*>(game_.fleet(f));
+        return std::string(p, strnlen(p, 0x20));
+    };
+    const auto tank_count = [&](int x, int y, int f) { // FleetPanel_DrawTankCount (0x5a0900)
+        const uint8_t* F = game_.fleet(f);
+        std::string s;
+        if (field<int32_t>(const_cast<uint8_t*>(F), 0x78) == 0)
+            s = game_.text.get(2, 5, 2) + game_.text.get(2, 5, 3); // (sprintf with no arguments)
+        else {
+            char buf[100];
+            std::snprintf(buf, sizeof buf, " %d/%d", field<int32_t>(const_cast<uint8_t*>(F), 0x5c), field<int32_t>(const_cast<uint8_t*>(F), 0x78));
+            s = game_.text.get(2, 5, 2) + buf;
+        }
+        text_.draw(s.c_str(), x + 0x36, y, 0x28, 2, 7, 1);
+    };
+    int rows = I(0x982d20);
+    if ((!B(0x99c580) || B(0xad2bb0)) && B(0x96f4f0)) {
+        const int a = I(0x99beec), b = I(0x99bee8);
+        if (B(0xb821da)) {
+            text_.draw(fleet_name(a).c_str(), 0x9c, 0x20, 0x13, 3, 7, 3);
+            const std::string nb = b < 1 ? mem_cstr(m, planet(-b), 0x20) : fleet_name(b);
+            text_.draw(nb.c_str(), 0x1e4, 0x20, 0x13, 3, 7, 3);
+            tank_count(0x6e, 0x15b, a);
+            if (!B(0x96e3bc))
+                tank_count(0x1a4, 0x15b, b);
+            else {
+                const std::string s = game_.text.get(2, 5, 4) + " " + std::to_string(I(planet(-b) + 0x58));
+                text_.draw(s.c_str(), 0x1da, 0x15b, 0x28, 2, 7, 1);
+            }
+        }
+        rows = 0;
+        if (!B(0x993a20) || B(0x96e3bc)) {
+            transfer_counts_fit();
+            const int player = I(0x6d2c68);
+            const int n = I(0x9828f0 + static_cast<uint32_t>(player) * 4);
+            const int scroll = I(0x9965b8);
+            const auto full = [&](int f) {
+                return f > 0 && field<int32_t>(game_.fleet(f), 0x78) <= field<int32_t>(game_.fleet(f), 0x5c);
+            };
+            for (int kind = 1; kind < 4; kind++)
+                for (int d = 1; d <= n; d++) {
+                    const int ca = transfer_a_[static_cast<std::size_t>(d)], cb = transfer_b_[static_cast<std::size_t>(d)];
+                    if (!(ca > 0 || cb > 0) || transfer_row_kind(d) != kind)
+                        continue;
+                    if (scroll <= rows && rows < scroll + 8 && B(0xb821da)) {
+                        const int colour = kind == 1 ? 3 : kind == 2 ? 7 : 1;
+                        uint8_t* r = const_cast<uint8_t*>(design(player, d));
+                        std::string name = design_name(player, d);
+                        if (field<int32_t>(r, 0x1c) > 0)
+                            name = name + " (" + game_.text.get(2, 4, 1) + ")";
+                        const int k = rows - scroll;
+                        const int x = (k % 2) * 0x81, y = (k / 2) * 0x46;
+                        text_.draw(name.c_str(), x + 0x5b, y + 0x7c, 0x19, 2, 7, colour);
+                        text_.draw(name.c_str(), x + 0x1a3, y + 0x7c, 0x19, 2, 7, colour);
+                        text_.draw(std::to_string(ca).c_str(), x + 0x5b, y + 0x70, 0xe, 2, 7, kind == 3 && full(a) ? 6 : 1);
+                        text_.draw(std::to_string(cb).c_str(), x + 0x1a3, y + 0x70, 0xe, 2, 7, kind == 3 && full(b) ? 6 : 1);
+                    }
+                    rows++;
+                }
+        }
+    }
+    I(0x982d20) = rows; // g_Transfer_RowCount
+    B(0x96e32c) = 0;    // g_Transfer_Recount
+    B(0x999f70) = 0;    // g_FleetContentsChanged
+    B(0x982d2c) = 0;    // g_UI_PlayerFleetsChanged
+}
+
 void Starmap::add_callback_objects()
 {
     Model* world = scene_.world_model();
@@ -1780,8 +1861,9 @@ void Starmap::fleet_callback()
     // the redirect being picked: its icon blinks
     if (m.at<int32_t>(0xad45c4) && m.at<uint8_t>(0x99c55d))
         draw_.sprite_frame(kStarmapSpriteTable, 9, m.at<int32_t>(0x70b3b4), 0x1d7, 0x1ae);
-    // (the text edit, the transfer and fleet panels' texts, the multiplayer and game
-    // info lines: not yet)
+    // (the text edit: not yet)
+    transfer_texts();
+    // (the fleet panel's texts, the multiplayer and game info lines: not yet)
     if ((!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0)) && m.at<uint8_t>(0x9965bc))
         build_panel_texts();
     if (m.at<uint8_t>(0xb47540) && 30.0f <= m.at<float>(0xb82224) && m.at<uint8_t>(0xb821d9) &&
