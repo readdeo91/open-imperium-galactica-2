@@ -107,6 +107,9 @@ void Assets::clear_texture_cache()
     for (auto& [k, t] : textures_)
         dev_.destroy_texture(t->tex);
     textures_.clear();
+    // the cached models' materials point at the records just freed: they are loaded
+    // again (with new records) when next asked for
+    models_.clear();
 }
 
 std::shared_ptr<XvModel> Assets::load_xvb(const std::vector<uint8_t>& b, const std::map<std::string, uint32_t>& dir,

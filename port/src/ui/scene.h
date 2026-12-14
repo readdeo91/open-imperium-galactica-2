@@ -101,6 +101,7 @@ public:
 
     Handle create_scaled(const std::shared_ptr<Model>& model, Model* parent, float scale); // Object_CreateScaled
     Handle create_empty(Model* parent);                                                     // Object_CreateEmpty
+    static Handle add_object(Model* parent, Object&& o); // Object_Create: a free slot or a new one
     static Handle sub_object(Handle h, int i);                                              // GetSubObject
     // LoadModel_ByName (0x405ea0): depth first through h's scene, the first object
     // whose name holds `name` (case ignored); false when none

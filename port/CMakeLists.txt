@@ -76,6 +76,8 @@ if(SDL3_FOUND)
         src/ui/colony.cpp
         src/ui/colony_ui.cpp
         src/ui/colony_draw.cpp
+        src/ui/research.cpp
+        src/ui/research_draw.cpp
         src/ui/starmap_mouse.cpp
         src/ui/uiprim.cpp
         src/ui/uibox.cpp

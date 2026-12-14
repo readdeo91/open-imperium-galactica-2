@@ -3891,9 +3891,24 @@ void Starmap::draw_line_3d(const float a[3], const float b[3], uint32_t colour, 
         sx = -f * v[0] + scene_.half_w;
         sy = -f * v[1] + scene_.half_h;
     };
-    float x1, y1, x2, y2;
-    screen(vp, x1, y1);
-    screen(vq, x2, y2);
+    float a2[2], b2[2];
+    screen(vp, a2[0], a2[1]);
+    screen(vq, b2[0], b2[1]);
+    draw_arrow_2d(a2, b2, colour, width);
+}
+
+void Starmap::load_arrow_textures()
+{
+    // Starmap_LoadArrowTextures: the arrow's head and shaft, from the texture folder set
+    arrow_head_ = assets_.load_texture("nyilhegy.bmp");
+    arrow_shaft_ = assets_.load_texture("nyilszar.bmp");
+}
+
+void Starmap::draw_arrow_2d(const float a[2], const float b[2], uint32_t colour, float width)
+{
+    // DrawArrow2D (0x5ab9e0), and DrawLine3D's tail: a shaft and a head from a to b on
+    // the screen, `width` wide, added to the screen
+    const float x1 = a[0], y1 = a[1], x2 = b[0], y2 = b[1];
     const float dx = x2 - x1, dy = y2 - y1;
     const float len = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
     const float px = -((dy / len) * width), py = (dx / len) * width;

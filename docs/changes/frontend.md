@@ -1032,3 +1032,40 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - **Scene**: ClipAndDrawTriangles moved from the starmap into the scene, shared.
 - **Not ported yet** (logged): the battle and lens flare callback (Colony_DrawBattleAndFlare), the placement footprint (UpdateGroundWar), the red footprints of a spied planet, g_ColonyViewData's triangles, the groups' minimap dots and selection overlays, the rain, the network banners, the ground groups' selection lines, and the preview pass.
 - **Checked** on save14 (F3): the building names, the minimap's view lines, the build list opened from its button, the placement panel, a selected building's buttons.
+
+## The research screen (view 4)
+
+`ui/research.{h,cpp}` and `ui/research_draw.cpp` port the research screen (ResearchUI_, misc.c ≈ 94300–99100). Its state is the original's globals in the image.
+
+- **ResearchUI_EnterScreen** (0x4f70e0), **BuildScene** (0x4f3bb0), **BuildPageScene** (0x4f20d0):
+  - the lab (vector\research\screen\resbck.xvb) and the ball (focilabda.xvb);
+  - the start / stop / fast-research faces and the lights (ambient, directional, the moving orange and blue);
+  - the overlay objects in the original's order;
+  - the page's 16 items from the page's model tables, including the race's ship models, the buildings on pages 6–9 and the generic models on page 11, each with its random turn (game_.crt.rand());
+  - the wheel's tables and each page's last item moved on to one that can be seen.
+- **EnterStep2 / EnterStep3** (0x4f9230 / 0x4f9740): the 25 UI elements with tooltips 4/1/n, and which of them are on (start / stop, the active research, the labs' labels).
+- **ResearchUI_Frame** (0x4f8c90), **HandleInput** (0x4f7f70), **GoToTech** (0x4f8930):
+  - the wheel pages 1–5 (TurnWheelToPage, RotateOptionTables, the five wheel buttons recreated) and pages 6–12 with their buttons and spark points;
+  - start / stop (command 0x2a / 0x29) and fast research (0x2b);
+  - the texts shown at once;
+  - the arrows over the list and Page Up / Page Down in the original's page order. Page Down follows the asm (its own key-down only), not the decompile's inverted test.
+- **ResearchUI_Tick** (0x4fac10): the sparks, the items' turn, the pulse and light clocks, the opening and closing frames, the labs' fades, the page angle.
+- **ResearchUI_Draw** (0x4f4990):
+  - the page change (out, rebuilt, in), the items placed on the turned ball (PlaceItemsOnBall, with its re-fade of every item for each one);
+  - picking an item under the mouse (its name as element 0x11), the selected item flying out and turning with a drag;
+  - the opening (the ball falling in, the lab parts flying in) and the closing;
+  - the wheel's turn and the buttons pressed and released (PressButtonModel);
+  - the panels, the labs needed by the selected item, the door, the background picture 0x34, and the ball's drag.
+- **DrawPage** (0x4f9c50): the spark rays (DrawSparkRays, with the starmap's DrawArrow2D), the item's three info lines typed out, the prerequisites line, the page's list with percentages and the selection box, the labs needed and had, the active research (name, cost, days, pulsing) and the selected item's days and cost.
+- **ResearchUI_LeaveScreen** (0x4f7670): with the opening animation on, the lab closes (the frame drawn and the game run until it is shut) before any view but 10, 1 and 13.
+- **Starmap**: Starmap_LoadArrowTextures and DrawArrow2D (0x5ab9e0) are public; DrawLine3D's tail is DrawArrow2D.
+- **Scene**:
+  - Object_Create (0x403ef0) and Object_CreateEmpty reuse the parent's first free slot (no model and hidden, as UnregisterObject leaves it), as the original does; the draw order follows.
+  - Scene::sub_object of an empty handle gives an empty handle.
+- **Assets**: clear_texture_cache also clears the model cache. The cached models' materials pointed at the freed texture records, so the starmap drew with freed textures after the colony or research screen (white clouds, a bare minimap frame).
+- **Not ported yet** (logged): the opening's laser boxes (UI_DrawLaserBox) and sparks (UISpark_Draw), the panels' effect polygons (inputs never set), the picture kept for the messages / help / options screens (UI_CaptureScreenToImage), the demo mode's model, and the sounds.
+- **Checked** on save14:
+  - F4 opens the lab with the opening animation, the texts and list;
+  - Page Down and the arrows change page and item;
+  - F2 closes the lab and the starmap draws as before.
+- **Not checked** against the original: the ball. It is additive (Racsszin.bmp is one blue texel) and writes Z like everything under the root (0x1000f), so the items behind its surface are hidden. That follows the original's flags, but no picture of the original has confirmed it.

@@ -147,6 +147,21 @@ std::shared_ptr<Model> Scene::create_empty_model()
     return std::make_shared<Model>();
 }
 
+// Object_Create (0x403ef0): the parent's first free slot (an object with no model
+// that is hidden: one UnregisterObject left), else a new one at the end
+Handle Scene::add_object(Model* parent, Object&& o)
+{
+    for (std::size_t i = 0; i < parent->objects.size(); i++) {
+        Object& slot = parent->objects[i];
+        if (!slot.model && slot.hidden) {
+            slot = std::move(o);
+            return {parent, static_cast<int>(i)};
+        }
+    }
+    parent->objects.push_back(std::move(o));
+    return {parent, static_cast<int>(parent->objects.size()) - 1};
+}
+
 Handle Scene::create_scaled(const std::shared_ptr<Model>& model, Model* parent, float scale)
 {
     // Object_CreateScaled (0x404130): scale matrix diag(S / max S) * scale, a scene's
@@ -168,8 +183,7 @@ Handle Scene::create_scaled(const std::shared_ptr<Model>& model, Model* parent, 
     o.scale[0] = s[0] / mx * scale;
     o.scale[4] = s[1] / mx * scale;
     o.scale[8] = s[2] / mx * scale;
-    parent->objects.push_back(std::move(o));
-    return {parent, static_cast<int>(parent->objects.size()) - 1};
+    return add_object(parent, std::move(o));
 }
 
 Handle Scene::create_empty(Model* parent)
@@ -178,8 +192,7 @@ Handle Scene::create_empty(Model* parent)
     Object o;
     o.own = 0x1000f;
     o.mask = 0xffffffff;
-    parent->objects.push_back(std::move(o));
-    return {parent, static_cast<int>(parent->objects.size()) - 1};
+    return add_object(parent, std::move(o));
 }
 
 int Scene::next_sub_object(const Model* model, const std::string& part, int start)
@@ -208,8 +221,7 @@ Handle Scene::create_unit(const std::shared_ptr<Model>& model, Model* parent, fl
     o.scale[0] = scale * s[0];
     o.scale[4] = scale * s[1];
     o.scale[8] = scale * s[2];
-    parent->objects.push_back(std::move(o));
-    return {parent, static_cast<int>(parent->objects.size()) - 1};
+    return add_object(parent, std::move(o));
 }
 
 std::vector<Scene::GatherVertex> Scene::gather_vertices()
@@ -258,6 +270,8 @@ std::vector<Scene::GatherVertex> Scene::gather_vertices()
 
 Handle Scene::sub_object(Handle h, int i)
 {
+    if (!h)
+        return {};
     Model* m = h.obj().model.get();
     if (!m || i < 0 || i >= static_cast<int>(m->objects.size()))
         return {};

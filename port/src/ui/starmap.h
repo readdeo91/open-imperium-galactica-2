@@ -132,6 +132,12 @@ private:
     // DrawLine3D (0x5abda0): an arrow from a to b (world points, mode 1: map points
     // moved by the origin and scale), `width` wide
     void draw_line_3d(const float a[3], const float b[3], uint32_t colour, float width, int mode);
+public:
+    // Starmap_LoadArrowTextures; DrawArrow2D (0x5ab9e0): an arrow between two screen
+    // points (the research screen's sparks)
+    void load_arrow_textures();
+    void draw_arrow_2d(const float a[2], const float b[2], uint32_t colour, float width);
+private:
     void draw_fleet_icons();    // Starmap_DrawFleetIcons (0x5a43b0)
     int pick_object_at(float x, float y, float scale, int current, int* kind, bool skip_current, bool enemies);
     int pick_own_planet(float x, float y, float scale, int* kind); // Starmap_PickOwnPlanet 0x5a55e0
