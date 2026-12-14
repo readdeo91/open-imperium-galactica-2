@@ -176,6 +176,11 @@ void grwar_command_move(Game& game, int planet, int slot, int x, int y);
 void grwar_command_attack(Game& game, int planet, int slot, int target);
 void grwar_command_stop(Game& game, int planet, int slot);
 
+// Command 0x134 (planet, group, on): the group's mine laying (+0x250, a byte), set
+// with no check; GrWar_UpdateUnitGroup lays one mine when the group enters another
+// cell and clears it.
+void grwar_command_lay_mines(Game& game, int planet, int slot, int on);
+
 // GrWar_Tick (0x426e60), once per simulated tick unless a space battle is shown:
 // counts g_GrWar_TickCounter; each planet's self-destruct timer (battle +0x334,
 // -1 off) runs down g_BattleSpeedMultiplier times and at 0 destroys the colony

@@ -222,6 +222,9 @@ void colony_view_commands(Game& game, StepCommands& cmds)
         case 0x26: // the planet whose colony screen the empire has open (-1: none)
             m.at<int32_t>(0x77f558 + static_cast<uint32_t>(c.empire) * 4) = c.arg<int32_t>(0); // g_Net_EmpireColonyPlanet
             break;
+        case 0x134: // (planet, group, on): the group lays a mine when it next moves
+            grwar_command_lay_mines(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2));
+            break;
         case 0x132: { // (planet, slot): switch a building off or on (flag 0x20 of +0x19)
             auto& b = game.buildings.at(static_cast<std::size_t>(c.arg<int32_t>(0))).at(static_cast<std::size_t>(c.arg<int32_t>(1)));
             b.raw[0x19] ^= 0x20;

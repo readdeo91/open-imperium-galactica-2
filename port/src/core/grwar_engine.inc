@@ -1606,8 +1606,27 @@ void update_unit_group(Game& game, int p, int self)
         u.raw[0x250] = 0;
     if (u.get<uint32_t>(0x1d0) != 0 && u.raw[0x250] && moved_cell) {
         u.raw[0x250] = 0;
-        if (u.get<int32_t>(0x120) > 0)
-            engine_not_ported("GrWar_UpdateUnitGroup: laying mines (GrWar_PlaceMine)");
+        if (u.get<int32_t>(0x120) > 0) { // mines left
+            const bool turret = (u.get<uint32_t>(0x188) & 0x4000000) != 0;
+            const uint32_t w = (turret ? 0x6acda8 : 0x6accc8) + 2 * 16; // weapon 2
+            // the roll, times the live members: passed to GrWar_PlaceMine, which ignores it
+            if (!(u.get<uint32_t>(0x188) & 0x8000)) {
+                game.rng.draw(2, m.at<int32_t>(w), m.at<int32_t>(w + 4));
+                live_members(u);
+            }
+            const uint32_t kinds = u.get<uint32_t>(0x1d0);
+            const int cx = u.get<int32_t>(0x1a0), cy = u.get<int32_t>(0x1a4), owner = u.get<int32_t>(0x194);
+            if (kinds & 0x4000)
+                place_mine(game, p, cx, cy, owner, 3000, 0x4000);
+            if (kinds & 0x8000)
+                place_mine(game, p, cx, cy, owner, 5000, 0x8000);
+            if (kinds & 0x10000)
+                place_mine(game, p, cx, cy, owner, 10000, 0x100);
+            if (kinds & 0x20000)
+                place_mine(game, p, cx, cy, owner, 20000, 2);
+            // (the mine-laying sound when the colony view of the planet is up)
+            u.set<int32_t>(0x120, u.get<int32_t>(0x120) - 1);
+        }
         u.set<int32_t>(0x254, u.get<int32_t>(0x1a0));
         u.set<int32_t>(0x258, u.get<int32_t>(0x1a4));
     }

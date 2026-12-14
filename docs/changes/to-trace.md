@@ -318,7 +318,7 @@ Still open:
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
   path finder, move and attack commands, the pods), and the checker now stops at tick
-  109,624 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
+  111,679 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
   `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
@@ -494,9 +494,21 @@ Still open:
       (z − 10). The port had 0, so a shell landed a pass late (108,326: 4 turret hits
       instead of 8). Now `Z` lines in the tick vectors from the recording's held
       building tables.
-  - **Tick 109,624:** a stream-2 draw 600..600 at 0x41d5a0 (`GrWar_UpdateUnitGroup`,
-    weapon 2's roll) that the port does not make; command 0x134 from the player
-    (tick 109,601) is not ported.
+  - **Ticks 109,624..110,331, solved (2026-12-14):**
+    - Command 0x134 (planet, group, on) sets the group's mine laying (+0x250) with no
+      check.
+    - The Mine-layer lays one mine when it enters another cell: weapon 2's roll
+      (stream 2) × live members, passed to `GrWar_PlaceMine` (0x4291e0), which never
+      reads it (the mine's damage roll is thrown away). The mine is a one-member group
+      (flag 0x20000; the hit points by kind 3,000 / 5,000 / 10,000 / 20,000, weapon
+      0x4000 / 0x8000 / 0x100 / 2), made like a turret (`new_ground_unit`: 1 C
+      `rand()`), none if a mine is on that cell. Its `UpdateGroundWarObjects` on the
+      colony screen is not ported (no draw seen).
+    - A mine that explodes with the colony view up: `CreateVisualEffect` and 16
+      `DrawParticle`, 49 `rand()` (+32 with the battle's +0x334), then a wreck
+      (vtable 0x67e3c0) unless the group is a turret.
+  - **Tick 111,679:** a hit picks among 1 member in the original, 5 in the port
+    (stream 2, 0x41224a): a different target.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,

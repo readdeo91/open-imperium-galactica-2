@@ -359,6 +359,85 @@ void check_group_collision(Game& game, GroundUnit& u, int gx, int gy)
     update_unit_position(game, u);
 }
 
+// GrWar_PlaceMine (0x4291e0)(x, y, owner, damage, hit points, weapon), thiscall on the
+// planet's battle struct: a mine (a one-member group with flag 0x20000) on grid cell
+// (x, y), unless one is there already (-1). The damage argument is never read: the
+// Mine-layer's roll is thrown away. The mine's weapon bit goes to +0x1d0 (0x4000,
+// 0x8000, 0x100 the machine gun, 2 the laser), with that weapon's range and reload.
+int place_mine(Game& game, int planet, int x, int y, int owner, int hp, uint32_t weapon)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    auto& g = game.ground_units.at(static_cast<std::size_t>(planet - 1));
+    int count = m.at<int32_t>(b + 0x180);
+    for (int i = 0; i < count; i++) {
+        if (!g.used[static_cast<std::size_t>(i)])
+            continue;
+        const GroundUnit& o = *g.units[static_cast<std::size_t>(i)];
+        if ((o.get<uint32_t>(0x188) & 0x20000) && o.get<int32_t>(0x1a0) == x && o.get<int32_t>(0x1a4) == y)
+            return -1;
+    }
+    int slot = 0;
+    while (slot < count && g.used[static_cast<std::size_t>(slot)])
+        slot++;
+    if (slot == count) {
+        count++;
+        m.at<int32_t>(b + 0x180) = count;
+        g.units.resize(static_cast<std::size_t>(count));
+        g.used.resize(static_cast<std::size_t>(count));
+        game.heap_pointer(b + 0x330, true);
+        game.heap_pointer(b + 0x188, true);
+    }
+    g.units[static_cast<std::size_t>(slot)] = new_ground_unit(game);
+    g.used[static_cast<std::size_t>(slot)] = 1;
+    GroundUnit& t = *g.units[static_cast<std::size_t>(slot)];
+    t.list154.push_back(hp);
+    t.list19c.push_back(-1);
+    t.set<int32_t>(0x190, static_cast<int32_t>(t.list154.size()));
+    t.set<uint32_t>(0x154, 0x48454150u); // heap
+    t.set<uint32_t>(0x19c, 0x48454150u);
+    t.raw[0x125] = 0;
+    t.set<int32_t>(0x158, hp);
+    t.set<int32_t>(0x194, owner);
+    t.set<int32_t>(0x198, owner);
+    t.set<int32_t>(0x1b8, 0);
+    t.set<int32_t>(0x1bc, -1);
+    t.set<int32_t>(0x1c4, 0);
+    t.set<uint32_t>(0x188, t.get<uint32_t>(0x188) | 0x20000);
+    t.set<int32_t>(0x280, m.at<int32_t>(b + 0x18c));
+    t.set<int32_t>(0x244, slot);
+    t.set<int32_t>(0x11c, 1);
+    t.set<int32_t>(0x150, 0);
+    t.set<float>(0x108, 2.5f);
+    t.set<float>(0x110, 0.15f);
+    t.set<float>(0x114, 0.3f);
+    t.set<float>(0xe0, 0.0f);
+    t.set<float>(0xe4, 0.0f);
+    t.set<uint32_t>(0x1d0, t.get<uint32_t>(0x1d0) | weapon);
+    auto widen = [&](int range) {
+        const int bonus = static_cast<int>((t.get<uint32_t>(0x188) >> 20) & 1) * 2;
+        const float r = static_cast<float>(ftol(static_cast<double>(static_cast<float>(bonus)) + static_cast<float>(range)));
+        if (r > t.get<float>(0x148))
+            t.set<float>(0x148, r);
+    };
+    // g_GrWar_TankWeapon8_Range / 4_Range, 4_Reload / 8_Reload
+    if (t.get<uint32_t>(0x1d0) & 2)
+        widen(m.at<int32_t>(0x6acd54));
+    if (t.get<uint32_t>(0x1d0) & 0x100)
+        widen(m.at<int32_t>(0x6acd14));
+    if (t.get<uint32_t>(0x1d0) & 0x100)
+        t.set<float>(0x200, static_cast<float>(m.at<int32_t>(0x6acd10)));
+    if (t.get<uint32_t>(0x1d0) & 2)
+        t.set<float>(0x210, static_cast<float>(m.at<int32_t>(0x6acd50)));
+    check_group_collision(game, t, x, y);
+    t.raw[0x130] = 0;
+    t.raw[0x28c] = 0;
+    if (m.at<int32_t>(0x99c008) == 3 && !m.at<uint8_t>(0x96e40c) && !m.at<uint8_t>(0x990a61) &&
+        m.at<int32_t>(0x982960) == planet)
+        game.not_ported("GrWar_PlaceMine: UpdateGroundWarObjects (the colony view)");
+    return slot;
+}
+
 // UpdatePlanetObjectProperties (0x42c820), thiscall on the battle: the group's
 // weapons and special parts from its design's slots (+0x51..), its range (the
 // longest weapon's, +2 with flag 0x100000) and reload times (the weapon's / the
@@ -978,8 +1057,15 @@ void grwar_remove_unit_group(Game& game, int planet, int i)
                     t.set<int32_t>(0x258, 0);
                 }
             }
-        if (colony_view() && ui_free())
-            throw std::logic_error("RemoveUnitGroup: an explosion in the colony view (its effects draw rand(): not ported)");
+        if (colony_view() && ui_free()) {
+            // the blast on screen (CreateVisualEffect and 16 DrawParticle, as for a
+            // fortress): 49 rand() calls, 2 more in each DrawParticle while the battle's
+            // +0x334 is not 0; then a wreck (vtable 0x67e3c0, its tick draws stream 0)
+            // unless it is a turret
+            game.crt.skip(49 + (m.at<int32_t>(b + 0x334) != 0 ? 32 : 0));
+            if (!(u.get<uint32_t>(0x188) & 0x4000000))
+                colony_add_wreck_marker(game, planet);
+        }
         game.crt.rand(); // the explosion sound, one of five
         for (int k = 0; k < m.at<int32_t>(b + 0x180); k++) {
             if (!used_at(game, planet, k) || k == i)
@@ -2933,6 +3019,11 @@ void grwar_command_attack(Game& game, int planet, int slot, int target)
         clear_waypoints(unit_at(game, planet, slot));
     if (used_at(game, planet, slot))
         set_tank_target(game, planet, slot, target);
+}
+
+void grwar_command_lay_mines(Game& game, int planet, int slot, int on)
+{
+    unit_at(game, planet, slot).raw[0x250] = static_cast<uint8_t>(on);
 }
 
 void grwar_command_stop(Game& game, int planet, int slot)
