@@ -58,6 +58,16 @@ void Game::open_game_dir(const std::filesystem::path& dir)
 {
     mem.load_exe(find_nocase(dir, "ig2nt.exe"));
     data.mount_game(dir);
+    // InitializeApplication's g_Language: the language folder's place in "none", ENG,
+    // FRA, GER, HUN, ITA, SPA; 1 when no language folder has a text.dat
+    {
+        int lang = 1;
+        const char* names[] = {"ENG", "FRA", "GER", "HUN", "ITA", "SPA"};
+        for (int i = 0; i < 6; i++)
+            if (lower_ascii(data.language()) == lower_ascii(names[i]))
+                lang = i + 1;
+        mem.at<int32_t>(0x6d2c60) = lang;
+    }
     text.load_game_text(data);
     text_loaded = true;
     keyed.load_game_text(data);
