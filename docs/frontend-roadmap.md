@@ -104,12 +104,15 @@ other view and back, through the original's switch.
 - [ ] **The remaining visuals:**
   - ~~radar range rings~~ (done: Radar_BuildOutline, the outline sprites and the ring
     models);
-  - wormhole sprites (set 7, Starmap_SyncWormholeSprites);
+  - ~~wormhole sprites (set 7, Starmap_SyncWormholeSprites)~~ (done). The wormhole
+    particles (emitters, swirl and glow lists, DrawParticleSystem) wait for the
+    campaign: only story scripts make wormholes. They call `rand()`, so they must be in
+    before campaigns are;
   - ~~drifting clouds, Starmap_PulsePlanetSprites and the pad's glow~~ (done);
-  - orbit-base models (Starmap_LoadOrbitBaseModels);
+  - ~~orbit-base models (Starmap_LoadOrbitBaseModels)~~ (done);
   - space-battle groups (g_SpaceBattle_SceneGroupObject).
-- [ ] **Starmap_ObjectCallback** (the story triangle). It calls `rand()`, so its
-      draws must be in the right place once a story triangle is active.
+- [x] **Starmap_ObjectCallback** (the story triangle), with ClipAndDrawTriangles.
+      Not yet seen on screen: no save has the triangle.
 - [ ] **The cheat's texts** in Starmap_DrawOverlay.
 - [x] **InitGameVariables after a camera glide.** It is named in `game.missing`.
 
