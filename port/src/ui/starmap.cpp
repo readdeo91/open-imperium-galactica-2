@@ -1294,14 +1294,181 @@ void Starmap::build_panel_texts()
     }
 }
 
+// InfoStr_GetText (0x524170): the text of the infostr.txt row with that id; row 0
+// (and an id not found) gives "-" (s___Error___006ebc7c)
+std::string Starmap::info_str_text(int id)
+{
+    Memory& m = game_.mem;
+    const int n = m.at<int32_t>(0x99ec3c); // g_InfoStr_Count
+    int i = 0;
+    while (i < n && m.at<int16_t>(0x996c90 + static_cast<uint32_t>(i) * 0xc) != id)
+        i++;
+    if (i >= n)
+        i = 0;
+    if (i != 0 && i < static_cast<int>(game_.info_strings.size()))
+        return game_.info_strings[static_cast<std::size_t>(i)];
+    return "-";
+}
+
+// PlanetInfo_DrawTexts (0x5b9e90)(x, y): the close-up's planet panel, fading in with
+// the zoom (intensity t * t * 80 + 20, t from the return zoom (at least 540) to 600;
+// 100 in the colony screen). Labels are texts 2/2/1..18 at x + 10. Lines:
+// - the name; the surface type, with " (N% production)" when it is seen (own, the
+//   player's satellite there, the cheat; for empire 7 always, a bug of the check);
+// - owned: the owner's name; the race (an unowned planet's growth uses the player's
+//   race), with "(N% pop grow)" when seen; population "\x01%d (%+d)" when seen;
+// - own (or the cheat): morale, tax income "$%d", workers (population against need,
+//   colour 6 when short), energy (produced against demand);
+// - the tanks, own or with a satellite level above 1 (empire 7: only with its
+//   satellite there);
+// - the info tag, cycling every 30 ticks through the five slots that have one;
+// - own (or the cheat): the problems (level / 10000 "%" name);
+// - own: tax, autobuild and priority with their settings and the "-" / "+" buttons
+//   (the label lit while a button is held over it).
+void Starmap::planet_info_texts(int x, int y)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const auto label = [&](int k) { return game_.text.get(2, 2, k); };
+    const int cur = I(0x982960);
+    const uint32_t P = planet(cur);
+    const float ret = m.at<float>(0xaebb38);
+    const int ci = ftol(static_cast<double>(ret <= 540.0f ? 540.0f : ret));
+    const float cf = static_cast<float>(ci);
+    const int view = I(0x99c008);
+    if (!(cf < m.at<float>(0x992c6c)) && view != 3)
+        return;
+    const float t = static_cast<float>((static_cast<long double>(m.at<float>(0x992c6c)) - cf) / static_cast<float>(600 - ci));
+    I(0x6ca1f0) = ftol(static_cast<double>(static_cast<long double>(t) * t * 80.0f + 20.0f));
+    if (view == 3)
+        I(0x6ca1f0) = 100;
+    const int lx = x + 10, vx = x + 0x4e;
+    text_.draw(label(1).c_str(), lx, y + 10, 8, 3, 4, 1);
+    text_.draw(mem_cstr(m, P, 0x20).c_str(), vx, y + 10, 0x1a, 3, 4, 3);
+    text_.draw(label(2).c_str(), lx, y + 0x1a, 8, 3, 4, 1);
+    const int owner = B(P + 0x20), player = I(0x6d2c68);
+    const bool cheat = B(0x99c68c) != 0;
+    const auto seen = [&] {
+        if (owner == player)
+            return true;
+        if (player == 7 && B(P + 0xcb) == 0)
+            return true;
+        return B(P + 0xc4 + static_cast<uint32_t>(player)) >= 1 || cheat;
+    };
+    std::string line = game_.text.get(0x11, 5, B(P + 0x22)); // the surface type (17/5/1..8)
+    if (seen())
+        line += " (" + std::to_string(planet_get_production_percent(game_, cur)) + "% " + game_.text.get(0x11, 5, 20) + ")";
+    text_.draw(line.c_str(), vx, y + 0x1a, 0x1b, 3, 4, 0x21);
+    int row = 0x2a;
+    if (owner != 0) {
+        text_.draw(label(3).c_str(), lx, y + 0x2a, 8, 3, 4, 1);
+        text_.draw(game_.text.get(0x11, 1, owner + 0x21).c_str(), vx, y + 0x2a, 0x1a, 3, 4, 0x21);
+        row = 0x3a;
+    }
+    const int race = owner == 0 ? player : B(P + 0x21);
+    line.clear();
+    text_.draw(label(4).c_str(), lx, row + y, 8, 3, 4, 1);
+    if (owner != 0)
+        line = game_.text.get(0x11, 1, B(P + 0x21) + 5) + " "; // g_RaceName
+    if (seen())
+        line += "(" + std::to_string(I(0x6d3c50 + static_cast<uint32_t>(race * 9 + B(P + 0x22)) * 4)) + "% " +
+                game_.text.get(0x11, 5, 21) + ")";
+    text_.draw(line.c_str(), vx, row + y, 0x1a, 3, 4, 0x21);
+    int r = row + 0x10;
+    if (owner != 0 && seen()) {
+        text_.draw(label(5).c_str(), lx, r + y, 8, 3, 4, 1);
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "\x01%d (%+d)", I(P + 0x28), I(P + 0x2c));
+        text_.draw(buf, vx, r + y, 0x1a, 3, 4, 0x21);
+        r = row + 0x20;
+    }
+    if (owner != 0 && (owner == player || cheat)) {
+        text_.draw(label(6).c_str(), lx, r + y, 8, 3, 4, 1);
+        text_.draw(game_.text.get(0x11, 4, I(P + 0x30) / 100 + 0x29).c_str(), vx, r + y, 0x1a, 3, 4, 0x21);
+        text_.draw(label(7).c_str(), lx, r + 0x10 + y, 8, 3, 4, 1);
+        text_.draw(("$" + std::to_string(I(P + 0x44))).c_str(), vx, r + 0x10 + y, 0x1a, 3, 4, 0x21);
+        const int wc = I(P + 0x50) <= I(P + 0x28) ? 0x21 : 6;
+        text_.draw(label(8).c_str(), lx, r + 0x20 + y, 8, 3, 4, 1);
+        text_.draw(("\x01" + std::to_string(I(P + 0x28))).c_str(), vx, r + 0x20 + y, 0x1a, 3, 4, wc);
+        text_.draw(label(9).c_str(), x + 0x8c, r + 0x20 + y, 8, 3, 4, 1);
+        text_.draw(("\x01" + std::to_string(I(P + 0x50))).c_str(), x + 0xd0, r + 0x20 + y, 0x1a, 3, 4, wc);
+        const int ec = I(P + 0x4c) <= I(P + 0x48) ? 0x21 : 6;
+        text_.draw(label(10).c_str(), lx, r + 0x30 + y, 8, 3, 4, 1);
+        text_.draw(("\x02" + std::to_string(I(P + 0x48))).c_str(), vx, r + 0x30 + y, 0x1a, 3, 4, ec);
+        text_.draw(label(11).c_str(), x + 0x8c, r + 0x30 + y, 8, 3, 4, 1);
+        text_.draw(("\x02" + std::to_string(I(P + 0x4c))).c_str(), x + 0xd0, r + 0x30 + y, 0x1a, 3, 4, ec);
+        r += 0x40;
+    }
+    if (owner != 0 &&
+        (owner == player || ((player != 7 || B(P + 0xcb) != 0) && B(P + 0xc4 + static_cast<uint32_t>(player)) > 1) || cheat)) {
+        text_.draw(label(12).c_str(), lx, r + y, 8, 3, 4, 1);
+        text_.draw(std::to_string(I(P + 0x58)).c_str(), vx, r + y, 8, 3, 4, 0x21);
+        r += 0x10;
+    }
+    // the info tag: the slot moves on every 30 ticks to the next one with a tag
+    text_.draw(label(13).c_str(), lx, r + y, 8, 3, 4, 1);
+    if (cur != I(0xb8228c)) {
+        I(0xb82288) = I(0x98fff0);
+        I(0x70bcc4) = 1;
+        I(0xb8228c) = cur;
+    }
+    const auto tag = [&](int s) { return m.at<int16_t>(P + 0x168 + static_cast<uint32_t>(s) * 2); };
+    int elapsed = I(0x98fff0) - I(0xb82288);
+    while (elapsed > 0x1d) {
+        I(0xb82288) += 0x1e;
+        elapsed -= 0x1e;
+        int s = I(0x70bcc4);
+        do
+            s = s % 5 + 1;
+        while (tag(s) == 0 && s != I(0x70bcc4));
+        I(0x70bcc4) = s;
+    }
+    if (tag(I(0x70bcc4)) != 0)
+        text_.draw(info_str_text(tag(I(0x70bcc4))).c_str(), vx, r + y, 0x1a, 3, 4, 6);
+    if (owner != 0 && (owner == player || cheat)) {
+        int yy = r + 0x10 + y;
+        text_.draw(label(14).c_str(), lx, yy, 9, 3, 4, 1);
+        yy += 2;
+        for (int i = 1; i <= I(0xb0e250); i++) {
+            const int k = I(0xb80dac + static_cast<uint32_t>(i) * 4); // g_Starmap_ProblemList1..
+            text_.draw(std::to_string(I(P + 0x118 + static_cast<uint32_t>(k) * 4) / 10000).c_str(), x + 0x56, yy, 2, 2, 6, 6);
+            text_.draw("%", x + 99, yy, 1, 2, 4, 6);
+            text_.draw(game_.text.get(0x11, 4, k + 0x15).c_str(), x + 0x70, yy, 0x20, 2, 4, 0x21);
+            yy += 0xc;
+        }
+    }
+    if (owner == player) {
+        text_.draw(label(15).c_str(), lx, y + 0x104, 0x20, 2, 4, 1);
+        text_.draw(label(16).c_str(), lx, y + 0x11a, 0x20, 2, 4, 1);
+        text_.draw(label(17).c_str(), lx, y + 0x130, 0x20, 2, 4, 1);
+        text_.draw(game_.text.get(0x11, 5, 22 + B(P + 0x34)).c_str(), x + 0x52, y + 0x104, 0x10, 2, 5, 0x21);
+        text_.draw(game_.text.get(0x11, 5, 30 + B(P + 0x6c)).c_str(), x + 0x52, y + 0x11a, 0x10, 2, 5, 0x21);
+        text_.draw(game_.text.get(0x11, 5, 41 + B(P + 0x6d)).c_str(), x + 0x52, y + 0x130, 0x10, 2, 5, 0x21);
+        int yy = y + 0x10f;
+        for (int i = 0; i < 3; i++) {
+            const int mx = I(0xa03b7c), my = I(0xa03b78);
+            const int c = B(0xa03b40) && x + 0xba <= mx && mx <= x + 0xd8 && yy - 0x10 <= my && my <= yy ? 2 : 1;
+            text_.draw(label(18).c_str(), x + 0xba, yy - 0xb, 5, 2, 5, c);
+            if (i != 1) {
+                text_.draw("-", x + 0xe4, yy - 0xd, 1, 3, 4, 1);
+                text_.draw("+", x + 0xfe, yy - 0xd, 1, 3, 4, 1);
+            }
+            yy += 0x16;
+        }
+    }
+    I(0x6ca1f0) = 100;
+}
+
 void Starmap::fleet_callback()
 {
     Memory& m = game_.mem;
     if (m.at<uint8_t>(0x99c580) && !m.at<uint8_t>(0xad2bb0))
         return;
     build_planet_problem_list();
-    // (the cheat's colony map name, the space battle's unit panel and the close-up's
-    // PlanetInfo_DrawTexts: not yet)
+    // (the cheat's colony map name and the space battle's unit panel: not yet)
+    if (m.at<uint8_t>(0xad6b00)) // g_Starmap_PlanetCloseUp
+        planet_info_texts(0x140, 0x22);
     // the fleet's state icon: sprite 0xb for +0x53 & 0x40, 3 for & 4
     if (m.at<int32_t>(0x999f5c) != 1 && m.at<int32_t>(0x990c24) > 0) {
         const uint8_t st = game_.fleet(m.at<int32_t>(0x990c24))[0x53];

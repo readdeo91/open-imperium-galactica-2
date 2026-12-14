@@ -506,3 +506,23 @@ from 30 to 29.
   check, as in the original.
 - Checked on save14: planet 16's close-up zoomed in, with its info panel frame; a
   click on the box zoomed back out to the starmap.
+
+## The close-up's planet panel (2026-12-14)
+
+- **PlanetInfo_DrawTexts (0x5b9e90)** is ported. It fades in with the zoom and
+  draws:
+  - the name and surface;
+  - the owner and race, each with growth when seen;
+  - population, morale, income, workers and energy (shown red when short);
+  - tanks;
+  - the cycling info tag;
+  - the problems;
+  - the tax, autobuild and priority rows.
+- **Original quirks kept:**
+  - Empire 7 always counts as seeing a planet, because of the way the satellite
+    check is written.
+  - An unowned planet's growth uses the player's race.
+- **InfoStr_GetText (0x524170)** is in `Starmap::info_str_text`. Row 0 and missing
+  ids give "-".
+- Checked on save14: planet 16's close-up shows the full panel (Centaury 3, Füves
+  50% Gyártás, ... "17% Magas adók").

@@ -76,6 +76,8 @@ public:
     void fleet_callback();
     void build_planet_problem_list();
     void build_panel_texts();
+    void planet_info_texts(int x, int y);  // PlanetInfo_DrawTexts 0x5b9e90
+    std::string info_str_text(int id);     // InfoStr_GetText 0x524170
     void close_up_enter();                 // Starmap_HandleMouse 0x5b226e
     void close_up_exit(int hover);         // Starmap_HandleMouse LAB_005af77a
     void planet_callback();                // Starmap_PlanetCallback 0x5c0100
