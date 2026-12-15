@@ -12,6 +12,7 @@
 #include "ui/uiprim.h"
 
 #include "core/buildings.h"
+#include "core/designs.h"
 #include "core/ai_daily.h"
 #include "core/economy.h"
 #include "core/game.h"
@@ -238,10 +239,18 @@ void Colony::draw_minimap()
             if (!g)
                 continue;
             const uint32_t f = g->get<uint32_t>(0x188);
-            if (!(f & 2) && !(f & 0x40000000) && !(g->raw[0x18c] & 4) && !jammed) {
-                game_.not_ported("colony minimap: the ground groups' dots (DrawDot_Opaque)");
-                break;
+            if ((f & 2) || (f & 0x40000000) || (g->raw[0x18c] & 4))
+                continue;
+            if (f & 8) // selected: pulsing
+                intensity = m.at<int32_t>(0x993164);
+            if (!jammed) {
+                // the player's green, the others' red
+                const int v = (intensity * 0xff) / 100;
+                const bool own = g->get<uint32_t>(0x194) == static_cast<uint32_t>(player);
+                draw_.dot(g->get<int32_t>(0x1a0) / 2 + 0x20a, g->get<int32_t>(0x1a4) / 2 + 0x16a,
+                          static_cast<uint32_t>(own ? 0 : v), static_cast<uint32_t>(own ? v : 0), 0, false);
             }
+            intensity = 100;
         }
     float c[4][3];
     screen_to_ground(0.0f, 20.0f, 0.0f, c[0]);
@@ -304,14 +313,22 @@ void Colony::draw_hud()
             }
     }
     draw_selection_highlight();
-    // GrWar_InitializeBattleEnd: the groups' +0x124 cleared, the buildings' object
-    // data +0x94 (none kept here), each live group's selection overlay
+    // GrWar_InitializeBattleEnd (its name is the decompiler's guess): the groups'
+    // +0x124 cleared, the buildings' object data +0x94, then each live group's
+    // selection overlay
     for (int i = 0; i < group_count(); i++)
-        if (GroundUnit* g = group(i)) {
+        if (GroundUnit* g = group(i))
             g->raw[0x124] = 0;
-            if (!(g->raw[0x188] & 2))
-                game_.not_ported("colony HUD: the groups' selection overlay (UnitGroup_DrawSelectedOverlay)");
-        }
+    {
+        const int used = I(0x99e2d0 + static_cast<uint32_t>(cur) * 4);
+        building_marked_.resize(static_cast<std::size_t>(used > 0 ? used : 0));
+        for (int slot = 1; slot <= used; slot++)
+            if (bld(slot).type())
+                building_marked_[static_cast<std::size_t>(slot - 1)] = 0;
+    }
+    for (int i = 0; i < group_count(); i++)
+        if (GroundUnit* g = group(i); g && !(g->raw[0x188] & 2))
+            draw_selected_overlay(*g);
     int32_t& layer = I(0x6d1718); // g_UIPrim_Layer
     if (I(0x788c88 + pd) != -1) { // the self-destruct countdown
         layer = 2;
@@ -832,9 +849,139 @@ void Colony::draw_selection_info(int x, int y)
             I(0x809ac0) = 1;
             I(0x992ccc) = 0;
         } else {
-            game_.not_ported("colony: the ground groups' selection lines (Colony_DrawSelectionInfo, kind 1)");
+            draw_unit_selection_info(x, y);
         }
     }
+}
+
+int Colony::selection_item_shown()
+{
+    // GetEmpireRaceName_Localized (0x4312f0; the name is wrong): the selected units'
+    // +0x1d0 bits counted (bit 4 never: the index skips it), and one of the bits found
+    // shown in turn, a new one every 120 frames: its equipment item (0 for none). An
+    // index above 0x11 leaves the caller's variable as it was (uninitialised there);
+    // 0 here.
+    Memory& m = game_.mem;
+    int counts[32] = {};
+    for (int i = 0; i < group_count(); i++) {
+        const GroundUnit* g = group(i);
+        if (!g || !(g->raw[0x188] & 8))
+            continue;
+        const uint32_t bits = g->get<uint32_t>(0x1d0);
+        uint32_t bit = 1;
+        for (int k = 0; k < 0x1f; k++) {
+            if (bit & bits)
+                counts[k]++;
+            bit *= 2;
+            if (bit == 0x10) {
+                k++;
+                bit = 0x20;
+            }
+        }
+    }
+    int found[32];
+    int n = 0;
+    for (int k = 0; k < 0x20; k++)
+        if (counts[k])
+            found[n++] = k;
+    if (n == 0)
+        return 0;
+    const int t = static_cast<int>(m.at<float>(0x830440)) / 0x78; // g_GameTime_Frames
+    static const int items[0x12] = {0xa6, 0xa3, 0xa8, 0x9d, 0x95, 0x9c, 0x9a, 0x9b, 0xa1,
+                                    0xa2, 0xa4, 0xa5, 0xa9, 0xa7, 0xaa, 0xab, 0xac, 0xad};
+    const int k = found[t % n];
+    return k <= 0x11 ? items[k] : 0;
+}
+
+void Colony::draw_unit_selection_info(int x, int y)
+{
+    // Colony_DrawSelectionInfo (0x4649d0), kind 1 (ground units), the units not one
+    // building's turrets: for one unit its name, owner, health and orders, for more
+    // their count; then the equipment shown in turn
+    Memory& m = game_.mem;
+    int count = 0;
+    GroundUnit* first = nullptr;
+    for (int i = 0; i < group_count(); i++) {
+        GroundUnit* g = group(i);
+        if (!g || !(g->raw[0x188] & 8))
+            continue;
+        if (!first)
+            first = g;
+        if (!(g->get<uint32_t>(0x188) & 2))
+            count++;
+    }
+    const auto fmt = [](const std::string& f, int v) {
+        char buf[200];
+        std::snprintf(buf, sizeof buf, f.c_str(), v);
+        return std::string(buf);
+    };
+    std::string last;
+    if (count == 1 && first) {
+        GroundUnit& u = *first;
+        const uint32_t f = u.get<uint32_t>(0x188);
+        const int owner = u.get<int32_t>(0x194);
+        if (f & 0x4000000) {
+            text_.draw(game_.text.get(3, 2, 0x12).c_str(), x, y + 3, 0x13, 2, 0xc, owner + 0xf); // a turret
+        } else if (!(f & 0x20000)) {
+            // the design's name, and the chassis's at the bottom (left as it was for a
+            // chassis above 4; the port draws nothing then)
+            const int chassis = u.get<int32_t>(0x134);
+            const uint8_t* d = unit_design(game_, u.get<int32_t>(0x198), u.get<int32_t>(0x15c));
+            const std::string name(reinterpret_cast<const char*>(d), strnlen(reinterpret_cast<const char*>(d), 0x84));
+            text_.draw(name.c_str(), x, y + 3, 0x13, 2, 0xc, owner + 0xf);
+            if (chassis >= 0 && chassis <= 4)
+                text_.draw(game_.text.get(3, 2, 0x17 + chassis).c_str(), 9, 0x1d1, 7, 1, 0xd, 1);
+        } else {
+            // a mine, by its kind
+            const uint32_t k = u.get<uint32_t>(0x1d0);
+            if (k & 0x4000)
+                text_.draw(game_.text.get(3, 2, 0x13).c_str(), x, y + 3, 0x13, 2, 0xc, owner + 0xf);
+            if (k & 0x8000)
+                text_.draw(game_.text.get(3, 2, 0x14).c_str(), x, y + 3, 0x13, 2, 0xc, owner + 0xf);
+            if (k & 0x100)
+                text_.draw(game_.text.get(3, 2, 0x15).c_str(), x, y + 3, 0x13, 2, 0xc, owner + 0xf);
+            if (k & 2)
+                text_.draw(game_.text.get(3, 2, 0x16).c_str(), x, y + 3, 0x13, 2, 0xc, owner + 0xf);
+        }
+        text_.draw(game_.text.get(0x11, 1, owner + 0x21).c_str(), x, y + 0xf, 0x13, 1, 0xc, owner + 0xf); // g_Empire_RaceNames_Array
+        text_.draw(game_.text.get(3, 2, 0x1c).c_str(), x, y + 0x18, 0xf, 1, 0xc, 0x23);
+        // the first member's hit points of +0x158
+        const float hp = static_cast<float>(u.list154.empty() ? 0 : u.list154[0]);
+        const float frac = hp / static_cast<float>(u.get<int32_t>(0x158));
+        draw_.box(x + 0x30, y + 0x18, 0x32, 5, 0, 0xff, false);
+        const int colour = frac <= 0.5f ? (frac <= 0.25f ? 6 : 3) : 7;
+        draw_.box(x + 0x31, y + 0x19, static_cast<int>(frac * 48.0f), 3, colour, 0xff, false);
+        if (!(f & 0x20000)) {
+            int v = static_cast<int>(u.get<float>(0x148));
+            if (v == 1)
+                v = 0;
+            text_.draw(fmt(game_.text.get(3, 2, 0x1d), v).c_str(), x, y + 0x21, 0x13, 1, 0xc, 0x23);
+            const uint32_t k = u.get<uint32_t>(0x1d0);
+            if (k & 0x10)
+                text_.draw(fmt(game_.text.get(3, 2, 0x1e), u.get<int32_t>(0x120)).c_str(), x + 0x40, y + 0x21, 0x13, 1, 0xc, 0x23);
+            if (k & 0x20)
+                text_.draw(fmt(game_.text.get(3, 2, 0x1f), u.get<int32_t>(0x288)).c_str(), x + 0x40, y + 0x21, 0x13, 1, 0xc, 0x23);
+            if (k & 8)
+                text_.draw(fmt(game_.text.get(3, 2, 0x20), u.get<int32_t>(0x288)).c_str(), x + 0x40, y + 0x21, 0x13, 1, 0xc, 0x23);
+        }
+        const int item = selection_item_shown();
+        if (item == 0)
+            return;
+        char buf[200];
+        std::snprintf(buf, sizeof buf, mem_cstr(m, 0x6bb154, 4).c_str(), mem_cstr(m, kItemName + static_cast<uint32_t>(item) * 0x114, 0x45).c_str());
+        last = buf;
+    } else {
+        // the count, the first selected one's owner
+        text_.draw(fmt(game_.text.get(3, 2, 0x21), count).c_str(), x, y + 6, 0x13, 1, 0xc, 0x23);
+        if (first)
+            text_.draw(game_.text.get(0x11, 1, first->get<int32_t>(0x194) + 0x21).c_str(), x, y + 0xf, 0x13, 1, 0xc,
+                       first->get<int32_t>(0x194) + 0xf);
+        const int item = selection_item_shown();
+        char buf[200];
+        std::snprintf(buf, sizeof buf, mem_cstr(m, 0x6bb158, 4).c_str(), mem_cstr(m, kItemName + static_cast<uint32_t>(item) * 0x114, 0x45).c_str());
+        last = buf;
+    }
+    text_.draw(last.c_str(), x, y + 0x2a, 0x14, 1, 0xc, 0x23);
 }
 
 } // namespace ig2::ui

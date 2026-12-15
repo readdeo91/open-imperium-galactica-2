@@ -73,7 +73,13 @@ private:
     // and faded for this frame (Colony_UpdateScene, for each unit)
     void update_selection_visuals(GroundUnit& u);
     // ColonyEffects_Load's models for the units (racs2, akna, manipulated, hordozo)
+    // and the textures of their overlay (friend, enemy, nyilak, epuletkij)
     void load_war_models();
+    // UnitGroup_DrawSelectedOverlay (0x419c30): a selected unit's ground quad, its
+    // target's marker, its count of tanks and the retreat text
+    void draw_selected_overlay(GroundUnit& u);
+    void draw_ground_quad(GroundUnit& u);   // UnitGroup_DrawGroundQuad (0x41c030)
+    void draw_target_marker(GroundUnit& u); // UnitGroup_DrawTargetMarker (0x41c310)
     // UnregisterObject on +0x160 and +0x168 of a group the core has removed (the
     // original does it in GrWar_RemoveOneTank while the screen is up), and
     // UnregisterPlanetObjects (0x40e8b0) on leaving
@@ -82,6 +88,10 @@ private:
     // GetFleetOwnerID (0x408900)(battle): the selected live groups are all turrets of
     // one building (and there is one)
     bool selection_is_one_buildings_turrets();
+    // Colony_DrawSelectionInfo's kind 1 for ground units (0x4649d0's second half)
+    void draw_unit_selection_info(int x, int y);
+    // GetEmpireRaceName_Localized (0x4312f0): the equipment item shown for the selection
+    int selection_item_shown();
     // Colony_GetObjectIDAtMousePosition (0x44a730)(x, y): the ground units' click and
     // orders; returns the building slot under the mouse (0 for none)
     int object_at_mouse(float x, float y);
@@ -126,6 +136,11 @@ private:
     std::vector<Handle> buildings_; // g_pPlanetObjectDataArray (0x98 bytes a building slot)
     std::map<std::string, std::shared_ptr<Model>> unit_models_;
     TextureRecord* selected_texture_ = nullptr; // g_SelectedTexture_ID: epkij.bmp
+    // the planet record's +0x14c..+0x158 (g_PlanetData_ConfigPtr1..4): friend.bmp,
+    // enemy.bmp, nyilak.bmp, epuletkij.bmp
+    TextureRecord* overlay_textures_[4] = {};
+    // the planet object data's +0x94 per building (a target marker drawn this frame)
+    std::vector<uint8_t> building_marked_;
     bool built_ = false;
     PodDraws pod_draws_; // live: GrWar_UpdateEffects draws its own
     Handle placement_;          // g_Colony_PlacementModel

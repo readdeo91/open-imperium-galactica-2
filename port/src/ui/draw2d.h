@@ -56,6 +56,12 @@ public:
     // with intensity as alpha, additive (ONE / ONE), Z off.
     void line(float x1, float y1, float x2, float y2, float colour, uint32_t intensity);
 
+    // DrawDot (0x46ce90)(x, y, r, g, b, additive): a triangle of g_Render_DotSize at
+    // (x, y) in 640x480 units (scaled with (W - 1) / 639, (H - 1) / 479), opaque
+    // colour (r, g, b), Z off, no texture; additive (ONE / ONE) when `additive`.
+    // DrawDot_Opaque is the call with additive 0.
+    void dot(int x, int y, uint32_t r, uint32_t g, uint32_t b, bool additive);
+
     // the viewport (g_Viewport_Left..Bottom) in screen pixels; the whole screen here
     int view_left = 0, view_top = 0, view_right = 639, view_bottom = 479;
 

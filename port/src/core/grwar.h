@@ -41,6 +41,14 @@ struct GroundUnit {
     template <class T> void set(std::size_t off, T v) { std::memcpy(raw.data() + off, &v, sizeof v); }
 };
 
+// A puff of a damaged unit's smoke (UnitGroup_UpdateSmokeAndPulse's CreateVisualEffect,
+// 0x40 bytes: +0 vx, +4 vy, +8 vz, +0xc x (height), +0x10 y, +0x14 z, +0x18 red,
+// +0x1c green, +0x20 blue, +0x24 / +0x28 size, +0x2c 0, +0x30 3); the screen draws it
+struct GroundSmoke {
+    float x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0, size = 0;
+    int red = 0, green = 0, blue = 0;
+};
+
 // A planet's units: g_PlanetData +0x330 (pointers) and +0x188 (used flags); the
 // slot count (+0x180) is in the image.
 // A removed group keeps its object until the slot is reused: the original deletes

@@ -112,6 +112,9 @@ struct Game {
     // AddTankToPlanet, AddTurretToPlanet and GrWar_PlaceMine when its planet is on the
     // colony screen (set by the front end)
     std::function<void(GroundUnit&)> ground_war_objects;
+    // CreateVisualEffect of UnitGroup_UpdateSmokeAndPulse: a damaged unit's smoke on
+    // the colony screen (set by the front end)
+    std::function<void(const GroundSmoke&)> ground_war_smoke;
     std::function<uint32_t()> wall_clock = [] { return static_cast<uint32_t>(std::time(nullptr)); };
 
     // Where the game writes its saves (the half-year autosave: save24.ig2save); with

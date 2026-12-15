@@ -136,6 +136,30 @@ void Draw2D::colored_box(int x, int y, int w, int h, int colour, bool no_scale)
     dev_.draw(rs, nullptr, tri, 6);
 }
 
+void Draw2D::dot(int x, int y, uint32_t r, uint32_t g, uint32_t b, bool additive)
+{
+    const float d = 1.0f; // g_Render_DotSize (the card test's result; 1.0 on a usual card)
+    TLVertex v[3];
+    // Direct3D's pixel centres are on the integers, OpenGL's at + 0.5: the original's
+    // triangle from (x, y) lights the pixel (x, y); a quarter pixel on, it does here too
+    for (auto& t : v) {
+        t.x = static_cast<float>(((dev_.width() - 1) * x) / 0x27f) + 0.25f;
+        t.y = static_cast<float>(((dev_.height() - 1) * y) / 0x1df) + 0.25f;
+        t.z = 0.5f;
+        t.rhw = 0.5f;
+        t.diffuse = (((r & 0xff) | 0xffffff00u) << 8 | (g & 0xff)) << 8 | (b & 0xff);
+    }
+    v[1].x += d;
+    v[2].y += d;
+    RenderState rs;
+    rs.blend = additive;
+    rs.src = additive ? kOne : kSrcAlpha;
+    rs.dst = additive ? kOne : kInvSrcAlpha;
+    rs.z_enable = false;
+    rs.z_write = false;
+    dev_.draw(rs, nullptr, v, 3);
+}
+
 void Draw2D::box(int x, int y, int w, int h, int colour, int alpha, bool no_scale)
 {
     if (!no_scale) {

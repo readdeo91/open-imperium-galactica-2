@@ -3307,12 +3307,89 @@ void grwar_screen_frame(Game& game, PodDraws& draws)
         ask_winner();
 }
 
+namespace {
+
+// UnitGroup_UpdateSmokeAndPulse (0x41cd80), every 5th frame on the colony screen: a
+// unit below half its first member's hit points (not a mine, +0x278 bit 8 clear) on
+// the planet shown puts two puffs of smoke (CreateVisualEffect: 9 rand() each, the
+// puff to the screen's hook); a selected one's ground quad (+0xec size, +0xf0 alpha,
+// +0xf4 state) and target marker (+0xf8, +0xfc, +0x100) shrink from where the
+// selection started them, then pulse
+void unit_smoke_and_pulse(Game& game, GroundUnit& u)
+{
+    auto& m = game.mem;
+    const float frames = m.at<float>(0x830440); // g_GameTime_Frames
+    if (!u.list154.empty() && u.list154[0] < u.get<int32_t>(0x158) / 2 && !(u.get<uint32_t>(0x188) & 0x20000) &&
+        !(u.raw[0x278] & 8) && m.at<int32_t>(0x99c008) == 3 && m.at<int32_t>(0x982960) == u.get<int32_t>(0x280) &&
+        !m.at<uint8_t>(0x96e40c) && !m.at<uint8_t>(0x990a61)) {
+        for (int k = 0; k < 2; k++) {
+            auto& crt = game.crt;
+            GroundSmoke e;
+            e.size = static_cast<float>((crt.rand() % 10) / 2 + 5);
+            e.blue = crt.rand() % 0x32;
+            e.green = 0xa3 - crt.rand() % 0x82;
+            e.red = 0xff - crt.rand() % 100;
+            e.vz = static_cast<float>(static_cast<float>(crt.rand() % 0x14) / 10.0 - 1.0);
+            e.vy = static_cast<float>(static_cast<float>(crt.rand() % 0x14) / 10.0 - 1.0);
+            e.vx = static_cast<float>((static_cast<float>(crt.rand() % 10) / 10.0 + 0.5) * -5.0);
+            e.z = (static_cast<float>(crt.rand() % 0x14) + u.get<float>(0x1d8)) - 10.0f;
+            e.y = (static_cast<float>(crt.rand() % 0x14) + u.get<float>(0x1d4)) - 10.0f;
+            e.x = u.get<float>(0x1dc) - 5.0f;
+            if (game.ground_war_smoke)
+                game.ground_war_smoke(e);
+        }
+    }
+    if (!(u.get<uint32_t>(0x188) & 8))
+        return;
+    // the sums in the x87's precision, passed to sin as doubles
+    const auto phase = [&](int k, bool minus) {
+        const long double t = static_cast<long double>(frames) / 30.0L;
+        const long double a = static_cast<long double>(static_cast<double>(k));
+        return static_cast<double>(minus ? t - a : t + a);
+    };
+    const float rest_quad = static_cast<float>(static_cast<long double>(std::sin(phase(u.get<int32_t>(0x244), false))) * 3.0L + 40.0L);
+    const float rest_mark = static_cast<float>(static_cast<long double>(std::sin(phase(u.get<int32_t>(0x23c), true))) * 3.0L + 50.0L);
+    const auto shrink = [&](uint32_t size, uint32_t alpha, uint32_t state, float rest) {
+        if (u.get<int32_t>(state) == -1) {
+            const float v = static_cast<float>(u.get<float>(size) * 0.8);
+            u.set<float>(size, v);
+            int a = static_cast<int>((255.0L - (static_cast<long double>(v) - 45.0L)) / 3.0L);
+            if (0xff < a)
+                a = 0xff;
+            if (a < 0)
+                a = 0;
+            u.set<int32_t>(alpha, a);
+            if (v <= rest)
+                u.set<int32_t>(state, 0);
+        }
+    };
+    shrink(0xec, 0xf0, 0xf4, rest_quad);
+    if (u.get<int32_t>(0xf4) == 0) {
+        u.set<float>(0xec, rest_quad);
+        u.set<int32_t>(0xf0, static_cast<int>(static_cast<long double>(std::sin(phase(u.get<int32_t>(0x244), false))) * -64.0L + 128.0L));
+    }
+    shrink(0xf8, 0xfc, 0x100, rest_mark);
+    if (u.get<int32_t>(0x100) == 0) {
+        u.set<float>(0xf8, rest_mark);
+        u.set<int32_t>(0xfc, static_cast<int>(static_cast<long double>(std::sin(phase(u.get<int32_t>(0x23c), true))) * -64.0L + 128.0L));
+    }
+}
+
+} // namespace
+
 void grwar_update_effects(Game& game, PodDraws& draws)
 {
     auto& m = game.mem;
-    if (static_cast<int32_t>(m.at<float>(0x830440)) % 5 == 0) {
+    const int frame = static_cast<int32_t>(m.at<float>(0x830440));
+    // GrWar_UpdateEffects for each planet's battle: every 5th frame, on the colony
+    // screen each live unit's smoke and pulse, then the arrivals
+    if (frame % 5 == 0) {
         for (int p = 1; p <= m.at<int32_t>(0x993f04); p++) { // g_ScenarioNumPlanets
             const uint32_t b = grwar_battle(p);
+            if (m.at<int32_t>(0x99c008) == 3)
+                for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
+                    if (used_at(game, p, i) && !(unit_at(game, p, i).get<uint32_t>(0x188) & 2))
+                        unit_smoke_and_pulse(game, unit_at(game, p, i));
             for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
                 if (!used_at(game, p, i))
                     continue;

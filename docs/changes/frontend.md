@@ -1375,3 +1375,24 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - **Traced, not a bug**: after F2 from the colony on check98240, F3 seemed to do nothing. A space battle at the planet starts around frame 540 and the game switches to the battle view (11), where the F-keys are locked, as in the original.
 - **Debugging**: IG2_MINIMIZED starts the window minimized; shots still render.
 - **Checked**: quick 12002 steps and full 120294 steps, 0 with differences, no fleet differences. On check98240 (minimized): c changes the camera preset; Page Down twice and Page Up move between the player's colonies; the tanks still load.
+
+## The ground units' overlay on the colony screen
+
+- **Files**: `ui/colony_war.cpp`, `ui/colony_draw.cpp`, `ui/draw2d.cpp`; core: `core/grwar.cpp`, `core/grwar.h`, `core/game.h`.
+- **UnitGroup_DrawSelectedOverlay (0x419c30)**, for each selected unit, from GrWar_InitializeBattleEnd:
+  - the ground quad (UnitGroup_DrawGroundQuad 0x41c030): friend.bmp under the player's units, enemy.bmp under the others';
+  - the target's marker (UnitGroup_DrawTargetMarker 0x41c310): nyilak.bmp on a unit, epuletkij.bmp on a building, once a frame each;
+  - the count of tanks alive (above one) and the retreat text over the unit;
+  - +0xe8 halved each frame it is drawn, as the original does.
+  - The two textures pairs are ColonyEffects_Load's (+0x14c..+0x158 of the planet record), loaded with the units' models.
+  - Fixed: GrWar_InitializeBattleEnd clears every unit's +0x124 (and the buildings' marks) before any overlay. The port had cleared and drawn in one loop.
+- **The minimap's unit dots** (Colony_DrawMinimap): green for the player's, red for the others', the selected pulsing. Draw2D::dot is DrawDot (0x46ce90); its triangle is moved a quarter pixel, so it lights the same single pixel under OpenGL's pixel centres.
+- **UnitGroup_UpdateSmokeAndPulse (0x41cd80)**, in the core's GrWar_UpdateEffects, every 5th frame on the colony screen, for every planet's live units:
+  - a unit below half its first member's hit points on the planet shown puts out two puffs of smoke. That is 18 rand() calls from the CRT stream the simulation also uses, so it is in the core.
+  - The puffs go to the screen through Game::ground_war_smoke. Drawing them is logged as not ported.
+  - a selected unit's quad and marker shrink in from the selection's 300, then pulse (+0xec..+0x100).
+- **Colony_DrawSelectionInfo, kind 1** (ground units, not one building's turrets):
+  - one unit: its design's name (a turret's or mine's text instead), the chassis at the bottom, the owner's race, the health bar, the orders' lines;
+  - several: their count and the first one's owner;
+  - then the equipment shown in turn, a new one every 120 frames (GetEmpireRaceName_Localized 0x4312f0, a wrong name: it picks an item).
+- **Checked**: quick 12002 steps and full 120294 steps, 0 with differences, no fleet differences. On check98240, after a: the rings shrink in and pulse, the counts show over the tanks, the minimap has green dots, the box reads "20 kiválasztva".

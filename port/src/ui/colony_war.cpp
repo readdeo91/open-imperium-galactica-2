@@ -5,6 +5,7 @@
 // only while the unit's planet is on the colony screen.
 #include "ui/assets.h"
 #include "ui/colony.h"
+#include "ui/text.h"
 
 #include "core/designs.h"
 #include "core/game.h"
@@ -44,6 +45,12 @@ void Colony::load_war_models()
     war_sign_ = scene_.load_model(mem_cstr(m, 0x6af088, 0x20));
     war_carrier_ = scene_.load_model(mem_cstr(m, 0x6af098, 0x20));
     assets_.vector_folder = kept;
+    // +0x14c friend.bmp, +0x150 enemy.bmp, +0x154 nyilak.bmp, +0x158 epuletkij.bmp
+    // (g_Str_Friend_BMP 0x6aef00, g_Str_Enemy_BMP, g_Str_Arrows_BMP,
+    // g_Str_BuildingSelection_BMP), from the colony's textures
+    static const uint32_t names[4] = {0x6aef00, 0x6aef0c, 0x6aef18, 0x6aef24};
+    for (int k = 0; k < 4; k++)
+        overlay_textures_[k] = assets_.load_texture(mem_cstr(m, names[k], 0xc));
 }
 
 void Colony::update_ground_war_objects(GroundUnit& u)
@@ -484,6 +491,162 @@ void Colony::unregister_planet_objects()
         g->set<uint32_t>(0x188, g->get<uint32_t>(0x188) & 0xffffffefu);
     }
     group_objects_.clear();
+}
+
+void Colony::draw_selected_overlay(GroundUnit& u)
+{
+    // UnitGroup_DrawSelectedOverlay (0x419c30), for a unit shown (+0x188 bit 0x10),
+    // selected (8) and not hidden (0x20)
+    const uint32_t f = u.get<uint32_t>(0x188);
+    if (!(f & 0x10) || !(f & 8) || (f & 0x20))
+        return;
+    draw_ground_quad(u);
+    draw_target_marker(u);
+    // the body's drawn place (+0x160), a turret's gun's (+0x168) when it has one; a
+    // turret without a gun leaves the original's place uninitialised (stack garbage):
+    // the port draws nothing then
+    auto it = group_objects_.find(&u);
+    if (it == group_objects_.end())
+        return;
+    Handle h = (f & 0x4000000) ? (u.raw[0x130] ? it->second.gun : Handle{}) : it->second.body;
+    if (!h)
+        return;
+    const float p[3] = {h->drawn[0] * 1024.0f, h->drawn[1] * 1024.0f, h->drawn[2] * 1024.0f}; // GetObjectProperties
+    if (!(p[2] < 0.0f))
+        return;
+    // WorldToScreen, then to 640x480
+    const float k = -(scene_.focal / p[2]);
+    float sx = k * p[0] + scene_.half_w, sy = k * p[1] + scene_.half_h;
+    // +0xe8 halved each frame it is drawn
+    u.set<int32_t>(0xe8, u.get<int32_t>(0xe8) / 2);
+    const int n = u.get<int32_t>(0x190);
+    // the tanks alive (+0x154's counts above 0), counted once (+0x125, +0x128)
+    const auto alive = [&] {
+        if (u.raw[0x125])
+            return u.get<int32_t>(0x128);
+        int c = 0;
+        for (int i = 0; i < n; i++)
+            if (static_cast<std::size_t>(i) < u.list154.size() && u.list154[static_cast<std::size_t>(i)] > 0)
+                c++;
+        u.raw[0x125] = 1;
+        u.set<int32_t>(0x128, c);
+        return c;
+    };
+    const int count = alive();
+    sx = (sx * 639.0f) / static_cast<float>(scene_.dev().width() - 1);
+    sy = (sy * 479.0f) / static_cast<float>(scene_.dev().height() - 1);
+    if (1 < count)
+        text_.draw(std::to_string(alive()).c_str(), static_cast<int>(sx - 8.0f), static_cast<int>(sy - 8.0f), 4, 2, 0xd, 2); // DrawInt
+    if (f & 4) // retreating: the text (3, 5, 4) under it
+        text_.draw(game_.text.get(3, 5, 4).c_str(), static_cast<int>(sx), static_cast<int>(sy + 10.0f), 5, 2, 0xd, 6);
+}
+
+void Colony::draw_ground_quad(GroundUnit& u)
+{
+    // UnitGroup_DrawGroundQuad (0x41c030): friend.bmp under the player's unit,
+    // enemy.bmp under another's, +0xec on each side of its place, at its ground
+    // height (5 below for a tank), alpha +0xf0; each triangle first adds
+    // 1 + rand() % 3 to g_ParticleEffect_Counter2
+    Memory& m = game_.mem;
+    TextureRecord* tex = overlay_textures_[u.get<int32_t>(0x194) == m.at<int32_t>(0x6d2c68) ? 0 : 1];
+    const float s = u.get<float>(0xec);
+    const float x0 = u.get<float>(0x1d4) - s, x1 = s + u.get<float>(0x1d4);
+    const float y1 = s + u.get<float>(0x1d8), y0 = u.get<float>(0x1d8) - s;
+    const float h = u.get<float>(0x1dc) + ((u.get<uint32_t>(0x188) & 0x4000000) ? 0.0f : -5.0f);
+    const uint32_t colour = static_cast<uint32_t>(u.get<int32_t>(0xf0)) << 24 | 0xffffff;
+    const auto vert = [&](float px, float py, float tu, float tv) {
+        TLVertex t{};
+        t.x = h;
+        t.y = px;
+        t.z = py;
+        t.rhw = 0.5f;
+        t.diffuse = colour;
+        t.u = tu;
+        t.v = tv;
+        return t;
+    };
+    int32_t& counter = m.at<int32_t>(0x83046c);
+    const TLVertex a[3] = {vert(x0, y1, 0, 1), vert(x1, y1, 1, 1), vert(x1, y0, 1, 0)};
+    counter = counter + 1 + game_.crt.rand() % 3;
+    scene_.clip_and_draw_triangles(a, 3, 3, tex);
+    const TLVertex c[3] = {vert(x0, y1, 0, 1), vert(x0, y0, 0, 0), vert(x1, y0, 1, 0)};
+    counter = counter + 1 + game_.crt.rand() % 3;
+    scene_.clip_and_draw_triangles(c, 3, 3, tex);
+}
+
+void Colony::draw_target_marker(GroundUnit& u)
+{
+    // UnitGroup_DrawTargetMarker (0x41c310): with a target (+0x23c not 10000) and
+    // +0x188 bit 0x100, the target's square once a frame: nyilak.bmp on a unit (its
+    // +0x124 marks it drawn), epuletkij.bmp on a building (-slot; the object data's
+    // +0x94 marks it); alpha +0xfc; each triangle first adds 1 + rand() % 3 to
+    // g_ParticleEffect_Counter3
+    Memory& m = game_.mem;
+    const int t = u.get<int32_t>(0x23c);
+    if (t == 10000 || !(u.get<uint32_t>(0x188) & 0x100))
+        return;
+    const int planet = u.get<int32_t>(0x280);
+    GroundUnit* target = nullptr;
+    if (-1 < t) {
+        target = group(t);
+        if (!target || target->raw[0x124])
+            return;
+        target->raw[0x124] = 1;
+    }
+    TextureRecord* tex = overlay_textures_[t < 0 ? 3 : 2];
+    if (t < 0) {
+        const std::size_t k = static_cast<std::size_t>(-t - 1);
+        if (k < building_marked_.size()) {
+            if (building_marked_[k])
+                return;
+            building_marked_[k] = 1;
+        }
+    }
+    float hx = u.get<float>(0xf8), hy = 0, off = (u.get<uint32_t>(0x188) & 0x4000000) ? 0.0f : -5.0f;
+    float x = 0, y = 0, h = 0;
+    if (t < 0) {
+        const uint32_t rec = m.at<uint32_t>(0x99e918 + static_cast<uint32_t>(planet) * 4) + static_cast<uint32_t>(-t) * 0x20;
+        const uint32_t type = m.at<uint8_t>(rec);
+        const int ix = static_cast<int>(m.at<float>(rec + 0xc)), iy = static_cast<int>(m.at<float>(rec + 0x10));
+        const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+        const int cx = m.at<int32_t>(0x6ad124 + type * 0x6c), cy = m.at<int32_t>(0x6ad128 + type * 0x6c);
+        const float odd_x = std::fmod(static_cast<double>(cx), 2.0) != 0 ? 1.0f : 0.0f;
+        const float odd_y = std::fmod(static_cast<double>(cy), 2.0) != 0 ? 1.0f : 0.0f;
+        x = -(((((static_cast<float>(ix) + odd_x * 0.5f) / 2.0f) / 99.0f) * 100.0f * W) / 99.0f - W / 2.0f);
+        y = ((((static_cast<float>(iy) + odd_y * -0.5f) / 2.0f) / 99.0f) * 100.0f * H) / 99.0f - H / 2.0f;
+        float d = u.get<float>(0xf8) - 45.0f;
+        d = d + d;
+        h = m.at<float>(rec + 0x14);
+        const float scale = m.at<float>(0x6ad134 + type * 0x6c); // g_UnitConfig_FloatArray_1
+        hx = static_cast<float>(cx * 0x28) * scale + d;
+        hy = static_cast<float>(cy * 0x28) * scale + d;
+        off = m.at<float>(0x6a7e20 + type * 4) - 20.0f; // g_UnitConfig_FloatArray_2
+    } else {
+        x = target->get<float>(0x1d4);
+        y = target->get<float>(0x1d8);
+        h = target->get<float>(0x1dc);
+        hy = hx;
+    }
+    h = h + off;
+    const uint32_t colour = static_cast<uint32_t>(u.get<int32_t>(0xfc)) << 24 | 0xffffff;
+    const auto vert = [&](float px, float py, float tu, float tv) {
+        TLVertex v{};
+        v.x = h;
+        v.y = px;
+        v.z = py;
+        v.rhw = 0.5f;
+        v.diffuse = colour;
+        v.u = tu;
+        v.v = tv;
+        return v;
+    };
+    int32_t& counter = m.at<int32_t>(0x830470);
+    const TLVertex a[3] = {vert(x - hx, y + hy, 0, 1), vert(x + hx, y + hy, 1, 1), vert(x + hx, y - hy, 1, 0)};
+    counter = counter + 1 + game_.crt.rand() % 3;
+    scene_.clip_and_draw_triangles(a, 3, 3, tex);
+    const TLVertex c[3] = {vert(x - hx, y + hy, 0, 1), vert(x - hx, y - hy, 0, 0), vert(x + hx, y - hy, 1, 0)};
+    counter = counter + 1 + game_.crt.rand() % 3;
+    scene_.clip_and_draw_triangles(c, 3, 3, tex);
 }
 
 } // namespace ig2::ui
