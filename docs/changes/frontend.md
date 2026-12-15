@@ -1682,3 +1682,21 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - the box appears at (274, 388) in screen pixels, mid-screen at 1024x768, as the original's unscaled coordinates put it;
   - a gun's marker draws over the planet;
   - the selection model, the height marker and the selection info were not seen on screen in these runs.
+
+## The space battle's HUD
+
+- **Files**: `ui/space_battle_mouse.cpp`, `ui/space_battle.{h,cpp}`, `ui/starmap.h` (DrawLine3D is now public). No core file changed.
+- **Covers**:
+  - SpaceBattle_DrawHud (0x56e510), the callback of the five effect sets' object (+0x1bd0). Its colours use the zoom level, and g_ColorIntensityMultiplier follows the glide while it draws.
+  - The guns: two bars each (the building's hit points), the four corner brackets while one is being built, and a red cross with +0x94. These are additive, with szar.bmp, and Z off.
+  - The ships and the other objects: the same bars from the hit points and a third bar while the shields are down, the brackets (own or other), and the cross. Each is sized by the model's projected radius, and Z is tested.
+  - A selected object's texts: its group's count, its index in the editor, and text 0x1d with +0x1d5.
+  - The own ships' way points as arrows (DrawLine3D mode 2), in the editor or while a formation is being chosen.
+  - DrawRotoSprite (0x4fdce0) as `SpaceBattle::draw_roto_sprite`: the corner order, the colour and depth swap between the corners, and the rotated texture with v0.v set.
+- **The original's own behaviour, kept**:
+  - The way points are built as (z, x, y) from the cells.
+  - The distance check compares a way point with the ship's unscaled place.
+  - When an arrow is skipped, the next one starts from the unscaled point.
+  - The texts' size offset is whatever size the bars, brackets or cross left. With none of them drawn, it is GetObjectProperties' third value (the object's +0xd4), which is set to 0 when the object is made; no other writer was found, so the port uses 0.
+- **Port detail**: the original draws each object's texts inside the loop and the list after it. The port draws the list first. Both are additive, so only the order of the additions changes.
+- **Not ported**: SpaceBattle_DrawCombatEffects (0x56e420) and the effect objects of the list +0x2de4 (their virtual draws). The core keeps no such objects; it logs a ship's beam effect as not ported.

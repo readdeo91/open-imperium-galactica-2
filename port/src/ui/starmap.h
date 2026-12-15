@@ -140,10 +140,10 @@ private:
     void draw_planet_names();   // Starmap_DrawPlanetNames (0x5a3b00)
     void draw_redirect_lines(); // 0x5a3f40
     void draw_fleet_paths();    // 0x5a4000
+public:
     // DrawLine3D (0x5abda0): an arrow from a to b (world points, mode 1: map points
     // moved by the origin and scale), `width` wide
     void draw_line_3d(const float a[3], const float b[3], uint32_t colour, float width, int mode);
-public:
     // Starmap_LoadArrowTextures; DrawArrow2D (0x5ab9e0): an arrow between two screen
     // points (the research screen's sparks)
     void load_arrow_textures();

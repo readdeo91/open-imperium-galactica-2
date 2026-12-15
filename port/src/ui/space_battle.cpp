@@ -275,7 +275,7 @@ void SpaceBattle::setup_scene()
         Scene::force_on(h, 0x10000);
     load_shot_models();
     // the sprite sets: the background stars on the galaxy core, the battle's five
-    // effect sets (+0x142c) on +0x1bd0 (its callback SpaceBattle_DrawHud: not ported),
+    // effect sets (+0x142c) on +0x1bd0 (its callback SpaceBattle_DrawHud),
     // the four wing sets
     if (Handle core = starmap_->galaxy_core()) {
         core->sprite_sets = kStarSet;
@@ -283,6 +283,7 @@ void SpaceBattle::setup_scene()
     }
     hud_->sprite_sets = b + 0x142c;
     hud_->sprite_set_count = 5;
+    hud_->callback = [this] { draw_hud(); }; // SpaceBattle_DrawHud
     for (uint32_t i = 0; i < 4; i++) {
         wing_sets_[i]->sprite_sets = b + 0x15dc + i * 0x38;
         wing_sets_[i]->sprite_set_count = 1;

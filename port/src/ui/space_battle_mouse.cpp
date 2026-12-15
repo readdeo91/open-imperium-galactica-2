@@ -2412,3 +2412,298 @@ void SpaceBattle::draw_line_overlay()
 }
 
 } // namespace ig2::ui
+
+namespace ig2::ui {
+
+// DrawRotoSprite (0x4fdce0)(list, texture, count, Z, additive). Each entry is two corners
+// v0 and v1. The quad is drawn as (v1.x, v0.y), (v1.x, v1.y), (v0.x, v0.y), (v0.x, v1.y),
+// indices 0 1 2 and 1 2 3. The two at v1.x take v0's colour and v1's depth; the two at
+// v0.x take v1's colour and v0's depth. The depth is 1 - -(near / z), the rhw
+// 1 - depth. With ftol(v0.v) 0 the texture's u runs along x (v0.u .. v1.u) and v along
+// y (0 .. 1); otherwise u runs along y and v along x (1 at v0.x). Additive: ONE / ONE,
+// each colour times (255 - its alpha) / 256, the alpha made 0xff. Else SRCALPHA /
+// INVSRCALPHA with the alpha turned over. No fog, no culling, Z not written, Z tested
+// with `z`.
+void SpaceBattle::draw_roto_sprite(const std::vector<std::array<TLVertex, 2>>& list, TextureRecord* tex, bool z, bool additive)
+{
+    if (list.empty())
+        return;
+    std::vector<TLVertex> tris;
+    tris.reserve(list.size() * 6);
+    for (const auto& e : list) {
+        const TLVertex& a = e[0];
+        const TLVertex& c = e[1];
+        const float d1 = 1.0f - -(scene_.near_z / c.z), d0 = 1.0f - -(scene_.near_z / a.z);
+        TLVertex q[4];
+        q[0].x = c.x, q[0].y = a.y, q[0].z = d1, q[0].rhw = 1.0f - d1, q[0].diffuse = a.diffuse, q[0].u = c.u, q[0].v = 0.0f;
+        q[1].x = c.x, q[1].y = c.y, q[1].z = d1, q[1].rhw = 1.0f - d1, q[1].diffuse = a.diffuse, q[1].u = c.u, q[1].v = 1.0f;
+        q[2].x = a.x, q[2].y = a.y, q[2].z = d0, q[2].rhw = 1.0f - d0, q[2].diffuse = c.diffuse, q[2].u = a.u, q[2].v = 0.0f;
+        q[3].x = a.x, q[3].y = c.y, q[3].z = d0, q[3].rhw = 1.0f - d0, q[3].diffuse = c.diffuse, q[3].u = a.u, q[3].v = 1.0f;
+        if (static_cast<int8_t>(ftol(a.v)) != 0) {
+            q[1].u = c.u, q[1].v = 0.0f;
+            q[3].u = c.u, q[3].v = 1.0f;
+            q[2].u = a.u, q[2].v = 1.0f;
+            q[0].u = a.u, q[0].v = 0.0f;
+        }
+        for (int i : {0, 1, 2, 1, 2, 3})
+            tris.push_back(q[i]);
+    }
+    for (TLVertex& t : tris) {
+        const uint32_t al = t.diffuse >> 24;
+        if (additive) {
+            const uint32_t k = 0xff - al;
+            t.diffuse = 0xff000000u | ((((t.diffuse >> 16) & 0xff) * k >> 8) << 16) | ((((t.diffuse >> 8) & 0xff) * k >> 8) << 8) |
+                        ((t.diffuse & 0xff) * k >> 8);
+        } else {
+            t.diffuse = (t.diffuse & 0x00ffffffu) | ((0xff - al) << 24);
+        }
+    }
+    RenderState rs;
+    rs.blend = true;
+    rs.src = additive ? kOne : kSrcAlpha;
+    rs.dst = additive ? kOne : kInvSrcAlpha;
+    rs.z_enable = z;
+    rs.z_write = false;
+    const Texture* t = tex && tex->loaded ? &tex->tex : nullptr;
+    scene_.dev().draw(rs, t, tris.data(), static_cast<int>(tris.size()));
+}
+
+// SpaceBattle_DrawHud (0x56e510), the callback of +0x1bd0 (the five effect sets'
+// object), with the scene up (+0x1f7c). The colours: with z1 = 1 - g_Starmap_ZoomOut-
+// Level, a = ftol(255 - z1 x 127) and a2 = ftol(255 - z1 x 191) as alphas: red
+// a|0xff0000, bar red a|0xff4040, green a|0x40ff40, own a2|0xffffff and other
+// a2|0xff4040. g_ColorIntensityMultiplier is ftol(EnterProgress x 100) meanwhile.
+// - The guns (+0xc94, 0xa8 apart, those with a building +0x84) in front of the camera
+//   (Camera_WorldToScreen of the place times +0x1fd8), size s = 20: while being built
+//   (+0x8c, +0x90 below 250: f = min(1, +0x8c / 250), g = (250 - +0x90) / 250) or
+//   with +0x94 (f = min(1, +0x94 / 250), g = 1), two bars (bar red from x - f s to
+//   2 f s times the building's hit points (+4 of the empire's building record
+//   0x99e918[+0x1f78] + +0x84 x 32) over its type's (0x6a2290 + type x 36), then
+//   green), from y - g s 1.2 - 1 to y - (g s 1.2 - g s / 5) - 1. While being built the
+//   four corner brackets too (own or other; s + 9000 / +0x8c - 9 out, (250 - +0x90) x
+//   s / 500 long). With +0x94 a red cross (9000 / +0x94 + 11 out, half that long).
+//   DrawRotoSprite with szar.bmp (+0x16d4), additive, Z off.
+// - The objects (+0xc20, 0x258 apart) alive and in front (GetObjectProperties'
+//   drawn place, WorldToScreen), s = Camera_ProjectCoord(the model's radius (+0x214's
+//   +0x10) x +0x1fd8 x 1000, z): the same with +0x184 / +0x188 / +0x18c, the bar's
+//   fraction the hit points (+0x18 / +0x1c), and a third bar (bar red from the
+//   shields' fraction +0x20 / +0x24 on) while the shields are down; the brackets own
+//   (+0x14 the side +0xc3c) or other; the cross out from the newly projected size.
+//   Then, when selected (+0x181): the group's count (+0x1b0, above 1) at (x + s - 5,
+//   y + s - 7) (DrawInt, 5 long, font 2, flags 0xc, colour 3); in the editor its index;
+//   with +0x1d5 text 0x1d at (x - s + 1, y + s + 2) (10 long, font 2, flags 0xc, colour
+//   6). s is whatever the bars, brackets or cross left; with none of them it is the
+//   third value of GetObjectProperties (the object's +0xd4, set 0 when the object is
+//   made, no writer found): 0 here. DrawRotoSprite with szar.bmp, additive, Z on.
+// - SpaceBattle_DrawCombatEffects (0x56e420) and the effect objects of the list
+//   +0x2de4 (their virtual draw): not ported (the core keeps no such objects).
+// - In the editor or while a formation is being chosen (+0x2dd5): each own ship's
+//   way points (+0x74, 16 bytes each, +0x2c of them) as (z, x, y) (the original's
+//   order) of (cell - the grid's size / 2) x the cell's size (+0x804, +0x808, +0x80c);
+//   an arrow (DrawLine3D, 0x80808080, 1 wide, mode 2) from the last point (the ship's
+//   place at first, times +0x1fd8) to the way point times +0x1fd8 when the way point is
+//   more than 0.01 (squared) from the ship's unscaled place (+0x44). The next arrow
+//   starts at that point, scaled only when the arrow was drawn.
+void SpaceBattle::draw_hud()
+{
+    Memory& m = game_.mem;
+    const uint32_t b = battle();
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    if (!m.at<uint8_t>(b + 0x1f7c))
+        return;
+    const float z1 = 1.0f - F(0x70bcbc);
+    const uint32_t a1 = static_cast<uint32_t>(ftol(255.0f - z1 * 127.0f)) << 24;
+    const uint32_t a2 = static_cast<uint32_t>(ftol(255.0f - z1 * 191.0f)) << 24;
+    const uint32_t red = a1 | 0xff0000u, bar_red = a1 | 0xff4040u, green = a1 | 0x40ff40u;
+    const uint32_t own = a2 | 0xffffffu, other = a2 | 0xff4040u;
+    const int32_t intensity = I(0x6ca1f0); // g_ColorIntensityMultiplier
+    I(0x6ca1f0) = ftol(F(0xb821f4) * 100.0f); // g_SpaceBattle_EnterProgress
+    std::vector<std::array<TLVertex, 2>> list;
+    const auto entry = [&](float x0, float y0, float u0, float v0, uint32_t c0, float x1, float y1, float u1, float v1, uint32_t c1,
+                           float z) {
+        std::array<TLVertex, 2> e;
+        e[0].x = x0, e[0].y = y0, e[0].z = z, e[0].diffuse = c0, e[0].u = u0, e[0].v = v0;
+        e[1].x = x1, e[1].y = y1, e[1].z = z, e[1].diffuse = c1, e[1].u = u1, e[1].v = v1;
+        list.push_back(e);
+    };
+    // the two bars (and the ships' third): `w` is 2 s x the fraction, the bar's width
+    // before f
+    const auto bars = [&](float X, float Y, float Z, float s, float f, float g, float frac, float w) {
+        const float left = X - f * s;
+        const float top = static_cast<float>(static_cast<double>(Y) - static_cast<double>(g * s) * 1.2 - 1.0);
+        const float t = g * s;
+        const float bottom =
+            static_cast<float>(static_cast<double>(Y) - (static_cast<double>(t) * 1.2 - static_cast<double>(t) / 5.0) - 1.0);
+        const float mid = left + w * f;
+        entry(left, top, 0.0f, 0.0f, bar_red, mid, bottom, frac, 0.0f, bar_red, Z);
+        entry(mid, top, frac, 0.0f, green, f * s + X, bottom, 1.0f, 0.0f, green, Z);
+    };
+    // the four corner brackets: eight bars 1 wide, q long, out s from the middle
+    const auto brackets = [&](float X, float Y, float Z, float s, float q, uint32_t c) {
+        entry(X - s, Y - s, 0.5f, 1.0f, c, X - s + q, Y - s - 1.0f, 0.5f, 1.0f, c, Z);
+        entry(X - s, Y - s, 0.5f, 0.0f, c, X - s - 1.0f, Y - s + q, 0.5f, 0.0f, c, Z);
+        entry(X + s, Y + s, 0.5f, 1.0f, c, X + s - q, Y + s + 1.0f, 0.5f, 1.0f, c, Z);
+        entry(X + s, Y + s, 0.5f, 0.0f, c, X + s + 1.0f, Y + s - q, 0.5f, 0.0f, c, Z);
+        entry(X + s, Y - s, 0.5f, 1.0f, c, X + s - q, Y - s - 1.0f, 0.5f, 1.0f, c, Z);
+        entry(X + s, Y - s, 0.5f, 0.0f, c, X + s + 1.0f, Y - s + q, 0.5f, 0.0f, c, Z);
+        entry(X - s, Y + s, 0.5f, 1.0f, c, X - s + q, Y + s + 1.0f, 0.5f, 1.0f, c, Z);
+        entry(X - s, Y + s, 0.5f, 0.0f, c, X - s - 1.0f, Y + s - q, 0.5f, 0.0f, c, Z);
+    };
+    // the cross: four bars 1 wide, q long, out s from the middle
+    const auto cross = [&](float X, float Y, float Z, float s, float q, uint32_t c) {
+        entry(X + s, Y, 0.5f, 1.0f, c, X + q + s, Y + 1.0f, 0.5f, 1.0f, c, Z);
+        entry(X - s, Y, 0.5f, 1.0f, c, X - s - q, Y + 1.0f, 0.5f, 1.0f, c, Z);
+        entry(X, Y + s, 0.5f, 0.0f, c, X + 1.0f, Y + q + s, 0.5f, 0.0f, c, Z);
+        entry(X, Y - s, 0.5f, 0.0f, c, X + 1.0f, Y - s - q, 0.5f, 0.0f, c, Z);
+    };
+    // the bars' f and g from (+a, +b) while building or else +c
+    const auto fractions = [](int32_t va, int32_t vb, int32_t vc, float& f, float& g) {
+        if (va != 0 && vb < 0xfa) {
+            f = static_cast<float>(va) / 250.0f;
+            if (!(f <= 1.0f))
+                f = 1.0f;
+            g = static_cast<float>(0xfa - vb) / 250.0f;
+        } else {
+            f = static_cast<float>(vc) / 250.0f;
+            if (!(f <= 1.0f))
+                f = 1.0f;
+            g = 1.0f;
+        }
+    };
+    // the guns
+    for (int k = 0; k < I(b + 0xc90); k++) {
+        const uint32_t gun = static_cast<uint32_t>(I(b + 0xc94)) + static_cast<uint32_t>(k) * 0xa8;
+        if (I(gun + 0x84) == 0)
+            continue;
+        const float pw[3] = {F(gun) * F(b + 0x1fd8), F(gun + 4) * F(b + 0x1fd8), F(gun + 8) * F(b + 0x1fd8)};
+        float v[3];
+        scene_.to_view(pw, v); // Camera_WorldToScreen
+        const float fz = -(scene_.focal / v[2]);
+        const float X = fz * v[0] + scene_.half_w, Y = fz * v[1] + scene_.half_h, Z = v[2];
+        if (!(Z < 0.0f))
+            continue;
+        float s = 20.0f;
+        const bool building = I(gun + 0x8c) != 0 && I(gun + 0x90) < 0xfa;
+        if (building || 0 < I(gun + 0x94)) {
+            float f, g;
+            fractions(I(gun + 0x8c), I(gun + 0x90), I(gun + 0x94), f, g);
+            const uint32_t rec = static_cast<uint32_t>(I(0x99e918 + static_cast<uint32_t>(I(b + 0x1f78)) * 4)) +
+                                 static_cast<uint32_t>(I(gun + 0x84)) * 0x20;
+            const float frac = static_cast<float>(I(rec + 4)) /
+                               static_cast<float>(I(0x6a2290 + static_cast<uint32_t>(m.at<uint8_t>(rec)) * 0x24));
+            bars(X, Y, Z, s, f, g, frac, frac * 40.0f);
+            if (building) {
+                const uint32_t c = I(b + 0xc8c) == I(b + 0xc3c) ? own : other;
+                s = 9000.0f / static_cast<float>(I(gun + 0x8c)) - 9.0f + s;
+                const float q = static_cast<float>(0xfa - I(gun + 0x90)) * s / 500.0f;
+                brackets(X, Y, Z, s, q, c);
+            }
+        }
+        if (0 < I(gun + 0x94)) {
+            s = 9000.0f / static_cast<float>(I(gun + 0x94)) + 20.0f - 9.0f;
+            cross(X, Y, Z, s, s * 250.0f / 500.0f, red);
+        }
+    }
+    draw_roto_sprite(list, szar_, false, true);
+    list.clear();
+    // the objects
+    struct Label {
+        int count, index, x, y, tx, ty;
+        bool show_count, show_text;
+    };
+    std::vector<Label> labels;
+    for (int k = 0; k < I(b + 0xc28); k++) {
+        const uint32_t o = static_cast<uint32_t>(I(b + 0xc20)) + static_cast<uint32_t>(k) * 0x258;
+        if (!m.at<uint8_t>(o))
+            continue;
+        float sp[3];
+        if (!object_screen_place(b, k, sp) || !(sp[2] < 0.0f))
+            continue;
+        const float X = sp[0], Y = sp[1], Z = sp[2];
+        float s = 0.0f; // GetObjectProperties' third value (+0xd4)
+        const auto project = [&] { // Camera_ProjectCoord
+            const float r = F(static_cast<uint32_t>(I(o + 0x214)) + 0x10) * F(b + 0x1fd8) * 1000.0f;
+            return -((scene_.focal * r) / Z);
+        };
+        const bool building = I(o + 0x184) != 0 && I(o + 0x188) < 0xfa;
+        if (building || 0 < I(o + 0x18c)) {
+            s = project();
+            float f, g;
+            fractions(I(o + 0x184), I(o + 0x188), I(o + 0x18c), f, g);
+            const float frac = static_cast<float>(I(o + 0x18)) / static_cast<float>(I(o + 0x1c));
+            bars(X, Y, Z, s, f, g, frac, frac * s + frac * s);
+            if (I(o + 0x20) < I(o + 0x24)) {
+                const float r2 = static_cast<float>(I(o + 0x20)) / static_cast<float>(I(o + 0x24));
+                const float w = r2 * s + r2 * s;
+                const float left = X - f * s;
+                const float t = g * s;
+                entry(left + w * f, static_cast<float>(static_cast<double>(Y) - static_cast<double>(g * s) * 1.2 - 1.0), r2, 0.0f,
+                      bar_red, f * s + X,
+                      static_cast<float>(static_cast<double>(Y) - (static_cast<double>(t) * 1.2 - static_cast<double>(t) / 5.0) - 1.0),
+                      1.0f, 0.0f, bar_red, Z);
+            }
+            if (building) {
+                const uint32_t c = I(o + 0x14) == I(b + 0xc3c) ? own : other;
+                s = 9000.0f / static_cast<float>(I(o + 0x184)) - 9.0f + s;
+                const float q = static_cast<float>(0xfa - I(o + 0x188)) * s / 500.0f;
+                brackets(X, Y, Z, s, q, c);
+            }
+            if (0 < I(o + 0x18c)) {
+                s = 9000.0f / static_cast<float>(I(o + 0x18c)) - 9.0f + project();
+                cross(X, Y, Z, s, s * 250.0f / 500.0f, red);
+            }
+        }
+        if (m.at<uint8_t>(o + 0x181)) {
+            Label l{};
+            l.count = I(o + 0x1b0);
+            l.index = k;
+            l.x = ftol(((X + s - 5.0f) * 639.0f) / static_cast<float>(scene_.dev().width() - 1));
+            l.y = ftol(((Y + s - 7.0f) * 479.0f) / static_cast<float>(scene_.dev().height() - 1));
+            l.tx = ftol(((X - s + 1.0f) * 639.0f) / static_cast<float>(scene_.dev().width() - 1));
+            l.ty = ftol(((Y + s + 2.0f) * 479.0f) / static_cast<float>(scene_.dev().height() - 1));
+            l.show_count = 1 < l.count;
+            l.show_text = m.at<uint8_t>(o + 0x1d5) != 0;
+            labels.push_back(l);
+        }
+    }
+    // (the original draws each object's texts in the loop and the list after it; the
+    // texts are additive and Z off, the list Z tested: the order only changes which is
+    // added first)
+    draw_roto_sprite(list, szar_, true, true);
+    for (const Label& l : labels) {
+        if (l.show_count)
+            text_.draw(std::to_string(l.count).c_str(), l.x, l.y, 5, 2, 0xc, 3); // DrawInt
+        if (m.at<uint8_t>(0xad2564)) // g_SpaceBattle_EditorMode
+            text_.draw(std::to_string(l.index).c_str(), l.x, l.y, 3, 2, 0xc, 3); // DrawInt
+        if (l.show_text)
+            text_.draw(game_.text.get(0xb, 1, 0x1d).c_str(), l.tx, l.ty, 10, 2, 0xc, 6);
+    }
+    // SpaceBattle_DrawCombatEffects and the +0x2de4 list: not ported
+    if (m.at<uint8_t>(0xad2564) || m.at<uint8_t>(b + 0x2dd5)) {
+        for (int k = 0; k < I(b + 0xc28); k++) {
+            const uint32_t o = static_cast<uint32_t>(I(b + 0xc20)) + static_cast<uint32_t>(k) * 0x258;
+            if (!m.at<uint8_t>(o) || I(o + 0x14) != I(b + 0xc3c))
+                continue;
+            float prev[3] = {F(o + 0x44) * F(b + 0x1fd8), F(o + 0x48) * F(b + 0x1fd8), F(o + 0x4c) * F(b + 0x1fd8)};
+            for (int i = 0; i < I(o + 0x2c); i++) {
+                const uint32_t wp = o + 0x74 + static_cast<uint32_t>(i) * 0x10;
+                const int32_t gw = I(0xbcda68), gh = I(0xc0da7c), gd = I(0xc0da80); // the collision grid's size
+                float p[3];
+                p[1] = static_cast<float>(I(wp) - gw / 2) * F(b + 0x804);
+                p[2] = static_cast<float>(I(wp + 4) - gh / 2) * F(b + 0x808);
+                p[0] = static_cast<float>(I(wp + 8) - gd / 2) * F(b + 0x80c);
+                const float dx = p[0] - F(o + 0x44), dy = p[1] - F(o + 0x48), dz = p[2] - F(o + 0x4c);
+                if (0.01 < static_cast<double>(dx * dx + dy * dy + dz * dz)) { // Vector3DistanceSquared
+                    for (float& c : p)
+                        c *= F(b + 0x1fd8);
+                    starmap_->draw_line_3d(prev, p, 0x80808080u, 1.0f, 2);
+                }
+                prev[0] = p[0], prev[1] = p[1], prev[2] = p[2];
+            }
+        }
+    }
+    I(0x6ca1f0) = intensity;
+}
+
+} // namespace ig2::ui

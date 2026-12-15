@@ -84,6 +84,10 @@ private:
     void health_bar(int value, int max, int x, int y, int w, int alpha); // DrawHealthBar (0x408660)
     void draw_gun_markers();               // SpaceBattle_DrawProjectileMarkers (0x56df60)
     void draw_line_overlay();              // SpaceBattle_DrawLineOverlay (0x56fe50)
+    void draw_hud();                       // SpaceBattle_DrawHud (0x56e510)
+    // DrawRotoSprite (0x4fdce0)(list, texture, count, Z, additive): each entry two
+    // corners (x, y, z, rhw, colour, specular, u, v), drawn as a quad
+    void draw_roto_sprite(const std::vector<std::array<TLVertex, 2>>& list, TextureRecord* tex, bool z, bool additive);
     // the mouse (space_battle_mouse.cpp), each on the battle given
     void handle_clicks(uint32_t b);        // SpaceBattleUI_HandleClicks (0x588510)
     void handle_mouse(uint32_t b);         // SpaceBattle_HandleMouse (0x58c0a0)
