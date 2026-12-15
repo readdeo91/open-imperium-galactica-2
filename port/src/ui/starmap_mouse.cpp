@@ -1248,7 +1248,7 @@ void Starmap::fleet_rows_mouse(int hover)
         const float scale = k < fleet_scales_.size() ? fleet_scales_[k] : 0.04f;
         fleet_cursor_ = scene_.create_scaled(k < fleet_models_.size() ? fleet_models_[k] : nullptr, scene_.world_model(), scale + scale);
         B(0xb80758) = 1;
-        Scene::set_rotation(fleet_cursor_, 1.5707963f, 0, 0);
+        Scene::set_rotation(fleet_cursor_, 1.57075f, 0, 0);
         Scene::set_world(fleet_cursor_, false);
         Scene::set_position(fleet_cursor_, 150.0f, -150.0f, -600.0f);
         const float axis[3] = {1, 0, 0};

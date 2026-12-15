@@ -501,7 +501,7 @@ void Starmap::init()
             radar_rings_.resize(400);
             const auto ring = [&](const std::shared_ptr<Model>& model, float scale, int i) {
                 Handle h = scene_.create_scaled(model, world, scale);
-                Scene::set_rotation(h, 0, 1.5707963f, 0);
+                Scene::set_rotation(h, 0, 1.57075f, 0);
                 Scene::set_transparency(h, 0.1f);
                 Scene::set_lit(h, false);
                 Scene::set_hidden(h, true);
@@ -760,7 +760,7 @@ void Starmap::update_scene_objects()
     scene_.offset[2] = 600.0f - zoom;
     scene_.angles[0] = rotation;
     scene_.angles[1] = tilt;
-    scene_.angles[2] = 1.5707963f; // 0x3fc90e56
+    scene_.angles[2] = 1.57075f; // 0x3fc90e56
     Device& dev = scene_.dev();
     scene_.half_w = (static_cast<float>(dev.width() - 1) * 320.0f) / 639.0f;
     scene_.half_h = (static_cast<float>(dev.height() - 1) * 250.0f) / 479.0f;
@@ -1420,7 +1420,7 @@ void Starmap::tank_info_model(int row, int stack)
         const std::shared_ptr<Model> mdl = kind >= 0 && kind < 5 ? tank_models_[static_cast<std::size_t>(kind)] : nullptr;
         h = scene_.create_scaled(mdl, scene_.world_model(), selected ? 0.1f : 0.04f);
         if (!selected) {
-            Scene::set_rotation(h, 1.5707963f, 0, 0);
+            Scene::set_rotation(h, 1.57075f, 0, 0);
             Scene::set_world(h, false);
             Scene::set_position(h, static_cast<float>((row % 2) * 0x81 - 0xe5), static_cast<float>((row / 2) * 0x46 - 0x9c), -600.0f);
             shown = kind;
@@ -1439,7 +1439,7 @@ void Starmap::tank_info_model(int row, int stack)
             Scene::set_texture(sub, assets_.load_texture(std::string("tankok\\") + kTank[kind] + std::to_string(player) + ".bmp"));
         assets_.texture_folder = saved;
         if (selected) {
-            Scene::set_rotation(h, 1.5707963f, 0, 0);
+            Scene::set_rotation(h, 1.57075f, 0, 0);
             Scene::set_world(h, false);
             Scene::set_position(h, 150.0f, -150.0f, -600.0f);
             shown = kind;
@@ -1600,7 +1600,7 @@ std::shared_ptr<Model> Starmap::place_unit_model(int chassis, int size, Handle& 
             Scene::set_texture(sub, assets_.load_texture(std::string("tankok\\") + kTank[t] + std::to_string(owner) + ".bmp"));
         assets_.texture_folder = saved;
     }
-    Scene::set_rotation(h, 1.5707963f, 0, 0);
+    Scene::set_rotation(h, 1.57075f, 0, 0);
     Scene::set_world(h, false);
     Scene::set_position(h, 0, 0, -600.0f);
     const float axis[3] = {1, 0, 0};
@@ -1674,7 +1674,7 @@ void Starmap::production_preview(bool tank)
                 Scene::set_texture(sub, assets_.load_texture(std::string("tankok\\") + kTank[t] + std::to_string(o) + ".bmp"));
             assets_.texture_folder = saved;
         }
-        Scene::set_rotation(h, 1.5707963f, 0, 0);
+        Scene::set_rotation(h, 1.57075f, 0, 0);
         Scene::set_world(h, false);
         Scene::set_position(h, x, -350.0f, k == 0 ? -1600.0f : -1595.0f);
         Scene::rotate_local(h, axis, -0.5f);
@@ -1795,7 +1795,8 @@ void Starmap::radar_add_circle(int owner, float x, float y, float r)
     if (last > 3999)
         last = 4000;
     m.at<int16_t>(C + 0x10) = static_cast<int16_t>(last);
-    const float step = static_cast<float>(static_cast<long double>(static_cast<float>(1.5707964L / static_cast<long double>(static_cast<float>(k)))) / 2.0L);
+    // (1.5707963285, the double at 0x67f440, / k / 2)
+    const float step = static_cast<float>(1.5707963285 / static_cast<double>(k) / 2.0);
     float a = static_cast<float>(static_cast<long double>(step) / 2.0L);
     for (; k != 0; k--) {
         const float cx = static_cast<float>(static_cast<long double>(std::cos(static_cast<double>(a))) * r);
@@ -2179,7 +2180,7 @@ void Starmap::fleet_panel_models()
             fleet_cursor_ = scene_.create_scaled(fleet_models_.empty() ? nullptr : fleet_models_[0], scene_.world_model(),
                                                  fleet_scales_.empty() ? 0.08f : fleet_scales_[0] + fleet_scales_[0]);
             B(0xb80758) = 1;
-            Scene::set_rotation(fleet_cursor_, 1.5707963f, 0, 0);
+            Scene::set_rotation(fleet_cursor_, 1.57075f, 0, 0);
             Scene::set_world(fleet_cursor_, false);
             Scene::set_position(fleet_cursor_, 150.0f, -150.0f, -600.0f);
             const float axis[3] = {1, 0, 0};

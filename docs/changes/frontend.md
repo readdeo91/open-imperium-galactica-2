@@ -1522,3 +1522,10 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - it fades from 0x10 to 0x80 alpha, pale blue, or green on a planet with info tag 0x776.
 - **Scene::draw_line_3d_gradient** (Draw3DLine_Gradient 0x4fe920) is Draw3DLine with a colour at each end, the colours lerped at the near plane, and Z not written. **Scene::set_light_colour** is Light_SetColour.
 - **Checked** on check98240 by forcing the planet's weather to rain, then to snow, for one run each, then reverted. The rain's streaks and the flakes drew over the colony.
+
+## The quarter turn's constant
+
+- **Files**: `ui/space_battle.cpp`, `ui/colony_war.cpp`, `ui/starmap.cpp`, `ui/starmap_mouse.cpp`.
+- The original's quarter turn is always the float 0x3fc90e56 (1.57075). ig2nt.exe holds neither the exact float π/2 (0x3fc90fdb) nor the double, and its only fldpi instructions are in the C runtime.
+- The space battle's and the ground battle's kHalfPi, and the starmap's eight set_rotation calls, used 1.5707963. They now use 1.57075.
+- The radar outline's step (Radar_AddOutlineCircle) now spells out the original's double 1.5707963285 (0x67f440). Its results for k = 2, 3 and 4 are unchanged.

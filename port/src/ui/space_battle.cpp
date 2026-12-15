@@ -58,7 +58,7 @@ constexpr uint32_t kOrigin = 0xb47ce0;        // g_Starmap_Origin_X..W
 constexpr uint32_t kStarSet = 0xabebc8;       // g_SpaceBattle_StarSprites (the set record)
 constexpr uint32_t kStarPoints = 0xabec08;    // g_SpaceBattle_StarSpritePoints (1000 x 0x4c)
 constexpr uint32_t kEditorMode = 0xad2564;    // g_SpaceBattle_EditorMode
-constexpr float kHalfPi = 1.5707964f;         // 0x3fc90e56
+constexpr float kHalfPi = 1.57075f;           // 0x3fc90e56
 
 void lock_all(Memory& m)
 {

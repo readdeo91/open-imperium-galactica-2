@@ -23,7 +23,7 @@ namespace ig2::ui {
 
 namespace {
 
-constexpr float kHalfPi = 1.5707964f; // 0x3fc90e56
+constexpr float kHalfPi = 1.57075f; // 0x3fc90e56
 
 void folders(Assets& assets, Memory& m, uint32_t vector, uint32_t textures)
 {
