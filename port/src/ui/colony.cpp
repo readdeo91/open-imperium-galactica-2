@@ -229,7 +229,8 @@ void Colony::init_scene()
     // quarter, 3000 behind
     const auto& bg = game_.colony_backgrounds.at(static_cast<std::size_t>(I(0x8249e8))).raw;
     background_ = scene_.create_scaled(scene_.load_model(reinterpret_cast<const char*>(bg.data())), world_frame_.get(), 11.0f);
-    sun_ = scene_.create_empty(world_frame_.get()); // g_Colony_SunObject (Colony_MarkSunPixel: not ported)
+    sun_ = scene_.create_empty(world_frame_.get()); // g_Colony_SunObject
+    sun_->callback = [this] { mark_sun_pixel(); };
     multiply_scale(background_, 1.0f, 1.0f, 1.1f);
     Scene::set_rotation(background_, 0, kHalfPi, 0);
     Scene::set_position(background_, -3000.0f, 0, 0);

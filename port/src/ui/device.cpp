@@ -126,6 +126,14 @@ Image Device::read_pixels() const
     return im;
 }
 
+uint32_t Device::read_pixel(int x, int y) const
+{
+    uint8_t px[4] = {};
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(x0_ + x, y0_ + (h_ - 1 - y), 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    return (static_cast<uint32_t>(px[2]) * 0x100 + px[1]) * 0x100 + px[0];
+}
+
 void Device::clear(uint32_t argb)
 {
     glClearColor(static_cast<float>((argb >> 16) & 255) / 255.0f, static_cast<float>((argb >> 8) & 255) / 255.0f,

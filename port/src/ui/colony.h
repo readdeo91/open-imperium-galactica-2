@@ -155,7 +155,11 @@ private:
     void draw_battle_and_flare();
     void draw_unit_and_path_marks(GroundUnit& u); // UnitGroup_DrawModelAndPathMarks (0x41b440)
     void draw_unit_shadow(GroundUnit& u);         // GrWar_DrawUnitModel (0x41b800)
-    TextureRecord* shadow_textures_[5] = {};      // ColonyEffects_Load's +0x120..+0x130
+    TextureRecord* shadow_textures_[5] = {}; // ColonyEffects_Load's +0x120..+0x130
+    void mark_sun_pixel();                                             // Colony_MarkSunPixel (0x43eff0)
+    void draw_lens_flare(float x, float y, int alpha, float size);     // Colony_DrawLensFlare (0x43f140)
+    void draw_flare_sprite(float x, float y, int alpha, float size, TextureRecord* tex); // Colony_DrawFlareSprite
+    TextureRecord* flare_textures_[8] = {}; // ColonyEffects_Load's +0x160..+0x17c: lens/flare, sec1..sec7.bmp
     // the battles' +0x1bc effect lists (g_ColonyFx_Cloud2List): the damaged units' smoke
     void add_smoke(const GroundSmoke& e); // CreateVisualEffect (0x428f70)
     void update_smoke();                  // GrWar_UpdateEffects' (0x420400..) part

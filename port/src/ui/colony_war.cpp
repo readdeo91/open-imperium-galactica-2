@@ -5,6 +5,7 @@
 // only while the unit's planet is on the colony screen.
 #include "ui/assets.h"
 #include "ui/colony.h"
+#include "ui/draw2d.h"
 #include "ui/text.h"
 
 #include "core/designs.h"
@@ -59,6 +60,9 @@ void Colony::load_war_models()
     // +0x120.. the shadows by tank base: kerekes, kozepes, lebego, mega, aknarako.bmp
     for (uint32_t k = 0; k < 5; k++)
         shadow_textures_[k] = assets_.load_texture(mem_cstr(m, 0x6aeec0 + k * 0xc, 0xc));
+    // +0x160.. lens/flare.bmp, lens/sec1..sec7.bmp (0x6aef34, 0x10 apart)
+    for (uint32_t k = 0; k < 8; k++)
+        flare_textures_[k] = assets_.load_texture(mem_cstr(m, 0x6aef34 + k * 0x10, 0x10));
     Handle fx = scene_.create_empty(effect_frame_.get());
     fx->callback = [this] { draw_effect_lists(); };
 }
@@ -791,10 +795,137 @@ void Colony::draw_battle_and_flare()
     // core keeps only their fades, not their places
     if (!game_.colony_wrecks.empty())
         game_.not_ported("Colony_DrawBattleAndFlare: the wreck markers (0x439cf0)");
-    // in clear weather the lens flare at the sun (Colony_DrawLensFlare(sun x, y, 255, 160))
-    if (m.at<uint8_t>(0x8304aa))
-        game_.not_ported("Colony_DrawBattleAndFlare: the lens flare (Colony_DrawLensFlare)");
+    // in clear weather the lens flare at the sun's place
+    if (m.at<uint8_t>(0x8304aa)) // g_Colony_ClearWeather
+        draw_lens_flare(m.at<float>(0x824a08), m.at<float>(0x824a0c), 0xff, 160.0f);
     (void)cur;
+}
+
+void Colony::mark_sun_pixel()
+{
+    // Colony_MarkSunPixel (0x43eff0), g_Colony_SunObject's callback, in clear weather:
+    // the sun (-2000, -6000, -6000) kept at 0x824a08 into view space; in front (z < 0)
+    // to the screen (WorldToScreen: screen pixels, into 0x824a08 / 0x824a0c); inside
+    // -10..650 x -10..490 (640 units, though these are pixels: kept) it stays and a red
+    // dot is drawn there (DrawDot_Opaque, which scales 640 units to the screen), else
+    // both are -1. Colony_DrawLensFlare reads that pixel back.
+    Memory& m = game_.mem;
+    if (!m.at<uint8_t>(0x8304aa))
+        return;
+    float& sx = m.at<float>(0x824a08);
+    float& sy = m.at<float>(0x824a0c);
+    sx = -2000.0f;
+    sy = -6000.0f;
+    m.at<float>(0x824a10) = -6000.0f;
+    const float w[3] = {sx, sy, m.at<float>(0x824a10)};
+    float v[3];
+    scene_.to_view(w, v); // Camera_WorldToView
+    bool on = false;
+    if (v[2] < 0.0f) {
+        const float k = scene_.focal / v[2];
+        sx = -k * v[0] + scene_.half_w;
+        sy = -k * v[1] + scene_.half_h;
+        on = sx < 650.0f && sy < 490.0f && !(sx < -10.0f) && !(sy < -10.0f);
+    }
+    if (!on) {
+        sx = -1.0f;
+        sy = -1.0f;
+        return;
+    }
+    if (sx != -1.0f)
+        draw_.dot(static_cast<int>(sx), static_cast<int>(sy), 0xff, 0, 0, false); // __ftol
+}
+
+void Colony::draw_lens_flare(float x, float y, int alpha, float size)
+{
+    // Colony_DrawLensFlare (0x43f140)(x, y, alpha, size), in 640 units: the pixel at
+    // (x, y) on the screen ((W - 1) x ftol / 639, (H - 1) x ftol / 479) read back when
+    // inside 0..640 x 0..480; red >= 0xf0 with green and blue below 0xf (the sun's dot
+    // not covered) sets g_Colony_LensFlareStep to 1, else -1 (Colony_UpdateLensFlare
+    // grows or shrinks g_Colony_LensFlareSize by 40 a step). The size starts at and is
+    // capped to `size`; above 1, with the sun on screen (x not -1), the flare
+    // (alpha = ftol(size / 160 x 255)) and its seven sections along the line through
+    // the screen's centre (d = the centre less the sun):
+    //   flare at the sun, size; sec1 at 1.2 d, size; sec7 (0.9, 1) d, size / 2; sec6
+    //   (0.6, 0.8) d, size / 4; and from the other side, sec4 0.1, size / 8; sec3 0.3,
+    //   size / 8; sec5 (0.6, 0.7), size / 16; sec2 1.3, size / 16
+    // (`alpha` itself is unused: the alpha comes from the size.)
+    (void)alpha;
+    Memory& m = game_.mem;
+    const float dx = 320.0f - x, dy = 240.0f - y;
+    float len = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
+    if (len == 0.0f)
+        len = 0.01f;
+    const float nx = dx / len, ny = dy / len;
+    uint32_t px = 0;
+    if (0.0f <= x && 0.0f <= y && x < 640.0f && y < 480.0f) {
+        const int W = scene_.dev().width(), H = scene_.dev().height();
+        const int py = ((H - 1) * static_cast<int>(y)) / 0x1df;
+        const int pxx = ((W - 1) * static_cast<int>(x)) / 0x27f;
+        px = scene_.dev().read_pixel(pxx, py); // BackBuffer_Lock, ReadScreenPixel
+    }
+    float& fsize = m.at<float>(0x6aeab0); // g_Colony_LensFlareSize
+    if (fsize == -1.0f)
+        fsize = size;
+    const bool seen = (px & 0xff) >= 0xf0 && ((px >> 8) & 0xff) < 0xf && ((px >> 16) & 0xff) < 0xf;
+    m.at<float>(0x6aeab4) = seen ? 1.0f : -1.0f; // g_Colony_LensFlareStep
+    if (fsize > size)
+        fsize = size;
+    const float s = fsize;
+    if (!(1.0f < s))
+        return;
+    const int a = static_cast<int>(static_cast<double>(s) / 160.0 * 255.0); // __ftol
+    if (x == -1.0f)
+        return;
+    draw_flare_sprite(x, y, a, s, flare_textures_[0]);
+    float ex = nx * len, ey = ny * len;
+    const auto at = [](float d, double k, double c) { return static_cast<float>(static_cast<double>(d) * k + c); };
+    draw_flare_sprite(at(ex, 1.2, 320.0), at(ey, 1.2, 240.0), a, s, flare_textures_[1]);
+    draw_flare_sprite(at(ex, 0.9, 320.0), ey + 240.0f, a, s / 2.0f, flare_textures_[7]);
+    draw_flare_sprite(at(ex, 0.6, 320.0), at(ey, 0.8, 240.0), a, s / 4.0f, flare_textures_[6]);
+    ex = -ex;
+    ey = -ey;
+    draw_flare_sprite(at(ex, 0.1, 320.0), at(ey, 0.1, 240.0), a, s / 8.0f, flare_textures_[4]);
+    draw_flare_sprite(at(ex, 0.3, 320.0), at(ey, 0.3, 240.0), a, s / 8.0f, flare_textures_[3]);
+    draw_flare_sprite(at(ex, 0.6, 320.0), at(ey, 0.7, 240.0), a, s / 16.0f, flare_textures_[5]);
+    draw_flare_sprite(at(ex, 1.3, 320.0), at(ey, 1.3, 240.0), a, s / 16.0f, flare_textures_[2]);
+}
+
+void Colony::draw_flare_sprite(float x, float y, int alpha, float size, TextureRecord* tex)
+{
+    // Colony_DrawFlareSprite (0x43ee00)(x, y, alpha, size): a square of `size` to each
+    // side of (x, y) scaled from 640 units to the screen (the size not scaled), colour
+    // alpha << 24 | 0xffffff, z 1/65536, rhw 0.5, through DrawTexturedTriangles_Blend
+    // mode 1: the colour times its alpha (alpha 255), added (ONE, ONE), Z tested, not
+    // written
+    const float cx = (static_cast<float>(scene_.dev().width() - 1) * x) / 639.0f;
+    const float cy = (static_cast<float>(scene_.dev().height() - 1) * y) / 479.0f;
+    const uint32_t colour = static_cast<uint32_t>(alpha) << 24 | 0xffffff;
+    const uint32_t al = colour >> 24;
+    const uint32_t c = 0xff000000u | ((((colour >> 16) & 0xff) * al >> 8) << 16) | ((((colour >> 8) & 0xff) * al >> 8) << 8) |
+                       ((colour & 0xff) * al >> 8);
+    const auto vert = [&](float vx, float vy, float u, float v) {
+        TLVertex t;
+        t.x = vx;
+        t.y = vy;
+        t.z = 1.0f / 65536.0f;
+        t.rhw = 0.5f;
+        t.diffuse = c;
+        t.u = u;
+        t.v = v;
+        return t;
+    };
+    const float x0 = cx - size, y0 = cy - size, x1 = cx + size, y1 = cy + size;
+    const TLVertex q[6] = {vert(x0, y0, 0, 0), vert(x1, y0, 1, 0), vert(x1, y1, 1, 1),
+                           vert(x0, y0, 0, 0), vert(x0, y1, 0, 1), vert(x1, y1, 1, 1)};
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kOne;
+    rs.dst = kOne;
+    rs.z_enable = true;
+    rs.z_write = false;
+    rs.linear = true;
+    scene_.dev().draw(rs, tex && tex->loaded ? &tex->tex : nullptr, q, 6);
 }
 
 void Colony::draw_unit_and_path_marks(GroundUnit& u)

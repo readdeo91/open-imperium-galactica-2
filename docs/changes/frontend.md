@@ -1488,3 +1488,17 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - drawn with ClipAndDrawTriangles mode 2 (darkening);
   - each triangle first adds 1 + rand() % 3 to g_ParticleEffect_Counter (the CRT stream, as in the original).
 - **Checked** on check98240: soft dark shadows under the tanks.
+
+## The lens flare
+
+- **Files**: `ui/colony_war.cpp`, `ui/colony.cpp`, `ui/colony.h`, `ui/device.cpp`, `ui/device.h`.
+- **Colony_MarkSunPixel (0x43eff0)**, g_Colony_SunObject's callback, in clear weather:
+  - the sun (−2000, −6000, −6000) goes into view space and, in front, onto the screen (WorldToScreen, screen pixels);
+  - inside −10..650 x −10..490 a red DrawDot_Opaque is drawn there, else both coordinates are −1. The bounds are 640 units compared with pixels; that mismatch is the original's and is kept.
+- **Colony_DrawLensFlare (0x43f140)**, from Colony_DrawBattleAndFlare in clear weather:
+  - it reads that pixel back with **Device::read_pixel** (ReadScreenPixel 0x4986f0: red in the low byte). An uncovered red dot sets g_Colony_LensFlareStep to 1, else −1;
+  - the size starts at, and is capped to, 160; above 1 it draws flare.bmp at the sun and sec1..sec7 along the line through the screen centre, at the original's distances and sizes;
+  - the alpha is ftol(size / 160 x 255). The alpha argument goes unused, as in the original.
+- **Colony_DrawFlareSprite (0x43ee00)**: a square of `size` to each side (the size not scaled to the screen), at z 1/65536, drawn with DrawTexturedTriangles_Blend mode 1 (colour times alpha, added).
+- Textures: ColonyEffects_Load's +0x160..+0x17c, lens/flare.bmp and lens/sec1..7.bmp.
+- **Checked** on check98240 by forcing the flare to (150, 90) and the step to 1 for one run, then reverted: the flare and its sections drew across the screen centre. With the save's camera the sun is off screen.

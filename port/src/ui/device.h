@@ -58,6 +58,9 @@ public:
 
     // the screen as drawn so far (RGBA, top row first)
     Image read_pixels() const;
+    // ReadScreenPixel (0x4986f0): one pixel of the screen as drawn so far, red in the
+    // low byte, then green, then blue
+    uint32_t read_pixel(int x, int y) const;
 
     void clear(uint32_t argb);
     void clear_z();
