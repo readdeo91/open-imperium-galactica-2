@@ -12,6 +12,7 @@
 #include "core/game.h"
 #include "core/grwar.h"
 #include "core/memory.h"
+#include "core/random.h"
 
 #include <cmath>
 #include <cstdio>
@@ -476,6 +477,85 @@ void Colony::add_road_piece(int line, int from, int to, int column)
     roads_.push_back(h);
 }
 
+void Colony::update_lakes()
+{
+    // UpdateColonyVisuals (0x44f7d0), each frame: the lakes' waves. Not on a "v...6"
+    // surface (the record's +9 'v' and +0xd '6'). Stream 12 of the random table is
+    // set to 0 for the call and put back after, so each vertex draws the same phase
+    // every frame: the first layer's vertices go to sin(frames / d + r) / 36 high, the
+    // second's cos(frames / d + 2r) / 36, d 60 (120 on surface 4), r GetRandom(12, 0,
+    // 10000); each layer's normals are made again (Mesh_RecalcNormals) and its
+    // transparency follows the camera's pitch ((pitch / 1.57075 + 1) / 1.5)
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const auto& surf = game_.colony_surfaces.at(static_cast<std::size_t>(m.at<uint8_t>(0x96f543 + static_cast<uint32_t>(cur) * 0x188))).raw;
+    if (surf[9] == 'v' && surf[0xd] == '6')
+        return;
+    uint32_t stream = 0; // g_RandomTable_Stream12, set to 0 (the real one is not touched)
+    const auto draw = [&] {
+        stream = RandomTable::step(stream);
+        return static_cast<int>(((stream >> 16) & 0x7fff) % 10001);
+    };
+    const float k = m.at<uint8_t>(0x96f542 + static_cast<uint32_t>(cur) * 0x188) == 4 ? 4.0f : 2.0f;
+    const float d = static_cast<float>(static_cast<double>(k) * 30.0);
+    const double frames = m.at<float>(0x830440); // g_GameTime_Frames
+    for (int layer = 0; layer < 2; layer++) {
+        Handle h = lakes_[layer];
+        if (!h || !h.obj().model || !h.obj().model->mesh)
+            continue;
+        XvMesh& mesh = *h.obj().model->mesh;
+        for (XvVertex& v : mesh.v) {
+            const int r = layer == 0 ? draw() : draw() * 2;
+            const double a = frames / static_cast<double>(d) + static_cast<double>(static_cast<float>(r));
+            v.z = static_cast<float>((layer == 0 ? std::sin(a) : std::cos(a)) / 36.0);
+        }
+        recalc_normals(mesh);
+        const double t = static_cast<double>(m.at<float>(0x982d24)) / 1.57075; // g_ColonyCam_Pitch
+        Scene::set_transparency(h, static_cast<float>((t + 1.0) / 1.5));
+    }
+}
+
+void Colony::recalc_normals(XvMesh& mesh)
+{
+    // Mesh_RecalcNormals (0x4064f0): each face's unit normal is added to its three
+    // vertices' sums; a vertex's normal is its sum over its count, made unit, or (1, 0, 0)
+    // when no face uses it
+    struct Sum {
+        float n = 0, x = 0, y = 0, z = 0;
+    };
+    std::vector<Sum> sums(mesh.v.size());
+    for (const XvFace& f : mesh.f) {
+        const XvVertex &a = mesh.v[f.a], &b = mesh.v[f.b], &c = mesh.v[f.c];
+        float nx = static_cast<float>(static_cast<double>(b.z - a.z) * (c.y - a.y) - static_cast<double>(c.z - a.z) * (b.y - a.y));
+        float ny = static_cast<float>(static_cast<double>(b.x - a.x) * (c.z - a.z) - static_cast<double>(c.x - a.x) * (b.z - a.z));
+        float nz = static_cast<float>(-(static_cast<double>(c.x - a.x) * (b.y - a.y) - static_cast<double>(b.x - a.x) * (c.y - a.y)));
+        const float len = static_cast<float>(std::sqrt(static_cast<double>(nx * nx + ny * ny + nz * nz)));
+        if (len == 0.0f) {
+            nx = ny = nz = 0.0f;
+        } else {
+            nx /= len, ny /= len, nz /= len;
+        }
+        for (const uint16_t i : {f.a, f.b, f.c}) {
+            Sum& s = sums[i];
+            s.x += nx, s.y += ny, s.z += nz;
+            s.n += 1.0f;
+        }
+    }
+    for (std::size_t i = 0; i < mesh.v.size(); i++) {
+        Sum& s = sums[i];
+        XvVertex& v = mesh.v[i];
+        if (s.n == 0.0f) {
+            v.nx = 1.0f, v.ny = 0.0f, v.nz = 0.0f;
+            continue;
+        }
+        s.x /= s.n, s.y /= s.n, s.z /= s.n;
+        const float len = static_cast<float>(std::sqrt(static_cast<double>(s.z * s.z + s.y * s.y + s.x * s.x))); // VectorNormalize
+        if (len != 0.0f)
+            s.x /= len, s.y /= len, s.z /= len;
+        v.nx = s.x, v.ny = s.y, v.nz = s.z;
+    }
+}
+
 void Colony::init_scene()
 {
     // InitializeColony3DScene (0x448530)
@@ -493,6 +573,7 @@ void Colony::init_scene()
     assets_.clear_texture_cache();
     scene_.reset();
     roads_.clear(); // (the old pieces went with the scene)
+    lakes_[0] = lakes_[1] = Handle{}; // g_ColonyLake_Layer1Verts, ..2Verts = 0
     unit_models_.clear(); // InitializeModelCache
     assets_.texture_folder = "textures\\design_screen\\";
     prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
@@ -569,8 +650,8 @@ void Colony::init_scene()
     else
         Scene::force_on(terrain_, 0x800000);
     // each level of detail: "tt" and "fak" parts drawn their way, the lakes
-    // ("tavak") see-through (Mesh_GetVertices keeps their vertices for the waves:
-    // not ported)
+    // ("tavak") see-through; Mesh_GetVertices keeps the two layers of the last lake
+    // found for the waves (g_ColonyLake_Layer1, ..2)
     const bool shadows = B(0x7f8aa9) && B(0x6ea190) && B(0x6aeaa4);
     for (Model* lod = terrain_model.get(); lod; lod = Scene::next_level(lod)) {
         for (int i = Scene::next_sub_object(lod, "tt", 0); i != -1; i = Scene::next_sub_object(lod, "tt", i + 1)) {
@@ -610,6 +691,8 @@ void Colony::init_scene()
                     Scene::force_on(s, 8);
                     Scene::force_off(s, 0x2000);
                     s->scale[8] = 0.1f; // +0x30 (and +0xa0, the matrix built from it)
+                    if (s.obj().model && s.obj().model->mesh)
+                        lakes_[k] = s;
                 }
             } else {
                 const float k = h->scale[8] / 0.5f;
@@ -619,6 +702,8 @@ void Colony::init_scene()
                     if (!s)
                         continue;
                     Scene::set_transparency(s, 0.4f);
+                    if (s.obj().model && s.obj().model->mesh)
+                        lakes_[j] = s;
                     s->scale[8] = 0.2f;
                     s->pos[2] = k * s->pos[2];
                 }
@@ -1231,8 +1316,9 @@ void Colony::update_scene()
     for (int i = 0; i < group_count(); i++)
         if (GroundUnit* g = group(i))
             update_selection_visuals(*g);
-    // UpdateColonyVisuals, the buildings' construction and markers, the groups'
-    // selection marks and GrWar_RenderHUD: not ported. The roads, rebuilt when marked
+    update_lakes();
+    // the buildings' construction and markers, the groups' selection marks and
+    // GrWar_RenderHUD: not ported. The roads, rebuilt when marked
     // dirty and the planet has no ground war on (g_Planet_GroundWarOn)
     if (B(0x8304e8) && !B(0x96f584 + p188)) {
         build_roads();

@@ -1543,3 +1543,14 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - ut<n>.xvb is placed under the object frame, scaled by the table at 0x6aeab4 (n = the length; entry 0 is g_Colony_LensFlareStep, as in the original) and turned a quarter (a row's also a quarter about x);
   - it stands 2.5 below Colony_GetTerrainHeight at the run's middle, which is taken as 0 past cell 200. It casts shadows with the shadows option.
 - **Checked** on check98240: the roads fill the gaps between the buildings, with their dashed edges lined up.
+
+## The lakes' waves
+
+- **Files**: `ui/colony.cpp`, `ui/colony.h`.
+- **The set-up**: the colony's set-up keeps the two layers of the last "tavak" lake it finds, as the original's Mesh_GetVertices calls do (g_ColonyLake_Layer1 0x827f18, g_ColonyLake_Layer2 0x827f30).
+- **UpdateColonyVisuals (0x44f7d0)** runs each frame from the scene update, except on a "v...6" surface (the surface record's +9 and +0xd):
+  - stream 12 of the random table is set to 0 for the call and put back after, so each vertex draws the same phase every frame. The port draws from a local copy and leaves the real stream alone, which gives the same result;
+  - the first layer's vertices are set to sin(frames / d + r) / 36 high and the second's to cos(frames / d + 2r) / 36. Here d is 60 (120 on surface 4) and r is GetRandom(12, 0, 10000);
+  - each layer's normals are rebuilt by Mesh_RecalcNormals (0x4064f0, ported as Colony::recalc_normals). Each face's unit normal is averaged into its vertices. A vertex no face uses gets (1, 0, 0);
+  - each layer's transparency is set to (camera pitch / 1.57075 + 1) / 1.5.
+- **Checked**: check98240's colony is a "v6" surface, so its lakes stay still, as in the original. With the check forced off, the heights moved within ±1/36 frame to frame, the normals followed them and the transparency followed the pitch. The hack was then removed.

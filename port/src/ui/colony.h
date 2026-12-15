@@ -59,6 +59,8 @@ private:
     void weather_update_rain(); // Weather_UpdateRainAndLightning (0x4449f0)
     void draw_rain();           // Weather_DrawRain (0x445290)
     void build_roads();         // Colony_BuildRoads (0x444210)
+    void update_lakes();        // UpdateColonyVisuals (0x44f7d0)
+    static void recalc_normals(XvMesh& mesh); // Mesh_RecalcNormals (0x4064f0)
     void add_road_piece(int line, int from, int to, int column); // Colony_AddRoadPiece (0x443d90)
     void update_scene();        // Colony_UpdateScene (0x44f9e0), so far its camera and render
     // GetTerrainHeight (0x443c00)(x, y, planet - 1): over the gathered vertices of the
@@ -146,6 +148,7 @@ private:
     Handle background_, terrain_, sun_, sun_sprite_;
     Handle snow_; // g_Weather_SnowObject (0x779750)
     std::vector<Handle> roads_; // g_Colony_RoadObjects (0x8304ec), g_Colony_RoadCount
+    Handle lakes_[2];           // g_ColonyLake_Layer1 (0x827f18), g_ColonyLake_Layer2 (0x827f30)
     // the lights Colony_UpdateLighting and the lightning recolour: g_ColonyLight_WorldAmbient,
     // g_ColonyLight_BackgroundAmbient, g_ColonyLight_Sun_OrWinnerKnown, g_Colony_LightningLight
     int world_ambient_light_ = -1, background_light_ = -1, sun_light_ = -1, lightning_light_ = -1;

@@ -182,10 +182,10 @@ tick, draw, mouse and keys, and its own UI images.
 | 9 | 13 | options | OptionsUI_ 17 K | **done** (not the laser boxes and sparks, the sound, the gamma ramp, the registry); the switches, sliders, presets, the 24 save slots: save into --save-dir, load by starting again |
 | 10 | 1 | help | HelpUI_ 11 K | **done** (not the opening's laser boxes and sparks); HELP.DAT topics, the word wrap, tags, pictures, the scroll bar |
 
-Still missing on the colony screen, apart from the ground battle: UpdateColonyVisuals,
-the buildings' construction and markers, g_ColonyViewData's triangles, the
+Still missing on the colony screen, apart from the ground battle: the buildings' construction and markers, g_ColonyViewData's triangles, the
 fog (Render_SetFogColor and the fog base's colours). Done since: the weather (the rain,
-the snow's drift, the lightning), Colony_UpdateLighting's lights and sun, the roads.
+the snow's drift, the lightning), Colony_UpdateLighting's lights and sun, the roads, the lakes' waves
+(UpdateColonyVisuals).
 
 Shared by several screens: the openings' laser boxes and sparks (UI_DrawLaserBox,
 UISpark_Draw), the demo mode (DemoMode_ShowModel), DrawPolygon's effect polygons, the
