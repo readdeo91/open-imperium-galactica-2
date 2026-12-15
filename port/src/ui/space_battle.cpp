@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -646,7 +647,10 @@ void SpaceBattle::build_grid_lines()
 // turn within one round, the tilt, the distance, the screen centre, the pivot) to the
 // goal +0x1f98.. (the turn the shorter way round, the tilt +0x1f9c, the distance
 // +0x1fa0, the pivot +0x1fa4..; the screen centre 320), from now (+0x1d9c).
-// The focus glide (+0x1ddc) is not reached here.
+// The focus glide (+0x1ddc): with nothing selected, to the goal's pivot, tilt and
+// distance with the turn kept (no wrap); otherwise to the selected objects' centre
+// (GetFocusCentre, the distance from their spread), the screen centre 160, the turn
+// kept, the first selected object in +0x1dd8.
 void SpaceBattle::start_camera_glide()
 {
     Memory& m = game_.mem;
@@ -663,8 +667,34 @@ void SpaceBattle::start_camera_glide()
         F(b + 0x1da4 + a * 4) = F(b + 0xc5c + a * 4);
     float from = static_cast<float>((turns - fl) * 6.283);
     F(b + 0x1d90) = from;
-    if (m.at<uint8_t>(b + 0x1ddc))
-        throw std::logic_error("SpaceBattle_StartCameraGlide: the focus glide is not ported");
+    if (m.at<uint8_t>(b + 0x1ddc)) {
+        if (m.at<int32_t>(b + 0x15ac) == 0) {
+            m.at<int32_t>(b + 0x1dd8) = -1;
+            m.at<uint32_t>(b + 0x1564) = 0x43a00000; // 320
+            F(b + 0x1558) = from;
+            for (uint32_t a = 0; a < 4; a++)
+                F(b + 0x1568 + a * 4) = F(b + 0x1fa4 + a * 4);
+            F(b + 0x1560) = F(b + 0x1fa0);
+            F(b + 0x155c) = F(b + 0x1f9c);
+        } else {
+            const int n = m.at<int32_t>(b + 0xc28);
+            int k = 0;
+            while (k < n && !m.at<uint8_t>(m.at<uint32_t>(b + 0xc20) + static_cast<uint32_t>(k) * 600 + 0x181))
+                k++;
+            m.at<int32_t>(b + 0x1dd8) = k;
+            float centre[4] = {0, 0, 0, 0}; // (with several, the fourth is the original's stack's)
+            get_focus_centre(b, centre, &F(b + 0x1560));
+            m.at<uint32_t>(b + 0x1564) = 0x43200000; // 160
+            for (uint32_t a = 0; a < 4; a++)
+                F(b + 0x1568 + a * 4) = centre[a];
+            F(b + 0x1558) = F(b + 0x1d90);
+            F(b + 0x155c) = F(b + 0x1f9c);
+        }
+        rotation_from_euler(F(b + 0x1558), F(b + 0x155c), kHalfPi, &F(b + 0x1578));
+        rotation_from_euler(F(b + 0x1d90), F(b + 0x1d94), kHalfPi, &F(b + 0x1db4));
+        F(b + 0x1d9c) = static_cast<float>(m.at<int32_t>(b + 0x1de0));
+        return;
+    }
     for (uint32_t a = 0; a < 4; a++)
         F(b + 0x1568 + a * 4) = F(b + 0x1fa4 + a * 4);
     F(b + 0x155c) = F(b + 0x1f9c);
@@ -708,8 +738,11 @@ void SpaceBattle::step_camera_glide()
         return;
     const float t = (static_cast<float>(m.at<int32_t>(b + 0x1de0)) - F(b + 0x1d9c)) /
                     static_cast<float>(m.at<int32_t>(b + 0x1fe4)) * F(kGlideSpeed) / 50.0f;
+    // the focus glide follows the focused objects' centre; with none of them selected
+    // any more, the focus is left at the end (ToggleFocusCamera)
+    bool lost = false;
     if (m.at<int32_t>(b + 0x1dd8) != -1 && !B(b + 0x1d8d) && B(b + 0x1ddc))
-        throw std::logic_error("SpaceBattle_StepCameraGlide: the focus glide is not ported");
+        lost = get_focus_centre(b, &F(b + 0x1568), &F(b + 0x1560));
     const auto ease = [](float x) -> float { // EaseInOutQuad
         if (1.0f < x)
             return 1.0f;
@@ -773,16 +806,86 @@ void SpaceBattle::step_camera_glide()
             m.at<uint8_t>(kLockOptions) = m.at<uint8_t>(kSavedLock13);
         }
     }
-    // +0x200b: the panel's glide (UI_DrawPanel): the panels are not ported
+    if (B(b + 0x200b)) {
+        // the panel's glide: its fade (+0x200c), the eased value (1 - it when leaving
+        // the focus) once the panels have faded, else the panels' fade; the panel
+        // itself (UI_DrawPanel) with the panels
+        float fade = F(kPanelFade);
+        if (F(kPanelFade) < 0.0f || 1.0f < F(kPanelFade)) {
+            fade = p;
+            if (B(b + 0x1d8d))
+                fade = 1.0f - p;
+        }
+        F(b + 0x200c) = fade;
+    }
     for (uint32_t a = 0; a < 4; a++)
         F(b + 0xc6c + a * 4) = F(b + 0xc5c + a * 4);
+    if (lost)
+        toggle_focus_camera(b);
+}
+
+// SpaceBattle_GetFocusCentre (0x58aba0)(out centre, out distance), thiscall on the
+// battle: over the focus list (+0x2bdc, count +0x2dbc): with several, their mean place
+// and 2.5 x the farthest one's distance from it; with one, its place (and +0x50) and
+// its size (+0x214's +0x10) x 3072; with none, the origin and 40. True when none of
+// them is still alive and selected.
+bool SpaceBattle::get_focus_centre(uint32_t b, float* centre, float* distance)
+{
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const int n = m.at<int32_t>(b + 0x2dbc);
+    const uint32_t objs = m.at<uint32_t>(b + 0xc20);
+    const auto obj = [&](int i) {
+        return objs + static_cast<uint32_t>(m.at<int32_t>(b + 0x2bdc + static_cast<uint32_t>(i) * 4)) * 600;
+    };
+    bool lost = true;
+    if (1 < n) {
+        float sx = 0, sy = 0, sz = 0;
+        std::vector<float> places(static_cast<std::size_t>(n) * 3);
+        for (int i = 0; i < n; i++) {
+            const uint32_t p = obj(i);
+            sx += F(p + 0x44);
+            sy += F(p + 0x48);
+            sz += F(p + 0x4c);
+            for (uint32_t a = 0; a < 3; a++)
+                places[static_cast<std::size_t>(i) * 3 + a] = F(p + 0x44 + a * 4);
+            if (m.at<uint8_t>(p) && m.at<uint8_t>(p + 0x181))
+                lost = false;
+        }
+        const float cnt = static_cast<float>(n);
+        centre[0] = sx / cnt;
+        centre[1] = sy / cnt;
+        centre[2] = sz / cnt;
+        float far = 0;
+        for (int i = 0; i < n; i++) {
+            const float* q = &places[static_cast<std::size_t>(i) * 3];
+            const float dx = centre[0] - q[0], dy = centre[1] - q[1], dz = centre[2] - q[2];
+            const float d = std::sqrt(dx * dx + dy * dy + dz * dz); // Vector3Distance
+            if (far < d)
+                far = d;
+        }
+        *distance = far * 2.5f;
+        return lost;
+    }
+    if (n == 1) {
+        const uint32_t p = obj(0);
+        for (uint32_t a = 0; a < 4; a++)
+            centre[a] = F(p + 0x44 + a * 4);
+        if (m.at<uint8_t>(p) && m.at<uint8_t>(p + 0x181))
+            lost = false;
+        *distance = F(m.at<uint32_t>(p + 0x214) + 0x10) * 3072.0f;
+        return lost;
+    }
+    centre[0] = centre[1] = centre[2] = 0.0f;
+    *distance = 40.0f;
+    return true;
 }
 
 // SpaceBattle_UpdateCamera (0x5815f0): the camera (the eye at distance +0xc88 from the
 // pivot +0xc5c, turned by +0xc80 and tilted by +0xc84) into g_SpaceBattle_CamEye/
 // CamLook, and the draw camera following it (0.85 of the way left each tick; snapped
-// once after setup, or while gliding). The shot camera (following a shot) is not
-// reached here (nothing turns it on).
+// once after setup, or while gliding). The shot camera (C): the eye on the first live
+// shot, glided to, then held on it.
 void SpaceBattle::update_camera()
 {
     Memory& m = game_.mem;
@@ -808,7 +911,30 @@ void SpaceBattle::update_camera()
         B(kShotCamLocked) = 0;
         m.at<int32_t>(kShotCamHidden) = -1;
     } else {
-        throw std::logic_error("SpaceBattle_UpdateCamera: the shot camera is not ported");
+        // the shot camera: the eye on the first live shot (+0xc24, 0xa8 each, count
+        // +0xc2c), looking along its heading (+0x40) x 10; the shot hidden once the
+        // camera has reached it (g_Render_NearZ 1: the draw sets its own)
+        const int n = m.at<int32_t>(b + 0xc2c);
+        if (n != 0) {
+            int k = 0;
+            while (k < n && !B(m.at<uint32_t>(b + 0xc24) + static_cast<uint32_t>(k) * 0xa8))
+                k++;
+            if (k < n) {
+                if (m.at<int32_t>(kShotCamShot) == k) {
+                    if (B(kShotCamLocked))
+                        m.at<int32_t>(kShotCamHidden) = k;
+                } else {
+                    B(kShotCamLocked) = 0;
+                    m.at<int32_t>(kShotCamHidden) = -1;
+                    m.at<int32_t>(kShotCamShot) = k;
+                }
+                const uint32_t s = m.at<uint32_t>(b + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+                for (uint32_t a = 0; a < 3; a++) {
+                    F(kCamEye + a * 4) = F(s + 4 + a * 4);
+                    F(kCamLook + a * 4) = F(s + 0x40 + a * 4) * 10.0f + F(kCamEye + a * 4);
+                }
+            }
+        }
     }
     if (B(kCamSnap)) {
         for (uint32_t a = 0; a < 3; a++) {
@@ -819,6 +945,25 @@ void SpaceBattle::update_camera()
         F(kDrawEye + 12) = F(kCamEye + 12);
         B(kCamSnap) = 0;
         return;
+    }
+    if (m.at<int32_t>(kShotCam) != 0) {
+        if (B(kShotCamLocked)) {
+            for (uint32_t a = 0; a < 3; a++) {
+                F(kDrawLook + a * 4) = F(kCamLook + a * 4);
+                F(kDrawEye + a * 4) = F(kCamEye + a * 4);
+            }
+            F(kCamLook + 12) = F(b + 0xc68);
+            return;
+        }
+        const float dx = F(kDrawEye) - F(kCamEye), dy = F(kDrawEye + 4) - F(kCamEye + 4), dz = F(kDrawEye + 8) - F(kCamEye + 8);
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) < 1.0f) { // Vector3Distance
+            for (uint32_t a = 0; a < 3; a++) {
+                F(kDrawLook + a * 4) = F(kCamLook + a * 4);
+                F(kDrawEye + a * 4) = F(kCamEye + a * 4);
+            }
+            B(kShotCamLocked) = 1;
+            return;
+        }
     }
     if (!B(kShotCamLocked) && !B(b + 0x1d8e)) {
         for (uint32_t a = 0; a < 3; a++) {
@@ -915,10 +1060,6 @@ void SpaceBattle::leave()
     set_game_paused(game_, true, false);
 }
 
-// SpaceBattleUI_Frame: SpaceBattleUI_HandleClicks for the battle shown: not ported
-// (the panels and buttons)
-void SpaceBattle::frame() {}
-
 // SpaceBattle_TwinkleStars (0x56dd80): the tables once (a speed, a base brightness and
 // a sine per star), then each star's alpha: 255 - (255 - (base + sine[clock x speed %
 // 360])) x (1 - g_Starmap_ZoomOutLevel), its colour 0x646464.
@@ -1006,8 +1147,14 @@ void SpaceBattle::draw()
         eye[0] = r[2] * d + look[0];
         eye[1] = r[5] * d + look[1];
         eye[2] = r[8] * d + look[2];
+    } else if (m.at<int32_t>(kShotCam) != 0 && -1 < m.at<int32_t>(kShotCamHidden) && B(kShotCamLocked)) {
+        // the shot camera, on the shot it reached: its place and heading as they are now
+        const uint32_t s = m.at<uint32_t>(b + 0xc24) + static_cast<uint32_t>(m.at<int32_t>(kShotCamHidden)) * 0xa8;
+        for (uint32_t a = 0; a < 3; a++) {
+            eye[a] = F(s + 4 + a * 4);
+            look[a] = F(s + 0x40 + a * 4) * 10.0f + eye[a];
+        }
     }
-    // (the shot camera: not reached)
     const float dx = eye[0] - look[0], dy = eye[1] - look[1], dz = eye[2] - look[2];
     scene_.near_z = std::sqrt(dx * dx + dy * dy + dz * dz) / 6.0f; // g_Render_NearZ
     for (int a = 0; a < 3; a++) {
@@ -1015,7 +1162,8 @@ void SpaceBattle::draw()
         scene_.offset[a] = eye[a];
     }
     scene_.render(true); // Scene_Render(-1, 0, 0, 0, 1): the look-at camera
-    // the shots' sounds (Shot_UpdateSound) and SpaceBattle_HandleMouse: not ported
+    // the shots' sounds (Shot_UpdateSound): no sound yet
+    handle_mouse(b); // SpaceBattle_HandleMouse
     if (B(b + 0x1fe8)) {
         // the first frame: the glide in, to a distance of 2.5 x the farthest object
         // (200 without one) at the tilt -0.8

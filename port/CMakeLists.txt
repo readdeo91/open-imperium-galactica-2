@@ -89,6 +89,7 @@ if(SDL3_FOUND)
         src/ui/diplomacy_conv.cpp
         src/ui/diplomacy_draw.cpp
         src/ui/space_battle.cpp
+        src/ui/space_battle_mouse.cpp
         src/ui/trade.cpp
         src/ui/trade_draw.cpp
         src/ui/help.cpp

@@ -49,7 +49,9 @@ public:
     void set_starmap(Starmap* s) { starmap_ = s; }
 
     void enter() override; // SpaceBattle_EnterView (0x569f30)
-    void frame() override; // SpaceBattleUI_Frame: SpaceBattleUI_HandleClicks per battle
+    void enter2() override; // SpaceBattle_CreateUIElements (0x56a440)
+    void key(int vk, int ch, bool down) override; // SpaceBattle_HandleKey (0x56b290)
+    void frame() override; // SpaceBattleUI_Frame (0x56a300): SpaceBattleUI_HandleClicks per battle
     void draw() override;  // SpaceBattle_Draw (0x582ee0)
     void leave() override; // SpaceBattle_LeaveView (0x56a1b0)
     void tick() override;  // SpaceBattleUI_TickIfShown: SpaceBattleUI_Tick (0x581a40)
@@ -69,6 +71,24 @@ private:
     void start_leaving();               // SpaceBattle_StartLeaving (0x58d690)
     void twinkle_stars();               // SpaceBattle_TwinkleStars (0x56dd80)
     void load_shot_models();            // ShotEffects_LoadModels
+    // the mouse (space_battle_mouse.cpp), each on the battle given
+    void handle_clicks(uint32_t b);        // SpaceBattleUI_HandleClicks (0x588510)
+    void handle_mouse(uint32_t b);         // SpaceBattle_HandleMouse (0x58c0a0)
+    void update_hover_and_box(uint32_t b); // SpaceBattle_UpdateHoverAndBox (0x58b560)
+    void click_select(uint32_t b);         // SpaceBattle_ClickSelect (0x589de0)
+    void order_at_cursor(uint32_t b);      // SpaceBattle_OrderAtCursor (0x589500)
+    void start_height_drag(uint32_t b);    // SpaceBattle_StartHeightDrag (0x58a160)
+    void toggle_focus_camera(uint32_t b);  // SpaceBattle_ToggleFocusCamera (0x58fa20)
+    void reverse_camera_glide(uint32_t b); // SpaceBattle_ReverseCameraGlide (0x58a1f0)
+    bool get_focus_centre(uint32_t b, float* centre, float* distance); // SpaceBattle_GetFocusCentre (0x58aba0)
+    void toggle_defence_selection(uint32_t b, int k); // SpaceBattle_ToggleDefenceSelection
+    void clear_selection(uint32_t b);
+    void select_all_own(uint32_t b);          // SpaceBattle_SelectAllOwn (0x5876d0)
+    void select_group(uint32_t b, int group); // SpaceBattle_SelectGroup (0x58c810)
+    void screen_to_world(float x, float y, float plane_x, float out[3]) const; // Camera_ScreenToWorld (0x4fca40)
+    bool object_screen_place(uint32_t b, int k, float out[3]) const;
+    void defence_screen_place(uint32_t d, float out[3]) const;
+    void draw_line_table(int x1, int y1, int x2, int y2, int colour, int alpha); // DrawLine_TableColour (0x4988e0)
 
     Game& game_;
     Scene& scene_;

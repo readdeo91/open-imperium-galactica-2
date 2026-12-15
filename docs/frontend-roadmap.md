@@ -35,7 +35,8 @@ a rough guide to the work involved.
   - Every in-game screen of Phase 4: colony, research, messages, info, design,
     diplomacy, spies, trade, options, help. Each has its own "not ported" list in
     `docs/changes/frontend.md`.
-  - The space battle's scene, glide, camera and draw (no panels or orders yet).
+  - The space battle's scene, glide, camera and draw; its mouse, keys, orders, focus
+    glide and shot camera (no panels or HUD yet).
   - The ground battle's units in the colony view (no HUD, effects or orders yet).
 - **Not started:** everything outside the game (Phase 6), sound (Phase 7), network
   (Phase 8).
@@ -202,10 +203,11 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
 
 - [x] **The space battle screen** (view 11): the scene, the glide in and out, the
       camera, the draw and the tick (`ui/space_battle.{h,cpp}`).
+  - Done since: the mouse and keys (selection, box, orders, camera moves, groups),
+    the focus glide and the shot camera (`ui/space_battle_mouse.cpp`).
   - Still to port: the panels (weapon and formation buttons, the selection's and the
-    unit's panels, the height marker, the retreat confirmation), the mouse and keys
-    (selection, orders, camera moves), the HUD and line overlay callbacks, the
-    selection models, the shot camera, the battle editor, the sounds and music.
+    unit's panels, the height marker, the retreat confirmation), the HUD and line
+    overlay callbacks, the selection models, the battle editor, the sounds and music.
 - [ ] **The ground battle** (in the colony view). GrWar 115 K.
   - Done: the units' models and their per-frame placement (UpdateGroundWarObjects,
     GrWar_UpdateSelectionVisuals, UnregisterPlanetObjects; `ui/colony_war.cpp`); the

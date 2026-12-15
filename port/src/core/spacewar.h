@@ -59,6 +59,8 @@ void space_battle_clear_slot(Game& game, uint32_t battle);
 // SpaceBattle_OrderMove (0x579870)(z, x, y, object), thiscall on the battle, outside the
 // editor: the object's destination (+0x64..) snapped to its cell (+0x74..), copied to
 // +0xb4..+0xd0; nothing for an object with +0x1c0 set.
+// SpaceBattle_ToggleShipSelection (0x588f60)(object), thiscall on the battle
+void toggle_ship_selection(Game& game, uint32_t battle, int k);
 void space_battle_order_move(Game& game, uint32_t battle, float z, float x, float y, int object);
 void space_battle_order_ship_attack(Game& game, uint32_t battle, int ship, int target);
 void space_battle_process_retreat(Game& game, uint32_t battle, int empire);
