@@ -162,8 +162,15 @@ void DataFiles::mount_game(const std::filesystem::path& game_dir, std::string la
         mount_dir(child_nocase(data, "patch" + std::to_string(i)));
 }
 
-std::optional<std::vector<uint8_t>> DataFiles::read(const std::string& path) const
+std::optional<std::vector<uint8_t>> DataFiles::read(const std::string& given) const
 {
+    // ResolveFilePath turns every '/' into '\\' first (ConvertPathSeparator): the
+    // exe's folder strings are written "vector/colony/", the archives' tags
+    // "vector\\COLONY"
+    std::string path = given;
+    for (char& c : path)
+        if (c == '/')
+            c = '\\';
     const auto slash = path.find_last_of("\\/"); // the original splits at the last separator
     const std::string folder = lower_ascii(slash == std::string::npos ? std::string() : path.substr(0, slash));
     const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);

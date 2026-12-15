@@ -104,7 +104,12 @@ int main(int argc, char** argv)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_Window* window = SDL_CreateWindow("Imperium Galactica II", 1024, 768, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    // debugging: IG2_MINIMIZED starts the window minimized (scripted runs and shots
+    // without the window coming to the front)
+    SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if (std::getenv("IG2_MINIMIZED"))
+        window_flags |= SDL_WINDOW_MINIMIZED;
+    SDL_Window* window = SDL_CreateWindow("Imperium Galactica II", 1024, 768, window_flags);
     if (!window) {
         std::fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         SDL_Quit();

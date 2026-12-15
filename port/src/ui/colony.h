@@ -41,8 +41,9 @@ public:
     void enter2() override; // ColonyUI_EnterStep2 (0x45b4d0): the screen's UI elements
     void enter3() override; // ColonyUI_EnterStep3 (0x45b890): which of them are on
     void frame() override;  // ColonyUI_Frame (0x456c30): a mouse event on an element
+    void key(int vk, int ch, bool down) override; // Colony_HandleInput (0x458410)
     void draw() override;  // ColonyUI_Draw (0x45ed00)
-    void leave() override; // CleanupPlanet (0x44c2a0), in part
+    void leave() override; // CleanupPlanet (0x456ae0)
     // Colony_UpdateSelectionKind and ColonyView_Tick (0x45f2a0), every UI tick
     void tick() override;
     // the starmap's planet panel and selection lines, which the info panel draws

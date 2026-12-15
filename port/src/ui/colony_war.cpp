@@ -22,21 +22,10 @@ namespace {
 
 constexpr float kHalfPi = 1.5707964f; // 0x3fc90e56
 
-// the original's folder strings are written with '/' (vector/colony/); the data
-// files' names use '\\', as the other screens' folders
-std::string folder(Memory& m, uint32_t a)
-{
-    std::string s = mem_cstr(m, a, 0x20);
-    for (char& c : s)
-        if (c == '/')
-            c = '\\';
-    return s;
-}
-
 void folders(Assets& assets, Memory& m, uint32_t vector, uint32_t textures)
 {
-    assets.vector_folder = folder(m, vector);
-    assets.texture_folder = folder(m, textures);
+    assets.vector_folder = mem_cstr(m, vector, 0x20);
+    assets.texture_folder = mem_cstr(m, textures, 0x20);
 }
 
 } // namespace

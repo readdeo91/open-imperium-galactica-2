@@ -44,18 +44,16 @@ a rough guide to the work involved.
 
 ## Bugs to fix and things to trace
 
-- [ ] **The colony can't be reopened from the starmap.** On check98240: F3 at frame
-      60, F2 at 300, F3 at 450. After F2 the starmap stays zoomed in on the planet,
-      and the second F3 doesn't open the colony, even 650 frames later. 2cec86b does
-      the same, so it is older than the ground battle work. Trace the colony's leave
-      (ColonyView_Leave, the starmap's glide out) and the F3 path in Input_HandleKeys.
-- [ ] **The colony's zoom keys.** g_ColonyCam_ZoomKeys (0x83043c) is cleared on enter
-      and read by the camera, but nothing in the port sets it. Find the original's
-      writer (likely Input_HandleKeys or ColonyUI_HandleKeys) and port it.
-- [ ] **Folder strings in the game's memory use '/'.** The colony's ground units
-      turn them into '\\' (`ui/colony_war.cpp`). Check every other place that reads
-      a folder name from memory rather than spelling it out; a wrong one gives an
-      empty model with no error.
+- [x] **The colony can't be reopened from the starmap.** Traced: not a bug. A space
+      battle at the planet starts and the original switches to the battle view, where
+      the F-keys are locked.
+- [x] **Page Up / Down showed the same colony.** Colony::leave didn't restore
+      g_CurrentPlanetID at the end, as CleanupPlanet does. Fixed, with the rest of
+      CleanupPlanet (the camera kept in the planet record, command 0x26, ...).
+- [x] **The colony's zoom keys.** Colony_HandleInput (0x458410) is ported
+      (`ui/colony_keys.cpp`); its cheat keys are logged as not ported.
+- [x] **Folder strings in the game's memory use '/'.** ResolveFilePath turns them
+      into '\\'; `core/archive.cpp` now does the same, for every path.
 - [ ] **A save with a live ground battle.** The units were checked only with the
       player's idle tanks on check98240's planet 52. Still unseen: mines, turrets,
       enemy units, units being built (the pulse), the drop with the carrier, units
@@ -280,7 +278,7 @@ screen needs it.
   centred while it is outside the window.
 - **No registry.** The options are defaults (`ui/options.cpp`) until a settings file
   stands in for Options_LoadFromRegistry.
-- **Debugging switches:** IG2_SHOT, IG2_CHEAT, IG2_NOTIFY and IG2_VERBOSE.
+- **Debugging switches:** IG2_SHOT, IG2_INPUT, IG2_CHEAT, IG2_NOTIFY, IG2_VERBOSE and IG2_MINIMIZED (the window starts minimized; shots still render).
 
 ## Suggested milestones
 

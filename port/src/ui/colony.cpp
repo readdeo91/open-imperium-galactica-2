@@ -674,9 +674,11 @@ void Colony::enter()
 
 void Colony::leave()
 {
-    // CleanupPlanet (0x44c2a0), so far: g_CurrentPlanetID becomes g_SelectedPlanetID
-    // and the screen's objects go (the scene is built again by the next screen)
+    // CleanupPlanet (0x456ae0): g_CurrentPlanetID is g_SelectedPlanetID meanwhile (the
+    // planet the screen was built for) and comes back at the end, so a view switch to
+    // another colony (Page Up / Down) keeps its planet
     Memory& m = game_.mem;
+    const int old_planet = m.at<int32_t>(0x982960);
     m.at<int32_t>(0x982960) = m.at<int32_t>(0x808ed8);
     m.at<int32_t>(0x830450) = 0; // g_GrWar_BannerTimer
     m.at<uint8_t>(0x830429) = 0; // g_UIRefreshActive
@@ -689,8 +691,43 @@ void Colony::leave()
         assets_.capture_screen_to_image(2);
         m.at<uint8_t>(0x99c580) = 0;
     }
+    // the construction blocks, the effect, smoke and effect object lists, the
+    // clouds and flares: the screen's, gone with the scene
+    {
+        // g_ColonyViewData's lists (the port never fills them): cleared
+        const uint32_t pv = static_cast<uint32_t>(m.at<int32_t>(0x982960)) * 0xc0;
+        if (m.at<uint8_t>(0x76cb68 + pv)) {
+            m.at<uint32_t>(0x76cb70 + pv) = 0; // g_pColonyViewObjectList
+            m.at<int32_t>(0x76cb6c + pv) = 0;  // g_ColonyView_ActiveObjectCount_Base
+            for (uint32_t k = 0; k < 0xe; k++) {
+                m.at<uint32_t>(0x76caf8 + pv + k * 4) = 0;
+                m.at<uint32_t>(0x76caf8 + pv + (k + 0xe) * 4) = 0;
+            }
+            m.at<uint8_t>(0x76cb68 + pv) = 0;
+        }
+    }
+    m.at<uint32_t>(0x76a468) = 0; // g_Colony_PreviewModel
+    if (m.at<uint8_t>(0x99c68e))   // g_DemoMode
+        game_.not_ported("CleanupPlanet: the demo mode's model (DemoMode_ShowModel)");
     unregister_planet_objects(); // UnregisterPlanetObjects (the selected planet's)
     game_.ground_war_objects = nullptr;
+    // the roads, ClearColonyObjectList, ClearGroundWarObjectList: the screen's; the
+    // sounds registered again: not ported
+    m.at<int32_t>(0x76a46c) = 0; // g_PreviousViewMode
+    assets_.vector_folder = "vector\\";
+    assets_.texture_folder = "textures\\";
+    m.at<uint8_t>(0x96e464) = grwar_get_winner(game_, m.at<int32_t>(0x982960)) == -1; // g_Planet_IsUnderInvasion
+    sync_multiplayer_state(game_, 0x26, m.at<int32_t>(0x6d2c68), {CommandArg(-1)});
+    // the camera kept in the planet's record for the next visit
+    m.at<uint8_t>(0x8304e8) = 0; // g_Colony_RoadsDirty
+    const uint32_t pd = static_cast<uint32_t>(m.at<int32_t>(0x808ed8)) * 0x8ec;
+    m.at<float>(0x788b00 + pd) = m.at<float>(0x96e324); // g_ColonyCam_CenterY
+    m.at<float>(0x788afc + pd) = m.at<float>(0x98fd4c); // g_ColonyCam_CenterX
+    m.at<float>(0x788b04 + pd) = m.at<float>(0x96df70); // g_ColonyCam_Zoom
+    m.at<float>(0x788b08 + pd) = m.at<float>(0x982d24); // g_ColonyCam_Pitch
+    m.at<float>(0x788b0c + pd) = m.at<float>(0x9961ec); // g_ColonyCam_Yaw
+    m.at<int32_t>(0x982960) = old_planet;
+    // UI_CleanupGlobalObjects1 and 2: the screen's objects
     buildings_.clear();
     built_ = false;
 }

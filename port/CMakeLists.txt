@@ -77,6 +77,7 @@ if(SDL3_FOUND)
         src/ui/colony_ui.cpp
         src/ui/colony_draw.cpp
         src/ui/colony_war.cpp
+        src/ui/colony_keys.cpp
         src/ui/research.cpp
         src/ui/research_draw.cpp
         src/ui/design.cpp

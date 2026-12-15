@@ -1352,3 +1352,26 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - On check98240's planet 52 (F3, then the minimap): 20 of the player's tanks on the ground, with the owner's camouflage and their guns.
   - The quick check from s178800 gives 12002 simulation steps, 0 with differences.
   - The full check from s1200 gives 120294 simulation steps, 0 with differences, and no fleet record differences.
+
+## The colony screen's keys and its leave (CleanupPlanet)
+
+- **Files**: `ui/colony_keys.cpp` (new), `ui/colony.cpp` (leave), `core/archive.cpp`.
+- **Colony_HandleInput (0x458410)**, the colony screen's part of Global_HandleInput:
+  - 4..9: select a numbered set, with Ctrl remember the selection as it (+0x108 + key);
+  - the camera's held keys: numpad + and - (g_ColonyCam_ZoomKeys, which the camera already read but nothing set), the arrows (g_ColonyCam_ArrowKeys);
+  - i: the information panel; s: the selected tanks stop (GrWar_StopSelectedTanks, command 0x25);
+  - e: the selected building switched off or on (command 0x132); Shift+Delete: it is demolished (command 0x20, with the blast sound's rand());
+  - Page Down / Page Up: the next or previous of the player's planets (Shift: any known one), locked as the F-keys are;
+  - a: every placed tank of the player's selected; c: the next camera preset (the fourth follows the selected unit);
+  - End: the building names on or off (Options_ReadSwitchValues; the registry write is not ported);
+  - r with the cheat: retreat (command 0x12f).
+  - Not ported: the other cheat keys (logged), PlayClickSound and PlayRaceSpeech.
+- **CleanupPlanet (0x456ae0)**, the screen's leave, now in the original's order:
+  - g_CurrentPlanetID is g_SelectedPlanetID while it runs and comes back at the end. Before, the port left it at the old planet, so Page Up / Down showed the same colony again.
+  - g_ColonyViewData's lists cleared, g_Colony_PreviewModel, g_PreviousViewMode, the folders reset;
+  - g_Planet_IsUnderInvasion from GrWar_GetWinner, command 0x26 with -1;
+  - the camera (centre, zoom, pitch, yaw) kept in the planet's record for the next visit.
+- **ResolveFilePath's separators** (`core/archive.cpp`): every '/' becomes '\' before the lookup, as in the original. The exe's folder strings are written "vector/colony/"; the ground units' tank models failed to load without it.
+- **Traced, not a bug**: after F2 from the colony on check98240, F3 seemed to do nothing. A space battle at the planet starts around frame 540 and the game switches to the battle view (11), where the F-keys are locked, as in the original.
+- **Debugging**: IG2_MINIMIZED starts the window minimized; shots still render.
+- **Checked**: quick 12002 steps and full 120294 steps, 0 with differences, no fleet differences. On check98240 (minimized): c changes the camera preset; Page Down twice and Page Up move between the player's colonies; the tanks still load.
