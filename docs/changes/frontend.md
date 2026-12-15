@@ -1502,3 +1502,23 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - **Colony_DrawFlareSprite (0x43ee00)**: a square of `size` to each side (the size not scaled to the screen), at z 1/65536, drawn with DrawTexturedTriangles_Blend mode 1 (colour times alpha, added).
 - Textures: ColonyEffects_Load's +0x160..+0x17c, lens/flare.bmp and lens/sec1..7.bmp.
 - **Checked** on check98240 by forcing the flare to (150, 90) and the step to 1 for one run, then reverted: the flare and its sections drew across the screen centre. With the save's camera the sun is off screen.
+
+## The weather and the colony's lights
+
+- **Files**: `ui/colony.cpp`, `ui/colony.h`, `ui/colony_draw.cpp`, `ui/scene.cpp`, `ui/scene.h`.
+- Colony_UpdateScene now calls the four updates it skipped, in the original's order:
+  - **Colony_UpdateLighting (0x44b9f0)**, each frame:
+    - the world's ambient becomes 0x1e1e1e, the background's 0x323232 and the sun's directional 0xc8c8c8, pointing along (2, 2, 2). These replace the start-up values (0x969696, black, white along (10, 10, −10)) from the first frame on, as in the original, so the colony is darker and lit from another side than before;
+    - the sun's and aura's points (g_Colony_SunSprite, g_Colony_SunAuraSprite) are placed 4500 out, coloured and sized 1000 and 2000. Their object now gets the two sprite sets (SetObjectProperties at start-up);
+    - the six never-read temporaries are written;
+    - not ported: Render_SetFogColor (the port draws no fog), and the leading Camera_ApplyViewGlobals and the trailing Camera_WorldToView, whose result is never read.
+  - **Weather_UpdateSnow (0x4446d0)**: while it snows, the flakes' count follows sin(frames / 600) between 0 and 1000. Each flake moves; one below the ground is rolled anew as at start-up. The snow object follows the camera's centre.
+  - **Weather_UpdateRainAndLightning (0x4449f0)**:
+    - each drop moves, and one below the ground is rolled anew and falls at (50, 17, 0);
+    - with lightning, one frame in 400 flashes the lightning light to 0x806060, else black. A flash also rolls its thunder sound's rand(); the sound itself is not played.
+  - Weather_UpdateRain2_Unused: its count is never written, so it is left out.
+- **Weather_DrawRain (0x445290)**, from Colony_DrawInfoPanel (which first sets the screen halves to (width − 1) / 2 and (height − 1) / 2, as the original's viewport reset does):
+  - each drop is a line 25 down and 8.5 along, through the camera, drawn when its top is in front;
+  - it fades from 0x10 to 0x80 alpha, pale blue, or green on a planet with info tag 0x776.
+- **Scene::draw_line_3d_gradient** (Draw3DLine_Gradient 0x4fe920) is Draw3DLine with a colour at each end, the colours lerped at the near plane, and Z not written. **Scene::set_light_colour** is Light_SetColour.
+- **Checked** on check98240 by forcing the planet's weather to rain, then to snow, for one run each, then reverted. The rain's streaks and the flakes drew over the colony.

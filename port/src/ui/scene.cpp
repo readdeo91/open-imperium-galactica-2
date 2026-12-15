@@ -468,6 +468,14 @@ int Scene::add_light(Handle h, int type, uint32_t colour, const float v[3])
     return static_cast<int>(h->lights.size()) - 1;
 }
 
+void Scene::set_light_colour(Handle h, int light, uint32_t colour)
+{
+    // Light_SetColour (0x405c90): the colour's low three bytes
+    if (!h || light < 0 || light >= static_cast<int>(h->lights.size()))
+        return;
+    h->lights[static_cast<std::size_t>(light)].colour = colour & 0xffffff;
+}
+
 void Scene::set_light_vector(Handle h, int light, const float v[3])
 {
     if (!h || light < 0 || light >= static_cast<int>(h->lights.size()))
@@ -1296,6 +1304,16 @@ void Scene::draw_particle_system(const std::vector<Particle>& ps, int mode, Text
 
 void Scene::draw_line_3d(const float a[3], const float b[3], uint32_t colour)
 {
+    line_3d(a, colour, b, colour, true);
+}
+
+void Scene::draw_line_3d_gradient(const float a[3], uint32_t ca, const float b[3], uint32_t cb)
+{
+    line_3d(a, ca, b, cb, false);
+}
+
+void Scene::line_3d(const float a[3], uint32_t ca, const float b[3], uint32_t cb, bool z_write)
+{
     const float near = -(near_z * 1.05f); // g_NearClipPlane
     const float eps = -9.9999997e-05f;    // g_Render_DepthEpsilon
     if (near < a[2] && near < b[2])
@@ -1306,22 +1324,30 @@ void Scene::draw_line_3d(const float a[3], const float b[3], uint32_t colour)
         e[k].x = p[0];
         e[k].y = p[1];
         e[k].z = p[2];
-        e[k].diffuse = colour;
+        e[k].diffuse = k ? cb : ca;
     }
-    // Vertex_LerpToNearPlane, from the first end toward the second either way (both
-    // ends have the same colour here)
+    // Vertex_LerpToNearPlane, from the first end toward the second either way: the
+    // place, and each colour byte by t x 65536 / 65536
+    const auto lerp = [&](const TLVertex& p, const TLVertex& q) {
+        TLVertex o = p;
+        const float t = (near - p.z) / (q.z - p.z);
+        const int k = static_cast<int>(t * 65536.0f);
+        const auto byte = [&](int sh) {
+            const int c0 = static_cast<int>((p.diffuse >> sh) & 0xff), c1 = static_cast<int>((q.diffuse >> sh) & 0xff);
+            const int d = (c1 - c0) * k;
+            return static_cast<uint32_t>(static_cast<uint8_t>(((d + ((d >> 31) & 0xffff)) >> 16) + c0)) << sh;
+        };
+        o.diffuse = byte(0) | byte(8) | byte(16) | byte(24);
+        o.x = (q.x - p.x) * t + p.x;
+        o.y = (q.y - p.y) * t + p.y;
+        o.z = near;
+        return o;
+    };
     if (e[0].z <= near) {
-        if (near < e[1].z) {
-            const float t = (near - e[0].z) / (e[1].z - e[0].z);
-            e[1].x = (e[1].x - e[0].x) * t + e[0].x;
-            e[1].y = (e[1].y - e[0].y) * t + e[0].y;
-            e[1].z = near;
-        }
+        if (near < e[1].z)
+            e[1] = lerp(e[0], e[1]);
     } else {
-        const float t = (near - e[0].z) / (e[1].z - e[0].z);
-        e[0].x = (e[1].x - e[0].x) * t + e[0].x;
-        e[0].y = (e[1].y - e[0].y) * t + e[0].y;
-        e[0].z = near;
+        e[0] = lerp(e[0], e[1]);
     }
     for (TLVertex& p : e) {
         const float zz = eps + p.z;
@@ -1337,7 +1363,7 @@ void Scene::draw_line_3d(const float a[3], const float b[3], uint32_t colour)
     rs.src = kSrcAlpha;
     rs.dst = kInvSrcAlpha;
     rs.z_enable = true;
-    rs.z_write = true;
+    rs.z_write = z_write;
     dev_.draw_lines(rs, nullptr, e, 2);
 }
 

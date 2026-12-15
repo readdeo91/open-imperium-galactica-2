@@ -158,6 +158,7 @@ public:
     static void unregister(Handle& h);                             // UnregisterObject
     static int add_light(Handle h, int type, uint32_t colour, const float v[3]); // Light_Add*
     static void set_light_vector(Handle h, int light, const float v[3]);         // Light_SetVector
+    static void set_light_colour(Handle h, int light, uint32_t colour);          // Light_SetColour
 
     // The camera (Camera_SetEuler): view = R(angles) * (p - pivot) - offset.
     float pivot[3] = {0, 0, 0}, offset[3] = {0, 0, 0}, angles[3] = {0, 0, 0};
@@ -257,6 +258,9 @@ public:
     // the near plane, alpha blended, Z tested and written (g_Render_LineZOffset is
     // never set: 0)
     void draw_line_3d(const float a[3], const float b[3], uint32_t colour);
+    // Draw3DLine_Gradient (0x4fe920)(a, b): the same with a colour at each end (the
+    // fourth float of each), Z not written
+    void draw_line_3d_gradient(const float a[3], uint32_t ca, const float b[3], uint32_t cb);
 
 private:
     struct Node;
@@ -268,6 +272,7 @@ private:
     std::vector<const Object*> path_;
     std::shared_ptr<Model> from_xv(const std::shared_ptr<XvModel>& xv);
 
+    void line_3d(const float a[3], uint32_t ca, const float b[3], uint32_t cb, bool z_write);
     Device& dev_;
     Assets& assets_;
     Memory& mem_;

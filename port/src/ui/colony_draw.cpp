@@ -918,9 +918,13 @@ void Colony::draw_info_panel()
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
     const int cur = I(0x982960), player = I(0x6d2c68);
     const uint32_t pd = static_cast<uint32_t>(cur) * 0x8ec, p188 = static_cast<uint32_t>(cur) * 0x188;
-    // (the viewport set to the whole screen; the screen halves from it)
-    if (I(0x6ad130) > 0) // g_Weather_RainDropCount
-        game_.not_ported("colony: the rain (Weather_DrawRain)");
+    // the viewport set to the whole screen, the screen's halves from it
+    {
+        Device& dev = scene_.dev();
+        scene_.half_w = static_cast<float>((dev.width() - 1) / 2);
+        scene_.half_h = static_cast<float>((dev.height() - 1) / 2);
+    }
+    draw_rain();
     // (the second rain's drops, g_Weather_Rain2Count_Unused, are never made)
     const int saved = I(0x6ca1f0);
     const auto race = [&](int e) { return e == 0 ? std::string() : game_.text.get(0x11, 1, e + 0x21); };

@@ -5,6 +5,7 @@
 #include "ui/topbar.h"
 #include "ui/uiprim.h"
 
+#include "core/ai_daily.h"
 #include "core/buildings.h"
 #include "core/colony.h"
 #include "core/designs.h"
@@ -149,7 +150,8 @@ void Colony::weather_init_snow()
     m.at<int32_t>(set + 0x10) = 1000;
     m.at<uint8_t>(set + 0xc) = 0;
     m.at<uint32_t>(set + 4) = scene_.texture_id(assets_.load_texture(mem_cstr(m, 0x6b124c, 32)));
-    Handle snow = scene_.create_empty(world_frame_.get());
+    snow_ = scene_.create_empty(world_frame_.get());
+    Handle& snow = snow_;
     snow->sprite_sets = set; // 0x404900(object, sets, 1)
     snow->sprite_set_count = 1;
     m.at<float>(set + 0x14) = 100.0f;
@@ -178,6 +180,162 @@ void Colony::weather_init_snow()
         m.at<float>(v + 4) = static_cast<float>(crt.rand() % 6 - 3);
     }
     Scene::set_position(snow, 0, m.at<float>(0x98fd4c), -m.at<float>(0x96e324));
+}
+
+void Colony::update_lighting()
+{
+    // Colony_UpdateLighting (0x44b9f0), each frame. Camera_ApplyViewGlobals first: the
+    // camera is set again before anything is drawn, so the port leaves it.
+    Memory& m = game_.mem;
+    const float s = static_cast<float>(std::sin(1.0471666666666666)); // sin of the double 0x3ff0c131d5acb6f4
+    const float s2 = s * s;
+    const int sun_blue = ftol(static_cast<double>(s2) * 255.0);
+    const int sun_green = ftol(static_cast<double>(s) * 255.0);
+    m.at<int32_t>(0x8093f0) = ftol(static_cast<double>(s) * 60.0 + 30.0);  // g_ColonyLight_Tmp1_NeverRead
+    m.at<int32_t>(0x8093f4) = ftol(static_cast<double>(s2) * 60.0 + 30.0); // ..Tmp2
+    m.at<int32_t>(0x8093f8) = ftol(static_cast<double>(s2) * static_cast<double>(s) * 60.0 + 30.0); // ..Tmp3
+    Scene::set_light_colour(world_root_, world_ambient_light_, 0x1e1e1e);
+    Scene::set_light_colour(background_, background_light_, 0x323232);
+    // Render_SetFogColor(the fog's red, green and blue): the port draws no fog
+    const double t = static_cast<float>(std::sin(0.8975714285714286)); // 0x3fecb8e7b77139a3
+    const float q = static_cast<float>(std::sqrt(std::sqrt(std::sqrt(t))));
+    const float q2 = q * q;
+    m.at<int32_t>(0x8093fc) = ftol(static_cast<double>(q) * 150.0);  // ..Tmp4
+    m.at<int32_t>(0x809400) = ftol(static_cast<double>(q2) * 150.0); // ..Tmp5
+    m.at<int32_t>(0x809404) = ftol(static_cast<double>(q2) * static_cast<double>(q) * 150.0); // ..Tmp6
+    Scene::set_light_colour(world_root_, sun_light_, 0xc8c8c8);
+    // the sun's and its aura's points, 4500 away along (-sin, -sin, -cos) of the double
+    // 0x3fef6a3d70a3d70b, coloured 0xffGGBB from the first sine, sized 1000 and 2000
+    const float a = static_cast<float>(std::sin(0.98171875000000010));
+    const float c = static_cast<float>(std::cos(0.98171875000000010));
+    const uint32_t colour = ((static_cast<uint32_t>(sun_green) | 0xff00u) << 8) | static_cast<uint32_t>(sun_blue);
+    for (const auto& [set, size] : {std::pair<uint32_t, float>{0x802a70, 1000.0f}, {0x802aa8, 2000.0f}}) {
+        const uint32_t p = m.at<uint32_t>(set);
+        m.at<float>(p) = a * -4500.0f;
+        m.at<float>(p + 4) = a * -4500.0f;
+        m.at<float>(p + 8) = c * -4500.0f;
+        m.at<uint32_t>(p + 0xc) = colour;
+        m.at<float>(p + 0x14) = size;
+    }
+    const float v[3] = {2.0f, 2.0f, 2.0f};
+    Scene::set_light_vector(world_root_, sun_light_, v);
+    // Camera_WorldToView of (-9000, -9000, 9000): its result is never read
+}
+
+void Colony::weather_update_snow()
+{
+    // Weather_UpdateSnow (0x4446d0): while it snows, the flakes' count swings with
+    // sin(frames / 600) between 0 and 1000; each flake moves by its velocity
+    // (0x81c3b8) and one past the ground (x > 0) is thrown back up and rolled anew as
+    // Weather_InitSnow does (the second, smaller, box wins again)
+    Memory& m = game_.mem;
+    if (!m.at<uint8_t>(0x8304a9))
+        return;
+    auto& crt = game_.crt;
+    float sn = static_cast<float>(std::sin(static_cast<double>(m.at<float>(0x830440)) / 600.0));
+    const bool neg = sn < 0.0f;
+    if (neg)
+        sn = -sn;
+    const float r1 = static_cast<float>(std::sqrt(static_cast<double>(sn)));
+    const float r2 = static_cast<float>(std::sqrt(static_cast<double>(r1)));
+    int count = ftol(static_cast<double>(r2) * 500.0);
+    if (neg)
+        count = -count;
+    count += 500;
+    m.at<int32_t>(0x6ad12c) = count; // g_Weather_SnowCount
+    m.at<int32_t>(0x824a28) = count; // the sprite set's count
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+    const auto roll = [&](double span) {
+        const int mod = ftol(span);
+        return mod < 1 ? 0 : crt.rand() % mod;
+    };
+    for (int i = 0; i < count; i++) {
+        const uint32_t p = m.at<uint32_t>(0x824a18) + static_cast<uint32_t>(i) * 0x4c;
+        const uint32_t v = 0x81c3bc + static_cast<uint32_t>(i) * 0xc;
+        m.at<float>(p) = m.at<float>(v - 4) + m.at<float>(p);
+        m.at<float>(p + 4) = m.at<float>(v) + m.at<float>(p + 4);
+        m.at<float>(p + 8) = m.at<float>(p + 8) + m.at<float>(v + 4);
+        if (!(m.at<float>(p) > 0.0f))
+            continue;
+        const double w = W, h = H;
+        m.at<float>(p) = static_cast<float>(w / -10.0);
+        m.at<float>(p + 4) = static_cast<float>(static_cast<double>(static_cast<float>(roll(w / 5.0))) + m.at<float>(0x98fd4c) - w / 10.0);
+        m.at<float>(p + 8) = static_cast<float>(static_cast<double>(static_cast<float>(roll(w / 5.0))) - m.at<float>(0x96e324) - w / 10.0);
+        m.at<float>(p + 4) = static_cast<float>(static_cast<double>(static_cast<float>(roll(w / 5.0))) - w / 10.0);
+        m.at<float>(p + 8) = static_cast<float>(static_cast<double>(static_cast<float>(roll(h / 5.0))) - h / 10.0);
+        m.at<uint32_t>(p + 0xc) = 0x80ffffff;
+        m.at<float>(v - 4) = 10.0f;
+        {
+            const double r = static_cast<double>(crt.rand() % 0x32) / 30.0 + 1.0;
+            m.at<float>(p + 0x14) = static_cast<float>(r + r);
+        }
+        m.at<float>(v) = static_cast<float>(crt.rand() % 6 - 3);
+        m.at<float>(v + 4) = static_cast<float>(crt.rand() % 6 - 3);
+    }
+    Scene::set_position(snow_, 0, m.at<float>(0x98fd4c), -m.at<float>(0x96e324));
+}
+
+void Colony::weather_update_rain()
+{
+    // Weather_UpdateRainAndLightning (0x4449f0): each drop (g_Weather_RainDropsY
+    // 0x8030d4, 0x18 bytes: x, y, z and their velocities) moves; one past the ground
+    // (x > 0) is thrown back up, rolled as the snow's flakes are, and falls at (50, 17, 0)
+    Memory& m = game_.mem;
+    auto& crt = game_.crt;
+    const auto roll = [&](double span) {
+        const int mod = ftol(span);
+        return mod < 1 ? 0 : crt.rand() % mod;
+    };
+    for (int i = 0; i < m.at<int32_t>(0x6ad130); i++) {
+        const uint32_t p = 0x8030d4 + static_cast<uint32_t>(i) * 0x18;
+        m.at<float>(p - 4) = m.at<float>(p - 4) + m.at<float>(p + 8);
+        m.at<float>(p) = m.at<float>(p) + m.at<float>(p + 0xc);
+        m.at<float>(p + 4) = m.at<float>(p + 0x10) + m.at<float>(p + 4);
+        if (!(m.at<float>(p - 4) > 0.0f))
+            continue;
+        const double w = m.at<float>(0x6aea8c), h = m.at<float>(0x6aea90);
+        m.at<float>(p - 4) = static_cast<float>(w / -10.0);
+        m.at<float>(p) = static_cast<float>(static_cast<double>(static_cast<float>(roll(w / 5.0))) + m.at<float>(0x98fd4c) - w / 10.0);
+        m.at<float>(p + 4) = static_cast<float>(static_cast<double>(static_cast<float>(roll(w / 5.0))) - m.at<float>(0x96e324) - w / 10.0);
+        m.at<float>(p) = static_cast<float>(static_cast<double>(static_cast<float>(roll(w / 5.0))) - w / 10.0);
+        m.at<float>(p + 4) = static_cast<float>(static_cast<double>(static_cast<float>(roll(h / 5.0))) - h / 10.0);
+        m.at<float>(p + 8) = 50.0f;
+        m.at<float>(p + 0xc) = 17.0f;
+        m.at<float>(p + 0x10) = 0.0f;
+    }
+    if (m.at<int32_t>(0x8304a4) != 0) { // g_Weather_Lightning
+        // one frame in 400 flashes: the lightning's light 0x806060 for it, black otherwise;
+        // a flash's thunder (one of four, rand() & 3) is not played
+        const int flash = crt.rand() % 400 < 1 ? 0x80 : 0;
+        const int rg = (flash * 3) >> 2;
+        if (flash == 0x80)
+            crt.rand(); // PlaySoundEffectFile(0x6a7418 + (rand() % 4) * 0x118, 0)
+        Scene::set_light_colour(world_root_, lightning_light_,
+                                static_cast<uint32_t>(flash) << 16 | static_cast<uint32_t>(rg) << 8 | static_cast<uint32_t>(rg));
+    }
+}
+
+void Colony::draw_rain()
+{
+    // Weather_DrawRain (0x445290), from the info panel: each drop a line from its point
+    // (x, centre x + y, z - centre y) to 25 further down and 8.5 along, through the
+    // camera; pale blue (green on an acid-rain planet, info tag 0x776) fading in from
+    // the top, drawn when its top is in front of the camera
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    for (int i = 0; i < m.at<int32_t>(0x6ad130); i++) {
+        const uint32_t p = 0x8030d4 + static_cast<uint32_t>(i) * 0x18;
+        const float a[3] = {m.at<float>(p - 4), m.at<float>(0x98fd4c) + m.at<float>(p), m.at<float>(p + 4) - m.at<float>(0x96e324)};
+        const float b[3] = {static_cast<float>(static_cast<double>(a[0]) + 25.0), static_cast<float>(static_cast<double>(a[1]) + 8.5), a[2]};
+        float va[3], vb[3];
+        scene_.to_view(a, va);
+        scene_.to_view(b, vb);
+        uint32_t ca = 0x109696c0, cb = 0x809696c0;
+        if (planet_has_info_tag(game_, cur, 0x776))
+            ca = 0x1064fa64, cb = 0x8064fa64;
+        if (va[2] < 0.0f)
+            scene_.draw_line_3d_gradient(va, ca, vb, cb);
+    }
 }
 
 void Colony::init_scene()
@@ -218,12 +376,13 @@ void Colony::init_scene()
     Scene::force_on(world_root_, 0x10000);
     Scene::force_on(panel_root_, 0x10000);
     Scene::force_on(overlay_root_, 0x10000);
-    scene_.add_light(world_root_, 0, 0x969696, nullptr); // g_ColonyLight_WorldAmbient
+    world_ambient_light_ = scene_.add_light(world_root_, 0, 0x969696, nullptr); // g_ColonyLight_WorldAmbient
     scene_.add_light(panel_root_, 0, 0x404040, nullptr); // g_ColonyLight_PanelAmbient
     {
         // the lightning's light (g_Colony_LightningLight): black until a flash
         const float v[3] = {1, 1, 0};
-        scene_.add_light(world_root_, 1, 0, v);
+        lightning_light_ = scene_.add_light(world_root_, 1, 0, v);
+        // SetLightState(.., 1): the port's lights have no state
     }
     // the background: the record's model at 11, stretched to 1.1 along z, turned a
     // quarter, 3000 behind
@@ -250,10 +409,10 @@ void Colony::init_scene()
     Handle bg_sub = Scene::sub_object(background_, 0);
     TextureRecord* bg_texture = object_texture(bg_sub); // g_Colony_BackgroundTexture
     bg_texture_ = bg_texture;
-    scene_.add_light(background_, 0, 0, nullptr);       // g_ColonyLight_BackgroundAmbient (black)
+    background_light_ = scene_.add_light(background_, 0, 0, nullptr); // g_ColonyLight_BackgroundAmbient (black)
     {
         const float v[3] = {10, 10, -10};
-        scene_.add_light(world_root_, 1, 0xffffff, v);   // the sun
+        sun_light_ = scene_.add_light(world_root_, 1, 0xffffff, v); // g_ColonyLight_Sun_OrWinnerKnown
         scene_.add_light(panel_root_, 1, 0xffffff, v);   // g_ColonyLight_PanelDirectional
         scene_.add_light(overlay_root_, 1, 0xffffff, v); // g_ColonyLight_OverlayDirectional
     }
@@ -339,7 +498,7 @@ void Colony::init_scene()
     Scene::set_position(terrain_, surf.get<float>(0x84), 0, 0);
     // the sun's and its aura's sprites (g_Colony_SunSprite 0x802a70, g_Colony_SunAuraSprite
     // 0x802aa8: one point each, sun.bmp and sunaura.bmp); Colony_UpdateLighting places
-    // them (not ported), so they are not drawn yet
+    // them each frame
     sun_sprite_ = scene_.create_empty(world_frame_.get());
     m.at<uint32_t>(0x802a70) = 0x824b68;
     I(0x802a70 + 0x10) = 1;
@@ -449,7 +608,9 @@ void Colony::init_scene()
         // ColonyView_InitBuildingEffects, ColonyView_CreateStatusMarkers and
         // ColonyView_AddPowerPlantParticles: not ported (none draws rand())
     }
-    // SetObjectProperties (the sun's sprites): not ported
+    // SetObjectProperties(g_Colony_SunSpriteObject, the two sets at 0x802a70, 2)
+    sun_sprite_->sprite_sets = 0x802a70;
+    sun_sprite_->sprite_set_count = 2;
     F(0x802a84) = 100.0f; // g_Sun_Scale
     F(0x802abc) = 100.0f; // g_SunAura_Scale
     weather_init_snow();
@@ -1054,7 +1215,12 @@ void Colony::update_scene()
         }
     }
     scene_.near_z = 25.0f; // g_Render_NearZ = 0x41c80000
-    // Colony_UpdateLighting, the weather's updates: not ported
+    update_lighting();
+    // SubObject_Hide on the panel and overlay roots, shown again after HandleGroundWarInput:
+    // hidden only while the mouse's world point is found in between; the port keeps them
+    weather_update_snow();
+    weather_update_rain();
+    // Weather_UpdateRain2_Unused (0x444c10): g_Weather_Rain2Count_Unused is never written
     if (!following) {
         // the camera behind the pivot, (zoom - 800) away, kept within 3900 and above the ground
         offset[0] = F(0x96df70) - 800.0f;

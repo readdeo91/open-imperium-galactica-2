@@ -54,6 +54,10 @@ private:
     void init_scene();          // InitializeColony3DScene (0x448530)
     void load_planet_weather(); // Colony_LoadPlanetWeather (0x445600)
     void weather_init_snow();   // Weather_InitSnow (0x444db0)
+    void update_lighting();     // Colony_UpdateLighting (0x44b9f0)
+    void weather_update_snow(); // Weather_UpdateSnow (0x4446d0)
+    void weather_update_rain(); // Weather_UpdateRainAndLightning (0x4449f0)
+    void draw_rain();           // Weather_DrawRain (0x445290)
     void update_scene();        // Colony_UpdateScene (0x44f9e0), so far its camera and render
     // GetTerrainHeight (0x443c00)(x, y, planet - 1): over the gathered vertices of the
     // object being placed (those within the top 0.5 % of its height range), the
@@ -138,6 +142,10 @@ private:
     std::shared_ptr<Model> world_frame_, panel_frame_, overlay_frame_, object_frame_, effect_frame_, preview_frame_;
     Handle world_root_, panel_root_, overlay_root_, object_root_, effect_root_, preview_root_;
     Handle background_, terrain_, sun_, sun_sprite_;
+    Handle snow_; // g_Weather_SnowObject (0x779750)
+    // the lights Colony_UpdateLighting and the lightning recolour: g_ColonyLight_WorldAmbient,
+    // g_ColonyLight_BackgroundAmbient, g_ColonyLight_Sun_OrWinnerKnown, g_Colony_LightningLight
+    int world_ambient_light_ = -1, background_light_ = -1, sun_light_ = -1, lightning_light_ = -1;
     std::vector<Handle> buildings_; // g_pPlanetObjectDataArray (0x98 bytes a building slot)
     std::map<std::string, std::shared_ptr<Model>> unit_models_;
     TextureRecord* selected_texture_ = nullptr; // g_SelectedTexture_ID: epkij.bmp
