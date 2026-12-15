@@ -12,7 +12,13 @@
 #include "ui/outbox.h"
 #include "ui/device.h"
 #include "ui/scene.h"
+#include "ui/starmap.h"
+#include "ui/text.h"
+#include "ui/uiprim.h"
 
+#include "core/buildings.h"
+#include "core/designs.h"
+#include "core/notify.h"
 #include "core/game.h"
 #include "core/memory.h"
 #include "core/session.h"
@@ -20,6 +26,9 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
 
 namespace ig2::ui {
 
@@ -1304,6 +1313,1101 @@ void SpaceBattle::select_group(uint32_t b, int group)
             I(b + 0x15b0)++;
             I(b + 0x15c0)++;
         }
+    }
+}
+
+// SpaceBattle_UpdateStatus (0x58d7b0), the screen's part (the core's
+// space_battle_update_status does the strengths, +0x68 and the crew levels; this runs
+// right after it, which changes nothing: neither part reads what the other writes):
+//  - the selection copied (+0x15ac..+0x15bc to +0x2038..+0x2048, +0x15c0 to +0x204c)
+//    and the panel totals cleared (+0x2014..+0x2034, +0x2030 -1);
+//  - with a selection (+0x15b8 != -1, +0x15ac != 0): the totals of the side's objects
+//    (+0x2014 count of own objects and own guns) and of the selected ones and guns
+//    (+0x2018 count, +0x201c/+0x2020/+0x2024/+0x2028 their +0x20/+0x24/+0x18/+0x1c,
+//    the guns' hit points and their type's, +0x202c the firepower, +0x2030 the mean
+//    crew level (+0x1a4 / units, summed, -1 none), +0x2034 the +0x1ac); +0x2b78 the
+//    selected own ships by stance (+0x1ac); per weapon type (the wings, +0x21c):
+//    units, units allowed (+0x1bc mask), and the most loaded reload 0..0xaa
+//    (0xa9 - reload x 0xaa / its maximum); then per button (the type masks,
+//    g_SpaceBattle_WeaponButton_TypeMask 0x704ea0, 0x24 apart): units (+0x2a80),
+//    the most loaded (+0x2aa8), allowed (+0x2ad0), and the kind (+0x2af8: -1 none, 6
+//    none allowed, 3 some, 7 all).
+//    Bug kept: the reload carries over from wing to wing when a wing's maximum is 0,
+//    starting from the owner of the battle's last live object.
+//  - +0x2dd0: the product of the live guns' +0xa0 (1 without guns);
+//  - SpaceBattle_PickSelectionModel;
+//  - with the scene built (+0x1f7c): UI element 0x19 shown with a selection, the
+//    fighter slider sent (0x77) when it differs from the side's (+0x40), and the
+//    counts of own, allied and enemy ships, fighters and strength (g_SpaceBattle_*).
+void SpaceBattle::update_status_panel(uint32_t b)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const int planet = I(b + 0x1f78);
+    const auto building = [&](int k) -> const BuildingRecord& {
+        return game_.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(k));
+    };
+    const auto firepower = [&](unsigned type) { return I(0x6a18b4 + B(0x6a2288 + type * 0x24) * 4u); }; // g_Item_Firepower
+    const auto design_firepower = [&](int e, int d) { // g_EmpireUnitDesigns[e] + d x 0x84 + 0x2c
+        int32_t v;
+        std::memcpy(&v, unit_design(game_, e, d) + 0x2c, 4);
+        return v;
+    };
+    const auto fleet_unit_design = [&](int unit) {
+        int16_t d;
+        std::memcpy(&d, game_.fleet_unit(unit) + 2, 2);
+        return static_cast<int>(d);
+    };
+    for (uint32_t k = 0; k < 5; k++)
+        I(b + 0x2038 + k * 4) = I(b + 0x15ac + k * 4);
+    for (uint32_t a = 0x2014; a <= 0x2034; a += 4)
+        I(b + a) = 0;
+    I(b + 0x2030) = -1;
+    I(b + 0x204c) = I(b + 0x15c0);
+    const int n = I(b + 0xc28);
+    const int side = I(b + 0xc3c);
+    const auto object = [&](int k) { return I(b + 0xc20) + static_cast<uint32_t>(k) * 600; };
+    // local_198 after the strengths' loop: the owner of the last live object
+    int last_owner = 0;
+    for (int k = 0; k < n; k++)
+        if (B(object(k)))
+            last_owner = I(object(k) + 0x14);
+    const int guns = I(b + 0xc90);
+    const auto gun = [&](int k) { return I(b + 0xc94) + static_cast<uint32_t>(k) * 0xa8; };
+    if (I(b + 0x15b8) != -1 && I(b + 0x15ac) != 0) {
+        for (int k = 0; k < n; k++)
+            if (B(object(k)) && I(object(k) + 0x14) == side)
+                I(b + 0x2014) += 1;
+        for (int k = 0; k < n; k++) {
+            const uint32_t o = object(k);
+            if (!B(o) || I(o + 0x14) == 0 || !B(o + 0x181))
+                continue;
+            I(b + 0x2018) += 1;
+            I(b + 0x2024) += I(o + 0x18);
+            I(b + 0x201c) += I(o + 0x20);
+            I(b + 0x2028) += I(o + 0x1c);
+            I(b + 0x2020) += I(o + 0x24);
+            const uint32_t units = static_cast<uint32_t>(I(o + 0x28));
+            if (I(units) < 0) {
+                I(b + 0x202c) += design_firepower(I(o + 0x1c8), I(o + 0xc));
+            } else {
+                for (int u = 0; u < I(o + 0x1b0); u++) {
+                    const int unit = I(units + static_cast<uint32_t>(u) * 4);
+                    if (unit >= 0)
+                        I(b + 0x202c) += design_firepower(I(o + 0x1c8), fleet_unit_design(unit)); // g_FleetUnits
+                }
+            }
+            if (I(o + 0x1a4) >= 0) {
+                if (I(o + 0x1b0) == 0) {
+                    game_.not_ported("SpaceBattle_UpdateStatus (the crew level of a ship without units: a division by 0)");
+                } else {
+                    const int level = I(o + 0x1a4) / I(o + 0x1b0);
+                    I(b + 0x2030) = I(b + 0x2030) < 0 ? level : level + I(b + 0x2030);
+                }
+            }
+            I(b + 0x2034) += I(o + 0x1ac);
+        }
+        for (int k = 0; k < guns; k++)
+            if (I(gun(k) + 0x84) != 0 && I(b + 0xc8c) == side)
+                I(b + 0x2014) += 1;
+        for (int k = 0; k < guns; k++) {
+            const uint32_t g = gun(k);
+            const int index = I(g + 0x84);
+            if (index == 0 || !B(g + 0x89))
+                continue;
+            const BuildingRecord& rec = building(index);
+            I(b + 0x2018) += 1;
+            I(b + 0x2024) += rec.get<int32_t>(4);
+            I(b + 0x2028) += I(0x6a2290 + rec.type() * 0x24u); // g_BuildingType_HitPoints
+            if (I(g + 0x14) >= 0 && rec.type() != 0)
+                I(b + 0x202c) += firepower(rec.type());
+        }
+        for (uint32_t k = 0; k < 6; k++)
+            I(b + 0x2b78 + k * 4) = 0;
+        int units_of[32] = {}, allowed[32] = {}, loaded[32] = {};
+        int reload = last_owner;
+        for (int k = 0; k < n; k++) {
+            const uint32_t o = object(k);
+            if (!B(o) || !B(o + 0x181) || I(o + 0x14) != side)
+                continue;
+            I(b + 0x2b78 + static_cast<uint32_t>(I(o + 0x1ac)) * 4) += 1;
+            for (int w = 0; w < I(o + 0x218); w++) {
+                const uint32_t wing = static_cast<uint32_t>(I(o + 0x21c)) + static_cast<uint32_t>(w) * 0x70;
+                const int type = I(wing);
+                if (type < 0)
+                    continue;
+                units_of[type] += I(wing + 8);
+                if ((I(o + 0x1bc) >> (type & 0x1f)) & 1)
+                    allowed[type] += I(wing + 8);
+                if (I(wing + 0x10) != 0)
+                    reload = 0xa9 - (I(wing + 0xc) * 0xaa) / I(wing + 0x10);
+                if (reload < 0)
+                    reload = 0;
+                else if (0xaa < reload)
+                    reload = 0xaa;
+                if (loaded[type] < reload)
+                    loaded[type] = reload;
+            }
+        }
+        for (uint32_t j = 0; j < 10; j++) {
+            I(b + 0x2a80 + j * 4) = 0;
+            I(b + 0x2aa8 + j * 4) = 0;
+            I(b + 0x2ad0 + j * 4) = 0;
+        }
+        for (int t = 0; t < 0x15; t++)
+            for (uint32_t j = 0; j < 10; j++) {
+                if (!((I(0x704ea0 + j * 0x24) >> t) & 1)) // g_SpaceBattle_WeaponButton_TypeMask
+                    continue;
+                I(b + 0x2a80 + j * 4) += units_of[t];
+                I(b + 0x2ad0 + j * 4) += allowed[t];
+                if (I(b + 0x2aa8 + j * 4) < loaded[t])
+                    I(b + 0x2aa8 + j * 4) = loaded[t];
+            }
+        for (uint32_t j = 0; j < 10; j++) {
+            int32_t& kind = I(b + 11000 + j * 4);
+            if (I(b + 0x2a80 + j * 4) == 0)
+                kind = -1;
+            else if (I(b + 0x2ad0 + j * 4) == 0)
+                kind = 6;
+            else
+                kind = I(b + 0x2ad0 + j * 4) != I(b + 0x2a80 + j * 4) ? 3 : 7;
+        }
+    }
+    F(b + 0x2dd0) = 1.0f;
+    for (int k = 0; k < guns; k++)
+        if (F(gun(k) + 0x84) != 0.0f) // (pfVar10[-7], +0x84: the gun's building)
+            F(b + 0x2dd0) = F(gun(k) + 0xa0) * F(b + 0x2dd0);
+    pick_selection_model(b);
+    if (!B(b + 0x1f7c))
+        return;
+    if (I(b + 0x2038) == 0)
+        hide_ui_element(game_, 0x19);
+    else
+        show_ui_element(game_, 0x19);
+    if (I(0xad14e8) != I(b + 0x40 + static_cast<uint32_t>(side) * 0x6c)) // g_SpaceBattle_FighterAttackSlider
+        sync_multiplayer_state(game_, 0x77, I(kPlayer), {I(0xad14e8), side, I(kBattleIndex)});
+    int own_ships = 0, ally_ships = 0, enemy_ships = 0, own_fighters = 0, ally_fighters = 0, enemy_fighters = 0;
+    int own = 0, ally = 0, enemy = 0;
+    const auto allied = [&](int e) { return B(b + 0xca0 + static_cast<uint32_t>(e + side * 0x13)) == 1; };
+    for (int k = 0; k < n; k++) {
+        const uint32_t o = object(k);
+        const int owner = I(o + 0x14);
+        if (!B(o) || owner == 0)
+            continue;
+        if (owner == side) {
+            own_ships += I(o + 0x1b0);
+            own += I(o + 0x250);
+        } else if (allied(owner)) {
+            ally_ships += I(o + 0x1b0);
+            ally += I(o + 0x250);
+        } else {
+            enemy_ships += I(o + 0x1b0);
+            enemy += I(o + 0x250);
+        }
+    }
+    for (int k = 0; k < I(b + 0xc2c); k++) {
+        const uint32_t s = I(b + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (!B(s))
+            continue;
+        if (I(s + 0x70) == side) {
+            own_fighters += I(s + 0x80);
+            own += I(s + 0x9c);
+        } else if (allied(I(s + 0x70))) {
+            ally_fighters += I(s + 0x80);
+            ally += I(s + 0x9c);
+        } else {
+            enemy_fighters += I(s + 0x80);
+            enemy += I(s + 0x9c);
+        }
+    }
+    for (int k = 0; k < guns; k++) {
+        const uint32_t g = gun(k);
+        const int index = I(g + 0x84);
+        if (index == 0 || I(g + 0x14) < 0)
+            continue;
+        const unsigned type = building(index).type();
+        if (type == 0)
+            continue;
+        if (I(b + 0xc8c) == side)
+            own += firepower(type);
+        else if (allied(I(b + 0xc8c)))
+            ally += firepower(type);
+        else
+            enemy += firepower(type);
+    }
+    I(0xabebb0) = own_ships;      // g_SpaceBattle_OwnShips
+    I(0xabd5fc) = ally_ships;     // g_SpaceBattle_AllyShips
+    I(0xabd604) = enemy_ships;    // g_SpaceBattle_EnemyShips
+    I(0xabebbc) = own_fighters;   // g_SpaceBattle_OwnFighters
+    I(0xabe5a8) = ally_fighters;  // g_SpaceBattle_AllyFighters
+    I(0xad2510) = enemy_fighters; // g_SpaceBattle_EnemyFighters
+    I(0xabeba0) = own;            // g_SpaceBattle_OwnStrength
+    I(0xad2550) = ally;           // g_SpaceBattle_AllyStrength
+    I(0xad24fc) = enemy;          // g_SpaceBattle_EnemyStrength
+}
+
+// The retreat confirmation (g_SpaceBattle_RetreatConfirmOpen 0xabe5fc, opened by the
+// retreat button), SpaceBattle_Draw's part before UpdateWeaponButtons: on the left
+// button's release, a release on the first line (x 401..width x 6 + 399, y
+// 0x18a..0x196) sends the retreat (0x72) unless a tutorial waits for a click (the
+// second test, y below 0x198 or above 0x1a4, always holds there), and the
+// confirmation closes; while the button is held, its panel at layer 2. The width
+// (g_SpaceBattle_RetreatConfirmWidth 0x707e40) is the last drawn one.
+void SpaceBattle::retreat_confirm_input()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const int width = I(0x707e40);
+    if (!B(kLeftDown)) {
+        if (!B(0xabe5fc))
+            return;
+        const int mx = I(kMouseX), my = I(kMouseY);
+        if (400 < mx && mx < width * 6 + 400) {
+            const bool first = 0x189 < my && my < 0x197;
+            if ((my < 0x198 || 0x1a4 < my) && first && !B(0xbc8198)) // g_TutorialWaitClickFlag
+                sync_multiplayer_state(game_, 0x72, I(kPlayer), {I(kBattleIndex)});
+        }
+        B(0xabe5fc) = 0;
+    } else if (B(0xabe5fc)) {
+        int32_t& layer = I(0x6d1718); // g_UIPrim_Layer
+        layer = 2;
+        prims_.panel(400, 0x17c, width * 6, 0x2c, 0, 0x14, 0x1e, 0x3c, 0, 0xf, 0x19, 0x1e, false, 0, 0, 0, 0);
+        layer = 1;
+    }
+}
+
+// SpaceBattle_DrawRetreatConfirm (0x56dac0), at the draw's end while the confirmation
+// is open: the question (text 0xb/1/1, its length + 1 the width) at 400, 0x17f, and the
+// two answers (3/4/2, 3/4/3) centred below it, the one under the mouse in colour 2
+void SpaceBattle::draw_retreat_confirm()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const std::string question = game_.text.get(0xb, 1, 1);
+    const int width = static_cast<int>(question.size()) + 1;
+    I(0x707e40) = width; // g_SpaceBattle_RetreatConfirmWidth
+    const int mx = I(kMouseX), my = I(kMouseY);
+    int hover = 0;
+    if (0x190 < mx && mx < width * 6 + 400) {
+        if (0x189 < my && my < 0x197)
+            hover = 1;
+        if (0x197 < my && my < 0x1a5)
+            hover = 2;
+    }
+    text_.draw(question.c_str(), 400, 0x17f, width, 2, 5, 2);
+    text_.draw(game_.text.get(3, 4, 2).c_str(), width * 3 + 400, 0x18b, width, 3, 7, hover == 1 ? 2 : 1);
+    text_.draw(game_.text.get(3, 4, 3).c_str(), width * 3 + 400, 0x199, width, 3, 7, hover == 2 ? 2 : 1);
+}
+
+// SpaceBattle_UpdateMarkerFades (0x58b2f0)(dt), each drawn frame: the selection and
+// hover markers' fades of the objects (+0x184 since selected, +0x188 since
+// deselected, +0x18c since a guard came, each up to 1000) and of the guns (+0x8c,
+// +0x90, +0x10, +0x94). Each object's +0x190 and each gun's +0x9c are first cleared,
+// then set to a selected object guarding it (+0x15c 3, +0x154 the gun: +0x158 1 into
+// its +0x190, 2 into its +0x9c), and a selected gun's target (+0x98) gets the gun in
+// its +0x190.
+// The object's +0x190 is the simulation's nearest attacker (FindNearestAttackers),
+// read by the objects' turn (SpaceBattle_PlaceObjectModel) and the wings' escort: as in the
+// original, the draw of a watched battle overwrites it (with 0 or a gun's address).
+// A changed selection resets +0x184 and +0x188 (to 0); deselected, only +0x188. Over
+// 1000 the object's two counters go back to 1000; the guns' stop at 1000.
+void SpaceBattle::update_marker_fades(uint32_t b, int dt)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const int n = I(b + 0xc28);
+    const int guns = I(b + 0xc90);
+    const auto object = [&](int k) { return static_cast<uint32_t>(I(b + 0xc20)) + static_cast<uint32_t>(k) * 600; };
+    const auto gun = [&](int k) { return static_cast<uint32_t>(I(b + 0xc94)) + static_cast<uint32_t>(k) * 0xa8; };
+    for (int k = 0; k < n; k++)
+        I(object(k) + 400) = 0;
+    for (int k = 0; k < guns; k++)
+        I(gun(k) + 0x9c) = 0;
+    for (int k = 0; k < n; k++) {
+        const uint32_t o = object(k);
+        if (!B(o))
+            continue;
+        const uint8_t selected = B(o + 0x181);
+        if (B(o + 0x182) != selected) {
+            if (selected == 0) {
+                I(o + 0x188) = 0;
+            } else {
+                I(o + 0x184) = 0;
+                I(o + 0x188) = 0;
+            }
+            B(o + 0x182) = selected;
+        }
+        I(o + 0x184) += dt;
+        if (1000 < I(o + 0x184))
+            I(o + 0x184) = 1000;
+        if (selected == 0) {
+            I(o + 0x188) += dt;
+            if (1000 < I(o + 0x188))
+                I(o + 0x188) = 1000;
+        }
+        const uint32_t target = static_cast<uint32_t>(I(o + 0x154));
+        if (I(o + 0x15c) == 3 && target != 0 && selected) {
+            if (I(o + 0x158) == 1)
+                I(target + 400) = static_cast<int32_t>(o);
+            if (I(o + 0x158) == 2)
+                I(target + 0x9c) = static_cast<int32_t>(o);
+        }
+    }
+    for (int k = 0; k < guns; k++) {
+        const uint32_t g = gun(k);
+        if (I(g + 0x84) == 0)
+            continue;
+        const uint8_t selected = B(g + 0x89);
+        if (B(g + 0x8a) != selected) {
+            if (selected)
+                I(g + 0x8c) = 0;
+            I(g + 0x90) = 0;
+            B(g + 0x8a) = selected;
+        }
+        I(g + 0x8c) += dt;
+        if (1000 < I(g + 0x8c))
+            I(g + 0x8c) = 1000;
+        if (selected == 0) {
+            I(g + 0x90) += dt;
+            if (1000 < I(g + 0x90))
+                I(g + 0x90) = 1000;
+        }
+        if (I(g + 0x10) != 0) {
+            I(g + 0x10) += dt;
+            if (1000 < I(g + 0x10))
+                I(g + 0x10) = 1000;
+        }
+        if (I(g + 0x98) != -1 && selected)
+            I(object(I(g + 0x98)) + 400) = static_cast<int32_t>(g);
+    }
+    for (int k = 0; k < n; k++) {
+        const uint32_t o = object(k);
+        if (I(o + 400) == 0) {
+            I(o + 0x18c) = 0;
+        } else {
+            I(o + 0x18c) += dt;
+            if (1000 < I(o + 0x18c))
+                I(o + 0x18c) = 1000;
+        }
+    }
+    for (int k = 0; k < guns; k++) {
+        const uint32_t g = gun(k);
+        if (I(g + 0x9c) == 0) {
+            I(g + 0x94) = 0;
+        } else {
+            I(g + 0x94) += dt;
+            if (1000 < I(g + 0x94))
+                I(g + 0x94) = 1000;
+        }
+    }
+}
+
+// SpaceBattle_PickSelectionModel (0x576410)(battle): the selection model wanted
+// (g_SpaceBattle_SelModelWanted 0xabebb4): the largest type x 12 + class (+4, +8) of
+// the selected objects; else the largest 50000 + building of the selected guns; else
+// 5000 (none selected)
+void SpaceBattle::pick_selection_model(uint32_t b)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    int32_t& wanted = I(0xabebb4);
+    wanted = -1;
+    if (0 < I(b + 0xc28)) {
+        for (int k = 0; k < I(b + 0xc28); k++) {
+            const uint32_t o = static_cast<uint32_t>(I(b + 0xc20)) + static_cast<uint32_t>(k) * 600;
+            const int v = I(o + 8) + I(o + 4) * 0xc;
+            if (B(o) && B(o + 0x181) && wanted < v)
+                wanted = v;
+        }
+        if (wanted != -1)
+            return;
+    }
+    if (0 < I(b + 0xc90)) {
+        for (int k = 0; k < I(b + 0xc90); k++) {
+            const uint32_t g = static_cast<uint32_t>(I(b + 0xc94)) + static_cast<uint32_t>(k) * 0xa8;
+            const int v = I(g + 0x84) + 50000;
+            if (I(g + 0x84) != 0 && B(g + 0x89) && wanted < v)
+                wanted = v;
+        }
+        if (wanted != -1)
+            return;
+    }
+    wanted = 5000;
+}
+
+// SpaceBattle_UpdateSelectionModel (0x5706e0), at the draw's start: when the wanted
+// model (0xdf in the battle editor) is not the one shown (g_SpaceBattle_SelModelShown
+// 0xabe5ac), the old one goes and the new one is loaded into the selection group
+// (g_SpaceBattle_SelModelGroup): 5000 vad11.xvb (vector\spacewar); a ship type x 12 +
+// class its ship template (g_SpaceBattle_ShipTemplates_Array 0x6fbe70, by 0x30; class
+// 8 and above from vector\talalmanyok); 50000 + building the gun's item model
+// (g_Research_TechModelFile 0x6e8434; items 0x71 and 0x73 swapped), none for an empty
+// building; -1 nothing. At scale 0.03 in view space, flag 0x2000000 (no near clip),
+// turned a quarter, at (-545, 365, -1100); its matrix kept
+// (g_SpaceBattle_SelModelMatrix). Each frame it takes the kept matrix, which turns by
+// 0.05, and fades in with the battle (1 - g_SpaceBattle_EnterProgress).
+void SpaceBattle::update_selection_model()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    int32_t& wanted = I(0xabebb4);     // g_SpaceBattle_SelModelWanted
+    int32_t& shown = I(0xabe5ac);      // g_SpaceBattle_SelModelShown
+    if (m.at<uint8_t>(kEditorMode))
+        wanted = 0xdf;
+    if (wanted != shown) {
+        if (sel_model_)
+            Scene::unregister(sel_model_);
+        sel_model_ = Handle{};
+        const int w = wanted;
+        int type = 0, cls = 0;
+        bool load = true;
+        std::string name;
+        if (w == 5000) {
+            type = 1;
+            cls = -1;
+        } else if (w < 50000) {
+            type = w / 0xc;
+            cls = w % 0xc;
+        } else {
+            type = -1;
+            cls = w - 50000;
+        }
+        if (w == -1) {
+            load = false;
+        } else if (type >= 0) {
+            if (cls < 8) {
+                assets_.vector_folder = mem_cstr(m, 0x707ea4, 0x14); // "vector/spacewar"
+                assets_.texture_folder = mem_cstr(m, 0x707eb8, 0x14);
+            } else {
+                assets_.vector_folder = mem_cstr(m, 0x707e78, 0x14); // "vector/talalmanyok"
+                assets_.texture_folder = mem_cstr(m, 0x707e8c, 0x18);
+            }
+        } else {
+            assets_.texture_folder = mem_cstr(m, 0x707e4c, 0x18);
+            assets_.vector_folder = mem_cstr(m, 0x707e64, 0x14);
+        }
+        if (load) {
+            if (cls == -1) {
+                name = mem_cstr(m, 0x707ecc, 0x10); // vad11.xvb
+            } else if (type < 0) {
+                const unsigned building = game_.buildings.at(static_cast<std::size_t>(I(battle() + 0x1f78)))
+                                              .at(static_cast<std::size_t>(cls))
+                                              .type();
+                if (building == 0) {
+                    load = false;
+                } else {
+                    unsigned item = m.at<uint8_t>(0x6a2288 + building * 0x24); // g_BuildingTypeData
+                    if (item == 0x71)
+                        item = 0x73; // (g_Research_TechModelFile_Index115)
+                    else if (item == 0x73)
+                        item = 0x71;
+                    name = mem_cstr(m, m.at<uint32_t>(0x6e8434 + item * 4), 0x20);
+                }
+            } else {
+                name = mem_cstr(m, 0x6fbe70 + static_cast<uint32_t>(cls + type * 0xc) * 0x30, 0x10);
+            }
+        }
+        if (load) {
+            if (auto model = scene_.load_model(name)) {
+                sel_model_ = scene_.create_scaled(model, starmap_->sel_model_group(), bits_float(0x3cf5c28f)); // 0.03
+                Scene::force_on(sel_model_, 0x2000000);
+                Scene::set_world(sel_model_, false);
+                Scene::set_rotation(sel_model_, kHalfPi, 0, 0);
+                Scene::set_position(sel_model_, -545.0f, 365.0f, -1100.0f);
+                Scene::set_hidden(sel_model_, false);
+                std::memcpy(sel_matrix_, sel_model_->rot, sizeof sel_matrix_); // GetObjectMatrix
+            }
+        }
+        shown = wanted;
+    }
+    if (sel_model_) {
+        Scene::set_rotation_matrix(sel_model_, sel_matrix_);
+        float turned[9];
+        compose_rotation(sel_matrix_, turned, bits_float(0x3d4ccccd), 0.0f); // 0.05
+        std::memcpy(sel_matrix_, turned, sizeof sel_matrix_);
+        Scene::set_transparency(sel_model_, 1.0f - m.at<float>(0xb821f4)); // g_SpaceBattle_EnterProgress
+    }
+}
+
+// SpaceBattle_UpdateHeightMarker (0x58a8b0)(battle). While a move's height is being
+// set (+0x1d31): the height marker (+0x1be8) shown, turned a quarter; line 0 of the
+// line buffer (+0xc1c) laid across the grid along x at the target's (+0x1d74, +0x1d78),
+// from -((n/2 - 1) + 0.2) to (n/2 + 1) cells (n the grid's depth +0x818, cells +0x80c),
+// colour 0xffff; the mouse's y (+0x1d50) taken as a fraction along it on screen,
+// turned into a depth fraction (Perspective_ScreenToDepthFraction 0x4f7e30), and the
+// x there snapped to the collision grid's cells (x clamped to 1..depth-2); the target
+// (+0x1d7c..+0x1d84) set to the cells' places, the marker at the snapped x and the
+// target's y and z as they were. Otherwise line 0 is zeroed and the marker hidden.
+void SpaceBattle::update_height_marker(uint32_t b)
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const uint32_t l = m.at<uint32_t>(b + 0xc1c);
+    if (!m.at<uint8_t>(b + 0x1d31)) {
+        for (uint32_t i = 0; i < 8; i++)
+            m.at<uint32_t>(l + i * 4) = 0;
+        if (markers_[0])
+            Scene::set_hidden(markers_[0], true);
+        return;
+    }
+    Handle mk = markers_[0];
+    if (mk) {
+        Scene::set_hidden(mk, false);
+        Scene::set_rotation(mk, 0, kHalfPi, 0);
+    }
+    const float ty = F(b + 0x1d74), tz = F(b + 0x1d78);
+    const float half = static_cast<float>(I(b + 0x818)) / 2.0f;
+    F(l) = -(((half - 1.0f) + 0.2f) * F(b + 0x80c));
+    F(l + 4) = ty;
+    F(l + 8) = tz;
+    m.at<uint32_t>(l + 0xc) = 0xffff;
+    F(l + 0x10) = (half + 1.0f) * F(b + 0x80c);
+    F(l + 0x14) = F(b + 0x1d74);
+    F(l + 0x18) = F(b + 0x1d78);
+    m.at<uint32_t>(l + 0x1c) = 0xffff;
+    // Camera_WorldToView and WorldToScreen on both ends
+    const float p0[3] = {F(l), F(l + 4), F(l + 8)}, p1[3] = {F(l + 0x10), F(l + 0x14), F(l + 0x18)};
+    float v0[3], v1[3];
+    scene_.to_view(p0, v0);
+    scene_.to_view(p1, v1);
+    const float s0y = -(scene_.focal / v0[2]) * v0[1] + scene_.half_h;
+    const float s1y = -(scene_.focal / v1[2]) * v1[1] + scene_.half_h;
+    const float t = static_cast<float>((static_cast<double>(s1y) - static_cast<float>(I(b + 0x1d50))) /
+                                       (static_cast<double>(s1y) - s0y));
+    // Perspective_ScreenToDepthFraction (0x4f7e30)(v1.z, v0.z, t)
+    const float a = v1[2], c = v0[2];
+    const float f1 = -(scene_.focal / a) * 20.0f;
+    const float frac = static_cast<float>(
+        (-(static_cast<double>(scene_.focal) / static_cast<float>(((-(scene_.focal / c) * 20.0f - f1) * t + f1) / 20.0f)) - a) /
+        (static_cast<double>(c) - a));
+    F(b + 0x1d7c) = (F(l) - F(l + 0x10)) * frac + F(l + 0x10);
+    F(b + 0x1d80) = ty;
+    F(b + 0x1d84) = tz;
+    const int gw = m.at<int32_t>(0xbcda68), gh = m.at<int32_t>(0xc0da7c), gd = m.at<int32_t>(0xc0da80);
+    const int ix = static_cast<int>((static_cast<double>(F(b + 0x804) / 2.0f) + F(b + 0x1d80)) / F(b + 0x804) + static_cast<float>(gw / 2));
+    const int iy = static_cast<int>((static_cast<double>(F(b + 0x808) / 2.0f) + F(b + 0x1d84)) / F(b + 0x808) + static_cast<float>(gh / 2));
+    int iz = static_cast<int>((static_cast<double>(F(b + 0x80c) / 2.0f) + F(b + 0x1d7c)) / F(b + 0x80c) + static_cast<float>(gd / 2));
+    if (iz < 1)
+        iz = 1;
+    if (gd - 2 < iz)
+        iz = gd - 2;
+    F(b + 0x1d7c) = static_cast<float>(iz - gd / 2) * F(b + 0x80c);
+    F(b + 0x1d80) = static_cast<float>(ix - gw / 2) * F(b + 0x804);
+    F(b + 0x1d84) = static_cast<float>(iy - gh / 2) * F(b + 0x808);
+    if (mk)
+        Scene::set_position(mk, F(b + 0x1d7c), ty, tz);
+}
+
+void SpaceBattle::set_starmap(Starmap* s)
+{
+    starmap_ = s;
+    s->battle_unit_panel = [this](int x, int y) { draw_unit_panel(x, y); };
+    s->battle_selection_info = [this](int x, int y, int flags) { draw_selection_info(x, y, flags); };
+}
+
+// SpaceBattle_DrawUnitPanel (0x58f0a0)(battle, x, y), from Starmap_FleetCallback in the
+// battle (0x140, 0x22), with the battle's panel (+0x200b): x slides in with +0x200c
+// (ftol((1 - it) x 350 + x)). With a selection (+0x2038): for one own ship (+0x2044,
+// +0x2048 == 1, live) its design's name, its item's name, its race (the fleet's empire,
+// else the battle's +0xc8c) and its fleet's name; then the hit points (+0x2024 of
+// +0x2028, "%d%% (%dhp)" with the missing / 15), the shields (+0x201c of +0x2020), the
+// count (+0x202c), and with +0x204c and weapons (+0x2018) the reload band (+0x2030 /
+// +0x2018: texts 6..10, "-" when negative); for one own ship with a design and +0x204c,
+// its weapons (the design's slots 1..+0x4c with a count, at most ten) and counts.
+// Texts 0xb/1/0x15..0x1c; font 3, flags 0xc, colours 1 and 0x21.
+void SpaceBattle::draw_unit_panel(int x, int y)
+{
+    Memory& m = game_.mem;
+    const uint32_t b = battle();
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    if (!m.at<uint8_t>(b + 0x200b))
+        return;
+    const auto txt = [&](int i) { return game_.text.get(0xb, 1, i); };
+    const auto put = [&](const std::string& t, int px, int py, int len, int colour) {
+        text_.draw(t.c_str(), px, py, len, 3, 0xc, colour);
+    };
+    char buf[0x98];
+    std::snprintf(buf, sizeof buf, "%s", mem_cstr(m, 0x709da0, 8).c_str()); // "QQQQQ"
+    int row = 10;
+    const int saved = I(0x6ca1f0); // g_ColorIntensityMultiplier (kept and put back)
+    const int px = static_cast<int>((1.0f - F(b + 0x200c)) * 350.0f + static_cast<float>(x));
+    if (I(b + 0x2038) != 0) {
+        uint32_t obj = 0;
+        uint8_t* design = nullptr;
+        int item = 0, fleet = -1;
+        if (I(b + 0x2044) >= 0 && I(b + 0x2048) == 1 &&
+            m.at<uint8_t>(static_cast<uint32_t>(I(b + 0xc20)) + static_cast<uint32_t>(I(b + 0x2044)) * 600)) {
+            obj = static_cast<uint32_t>(I(b + 0xc20)) + static_cast<uint32_t>(I(b + 0x2044)) * 600;
+            item = I(obj + 0x10);
+            const int unit = I(m.at<uint32_t>(obj + 0x28));
+            fleet = unit < 0 ? -1 : static_cast<int16_t>(game_.fleet_unit(unit)[0] | (game_.fleet_unit(unit)[1] << 8));
+            design = unit_design(game_, I(obj + 0x1c8), I(obj + 0xc));
+        }
+        if (I(b + 0x2038) == 1 && obj && I(obj + 0x14) != 0 && m.at<uint8_t>(obj)) {
+            put(txt(0x15), px + 10, y + 10, 8, 1);
+            put(design ? std::string(reinterpret_cast<const char*>(design)) : std::string(), px + 0x62, y + 10, 0x1a, 0x21);
+            put(txt(0x16), px + 10, y + 0x1a, 0xb, 1);
+            put(item_name(game_, item), px + 0x62, y + 0x1a, 0x1a, 0x21);
+            put(txt(0x17), px + 10, y + 0x2a, 0xb, 1);
+            put(race_name(game_, fleet == -1 ? I(b + 0xc8c) : game_.fleet(fleet)[0x15]), px + 0x62, y + 0x2a, 0x1a, 0x21);
+            put(txt(0x18), px + 10, y + 0x3a, 0xb, 1);
+            if (fleet != -1)
+                put(std::string(reinterpret_cast<const char*>(game_.fleet(fleet))), px + 0x62, y + 0x3a, 0x1a, 0x21);
+            row = 0x4a;
+        }
+        if (I(b + 0x2028) == 0)
+            std::snprintf(buf, sizeof buf, "%s", mem_cstr(m, 0xad2594, 4).c_str());
+        else
+            std::snprintf(buf, sizeof buf, mem_cstr(m, 0x709da8, 12).c_str(), (I(b + 0x2024) * 100) / I(b + 0x2028),
+                          (I(b + 0x2028) - I(b + 0x2024)) / 0xf);
+        put(txt(0x19), px + 10, row + y, 0xb, 1);
+        put(buf, px + 0x62, row + y, 0x1a, 0x21);
+        if (I(b + 0x2018) == 0)
+            std::snprintf(buf, sizeof buf, "%s", mem_cstr(m, 0xad2598, 4).c_str());
+        else if (I(b + 0x2020) == 0)
+            std::snprintf(buf, sizeof buf, "%s", mem_cstr(m, 0x709dbc, 4).c_str());
+        else
+            std::snprintf(buf, sizeof buf, mem_cstr(m, 0x709db4, 8).c_str(), 100 - (I(b + 0x201c) * 100) / I(b + 0x2020));
+        put(txt(0x1a), px + 10, row + 0x10 + y, 0xb, 1);
+        put(buf, px + 0x62, row + 0x10 + y, 0x1a, 0x21);
+        std::snprintf(buf, sizeof buf, mem_cstr(m, 0x709dc0, 4).c_str(), I(b + 0x202c));
+        put(txt(0x1b), px + 10, row + 0x20 + y, 0xb, 1);
+        put(buf, px + 0x62, row + 0x20 + y, 0x1a, 0x21);
+        int next = row + 0x30;
+        if (I(b + 0x204c) != 0 && I(b + 0x2018) != 0) {
+            const int w = I(b + 0x2018);
+            if (0.0f <= static_cast<float>(I(b + 0x2030)) / static_cast<float>(w)) {
+                const int band = I(b + 0x2030) / w;
+                const int t = band < 4 ? 6 : band < 0x10 ? 7 : band < 0x1e ? 8 : band < 0x32 ? 9 : 10;
+                std::snprintf(buf, sizeof buf, "%s", txt(t).c_str());
+            } else {
+                std::snprintf(buf, sizeof buf, "%s", mem_cstr(m, 0x709dc4, 4).c_str());
+            }
+            put(txt(0x1c), px + 10, next + y, 0xb, 1);
+            put(buf, px + 0x62, next + y, 0x1a, 0x21);
+            next = row + 0x40;
+        }
+        if (I(b + 0x203c) == 1 && obj && I(obj + 0x14) != 0 && I(obj + 0xc) != 0 && I(b + 0x204c) != 0 && design) {
+            int shown = 1;
+            int py = next + 0x10 + y;
+            const int slots = static_cast<int>(design[0x4c]) | (design[0x4d] << 8) | (design[0x4e] << 16) | (design[0x4f] << 24);
+            for (int i = 1; i <= slots; i++) {
+                if (shown < 0xb && design[0x5d + i] != 0) {
+                    put(item_name(game_, design[0x50 + i]), px + 10, py, 0x1e, 1);
+                    text_.draw(std::to_string(design[0x5d + i]).c_str(), px + 0x104, py, 3, 3, 0xe, 0x21); // DrawInt
+                    py += 0x10;
+                    shown++;
+                }
+            }
+        }
+    }
+    I(0x6ca1f0) = saved;
+}
+
+// DrawHealthBar (0x408660)(value, max, x, y, w, alpha): a box (w x 5, colour 0), and
+// inside it (w - 2) x value / max by 3 in 7 above a half, 3 above a quarter, else 6
+void SpaceBattle::health_bar(int value, int max, int x, int y, int w, int alpha)
+{
+    draw_.box(x, y, w, 5, 0, alpha, false);
+    const float f = static_cast<float>(value) / static_cast<float>(max);
+    const int colour = f <= 0.5f ? (f <= 0.25f ? 6 : 3) : 7;
+    draw_.box(x + 1, y + 1, static_cast<int>(static_cast<float>(w - 2) * f), 3, colour, alpha, false);
+}
+
+// SpaceBattle_DrawSelectionInfo (0x58e410)(battle, x, y, flags), from SelectionInfo_Draw
+// in the battle (0x32, 0x1a8, 0); it fades in with the battle (intensity ftol(entry x
+// 100)). With a selection (+0x2044): of guns (+0x2048 == 2, +0x2040 of them) the
+// gun's item name for one, "%d ..." (0xb/1/0xd) for more, the battle's race (+0xc8c),
+// the count (0xe), 0xf and the hit points' bar (+0x2024 of +0x2028); of ships
+// (+0x203c) one's design and item names or "%d ..." (5), the race (the guns' battle
+// race, the ship's +0x1c8, else empire 1), "%d ... %s" (0xb) with the reload band
+// (as the unit panel's; "" without +0x204c, "-" when negative), 0xc and the bar.
+// Without +0x2038: the totals (0x10..0x14): strength (own, ally, the enemy's when it
+// has any) in units, K or M by the largest, ships, fighters, and the fighters' attack
+// slider (a red-green bar 0x71 x 3, its knob at slider x 0x71 / 100).
+void SpaceBattle::draw_selection_info(int x, int y, int flags)
+{
+    Memory& m = game_.mem;
+    const uint32_t b = battle();
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const auto txt = [&](int i) { return game_.text.get(0xb, 1, i); };
+    const auto put = [&](const std::string& t, int px, int py, int len, int font, int f, int colour) {
+        text_.draw(t.c_str(), px, py, len, font, f, colour); // DrawFormattedText
+    };
+    const auto fmt = [&](const std::string& f, auto... v) {
+        char out[0x98];
+        std::snprintf(out, sizeof out, f.c_str(), v...);
+        return std::string(out);
+    };
+    std::string band = mem_cstr(m, 0x709d78, 4); // " "
+    const int saved = I(0x6ca1f0);
+    const float p = m.at<float>(0xb821f4); // g_SpaceBattle_EnterProgress
+    I(0x6ca1f0) = static_cast<int>(p * 100.0f);
+    const int alpha = static_cast<int>(p * 255.0f);
+    const int fl = flags + 0xc;
+    const int sel = I(b + 0x2044);
+    const auto bar = [&] { health_bar(I(b + 0x2028) - I(b + 0x2024), I(b + 0x2028), x + 0x2c, y + 0x29, 0x42, alpha); };
+    if (sel == -1 || I(b + 0x203c) == 0) {
+        if (sel != -1 && I(b + 0x2040) != 0 && I(b + 0x2048) == 2) {
+            std::string name = mem_cstr(m, 0xad258c, 4);
+            if (I(b + 0x2040) == 1) {
+                const uint32_t gun = static_cast<uint32_t>(I(b + 0xc94)) + static_cast<uint32_t>(sel) * 0xa8;
+                const unsigned building = game_.buildings.at(static_cast<std::size_t>(I(b + 0x1f78)))
+                                              .at(static_cast<std::size_t>(I(gun + 0x84)))
+                                              .type();
+                name += item_name(game_, m.at<uint8_t>(0x6a2288 + building * 0x24));
+            }
+            if (1 < I(b + 0x2040) + I(b + 0x203c))
+                name = fmt(txt(0xd), I(b + 0x2040) + I(b + 0x203c));
+            put(name, x, y + 3, 0x13, 2, fl, 3);
+            put(race_name(game_, I(b + 0xc8c)), x, y + 0x17, 0x13, 1, fl, 0x21);
+            if (I(b + 0x2018) != 0 && I(b + 0x2028) != 0) {
+                put(fmt(txt(0xe), I(b + 0x202c)), x, y + 0x20, 0x13, 1, fl, 0x21);
+                put(fmt(txt(0xf)), x, y + 0x29, 0x13, 1, fl, 0x21);
+                bar();
+            }
+        }
+    } else {
+        std::string name = mem_cstr(m, 0xad2584, 4);
+        if (I(b + 0x203c) + I(b + 0x2040) < 2) {
+            const uint32_t obj = static_cast<uint32_t>(I(b + 0xc20)) + static_cast<uint32_t>(sel) * 600;
+            const bool one = I(b + 0x203c) == 1 && I(obj + 0x14) != 0 && I(m.at<uint32_t>(obj + 0x28)) != 0;
+            if (one)
+                name += reinterpret_cast<const char*>(unit_design(game_, I(obj + 0x1c8), I(obj + 0xc)));
+            put(name, x, y + 3, 0x13, 2, fl, 3);
+            if (one) // (+0x2044 != -1 is already so)
+                put(item_name(game_, I(obj + 0x10)), x, y + 0xc, 0x13, 2, fl, 0x21);
+        } else {
+            put(fmt(txt(5), I(b + 0x2040) + I(b + 0x203c)), x, y + 3, 0x13, 2, fl, 3);
+        }
+        int e = 1;
+        if (I(b + 0x2048) == 2)
+            e = I(b + 0xc8c);
+        else if (I(b + 0x2048) == 1 && -1 < sel)
+            e = I(static_cast<uint32_t>(I(b + 0xc20)) + 0x1c8 + static_cast<uint32_t>(sel) * 600);
+        put(race_name(game_, e), x, y + 0x17, 0x13, 1, fl, 0x21);
+        if (I(b + 0x2018) != 0 && I(b + 0x2028) != 0) {
+            const int w = I(b + 0x2018);
+            if (I(b + 0x204c) == 0)
+                band = mem_cstr(m, 0xad2588, 4);
+            else if (static_cast<float>(I(b + 0x2030)) / static_cast<float>(w) < 0.0f)
+                band = mem_cstr(m, 0x709d7c, 4); // "-"
+            else {
+                const int r = I(b + 0x2030) / w;
+                band = txt(r < 4 ? 6 : r < 0x10 ? 7 : r < 0x1e ? 8 : r < 0x32 ? 9 : 10);
+            }
+            put(fmt(txt(0xb), I(b + 0x202c), band.c_str()), x, y + 0x20, 0x13, 1, fl, 0x21);
+            put(fmt(txt(0xc)), x, y + 0x29, 0x13, 1, fl, 0x21);
+            bar();
+        }
+    }
+    if (I(b + 0x2038) != 0) {
+        I(0x6ca1f0) = saved;
+        return;
+    }
+    const int own_s = I(0xabeba0), ally_s = I(0xad2550), enemy_s = I(0xad24fc);
+    const bool enemy = enemy_s != 0 || I(0xabd604) != 0 || I(0xad2510) != 0;
+    int top = own_s < ally_s ? ally_s : own_s;
+    if (top < enemy_s)
+        top = enemy_s;
+    int unit = 1;
+    if (9999 < top)
+        unit = top < 0xf3e59 ? 1000 : 1000000;
+    const std::string suffix = mem_cstr(m, unit == 1 ? 0xad2590 : unit == 1000 ? 0x709d80 : 0x709d84, 4); // "", "K", "M"
+    put(txt(0x10), x, y + 3, 0x13, 2, fl, 3);
+    put(fmt(txt(0x11)), x, y + 0xe, 0x13, 1, fl, 0x21);
+    const int fl2 = flags + 0xe;
+    put(fmt(mem_cstr(m, 0x709d88, 8), own_s / unit, suffix.c_str()), x + 0x2a, y + 0xe, 4, 1, fl2, 0x29);
+    put(fmt(mem_cstr(m, 0x709d90, 8), ally_s / unit, suffix.c_str()), x + 0x42, y + 0xe, 4, 1, fl2, 0x2a);
+    if (enemy)
+        put(fmt(mem_cstr(m, 0x709d98, 8), enemy_s / unit, suffix.c_str()), x + 0x5a, y + 0xe, 4, 1, fl2, 0x21);
+    put(txt(0x12), x, y + 0x17, 0x13, 1, fl, 0x21);
+    put(std::to_string(I(0xabebb0)), x + 0x2a, y + 0x17, 4, 1, fl2, 0x29); // DrawText_Number
+    put(std::to_string(I(0xabd5fc)), x + 0x42, y + 0x17, 4, 1, fl2, 0x2a);
+    if (enemy)
+        put(std::to_string(I(0xabd604)), x + 0x5a, y + 0x17, 4, 1, fl2, 0x21);
+    put(txt(0x13), x, y + 0x20, 0x13, 1, fl, 0x21);
+    put(std::to_string(I(0xabebbc)), x + 0x2a, y + 0x20, 4, 1, fl2, 0x29);
+    put(std::to_string(I(0xabe5a8)), x + 0x42, y + 0x20, 4, 1, fl2, 0x2a);
+    if (enemy)
+        put(std::to_string(I(0xad2510)), x + 0x5a, y + 0x20, 4, 1, fl2, 0x21);
+    const int slider = I(0xad14e8); // g_SpaceBattle_FighterAttackSlider
+    const uint32_t u = static_cast<uint32_t>((slider * 0x7f) / 100);
+    const uint32_t colour = (static_cast<uint32_t>(alpha) << 8 | u) << 16 | (0x7f00 - (u << 8));
+    draw_.colored_rect(x, y + 0x2a, 0x71, 3, colour, false);
+    const int kx = (slider * 0x71) / 100 + x;
+    draw_.box(kx - 1, y + 0x28, 3, 7, 2, alpha, false);
+    draw_.box(kx, y + 0x29, 1, 5, 0, alpha, false);
+    put(txt(0x14), x, y + 0x29, 0x13, 1, fl, 0x21);
+    I(0x6ca1f0) = saved;
+}
+
+// SpaceBattle_DrawProjectileMarkers (0x56df60), the callback of the planet's second
+// cloud layer (+0x16e4): with the scene up (+0x1f7c), each gun with a building (+0x84)
+// and hit points (+0x10) in front of the camera, at its place times the scene's scale
+// (+0x1fd8) on screen: with +0xa0 at most 1 four corner brackets 9000 / hit points - 7
+// out (eight bars 10 x 1, DrawRotoSprite 0x4fdce0 from the list +0x1ca4), else a circle
+// of radius 10 in 12 lines (DrawCircle3D_Additive 0x5015d0, DrawLine3D_Additive
+// 0x4fec10). White for the player's planet (+0xc8c == +0xc3c), else red; alpha
+// 255 - (1 - g_Starmap_ZoomOutLevel) x 191. Additive (each colour times 255 less its
+// alpha / 256), Z off.
+void SpaceBattle::draw_gun_markers()
+{
+    Memory& m = game_.mem;
+    const uint32_t b = battle();
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    if (!m.at<uint8_t>(b + 0x1f7c))
+        return;
+    const float z1 = 1.0f - m.at<float>(0x70bcbc); // g_Starmap_ZoomOutLevel
+    const uint32_t a = static_cast<uint32_t>(static_cast<int>(255.0f - z1 * 191.0f));
+    const uint32_t colour = a << 24 | (I(b + 0xc8c) == I(b + 0xc3c) ? 0xffffffu : 0xff0000u);
+    const auto add = [](uint32_t c) {
+        const uint32_t k = 0xff - (c >> 24);
+        return 0xff000000u | ((((c >> 16) & 0xff) * k >> 8) << 16) | ((((c >> 8) & 0xff) * k >> 8) << 8) | ((c & 0xff) * k >> 8);
+    };
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kOne;
+    rs.dst = kOne;
+    rs.z_enable = false;
+    rs.z_write = false;
+    std::vector<TLVertex> rects;
+    for (int k = 0; k < I(b + 0xc90); k++) {
+        const uint32_t g = static_cast<uint32_t>(I(b + 0xc94)) + static_cast<uint32_t>(k) * 0xa8;
+        if (I(g + 0x84) == 0)
+            continue;
+        // Camera_WorldToScreen
+        const float pw[3] = {F(g) * F(b + 0x1fd8), F(g + 4) * F(b + 0x1fd8), F(g + 8) * F(b + 0x1fd8)};
+        float v[3];
+        scene_.to_view(pw, v);
+        const float f = -(scene_.focal / v[2]);
+        const float X = f * v[0] + scene_.half_w, Y = f * v[1] + scene_.half_h, Z = v[2];
+        if (I(g + 0x10) == 0 || !(Z < 0.0f))
+            continue;
+        const float s = 9000.0f / static_cast<float>(I(g + 0x10)) + 2.0f - 9.0f;
+        if (F(g + 0xa0) <= 1.0f) {
+            const float bars[8][4] = {
+                {X + s, Y - s, X + s + 10.0f, Y - s + 1.0f}, {X + s, Y - s, X + s - 1.0f, Y - s - 10.0f},
+                {X + s, Y + s, X + s + 10.0f, Y + s - 1.0f}, {X + s, Y + s, X + s - 1.0f, Y + s + 10.0f},
+                {X - s, Y + s, X - s - 10.0f, Y + s - 1.0f}, {X - s, Y + s, X - s + 1.0f, Y + s + 10.0f},
+                {X - s, Y - s, X - s - 10.0f, Y - s + 1.0f}, {X - s, Y - s, X - s + 1.0f, Y - s - 10.0f},
+            };
+            // DrawRotoSprite: a rectangle between the corners, the second corner's x
+            // side in the first colour (both the same here)
+            for (const auto& r : bars) {
+                TLVertex q[4];
+                const float xs[4] = {r[2], r[2], r[0], r[0]}, ys[4] = {r[1], r[3], r[1], r[3]};
+                for (int i = 0; i < 4; i++) {
+                    q[i].x = xs[i];
+                    q[i].y = ys[i];
+                    q[i].z = 0.5f;
+                    q[i].rhw = 0.5f;
+                    q[i].diffuse = add(colour);
+                    q[i].v = static_cast<float>(i & 1);
+                }
+                for (int i : {0, 1, 2, 1, 2, 3})
+                    rects.push_back(q[i]);
+            }
+        } else {
+            const float depth = 1.0f - -(scene_.near_z / Z);
+            for (int i = 0; i < 12;) {
+                const double a0 = static_cast<double>((static_cast<float>(i) * 6.283f) / 12.0f);
+                i++;
+                const double a1 = static_cast<double>((static_cast<float>(i) * 6.283f) / 12.0f);
+                TLVertex l[2];
+                l[0].x = static_cast<float>(std::sin(a0) * 10.0 + X);
+                l[0].y = static_cast<float>(std::cos(a0) * 10.0 + Y);
+                l[1].x = static_cast<float>(std::sin(a1) * 10.0 + X);
+                l[1].y = static_cast<float>(std::cos(a1) * 10.0 + Y);
+                for (TLVertex& t : l) {
+                    t.z = depth;
+                    t.rhw = 1.0f - depth;
+                    t.diffuse = add(colour);
+                }
+                scene_.dev().draw_lines(rs, nullptr, l, 2);
+            }
+        }
+    }
+    if (!rects.empty())
+        scene_.dev().draw(rs, nullptr, rects.data(), static_cast<int>(rects.size()));
+}
+
+} // namespace ig2::ui
+
+namespace ig2::ui {
+
+// SpaceBattle_DrawLineOverlay (0x56fe50), the callback of the world's object +0x1c60:
+// with the scene up (+0x1f7c), the minimap's picture of the view. The screen's four
+// corners (0, 0), (640, 0), (0, 480), (640, 480) met with the battle's plane
+// (+0x1fd8 x +0x844 + +0x1fb4, Camera_ScreenToWorld) and turned by the map's angle
+// (+0xc7c): x = (z sin + -y cos) x 94 / (+0x820 - +0x81c) + 321, y = (z cos - -y sin)
+// x 94 / the same + 421 (94 and the x span for both). While the battle is being left
+// (+0x2008) the corners kept in 0xabe5b0 (16 dwords) are used, else they are kept
+// there. All four times (1 - ramp) x 6 + 1, ramp = EaseInOutQuad(g_SpaceBattle_
+// LineOverlayRamp / 100) (about the screen's corner, not the box's middle). In the
+// viewport 274..367 x 388..454 (640x480 units): four DrawLine2D (colour 2, 255).
+// Then the whole screen as the viewport, the box: DrawRotoSprite from (274, 388) to
+// (368, 455) in screen pixels (not scaled), colour 0x40200000, no texture, Z off,
+// SRCALPHA / INVSRCALPHA with the alpha turned over. The objects' dots: each object
+// alive (+0) that is the player's (+0x14) or not hidden (+0x1d7 clear): x = (sin oy
+// - cos ox) x s x 94 / (+0x820 - +0x81c) + 321, y = (cos oy + sin ox) x s x 67 /
+// (+0x828 - +0x824) + 421, s = (1 - ramp) x 9 + 1; inside 274 < x < 368, 388 < y <
+// 455: at ((W - 1) x / 639, (H - 1) y / 479), green 0x8000ff00 for the side +0xc3c,
+// else red 0x80ff0000 (DrawObjectArray: triangles of g_Render_DotSize, the alpha made
+// 0xff, additive ONE / ONE, Z off). At the end (+0x1f80 above 8500): the screen in
+// 0x010101 with alpha max(1, (10000 - +0x1f80) x 255 / 1500), turned over
+// (DrawTexturedTriangles_Cull(.., 2, 0), (0, 0)..(640, 480) in screen pixels): a fade
+// to black. Its texture is whatever was
+// loaded last (g_LastLoadedTextureID); the port draws none, the colour being nearly
+// black.
+void SpaceBattle::draw_line_overlay()
+{
+    Memory& m = game_.mem;
+    const uint32_t b = battle();
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    if (!m.at<uint8_t>(b + 0x1f7c))
+        return;
+    const auto ease = [](float x) -> float { // EaseInOutQuad
+        if (1.0f < x)
+            return 1.0f;
+        if (x < 0.5f)
+            return x * x + x * x;
+        const float y = (1.0f - x) * (1.0f - x);
+        return 1.0f - (y + y);
+    };
+    const float e = ease(static_cast<float>(I(0xad255c)) / 100.0f); // g_SpaceBattle_LineOverlayRamp
+    const double ang = static_cast<double>(F(b + 0xc7c));
+    const float sn = static_cast<float>(std::sin(ang)), cs = static_cast<float>(std::cos(ang));
+    // the corners: 4 entries of 16 bytes (x, y, two dwords unset)
+    float corners[16] = {};
+    const float pts[4][2] = {{0.0f, 0.0f}, {640.0f, 0.0f}, {0.0f, 480.0f}, {640.0f, 480.0f}};
+    for (int k = 0; k < 4; k++) {
+        float w[3];
+        screen_to_world(pts[k][0], pts[k][1], F(b + 0x1fd8) * F(b + 0x844) + F(b + 0x1fb4), w);
+        const float u = -w[1];
+        const float span = F(b + 0x820) - F(b + 0x81c);
+        corners[k * 4] = ((w[2] * sn + u * cs) * 94.0f) / span + 321.0f;
+        corners[k * 4 + 1] = ((w[2] * cs - u * sn) * 94.0f) / span + 421.0f;
+    }
+    if (m.at<uint8_t>(b + 0x2008)) {
+        for (int i = 0; i < 16; i++)
+            corners[i] = m.at<float>(0xabe5b0 + static_cast<uint32_t>(i) * 4);
+    } else {
+        for (int i = 0; i < 16; i++)
+            m.at<float>(0xabe5b0 + static_cast<uint32_t>(i) * 4) = corners[i];
+    }
+    const float e1 = 1.0f - e;
+    const float k6 = e1 * 6.0f + 1.0f;
+    for (int k = 0; k < 4; k++) {
+        corners[k * 4] *= k6;
+        corners[k * 4 + 1] *= k6;
+    }
+    const int W = scene_.dev().width(), H = scene_.dev().height();
+    I(0x993a30) = (W * 0x112 - 0x112) / 0x27f; // g_Viewport_Left
+    I(0x993a2c) = (W * 0x16f - 0x16f) / 0x27f; // g_Viewport_Right
+    I(0x993a60) = (H * 0x184 - 0x184) / 0x1df; // g_Viewport_Top
+    I(0x993a5c) = (H * 0x1c6 - 0x1c6) / 0x1df; // g_Viewport_Bottom
+    I(0x993f2c) = I(0x993a2c) - I(0x993a30) + 1; // g_Viewport_Width
+    I(0x993f10) = I(0x993a5c) - I(0x993a60) + 1; // g_Viewport_Height
+    const float* c = corners;
+    draw_.line(c[0], c[1], c[4], c[5], 2.0f, 0xff);
+    draw_.line(c[4], c[5], c[12], c[13], 2.0f, 0xff);
+    draw_.line(c[12], c[13], c[8], c[9], 2.0f, 0xff);
+    draw_.line(c[8], c[9], c[0], c[1], 2.0f, 0xff);
+    I(0x993a30) = 0;
+    I(0x993a60) = 0;
+    I(0x993a2c) = (W * 0x27f - 0x27f) / 0x27f;
+    I(0x993a5c) = (H * 0x1df - 0x1df) / 0x1df;
+    I(0x993f10) = I(0x993a5c) + 1;
+    I(0x993f2c) = I(0x993a2c) + 1;
+    RenderState blend;
+    blend.blend = true;
+    blend.src = kSrcAlpha;
+    blend.dst = kInvSrcAlpha;
+    blend.z_enable = false;
+    blend.z_write = false;
+    {
+        // DrawRotoSprite: the alpha turned over (0x40 -> 0xbf)
+        const uint32_t col = 0xbf200000u;
+        const float xs[4] = {368.0f, 368.0f, 274.0f, 274.0f}, ys[4] = {388.0f, 455.0f, 388.0f, 455.0f};
+        TLVertex q[4];
+        for (int i = 0; i < 4; i++) {
+            q[i].x = xs[i];
+            q[i].y = ys[i];
+            q[i].z = 0.5f;
+            q[i].rhw = 0.5f;
+            q[i].diffuse = col;
+            q[i].v = static_cast<float>(i & 1);
+        }
+        const TLVertex tri[6] = {q[0], q[1], q[2], q[1], q[2], q[3]};
+        scene_.dev().draw(blend, nullptr, tri, 6);
+    }
+    {
+        const float s = e1 * 9.0f + 1.0f;
+        std::vector<TLVertex> dots;
+        for (int k = 0; k < I(b + 0xc28); k++) {
+            const uint32_t o = static_cast<uint32_t>(I(b + 0xc20)) + static_cast<uint32_t>(k) * 0x258;
+            if (!m.at<uint8_t>(o))
+                continue;
+            if (I(o + 0x14) != I(0x6d2c68) && m.at<uint8_t>(o + 0x1d7) != 0) // g_Player_EmpireID
+                continue;
+            const float ox = F(o + 0x48), oy = F(o + 0x4c);
+            const float a = sn * oy - cs * ox;
+            const float bb = cs * oy - -(sn * ox);
+            const float X = (s * a * 94.0f) / (F(b + 0x820) - F(b + 0x81c)) + 321.0f;
+            const float Y = (s * bb * 67.0f) / (F(b + 0x828) - F(b + 0x824)) + 421.0f;
+            if (!(274.0f < X) || !(X < 368.0f) || !(388.0f < Y) || !(Y < 455.0f))
+                continue;
+            const uint32_t col = I(o + 0x14) != I(b + 0xc3c) ? 0x80ff0000u : 0x8000ff00u;
+            // DrawObjectArray: ftol'd places, a triangle of g_Render_DotSize (1 on a
+            // usual card), the alpha 0xff; a quarter pixel on for OpenGL's pixel centres
+            TLVertex t;
+            t.x = static_cast<float>(ftol(static_cast<float>(W - 1) * X / 639.0f)) + 0.25f;
+            t.y = static_cast<float>(ftol(static_cast<float>(H - 1) * Y / 479.0f)) + 0.25f;
+            t.z = 0.5f;
+            t.rhw = 0.5f;
+            t.diffuse = col | 0xff000000u;
+            dots.push_back(t);
+            t.x += 1.0f;
+            dots.push_back(t);
+            t.x -= 1.0f;
+            t.y += 1.0f;
+            dots.push_back(t);
+        }
+        if (!dots.empty()) {
+            RenderState add = blend;
+            add.src = kOne;
+            add.dst = kOne;
+            scene_.dev().draw(add, nullptr, dots.data(), static_cast<int>(dots.size()));
+        }
+    }
+    const int t = I(b + 0x1f80);
+    if (t != 0 && t > 0x2134) {
+        int a = ((0x2710 - t) * 0xff) / 0x5dc;
+        if (a < 1)
+            a = 1;
+        const uint32_t col = static_cast<uint32_t>(0xff - a) << 24 | 0x010101u; // turned over
+        TLVertex q[6];
+        const float xs[6] = {0, 640, 640, 0, 0, 640}, ys[6] = {0, 0, 480, 0, 480, 480};
+        for (int i = 0; i < 6; i++) {
+            // DrawTexturedTriangles_Cull takes screen pixels: 640 x 480 of them, the
+            // rest of a larger screen left unfaded, as in the original
+            q[i].x = xs[i];
+            q[i].y = ys[i];
+            q[i].z = 0.5f;
+            q[i].rhw = 0.5f;
+            q[i].diffuse = col;
+        }
+        scene_.dev().draw(blend, nullptr, q, 6);
     }
 }
 

@@ -46,7 +46,7 @@ public:
         : game_(game), scene_(scene), assets_(assets), draw_(draw), prims_(prims), text_(text), top_bar_(top_bar)
     {
     }
-    void set_starmap(Starmap* s) { starmap_ = s; }
+    void set_starmap(Starmap* s);
 
     void enter() override; // SpaceBattle_EnterView (0x569f30)
     void enter2() override; // SpaceBattle_CreateUIElements (0x56a440)
@@ -71,6 +71,19 @@ private:
     void start_leaving();               // SpaceBattle_StartLeaving (0x58d690)
     void twinkle_stars();               // SpaceBattle_TwinkleStars (0x56dd80)
     void load_shot_models();            // ShotEffects_LoadModels
+    void update_weapon_buttons();       // SpaceBattle_UpdateWeaponButtons (0x582b00)
+    void update_status_panel(uint32_t b); // SpaceBattle_UpdateStatus (0x58d7b0), the screen's part
+    void retreat_confirm_input();       // SpaceBattle_Draw's part: the retreat confirmation's release
+    void draw_retreat_confirm();        // SpaceBattle_DrawRetreatConfirm (0x56dac0)
+    void update_marker_fades(uint32_t b, int dt); // SpaceBattle_UpdateMarkerFades (0x58b2f0)
+    void pick_selection_model(uint32_t b); // SpaceBattle_PickSelectionModel (0x576410)
+    void update_selection_model();      // SpaceBattle_UpdateSelectionModel (0x5706e0)
+    void update_height_marker(uint32_t b); // SpaceBattle_UpdateHeightMarker (0x58a8b0)
+    void draw_unit_panel(int x, int y);  // SpaceBattle_DrawUnitPanel (0x58f0a0)
+    void draw_selection_info(int x, int y, int flags); // SpaceBattle_DrawSelectionInfo (0x58e410)
+    void health_bar(int value, int max, int x, int y, int w, int alpha); // DrawHealthBar (0x408660)
+    void draw_gun_markers();               // SpaceBattle_DrawProjectileMarkers (0x56df60)
+    void draw_line_overlay();              // SpaceBattle_DrawLineOverlay (0x56fe50)
     // the mouse (space_battle_mouse.cpp), each on the battle given
     void handle_clicks(uint32_t b);        // SpaceBattleUI_HandleClicks (0x588510)
     void handle_mouse(uint32_t b);         // SpaceBattle_HandleMouse (0x58c0a0)
@@ -108,8 +121,14 @@ private:
     std::vector<int> object_lights_;       // its ambient light (+0x228), -1 for none
     Handle planet_, cloud_, cloud2_;       // +0x16ec, +0x16dc, +0x16e4
     Handle hud_, lines_;                   // +0x1bd0 (the five effect sets), +0x1be0 (the lines)
+    Handle overlay_;                       // +0x1c60 (in the world): SpaceBattle_DrawLineOverlay
     std::array<Handle, 4> wing_sets_{};    // +0x1c40..+0x1c58
     std::array<Handle, 40> debris_{};      // +0x2058, 0x1c apart
+    std::array<std::array<Handle, 3>, 10> buttons_{}; // +0x24b8, 0x94 apart: icon, clock, "no"
+    std::vector<Handle> rings_;            // each object's selection ring (+0x3c)
+    std::array<Handle, 2> markers_{};      // +0x1be8 the height marker, +0x1bf0
+    Handle sel_model_;                     // g_SpaceBattle_SelModelObj
+    float sel_matrix_[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; // g_SpaceBattle_SelModelMatrix
     std::vector<Handle> shot_types_;       // each shot type's object (the type record's +0x34)
     std::array<std::shared_ptr<Model>, 4> wing_models_; // +0x15e4.. (the vad models)
     std::map<std::string, std::shared_ptr<Model>> unit_models_; // LoadUnitModelXVB's cache

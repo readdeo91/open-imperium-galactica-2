@@ -1647,3 +1647,38 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - the slot's scaffolding is set to topple, its three markers are dropped, and the shadow map is marked dirty.
 - **Checked** on check98240 by removing the main building through RemoveBuildingFromPlanet from a temporary hack, while it stood under construction: the building and its slab went, the roads were redone, its scaffolding toppled, and the panel went back to the planet's info. The hack was then removed. The core checks report 0 differences.
 - **Still not drawn**: the wreck markers a removal leaves (g_Colony_EffectObjectList, drawn by 0x439cf0 as a textured, fading quad at the building's or unit's place, with two rand() calls per draw). The core keeps only each marker's fade, not its place, size or dirt texture, so drawing them needs those added to `Game::colony_wrecks` at its three call sites.
+
+## The space battle's panels, selection models and overlays
+
+- **Files**: `ui/space_battle.{h,cpp}`, `ui/space_battle_mouse.cpp`, `ui/starmap.{h,cpp}` (two hooks and the selection model's group), `ui/scene.{h,cpp}` (flag 0x2000000), `ui/draw2d.{h,cpp}` (`colored_rect`). No core file changed.
+- **Covers**:
+  - The weapon buttons and the screen part of UpdateStatus: the buttons' models and their state each frame.
+  - The retreat confirmation: its input and its draw.
+  - The marker fades. The original overwrites +0x190, which the core reads, and the port does the same.
+  - The selection rings and markers: lap.xvb, one ring per object and two markers.
+  - The selection model's group in Starmap_Initialize3D.
+  - SpaceBattle_PickSelectionModel and UpdateSelectionModel: the turning model in the corner for the selected ship's class, or the gun's building. They also set the cursor's shape (g_Mouse_CursorShape 0xa08920); the shapes themselves are not drawn.
+  - SpaceBattle_UpdateHeightMarker: the height line and the marker under the mouse, snapped to the collision grid's cells.
+  - SpaceBattle_DrawUnitPanel, through the starmap's fleet callback (`Starmap::battle_unit_panel`): the panel's texts, the hit points with DrawHealthBar, the reload band and the weapons.
+  - SpaceBattle_DrawSelectionInfo, at the start of the starmap's selection info (`Starmap::battle_selection_info`): the counts and the strengths, with K and M units, and the attack slider (DrawColoredRect 0x46e2c0, now `Draw2D::colored_rect`).
+  - SpaceBattle_DrawProjectileMarkers (0x56df60), the callback of the planet's second cloud layer: each gun's corner brackets, or a circle of 12 lines.
+  - SpaceBattle_DrawLineOverlay (0x56fe50), the callback of a new empty object in the world (+0x1c60). It draws the view's outline on the minimap, the minimap's box, the objects' dots, and the fade to black at the battle's end. The outline's four corners are kept in 0xabe5b0 while the battle is being left. The object is dropped in FreeScene.
+  - Scene flag 0x2000000: no near clip.
+- **The original's own behaviour, kept**:
+  - The minimap's corners are scaled about the screen's corner, not the box's middle.
+  - The minimap box (DrawRotoSprite) and the end fade (DrawTexturedTriangles_Cull) are given screen pixels, not 640x480 units. On a larger screen the box is out of place, and the fade covers only the top-left 640x480 pixels.
+  - The outline uses 94 and the x span for both of its axes. The dots use 67 and the y span for theirs.
+  - The weapon buttons' icons draw black. This follows the original's light rules: 0x40000 is inherited by the sub-object, there are no lights, and flag 1 lights the icon to black. It was not compared with the original game.
+- **Port detail**: the end fade's texture is whatever was loaded last (g_LastLoadedTextureID). The port draws it untextured, since the colour (0x010101) is nearly black.
+- **A possible core follow-up, not touched**: the core resets +0x68 every time. The original does it only inside `if (+0x1f7c)`.
+- **Not ported**:
+  - SpaceBattle_DrawHud (0x56e510), the callback of the five effect sets;
+  - the unnamed virtual calls at 0x56e420, likely sounds;
+  - the 20 karika rings, which are hidden and never shown;
+  - the battle editor, and the cheats Q and Backspace.
+- **Checked** on check98240 with IG2_INPUT and IG2_MINIMIZED=1:
+  - the weapon buttons and the unit's panel draw;
+  - the minimap overlay draws the view's outline in the minimap and the objects' dots there;
+  - the box appears at (274, 388) in screen pixels, mid-screen at 1024x768, as the original's unscaled coordinates put it;
+  - a gun's marker draws over the planet;
+  - the selection model, the height marker and the selection info were not seen on screen in these runs.

@@ -1,6 +1,7 @@
 #include "ui/scene.h"
 
 #include <functional>
+#include <limits>
 
 #include "core/x87vec.h"
 
@@ -830,7 +831,13 @@ void Scene::draw_mesh(const XvMesh& mesh, const Node& n)
             c = (c & 0xffffff) | (static_cast<uint32_t>(fade) << 24);
     }
     // transform
-    const float near = near_z * 1.05f; // g_Render_NearClipDist
+    // flag 0x2000000 (RenderClippedTriangles_Internal 0x514770 and the others: local_54
+    // loses 0x20, the near distance 1.0): no near clip, and the depth taken with a near
+    // distance of 1 (the space battle's buttons and minimap, in view space before a
+    // near plane of the camera's distance / 6)
+    const bool no_near = (n.flags & 0x2000000) != 0;
+    const float near = no_near ? -std::numeric_limits<float>::infinity() : near_z * 1.05f; // g_Render_NearClipDist
+    const float depth_near = no_near ? 1.0f : near_z;
     struct VV {
         float x, y, z;
     };
@@ -853,7 +860,7 @@ void Scene::draw_mesh(const XvMesh& mesh, const Node& n)
         const float k = focal / -p.z;
         t.x = half_w + p.x * k;
         t.y = half_h + p.y * k;
-        t.rhw = near_z / -p.z;
+        t.rhw = depth_near / -p.z;
         t.z = 1.0f - t.rhw;
         t.diffuse = c;
         t.u = u;

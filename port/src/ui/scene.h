@@ -16,6 +16,7 @@
 //   0x10     a second black pass of clipped triangles (not drawn here, see scene.cpp)
 //   0x40000  do not take the parent's lights
 //   0x200000 point filtering
+//   0x2000000 no near clip, the depth with a near distance of 1
 //   0x4000000 always the finest level of detail
 // The original's SetObjectFlags clears bits (own and mask) and ClearObjectFlags sets
 // them (own set, mask cleared): the names say the opposite of what they do. Here they

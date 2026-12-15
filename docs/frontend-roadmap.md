@@ -205,9 +205,11 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
       camera, the draw and the tick (`ui/space_battle.{h,cpp}`).
   - Done since: the mouse and keys (selection, box, orders, camera moves, groups),
     the focus glide and the shot camera (`ui/space_battle_mouse.cpp`).
-  - Still to port: the panels (weapon and formation buttons, the selection's and the
-    unit's panels, the height marker, the retreat confirmation), the HUD and line
-    overlay callbacks, the selection models, the battle editor, the sounds and music.
+  - Done since: the weapon buttons, the unit's and the selection's panels, the height
+    marker, the retreat confirmation, the selection rings and models, the guns'
+    markers and the minimap's line overlay.
+  - Still to port: the HUD callback (SpaceBattle_DrawHud), the battle editor, the
+    sounds and music.
 - [ ] **The ground battle** (in the colony view). GrWar 115 K.
   - Done: the units' models and their per-frame placement (UpdateGroundWarObjects,
     GrWar_UpdateSelectionVisuals, UnregisterPlanetObjects; `ui/colony_war.cpp`); the

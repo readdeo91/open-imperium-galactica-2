@@ -15,17 +15,24 @@
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace ig2::ui {
 
 namespace {
 
 inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+
+float bits_float(uint32_t u)
+{
+    float f;
+    std::memcpy(&f, &u, 4);
+    return f;
+}
 
 constexpr uint32_t kView = 0x99c008;          // g_CurrentViewMode
 constexpr uint32_t kRequested = 0x98fd50;     // g_RequestedViewMode
@@ -47,6 +54,7 @@ constexpr uint32_t kCamEye = 0xabd5e8;        // g_SpaceBattle_CamEyeX..W
 constexpr uint32_t kCamLook = 0xad2500;       // g_SpaceBattle_CamLookX..W
 constexpr uint32_t kDrawEye = 0xad24e0;       // g_SpaceBattle_DrawEyeX..W
 constexpr uint32_t kDrawLook = 0xabd5d8;      // g_SpaceBattle_DrawLookX..W
+constexpr uint32_t kCursorModeSB = 0xa9a510;  // g_SpaceBattle_CursorMode
 constexpr uint32_t kShotCam = 0xabb218;       // g_SpaceBattle_ShotCam
 constexpr uint32_t kShotCamShot = 0x707e38;   // g_SpaceBattle_ShotCamShot
 constexpr uint32_t kShotCamHidden = 0x707e3c; // g_SpaceBattle_ShotCamHidden
@@ -182,8 +190,8 @@ void SpaceBattle::setup_scene()
     if (I(b + 0xc8c) != -1) {
         // the planet: b<surface - 1 mod 8>2.xvb from the starmap's folders, scaled by
         // its size +0x858 x 1.16, at +0x84c.., with its two cloud layers (bolygo3.xvb,
-        // x 1.02 and 1.04, 0.7 transparent; the second draws the projectile markers,
-        // SpaceBattle_DrawProjectileMarkers: not ported)
+        // x 1.02 and 1.04, 0.7 transparent; the second draws the guns' markers,
+        // SpaceBattle_DrawProjectileMarkers)
         assets_.vector_folder = "vector\\starmap\\";
         assets_.texture_folder = "textures\\starmap\\";
         const int p = I(b + 0x1f78);
@@ -206,6 +214,7 @@ void SpaceBattle::setup_scene()
         Scene::set_rotation(cloud2_, 0, kHalfPi, 0);
         Scene::set_position(cloud2_, px, py, pz);
         Scene::set_transparency(cloud2_, 0.7f);
+        cloud2_->callback = [this] { draw_gun_markers(); }; // SpaceBattle_DrawProjectileMarkers
         // the 20 karika.xvb rings (+0x1a88): hidden, and never shown; not made
     }
     // the objects' models, in an empty model's object (+0x1c70, +0x1c68)
@@ -238,8 +247,30 @@ void SpaceBattle::setup_scene()
             Scene::set_hidden(h, true);
         }
     }
-    // SpaceBattle_SelectAllOwn: the core's. The selection rings (lap.xvb, each object's
-    // +0x3c, and two at +0x1be8): hidden until a selection shows them; not made.
+    // SpaceBattle_SelectAllOwn: the core's. The selection rings: each object's (+0x3c,
+    // lap.xvb 0x7083a0) and two more (+0x1be8, +0x1bf0: 0x7083a8, the height marker and
+    // the move's target), scale 0.0015, unlit, hidden, half faded, turned a quarter (the
+    // objects' twice); the two without Z writes
+    {
+        auto lap = scene_.load_model(mem_cstr(m, 0x7083a0, 8));
+        rings_.assign(static_cast<std::size_t>(std::max(0, I(b + 0xc28))), Handle{});
+        for (Handle& h : rings_) {
+            h = scene_.create_scaled(lap, gm, 0.0015f); // 0x3ac49ba6
+            Scene::set_lit(h, false);
+            Scene::set_hidden(h, true);
+            Scene::set_transparency(h, 0.5f);
+            Scene::set_rotation(h, 0, kHalfPi, 0);
+            Scene::set_rotation(h, 0, kHalfPi, 0);
+        }
+        auto lap2 = scene_.load_model(mem_cstr(m, 0x7083a8, 8));
+        for (Handle& h : markers_) {
+            h = scene_.create_scaled(lap2, gm, 0.0015f);
+            Scene::set_lit(h, false);
+            Scene::set_hidden(h, true);
+            Scene::set_transparency(h, 0.5f);
+            Scene::force_on(h, 4);
+        }
+    }
     for (Handle h : {hud_, unused, lines_, wing_sets_[0], wing_sets_[1], wing_sets_[2], wing_sets_[3]})
         Scene::force_on(h, 0x10000);
     load_shot_models();
@@ -272,7 +303,9 @@ void SpaceBattle::setup_scene()
     I(b + 0x1eb4) = 0xb2;
     I(b + 0x1eb8) = 0x160;
     I(b + 0x1ed4) = 3;
-    // +0x1c60 in the world, SpaceBattle_DrawLineOverlay: not ported
+    // +0x1c60: an empty object in the world, its callback SpaceBattle_DrawLineOverlay
+    overlay_ = scene_.create_empty(scene_.world_model());
+    overlay_->callback = [this] { draw_line_overlay(); };
     // the viewport: the whole screen
     Device& dev = scene_.dev();
     I(0x993a30) = 0;
@@ -316,11 +349,60 @@ void SpaceBattle::setup_scene()
     }
     // AnimateScene, UpdateShotSprites, AddObjectLines: the core's (setup_scene_state)
     build_grid_lines();
-    // the ten weapon and formation buttons (+0x24b8, 0x94 apart: ikon<n>.xvb, ora.xvb,
-    // no.xvb, the final2x.bmp background for formations): not ported
-    if (!B(b + 0x2dd5))
+    // the ten weapon and formation buttons (+0x24b8, 0x94 apart), in view space: the
+    // icon (ikon<n>.xvb, the n-th character of "0123456789", 0x7083fc), the clock
+    // (ora.xvb, at frame 15, hidden) and the "no" sign (no.xvb, hidden), each with
+    // the button's ambient light (+0x38)
+    {
+        Model* gm = starmap_->battle_group();
+        const std::string digits = mem_cstr(m, 0x7083fc, 0xc);
+        for (uint32_t i = 0; i < 10; i++) {
+            auto ora = scene_.load_model("ora.xvb");
+            auto no = scene_.load_model("no.xvb");
+            std::string name = mem_cstr(m, 0x708418, 0x10); // "ikon0.xvb"
+            name[4] = digits[i];
+            const uint32_t btn = b + 0x24b8 + i * 0x94;
+            auto& h = buttons_[i];
+            h[0] = scene_.create_scaled(scene_.load_model(name), gm, bits_float(0x3ca3d70a)); // 0.02
+            Scene::set_rotation(h[0], kHalfPi, 0, 0);
+            h[1] = scene_.create_scaled(ora, gm, bits_float(0x3c656042)); // 0.014
+            h[2] = scene_.create_scaled(no, gm, bits_float(0x3c656042));
+            for (const Handle& o : h)
+                Scene::set_world(o, false);
+            F(btn + 0x18) = 300.0f;
+            const float y0 = static_cast<float>(static_cast<int>(i) * 0x2a - 200);
+            F(btn + 0x1c) = i == 9 ? y0 + 15.0f : y0;
+            F(btn + 0x20) = -600.0f;
+            Device& dv = scene_.dev();
+            F(btn + 0x18) = (static_cast<float>(dv.width() - 1) * 300.0f) / 639.0f;
+            F(btn + 0x1c) = (F(btn + 0x1c) * static_cast<float>(dv.height() - 1)) / 479.0f;
+            for (const Handle& o : h)
+                Scene::set_position(o, F(btn + 0x18), F(btn + 0x1c), F(btn + 0x20));
+            Scene::force_off(h[0], 6);
+            Scene::force_on(h[0], 0x20c0000);
+            Scene::force_off(h[1], 0xf);
+            Scene::force_on(h[1], 0x20c0000);
+            Scene::force_off(h[2], 0xf);
+            Scene::force_on(h[2], 0x20c0000);
+            Scene::set_anim_frame(h[1], 15.0f);
+            Scene::set_hidden(h[1], true);
+            Scene::set_hidden(h[2], true);
+            I(btn + 0x38) = Scene::add_light(h[0], 0, 0x808080, nullptr); // Light_AddAmbient
+        }
+    }
+    if (!B(b + 0x2dd5)) {
         for (uint32_t i = 0; i < 10; i++)
             I(b + 0x24fc + i * 0x94) = 0;
+    } else {
+        // the formations' background (final2x.bmp, g_SpaceBattle_BackgroundTexture) on
+        // each icon's first part; its material's +0x48 cleared (not kept by the port's
+        // materials)
+        TextureRecord* bg = assets_.load_texture("final2x.bmp");
+        for (uint32_t i = 0; i < 10; i++) {
+            Scene::set_texture(Scene::sub_object(buttons_[i][0], 0), bg);
+            B(b + 0x2548 + i * 0x94) = 0;
+        }
+    }
     for (int a = 0; a < 4; a++)
         F(b + 0xc6c + a * 4) = F(b + 0xc5c + a * 4);
     // the camera's turn to look at the player's ships: from their centre (SpaceBattle_
@@ -357,9 +439,12 @@ void SpaceBattle::setup_scene()
         m.at<uint32_t>(b + 0x1f98) = 0x40490e56; // 3.1415
     }
     I(0xad255c) = 0; // g_SpaceBattle_LineOverlayRamp
-    // the selection models (SpaceBattle_PickSelectionModel): not ported
+    // the selection model's handle dropped without its object (the last battle's
+    // model stays in the selection group, as faded as it was left)
+    sel_model_ = Handle{};
     I(0xabe5ac) = -1; // g_SpaceBattle_SelModelShown
     I(0xabebb4) = -1; // g_SpaceBattle_SelModelWanted
+    pick_selection_model(b);
     I(0xad14e8) = I(b + 0x40 + static_cast<uint32_t>(I(b + 0xc3c)) * 0x6c); // g_SpaceBattle_FighterAttackSlider
     I(b + 0x200c) = 0;
     F(kGlideSpeed) = 1.0f;
@@ -481,8 +566,7 @@ void SpaceBattle::load_shot_models()
 
 // SpaceBattle_FreeScene (0x58a890): the scene moved back from its origin, the objects'
 // models and lights gone (here: the group emptied), the scene's state freed
-// (space_battle_free_scene_state). The shots' sounds, the selection models and the
-// buttons' lights: not ported.
+// (space_battle_free_scene_state). The shots' sounds: not ported.
 void SpaceBattle::free_scene()
 {
     Memory& m = game_.mem;
@@ -499,9 +583,21 @@ void SpaceBattle::free_scene()
     objects_.clear();
     object_lights_.clear();
     shot_types_.clear();
-    planet_ = cloud_ = cloud2_ = hud_ = lines_ = objects_parent_ = Handle{};
+    // the overlay's object (+0x1c60, in the world): taken off the world's list when it
+    // is the last one there, else unregistered (its slot kept, empty)
+    if (overlay_) {
+        if (static_cast<std::size_t>(overlay_.index) + 1 == overlay_.model->objects.size())
+            overlay_.model->objects.pop_back();
+        else
+            Scene::unregister(overlay_);
+    }
+    planet_ = cloud_ = cloud2_ = hud_ = lines_ = objects_parent_ = overlay_ = Handle{};
     wing_sets_.fill(Handle{});
     debris_.fill(Handle{});
+    for (auto& h : buttons_)
+        h.fill(Handle{});
+    rings_.clear();
+    markers_.fill(Handle{});
     objects_model_.reset();
     space_battle_free_scene_state(game_, b);
     built_ = false;
@@ -978,6 +1074,97 @@ void SpaceBattle::update_camera()
     }
 }
 
+// SpaceBattle_UpdateWeaponButtons (0x582b00), each frame: each of the ten buttons
+// (+0x24b8, 0x94 apart) slid in by its fade (+0x28, 0..50, eased), its clock at the
+// weapons' reload (+0x2aa8 / 10 x 1.65); out of the formation's choice: the "no" sign by
+// the button's kind (+0x2af8: 3 three quarters, 6 half, 7 hidden), the button and its
+// UI element shown or disabled, the chosen weapon's button blinking (weapon cursor);
+// in it, the element disabled, the chosen formation's clock at 0 and the others' at 32.
+// Button 9 (retreat) has neither clock nor sign.
+void SpaceBattle::update_weapon_buttons()
+{
+    Memory& m = game_.mem;
+    const uint32_t b = battle();
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    const auto ease = [](float x) -> float { // EaseInOutQuad
+        if (1.0f < x)
+            return 1.0f;
+        if (x < 0.5f)
+            return x * x + x * x;
+        const float y = (1.0f - x) * (1.0f - x);
+        return 1.0f - (y + y);
+    };
+    const float W1 = static_cast<float>(scene_.dev().width() - 1);
+    for (int i = 0; i < 10; i++) {
+        const auto& h = buttons_[static_cast<std::size_t>(i)];
+        if (!h[0])
+            return;
+        const uint32_t btn = b + 0x24b8 + static_cast<uint32_t>(i) * 0x94;
+        const float e = ease(1.0f - static_cast<float>(I(btn + 0x28)) / 50.0f);
+        const float slide = (1.0f - e) * 50.0f;
+        const float x = (slide * 150.0f) / 50.0f + 150.0f;
+        const float y = static_cast<float>(i * 0x2a - 200);
+        F(btn + 0x18) = x;
+        F(btn + 0x1c) = i == 9 ? y + 15.0f : y;
+        const float z = -200.0f - (slide * 400.0f) / 50.0f;
+        F(btn + 0x20) = z;
+        for (const Handle& o : h)
+            Scene::set_position(o, (F(btn + 0x18) + 320.0f) - (F(b + 0x2010) * 639.0f) / W1, F(btn + 0x1c), F(btn + 0x20));
+        Scene::set_anim_frame(h[1], (static_cast<float>(I(b + 0x2aa8 + static_cast<uint32_t>(i) * 4)) / 10.0f) * 1.65f);
+        Scene::set_hidden(h[1], false);
+        Scene::set_transparency(h[1], 0.0f);
+        const int element = I(b + 0x1ed4) + i;
+        const int ex = ftol(static_cast<double>(F(btn + 0x18) - 20.0f + 320.0f));
+        const int ey = ftol(static_cast<double>(F(btn + 0x1c) - 20.0f + 250.0f));
+        if (!m.at<uint8_t>(b + 0x2dd5)) {
+            const int kind = I(b + 11000 + static_cast<uint32_t>(i) * 4);
+            bool sign = false;
+            if (kind == 3) {
+                Scene::set_transparency(h[2], 0.75f);
+                Scene::set_hidden(h[2], false);
+                sign = true;
+            } else if (kind == 6) {
+                Scene::set_transparency(h[2], 0.5f);
+                Scene::set_hidden(h[2], false);
+                sign = true;
+            } else if (kind == 7) {
+                Scene::set_hidden(h[2], true);
+            }
+            I(b + 0x1f6c) = kind;
+            if (I(btn + 0x28) == 0) {
+                Scene::set_hidden(h[0], true);
+                Scene::set_hidden(h[1], true);
+                show_ui_element(game_, element); // (disables it)
+            } else {
+                Scene::set_hidden(h[0], false);
+                update_ui_element_position(game_, element, ex, ey, -1, -1);
+                hide_ui_element(game_, element); // (enables it)
+            }
+            if (I(kCursorModeSB) == 4 && I(b + 0x1f8c) != -1 && I(b + 0x1f8c) == i) {
+                if (I(0xad256c) % 0x32 <= 0x19) { // g_SpaceBattle_BlinkCounter
+                    Scene::set_hidden(h[0], false);
+                    if (!sign)
+                        Scene::set_hidden(h[2], false);
+                } else {
+                    Scene::set_hidden(h[0], true);
+                    if (sign)
+                        Scene::set_hidden(h[2], true);
+                }
+            }
+            if (i == 9) {
+                Scene::set_hidden(h[1], true);
+                Scene::set_hidden(h[2], true);
+            }
+        } else {
+            hide_ui_element(game_, element);
+            update_ui_element_position(game_, element, ex, ey, -1, -1);
+            Scene::set_hidden(h[2], true);
+            Scene::set_anim_frame(h[1], i == I(b + 0x2dd8) ? 0.0f : 32.0f);
+        }
+    }
+}
+
 // SpaceBattle_StartLeaving (0x58d690): the scene scaled back to the starmap's
 // (0.0004), the end flag (+0x2008), the glide back to the starmap's camera
 // (+0x1ffc.., +0x1fec..), the view kept at the battle while it glides.
@@ -1106,7 +1293,23 @@ void SpaceBattle::draw()
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     if (!B(b + 0x1f7c) || !built_)
         return;
-    // SpaceBattle_UpdateSelectionModel and the cursor's shape: not ported
+    update_selection_model();
+    switch (I(kCursorModeSB)) { // g_Mouse_CursorShape (the shapes themselves: not drawn)
+    case 0:
+        I(0xa08920) = 1;
+        break;
+    case 2:
+        I(0xa08920) = 5;
+        break;
+    case 3:
+        I(0xa08920) = 7;
+        break;
+    case 4:
+        I(0xa08920) = 6;
+        break;
+    default:
+        break;
+    }
     step_camera_glide();
     starmap_->battle_update_scene(F(b + 0xc88)); // SpaceBattle_UpdateStarmapScene
     twinkle_stars();
@@ -1116,7 +1319,9 @@ void SpaceBattle::draw()
     I(b + 0x1de4) = now;
     I(b + 0x1de8) = delta;
     F(b + 0x1dec) = static_cast<float>(delta) / 3000.0f;
-    // the retreat confirmation, SpaceBattle_UpdateWeaponButtons, UpdateMarkerFades: not ported
+    retreat_confirm_input();
+    update_weapon_buttons();
+    update_marker_fades(b, delta);
     I(b + 0x1d58) += delta;
     I(b + 0x1d5c) += delta;
     scene_.half_w = F(b + 0x2010); // g_ScreenWidthHalf
@@ -1129,7 +1334,7 @@ void SpaceBattle::draw()
     // it steps: SpaceBattle_PlaceObjectModel's scene part)
     for (int k = 0; k < I(b + 0xc28) && k < static_cast<int>(objects_.size()); k++)
         place_object_model(k);
-    // SpaceBattle_UpdateHeightMarker: not ported
+    update_height_marker(b);
     top_bar_.draw_overlay_panels(prims_); // UI_DrawOverlayPanels
     if (B(b + 0x1fe8)) {
         B(b + 0x1fe8) = 0;
@@ -1223,7 +1428,8 @@ void SpaceBattle::draw()
     }
     // (a network game's names line: not reached)
     intensity = saved;
-    // SpaceBattle_DrawRetreatConfirm: not ported
+    if (B(0xabe5fc)) // g_SpaceBattle_RetreatConfirmOpen
+        draw_retreat_confirm();
 }
 
 // SpaceBattleUI_TickIfShown / SpaceBattleUI_Tick (0x581a40)
@@ -1302,6 +1508,7 @@ void SpaceBattle::tick()
         // the camera pad's glow (g_CameraPad_*): the pad is not ported
         if (--I(b + 0x2050) < 0) {
             space_battle_update_status(game_, b); // SpaceBattle_UpdateStatus
+            update_status_panel(b);
             I(b + 0x2050) = 5;
         }
         if (!B(b + 0x1fe8) && !B(b + 0x2009)) {

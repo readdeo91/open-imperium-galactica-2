@@ -617,6 +617,13 @@ void Starmap::init()
         for (int i = 0; i < c && pts; i++)
             m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0xc) = m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0x48);
     }
+    // g_SpaceBattle_SelModelGroup (Model_CreateEmpty) and its object
+    // g_SpaceBattle_SelModelGroupObject in the world, its 0x10000 cleared (force_on):
+    // the space battle's selection model (SpaceBattle_UpdateSelectionModel). Never
+    // hidden: it is the 0th of g_Starmap_PlanetCloudObjects2's 1-based handles.
+    sel_model_group_model_ = scene_.create_empty_model();
+    sel_model_group_ = scene_.create_scaled(sel_model_group_model_, world, 1.0f);
+    Scene::force_on(sel_model_group_, 0x10000);
 
     // Starmap_Enter (the rest of it is not ported): the panel sets start over
     prims_.set_reset(kFleetPanels);
@@ -2978,6 +2985,13 @@ void Starmap::selection_info(int x, int y, int flags)
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     const auto txt = [&](int i) { return game_.text.get(2, 3, i); };
+    // in the battle (g_CurrentViewMode 0xb) its own, alone once it is in
+    if (I(0x99c008) == 0xb && battle_selection_info) {
+        battle_selection_info(x, y, flags);
+        if (1.0f <= m.at<float>(0xb821f4))
+            return;
+    }
+    // (Colony_DrawSelectionInfo in the colony: its caller draws it)
     const int saved = I(0x6ca1f0);
     I(0x6ca1f0) = ftol(static_cast<double>((1.0L - m.at<float>(0xb821f4)) * 100.0L));
     const int player = I(0x6d2c68);
@@ -3387,7 +3401,9 @@ void Starmap::fleet_callback()
     if (m.at<uint8_t>(0x99c580) && !m.at<uint8_t>(0xad2bb0))
         return;
     build_planet_problem_list();
-    // (the cheat's colony map name and the space battle's unit panel: not yet)
+    // (the cheat's colony map name: not yet)
+    if (m.at<int32_t>(0x99c008) == 0xb && battle_unit_panel) // g_CurrentViewMode
+        battle_unit_panel(0x140, 0x22);
     if (m.at<uint8_t>(0xad6b00)) // g_Starmap_PlanetCloseUp
         planet_info_texts(0x140, 0x22);
     // the fleet's state icon: sprite 0xb for +0x53 & 0x40, 3 for & 4

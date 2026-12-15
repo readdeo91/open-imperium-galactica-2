@@ -196,6 +196,36 @@ void Draw2D::box(int x, int y, int w, int h, int colour, int alpha, bool no_scal
     dev_.draw(rs, nullptr, tri, 6);
 }
 
+void Draw2D::colored_rect(int x, int y, int w, int h, uint32_t argb, bool no_scale)
+{
+    if (!no_scale) {
+        x = ((dev_.width() - 1) * x) / 0x27f;
+        y = ((dev_.height() - 1) * y) / 0x1df;
+        w = ((dev_.width() - 1) * w) / 0x27f;
+        h = ((dev_.height() - 1) * h) / 0x1df;
+    }
+    TLVertex q[4];
+    for (auto& v : q) {
+        v.z = 0.5f;
+        v.rhw = 0.5f;
+        v.diffuse = argb;
+    }
+    const float x0 = static_cast<float>(x), y0 = static_cast<float>(y);
+    const float x1 = static_cast<float>(x + w), y1 = static_cast<float>(y + h);
+    q[0].x = x0, q[0].y = y0;
+    q[1].x = x1, q[1].y = y0;
+    q[2].x = x0, q[2].y = y1;
+    q[3].x = x1, q[3].y = y1;
+    const TLVertex tri[6] = {q[0], q[1], q[2], q[1], q[2], q[3]};
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kSrcAlpha;
+    rs.dst = kInvSrcAlpha;
+    rs.z_enable = false;
+    rs.z_write = false;
+    dev_.draw(rs, nullptr, tri, 6);
+}
+
 void Draw2D::line(float x1, float y1, float x2, float y2, float colour, uint32_t intensity)
 {
     const int ci = static_cast<int>(colour); // __ftol

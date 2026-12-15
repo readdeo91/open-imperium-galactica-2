@@ -31,6 +31,8 @@ public:
     // UpdateGameLogic and Game_DrawFrame, for the loops the starmap runs inside a
     // click (the close-up's zoom in and out); set by the program
     std::function<void()> update_game_logic, draw_frame;
+    std::function<void(int, int)> battle_unit_panel; // SpaceBattle_DrawUnitPanel_Current (set by the battle)
+    std::function<void(int, int, int)> battle_selection_info; // SpaceBattle_DrawSelectionInfo_Current
 
     Starmap(Game& game, Scene& scene, Assets& assets, Draw2D& draw, UIPrims& prims, Text& text, TopBar& top_bar)
         : game_(game), scene_(scene), assets_(assets), draw_(draw), prims_(prims), text_(text), top_bar_(top_bar)
@@ -119,6 +121,7 @@ public:
     Handle galaxy_core() const { return core_; } // g_Starmap_PlanetCoreModel
     Model* battle_group() const { return battle_group_model_.get(); } // g_SpaceBattle_SceneGroup
     Handle battle_group_object() const { return battle_group_; }      // g_SpaceBattle_SceneGroupObject
+    Model* sel_model_group() const { return sel_model_group_model_.get(); } // g_SpaceBattle_SelModelGroup
 
     // shared with the colony screen's info panel (Colony_DrawInfoPanel)
     void build_planet_problem_list();             // Starmap_BuildPlanetProblemList 0x5b9db0
@@ -177,6 +180,8 @@ private:
     Handle selection_, particles_; // g_Starmap_SelectionObject, g_Starmap_ParticleObject
     std::shared_ptr<Model> battle_group_model_; // g_SpaceBattle_SceneGroup
     Handle battle_group_;                         // g_SpaceBattle_SceneGroupObject
+    std::shared_ptr<Model> sel_model_group_model_; // g_SpaceBattle_SelModelGroup
+    Handle sel_model_group_;                       // g_SpaceBattle_SelModelGroupObject
     Handle pad_;
     int pad_orange_ = -1, pad_blue_ = -1;
     // the build panel: g_Starmap_UnitModelGroup (an empty model under the world, for

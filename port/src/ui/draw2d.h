@@ -50,6 +50,11 @@ public:
     // alpha-blended (SRCALPHA / INVSRCALPHA) with `alpha`.
     void box(int x, int y, int w, int h, int colour, int alpha, bool no_scale);
 
+    // DrawColoredRect (0x46e2c0)(x, y, w, h, argb, unused, noScale): a quad in the colour
+    // `argb` as it is, alpha-blended (SRCALPHA / INVSRCALPHA), Z off, no texture;
+    // without noScale in 640x480 units
+    void colored_rect(int x, int y, int w, int h, uint32_t argb, bool no_scale);
+
     // DrawLine2D (0x498a50)(x1, y1, x2, y2, colour, intensity): a line in 640x480 units
     // (x1, x2 and, a bug kept, y1 scaled with (W - 1) / 639; y2 with (H - 1) / 479),
     // clipped to g_Viewport_*, colour table entry ftol(colour) times intensity / 256
