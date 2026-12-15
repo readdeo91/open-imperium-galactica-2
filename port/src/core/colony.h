@@ -53,4 +53,9 @@ void planet_assign_colony_maps(Game& game);
 // 100000 when missed, plus the map's base height (+0x84).
 float colony_get_terrain_height(Game& game, float x, float y, int planet_index);
 
+// RayTriangleIntersection (0x402580)(p0, p1, p2, q, r, out): where the line q->r meets
+// the plane of the triangle; false when they are parallel.
+bool ray_triangle_intersection(const float p0[3], const float p1[3], const float p2[3], const float q[3], const float r[3],
+                               float out[3]);
+
 } // namespace ig2

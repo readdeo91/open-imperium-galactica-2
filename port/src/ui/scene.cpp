@@ -4,9 +4,11 @@
 
 #include "core/x87vec.h"
 
+#include "core/colony.h"
 #include "core/memory.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -87,6 +89,7 @@ struct Scene::Node {
     float transparency = 0;
     int anim_frame = -1;
     std::vector<Light> lights; // in view space
+    float cut = 0;             // +0x74: the object's +0x104, else the parent's
 };
 
 void Scene::reset()
@@ -97,6 +100,7 @@ void Scene::reset()
     world_model_->name = "world";
     Object w;
     w.model = world_model_;
+    w.own |= 0x10000; // (InitializeGlobalObjectPools 0x403630: the world object's +0x4c |= 0x10000)
     top_->objects.push_back(std::move(w));
     // the sprite sets' texture numbers go with the scene (the screen's set-up clears
     // the texture cache before building a new one)
@@ -269,6 +273,116 @@ std::vector<Scene::GatherVertex> Scene::gather_vertices()
     return out;
 }
 
+bool Scene::ray_pick(const float from[3], const float to[3], float hit[3])
+{
+    bool found = false; // g_RayPick_Found
+    hit[0] = hit[1] = hit[2] = 0;
+    const auto dist2 = [](const float a[3], const float b[3]) { // Vector3DistanceSquared
+        return (static_cast<double>(b[0]) - a[0]) * (static_cast<double>(b[0]) - a[0]) +
+               (static_cast<double>(b[1]) - a[1]) * (static_cast<double>(b[1]) - a[1]) +
+               (static_cast<double>(b[2]) - a[2]) * (static_cast<double>(b[2]) - a[2]);
+    };
+    const auto area = [](const float a[3], const float b[3], const float c[3]) { // Triangle3D_Area (Heron)
+        const auto len = [](float x, float y, float z) { return static_cast<float>(std::sqrt(static_cast<double>(x * x + y * y + z * z))); };
+        const float ab = len(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+        const float ac = len(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+        const float bc = len(c[0] - b[0], c[1] - b[1], c[2] - b[2]);
+        const float s = (bc + ac + ab) / 2.0f;
+        return static_cast<float>(std::sqrt(static_cast<double>((s - ab) * (s - ac) * (s - bc) * s)));
+    };
+    // IsPointInTriangle2D (0x402220): the point on the same side of all three edges
+    const auto in_tri = [](float px, float py, float ax, float ay, float bx, float by, float cx, float cy) {
+        const float d = (by - ay) * (px - ax) - (bx - ax) * (py - ay);
+        if (d == 0.0f)
+            return false; // (its flags word: the caller's byte is 0)
+        const auto same = [&](float e) { return 0.0f < d ? !(e <= 0.0f) : !(0.0f < e); };
+        if (!same((cy - ay) * (px - ax) - (cx - ax) * (py - ay)))
+            return false;
+        if (!same((by - cy) * (px - cx) - (bx - cx) * (py - cy)))
+            return false;
+        return same((cx - ax) * (by - ay) - (cy - ay) * (bx - ax));
+    };
+    // IsTriangleVisible (0x4023a0): the hit inside the triangle, seen along the axis
+    // in which the triangle is thinnest
+    const auto visible = [&](const float* a, const float* b, const float* c, const float* h) {
+        const auto ext = [&](int k) {
+            return static_cast<float>(std::fabs(static_cast<double>(c[k] - b[k])) +
+                                      (std::fabs(static_cast<double>(b[k] - a[k])) + std::fabs(static_cast<double>(c[k] - a[k]))));
+        };
+        const float ex = ext(0), ey = ext(1), ez = ext(2);
+        if (ex <= ey && ex <= ez)
+            return in_tri(a[1], a[2], b[1], b[2], c[1], c[2], h[1], h[2]);
+        if (ey <= ex && ey <= ez)
+            return in_tri(a[0], a[2], b[0], b[2], c[0], c[2], h[0], h[2]);
+        if (ez <= ex && ez <= ey)
+            return in_tri(a[0], a[1], b[0], b[1], c[0], c[1], h[0], h[1]);
+        return false;
+    };
+    std::function<void(const float*, const float*, Model*, uint32_t, int)> walk = [&](const float* M, const float* off, Model* model,
+                                                                                       uint32_t flags, int depth) {
+        if (!model || depth > 16)
+            return;
+        if (!(flags & 0x10000)) {
+            // the segment passes further from the object than the length of its
+            // matrix's row sums: passed over (GetPointHeightOverLineSegment)
+            const float r0 = M[2] + M[1] + M[0], r1 = M[5] + M[4] + M[3], r2 = M[8] + M[7] + M[6];
+            const float r = static_cast<float>(std::sqrt(static_cast<double>(r0 * r0 + r1 * r1 + r2 * r2)));
+            const float dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+            const float l = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy + dz * dz)));
+            const float a = area(from, to, off);
+            const float d = 0.0f < l ? (a + a) / l : 0.0f;
+            if (d > r)
+                return;
+        }
+        while (model->next)
+            model = model->next.get();
+        if (model->mesh) {
+            if (!(flags & 0x100000))
+                return;
+            const XvMesh& mesh = *model->mesh;
+            std::vector<std::array<float, 3>> v(mesh.v.size());
+            for (std::size_t i = 0; i < mesh.v.size(); i++) {
+                const XvVertex& p = mesh.v[i];
+                v[i] = {p.x * M[0] + p.z * M[2] + p.y * M[1] + off[0], p.x * M[3] + p.z * M[5] + p.y * M[4] + off[1],
+                        p.x * M[6] + p.z * M[8] + p.y * M[7] + off[2]};
+            }
+            for (const XvFace& f : mesh.f) {
+                float h[3];
+                if (!ray_triangle_intersection(v[f.a].data(), v[f.b].data(), v[f.c].data(), from, to, h))
+                    continue;
+                if (!visible(v[f.a].data(), v[f.b].data(), v[f.c].data(), h))
+                    continue;
+                const float dn = static_cast<float>(dist2(h, from));
+                if (static_cast<double>(dn) < dist2(hit, from) || !found) {
+                    std::memcpy(hit, h, sizeof h);
+                    found = true;
+                }
+            }
+            return;
+        }
+        for (Object& o : model->objects) {
+            if (o.hidden)
+                continue;
+            float comb[9], nM[9], nt[3];
+            mul(o.rot, o.scale, comb);
+            apply(M, o.pos, nt);
+            for (int k = 0; k < 3; k++)
+                nt[k] += off[k];
+            mul(M, comb, nM);
+            const uint32_t nf = (o.own & ~o.mask) | (o.mask & flags);
+            if (!o.model)
+                continue;
+            if (o.world)
+                walk(nM, nt, o.model.get(), nf, depth + 1);
+            else
+                walk(comb, o.pos, o.model.get(), nf, depth + 1);
+        }
+    };
+    const float M[9] = {1024, 0, 0, 0, 1024, 0, 0, 0, 1024}, off[3] = {0, 0, 0};
+    walk(M, off, top_.get(), 0x1000f, 0);
+    return found;
+}
+
 Handle Scene::sub_object(Handle h, int i)
 {
     if (!h)
@@ -329,6 +443,18 @@ void Scene::set_scale(Handle h, float x, float y, float z)
         return;
     const float s[9] = {x, 0, 0, 0, y, 0, 0, 0, z};
     std::memcpy(h->scale, s, sizeof s);
+}
+
+void Scene::set_uniform_scale(Handle h, float s)
+{
+    // Object_SetUniformScale (0x404270): diag(s x the model's S); a mesh model's S 1024
+    // as in create_scaled
+    if (!h)
+        return;
+    float S[3] = {1024, 1024, 1024};
+    if (const Model* m = h->model.get(); m && !m->mesh)
+        std::memcpy(S, m->S, sizeof S);
+    set_scale(h, s * S[0], s * S[1], s * S[2]);
 }
 
 void Scene::rotate_local(Handle h, const float axis[3], float angle)
@@ -621,6 +747,7 @@ void Scene::draw_model(Model* model, const Node& parent, int depth)
             std::memcpy(n.t, o.pos, sizeof n.t);
         }
         n.transparency = 1.0f - (1.0f - parent.transparency) * (1.0f - o.transparency);
+        n.cut = o.cut != 0.0f ? o.cut : parent.cut; // (Render_DrawObject 0x5073e8)
         std::memcpy(o.drawn, n.t, sizeof o.drawn); // (a view-space object's own units: SetObjectPosition's / 1024)
         if (!(n.flags & 0x40000))
             n.lights = parent.lights;
@@ -739,7 +866,7 @@ void Scene::draw_mesh(const XvMesh& mesh, const Node& n)
                 VV p;
                 float r, g, b, a, u, v;
             };
-            CV poly[8];
+            CV poly[10];
             int np = 0;
             CV tri[3];
             for (int k = 0; k < 3; k++) {
@@ -770,6 +897,40 @@ void Scene::draw_mesh(const XvMesh& mesh, const Node& n)
                 for (int k = 1; k + 1 < np; k++)
                     pick_triangle(poly[0].p.x, poly[0].p.y, poly[0].p.z, poly[k].p.x, poly[k].p.y, poly[k].p.z,
                                   poly[k + 1].p.x, poly[k + 1].p.y, poly[k + 1].p.z, static_cast<int>(end));
+            if (n.flags & 0x1000000) {
+                // Triangle_CutAtWorldX (0x5138b0): the parts of the triangle whose world
+                // x (the view point turned back: R^T (p - origin)) is below the node's
+                // cut are cut away, the colours and texture places lerped to the cut
+                // (the pick above saw the whole triangle, as in the original)
+                const auto wx = [&](const VV& p) {
+                    return view_rot[0] * (p.x - view_origin[0]) + view_rot[3] * (p.y - view_origin[1]) +
+                           view_rot[6] * (p.z - view_origin[2]);
+                };
+                CV cut_poly[10];
+                int nc = 0;
+                for (int k = 0; k < np; k++) {
+                    const CV& a = poly[k];
+                    const CV& b = poly[(k + 1) % np];
+                    const float xa = wx(a.p), xb = wx(b.p);
+                    const bool ain = n.cut <= xa, bin = n.cut <= xb;
+                    if (ain)
+                        cut_poly[nc++] = a;
+                    if (ain != bin) {
+                        const float s = (n.cut - xa) / (xb - xa);
+                        CV c;
+                        c.p = {a.p.x + (b.p.x - a.p.x) * s, a.p.y + (b.p.y - a.p.y) * s, a.p.z + (b.p.z - a.p.z) * s};
+                        c.r = a.r + (b.r - a.r) * s;
+                        c.g = a.g + (b.g - a.g) * s;
+                        c.b = a.b + (b.b - a.b) * s;
+                        c.a = a.a + (b.a - a.a) * s;
+                        c.u = a.u + (b.u - a.u) * s;
+                        c.v = a.v + (b.v - a.v) * s;
+                        cut_poly[nc++] = c;
+                    }
+                }
+                np = nc;
+                std::copy(cut_poly, cut_poly + nc, poly);
+            }
             for (int k = 1; k + 1 < np; k++)
                 for (const CV* c : {&poly[0], &poly[k], &poly[k + 1]}) {
                     const uint32_t cc = (static_cast<uint32_t>(c->a) << 24) | (static_cast<uint32_t>(c->r) << 16) |

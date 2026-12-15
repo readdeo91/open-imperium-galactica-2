@@ -1554,3 +1554,25 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - each layer's normals are rebuilt by Mesh_RecalcNormals (0x4064f0, ported as Colony::recalc_normals). Each face's unit normal is averaged into its vertices. A vertex no face uses gets (1, 0, 0);
   - each layer's transparency is set to (camera pitch / 1.57075 + 1) / 1.5.
 - **Checked**: check98240's colony is a "v6" surface, so its lakes stay still, as in the original. With the check forced off, the heights moved within ±1/36 frame to frame, the normals followed them and the transparency followed the pitch. The hack was then removed.
+
+## The buildings' construction and markers
+
+- **Files**: `ui/colony.cpp`, `ui/colony.h`, `ui/scene.cpp`, `ui/scene.h`, and in the core `core/colony.cpp` and `core/colony.h` (`ray_triangle_intersection` is no longer file-local, so the scene's ray pick can use it; no behaviour change).
+- **The scene**:
+  - Object +0x104, the cut (`Object::cut`): with flag 0x1000000, a mesh's triangles are clipped to the part at world x ≥ the cut, as Triangle_CutAtWorldX (0x5138b0) does. Children inherit it.
+  - `Scene::set_uniform_scale` (Object_SetUniformScale 0x404270).
+  - `Scene::ray_pick` (Scene_RayPickTopModel 0x511e80, Model_RayPick 0x507c50): the nearest hit of a segment on the triangles of objects with flag 0x100000. Objects without 0x10000 are first tested against their bounding sphere.
+  - The world object gets flag 0x10000, as in InitializeGlobalObjectPools (0x403630). Without it the bounding-sphere test dropped the far buildings.
+- **The set-up**, for each building:
+  - ColonyView_InitBuildingEffects (0x44afb0): three ray-picked points on it, kept in the slot (the chimneys' smoke itself is not ported);
+  - ColonyView_CreateStatusMarkers (0x43ff40): the lightning, ember and cross ("villam.xvb", "ember.xvb", "kereszt.xvb") over its top. Colony_FindBuildingTop (0x43fb20) finds the top with five vertical rays;
+  - the scaffolding level is set to −1.
+- **Colony_UpdateScene (0x44f9e0)**, in the original's order:
+  - after the lakes: the network battle's deselect. On a battle planet of another empire where the player has no units, the groups lose bit 8 (but not those with 0x40000000);
+  - after the roads: the shadow map is marked invalid when it is dirty;
+  - then each building:
+    - while it is being built, it rises from the ground by the share done: the type's build time × 50, ÷ 1.5 for race 4; the cut is height − done × size × 2.1 + size. Construction_UpdateBlocks is called when the level done × 10 goes up; it is still a stub;
+    - once built, a switched-off building (bit 0x10) fades in and out;
+    - then ColonyView_AnimateBuildingMarkers (0x440110), and the building is shown or hidden with the planet's visibility. The roads follow that visibility too (g_Colony_RoadsShown);
+  - g_Colony_ObjectsSelected (0x830420, a byte) is set when some group is selected. The right-click orders read it, but until now nothing set it. The screen's reset now writes it as a byte.
+- **Checked** on check98240 by forcing the flags (lightning, ember and cross on different buildings) and putting the main building halfway through construction: the markers spin and swell over the roofs, and the building is cut at its height. The hack was then removed. The core checks still report 0 differences (s1200: 120294 steps; s178800: 12002 steps).

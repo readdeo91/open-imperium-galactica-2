@@ -69,6 +69,9 @@ struct Object {
     // sprite sets by Render_DrawLines3D
     uint32_t lines = 0;
     int line_count = 0;
+    // +0x104 (ClearSubObject 0x4064a0): with flag 0x1000000, the world x below which
+    // the object's triangles are cut away (0: the parent's)
+    float cut = 0;
 };
 
 struct Model {
@@ -139,6 +142,12 @@ public:
         int index;
     };
     std::vector<GatherVertex> gather_vertices();
+    // Scene_RayPickTopModel (0x511e80) / Model_RayPick (0x507c50): the segment from
+    // `from` to `to` (world units) against the triangles of meshes whose flags hold
+    // 0x100000, from the top model (matrix diag(1024), flags 0x1000f), the last level
+    // of detail of each scene, hidden objects passed over. The hit nearest `from` goes
+    // to `hit`; false (and hit 0) when none.
+    bool ray_pick(const float from[3], const float to[3], float hit[3]);
 
     static void set_position(Handle h, float x, float y, float z); // SetObjectPosition (/1024)
     static void set_rotation(Handle h, float a, float b, float c); // SetObjectRotation
@@ -146,6 +155,7 @@ public:
     static void multiply_scale(Handle h, float x, float y, float z); // Object_MultiplyScale
     static void add_rotation(Handle h, float a, float b, float c); // AddObjectRotation (0x404550)
     static void set_scale(Handle h, float x, float y, float z);    // SetObjectScaleNonUniform
+    static void set_uniform_scale(Handle h, float s);              // Object_SetUniformScale
     static void force_off(Handle h, uint32_t f);                   // SetObjectFlags
     static void force_on(Handle h, uint32_t f);                    // ClearObjectFlags
     static void set_lit(Handle h, bool on);                        // SetObjectVisibility_Alt

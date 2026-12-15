@@ -143,8 +143,6 @@ void planet_assign_colony_maps(Game& game)
             static_cast<uint8_t>(colony_surface_next_of_type(game, g::Planet_SurfaceType(game.mem, p) - 1));
 }
 
-namespace {
-
 // RayTriangleIntersection (0x402580)(p0, p1, p2, q, r, out): where the line q->r
 // meets the plane of the triangle (Cramer's rule in doubles); false when parallel.
 bool ray_triangle_intersection(const float p0[3], const float p1[3], const float p2[3], const float q[3], const float r[3],
@@ -180,8 +178,6 @@ bool ray_triangle_intersection(const float p0[3], const float p1[3], const float
     out[2] = static_cast<float>((b - a - c) / det);
     return true;
 }
-
-} // namespace
 
 float colony_get_terrain_height(Game& game, float x, float y, int planet_index)
 {

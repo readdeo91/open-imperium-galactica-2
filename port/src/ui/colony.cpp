@@ -477,6 +477,216 @@ void Colony::add_road_piece(int line, int from, int to, int column)
     roads_.push_back(h);
 }
 
+void Colony::building_centre(int slot, bool odd, float& px, float& py)
+{
+    // a building's place in the world from its record's cell (+0xc, +0x10), half a cell
+    // further for an odd footprint when `odd` (as the colony's set-up places it)
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const BuildingRecord& rec = game_.buildings.at(static_cast<std::size_t>(cur)).at(static_cast<std::size_t>(slot));
+    const uint32_t bm = 0x6ad0cc + static_cast<uint32_t>(rec.type()) * 0x6c;
+    float odd_x = 0, odd_y = 0;
+    if (odd) {
+        odd_x = std::fmod(static_cast<double>(static_cast<float>(m.at<int32_t>(bm + 0x58))), 2.0) != 0.0 ? 1.0f : 0.0f;
+        odd_y = std::fmod(static_cast<double>(static_cast<float>(m.at<int32_t>(bm + 0x5c))), 2.0) != 0.0 ? 1.0f : 0.0f;
+    }
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+    px = -(((((odd_x * 0.5f + rec.get<float>(0xc)) / 2.0f) / 99.0f) * 100.0f * W) / 99.0f - W / 2.0f);
+    py = ((((odd_y * -0.5f + rec.get<float>(0x10)) / 2.0f) / 99.0f) * 100.0f * H) / 99.0f - H / 2.0f;
+}
+
+void Colony::find_building_top(int index, float& x, float& y, float& z)
+{
+    // Colony_FindBuildingTop (0x43fb20)(index = slot - 1): the building's own triangles
+    // (flag 0x100000 on for the while) hit by five vertical segments (x from -15000 to
+    // 15000) at its centre and 10 and 20 off it; the first's hit gives the place, the
+    // least x of all five its top (a segment that misses gives 0). Then 100 higher for
+    // types 10 and 6, 60 for 0x1c..0x1f
+    Handle b = static_cast<std::size_t>(index) < buildings_.size() ? buildings_[static_cast<std::size_t>(index)] : Handle{};
+    float cy, cz;
+    building_centre(index + 1, true, cy, cz);
+    Scene::force_on(b, 0x100000);
+    float hit[3];
+    const auto ray = [&](float dy, float dz) {
+        const float from[3] = {-15000.0f, cy + dy, cz + dz}, to[3] = {15000.0f, cy + dy, cz + dz};
+        scene_.ray_pick(from, to, hit);
+    };
+    ray(0, 0);
+    x = hit[0];
+    y = hit[1];
+    z = hit[2];
+    for (const auto& [dy, dz] : {std::pair{-10.0f, -10.0f}, {10.0f, 10.0f}, {-20.0f, 20.0f}, {20.0f, -20.0f}}) {
+        ray(dy, dz);
+        if (hit[0] < x)
+            x = hit[0];
+    }
+    Scene::force_off(b, 0x100000);
+    const int type = game_.buildings.at(static_cast<std::size_t>(game_.mem.at<int32_t>(0x982960)))
+                         .at(static_cast<std::size_t>(index + 1))
+                         .type();
+    if (type == 10)
+        x -= 100.0f;
+    if (type == 6)
+        x -= 100.0f;
+    if (type >= 0x1c && type <= 0x1f)
+        x -= 60.0f;
+}
+
+void Colony::init_building_effects(int slot)
+{
+    // ColonyView_InitBuildingEffects (0x44afb0): three places on the building (its own
+    // triangles hit by segments from x -1500 to 15000 at (+30, -25), (-30, +30) and
+    // (-30, -30) off its cell), kept in its slot record (+0x20, +0x30, +0x40). The
+    // chimneys' smoke ("fust1", "fust2", ...: BuildingSmoke emitters on
+    // g_Colony_SmokeEmitterList, with the special effects option): not ported
+    Handle b = buildings_[static_cast<std::size_t>(slot - 1)];
+    SlotView& v = slot_views_[static_cast<std::size_t>(slot - 1)];
+    float cy, cz;
+    building_centre(slot, false, cy, cz);
+    Scene::force_on(b, 0x100000);
+    const std::pair<float, float> at[3] = {{cy + 30.0f, cz - 25.0f}, {cy - 30.0f, cz + 30.0f}, {cy - 30.0f, cz - 30.0f}};
+    for (int k = 0; k < 3; k++) {
+        const float from[3] = {-1500.0f, at[k].first, at[k].second}, to[3] = {15000.0f, at[k].first, at[k].second};
+        scene_.ray_pick(from, to, v.points[k]);
+    }
+    Scene::force_off(b, 0x100000);
+}
+
+void Colony::create_status_markers(int index)
+{
+    // ColonyView_CreateStatusMarkers (0x43ff40)(index = slot - 1): the lightning
+    // ("villam.xvb", +8), ember ("ember.xvb", +0x10) and cross ("kereszt.xvb", +0x18)
+    // over the building's top, in the effect frame at 0.025, unlit, not blended; the
+    // first two turned a quarter
+    float x, y, z;
+    find_building_top(index, x, y, z);
+    Memory& m = game_.mem;
+    SlotView& v = slot_views_[static_cast<std::size_t>(index)];
+    const uint32_t names[3] = {0x6b0e08, 0x6b0e14, 0x6b0e20};
+    for (int k = 0; k < 3; k++) {
+        Handle h = scene_.create_scaled(scene_.load_model(mem_cstr(m, names[k], 16)), effect_frame_.get(), 0.025f);
+        v.markers[k] = h;
+        Scene::force_off(h, 8);
+        Scene::force_off(h, 1);
+        Scene::set_position(h, x - 30.0f, y, z);
+        if (k < 2)
+            Scene::set_rotation(h, 0, kHalfPi, 0);
+    }
+}
+
+void Colony::animate_building_markers(int index)
+{
+    // ColonyView_AnimateBuildingMarkers (0x440110)(index = slot - 1), the player's own
+    // planet only: the ember while the building is built, not switched off (+0x19 bits
+    // 1, 4, 8, 0x20 clear) and bit 0x40 set; the lightning while built and bit 8 set;
+    // the cross while bit 0x20 is set. The first two swell with sin(frames / 20 + index)
+    // and spin about x, the cross swells less and turns about its own first axis
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const BuildingRecord& rec = game_.buildings.at(static_cast<std::size_t>(cur)).at(static_cast<std::size_t>(index + 1));
+    const uint8_t f = rec.raw[0x19];
+    const bool built = rec.get<int16_t>(8) == 0;
+    const bool own = m.at<uint8_t>(0x96f540 + static_cast<uint32_t>(cur) * 0x188) == m.at<int32_t>(0x6d2c68);
+    SlotView& v = slot_views_[static_cast<std::size_t>(index)];
+    const double frames = m.at<float>(0x830440); // g_GameTime_Frames
+    const double phase = static_cast<double>(static_cast<float>(index));
+    const auto spin = [&](Handle h) {
+        Scene::set_hidden(h, false);
+        Scene::set_uniform_scale(h, static_cast<float>((std::sin(frames / 20.0 + phase) / 5.0 + 1.0) / 4000.0));
+        Scene::set_rotation(h, 0, kHalfPi, 0);
+        const float axis[3] = {1, 0, 0};
+        Scene::rotate_local(h, axis, static_cast<float>(frames / 55.0 + phase));
+    };
+    if ((f & 0xd) == 0 && built && !(f & 0x20) && (f & 0x40) && own)
+        spin(v.markers[1]);
+    else
+        Scene::set_hidden(v.markers[1], true);
+    if (!(f & 8) || !built || (f & 0x20) || !own)
+        Scene::set_hidden(v.markers[0], true);
+    else
+        spin(v.markers[0]);
+    if ((f & 0x20) && own) {
+        Handle h = v.markers[2];
+        Scene::set_hidden(h, false);
+        Scene::set_uniform_scale(h, static_cast<float>((std::sin(frames / 20.0 + phase) / 10.0 + 0.5) / 4000.0));
+        Scene::set_rotation(h, static_cast<float>(frames / 55.0 + phase), 0, 0);
+        return;
+    }
+    Scene::set_hidden(v.markers[2], true);
+}
+
+void Colony::update_buildings(bool visible)
+{
+    // Colony_UpdateScene (0x44f9e0), each building slot with its object: under
+    // construction (+8 the time left), Object +0x104 (the cut, with flag 0x1000000)
+    // rises from the ground, with (1 - left / (the type's build time x 50, / 1.5 for
+    // race 4)) of the way done: the building's height less (done x the type's
+    // g_UnitConfig_FloatArray_2 x 2.1) plus that size; the scaffolding
+    // (Construction_UpdateBlocks) is raised to done x 10 when that goes up. Built: no
+    // cut, and with +0x19 bit 0x10 (switched off) the building fades in and out
+    // (0.26 + sin(frames / 15 + slot) / 4). Then the markers, and the building shown
+    // when the planet is seen
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const uint32_t p188 = static_cast<uint32_t>(cur) * 0x188;
+    auto& list = game_.buildings.at(static_cast<std::size_t>(cur));
+    const int used = m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(cur) * 4); // g_Planet_BuildingSlotsUsed
+    for (int slot = 1; slot <= used; slot++) {
+        if (static_cast<std::size_t>(slot) >= list.size() || static_cast<std::size_t>(slot - 1) >= buildings_.size())
+            break;
+        BuildingRecord& rec = list[static_cast<std::size_t>(slot)];
+        Handle b = buildings_[static_cast<std::size_t>(slot - 1)];
+        if (rec.type() == 0 || !b)
+            continue;
+        const uint16_t left = rec.get<uint16_t>(8);
+        if (left != 0) {
+            int time = m.at<int32_t>(0x6a228c + static_cast<uint32_t>(rec.type()) * 0x24) * 50; // g_BuildingType_BuildTime
+            if (m.at<uint8_t>(0x96e438 + m.at<uint8_t>(0x96f540 + p188)) == 4)          // g_Empire_Race of the owner
+                time = ftol(static_cast<double>(time) / 1.5);
+            float done = 1.0f - static_cast<float>(left) / static_cast<float>(time);
+            if (done < 0.0f)
+                done = 0.0f;
+            Scene::force_on(b, 0x1000000);
+            const float size = m.at<float>(0x6a7e20 + static_cast<uint32_t>(rec.type()) * 4); // g_UnitConfig_FloatArray_2
+            b->cut = static_cast<float>((static_cast<double>(rec.get<float>(0x14)) -
+                                         static_cast<double>(done) * static_cast<double>(size) * 2.1) +
+                                        static_cast<double>(size)); // ClearSubObject
+            const int level = ftol(static_cast<double>(done) * 10.0);
+            int& stored = slot_views_[static_cast<std::size_t>(slot - 1)].level; // +0x50
+            if (stored == -1 || stored < level) {
+                construction_update_blocks(slot, level);
+                stored = level;
+            }
+        } else {
+            if (rec.raw[0x19] & 0x10)
+                Scene::set_transparency(b, static_cast<float>(std::sin(static_cast<double>(m.at<float>(0x830440)) / 15.0 +
+                                                                       static_cast<double>(slot)) *
+                                                                  0.25 +
+                                                              0.26));
+            else
+                Scene::set_transparency(b, 0.0f);
+            Scene::force_off(b, 0x1000000);
+        }
+        animate_building_markers(slot - 1);
+        Scene::set_hidden(b, !visible);
+    }
+    // the roads with the buildings; a shadow map to redo when they go (no shadow map
+    // here)
+    for (Handle& r : roads_) {
+        Scene::set_hidden(r, !visible);
+        if (!visible && m.at<uint8_t>(0x8304fc)) // g_Colony_RoadsShown
+            m.at<uint8_t>(0x8304cc) = 0;          // g_Colony_ShadowMapValid
+        m.at<uint8_t>(0x8304fc) = visible ? 1 : 0;
+    }
+}
+
+void Colony::construction_update_blocks(int slot, int level)
+{
+    // Construction_UpdateBlocks (0x432de0): the scaffolding: not ported yet
+    (void)slot;
+    (void)level;
+}
+
 void Colony::update_lakes()
 {
     // UpdateColonyVisuals (0x44f7d0), each frame: the lakes' waves. Not on a "v...6"
@@ -766,6 +976,7 @@ void Colony::init_scene()
     const int used = I(0x99e2d0 + static_cast<uint32_t>(cur) * 4); // g_Planet_BuildingSlotsUsed
     I(0x8249f0) = used;                                             // g_Colony_NumUnits
     buildings_.assign(static_cast<std::size_t>(std::max(used, 0)), Handle{});
+    slot_views_.assign(static_cast<std::size_t>(std::max(used, 0)), SlotView{});
     object_root_ = scene_.create_scaled(object_frame_, world_frame_.get(), 1.0f);
     Scene::force_on(object_root_, 0x10000);
     auto& list = game_.buildings.at(static_cast<std::size_t>(cur));
@@ -829,8 +1040,10 @@ void Colony::init_scene()
         mark_occupancy(ftol(rec.get<float>(0xc)), ftol(rec.get<float>(0x10)), cells_x, cells_y, true);
         rec.set<float>(0x14, h); // the building's height, kept in its record
         Scene::set_position(obj, h - 1.0f, px, py);
-        // ColonyView_InitBuildingEffects, ColonyView_CreateStatusMarkers and
-        // ColonyView_AddPowerPlantParticles: not ported (none draws rand())
+        init_building_effects(slot);
+        create_status_markers(slot - 1);
+        // ColonyView_AddPowerPlantParticles: not ported (it draws no rand())
+        slot_views_[static_cast<std::size_t>(slot - 1)].level = -1; // +0x50
     }
     // SetObjectProperties(g_Colony_SunSpriteObject, the two sets at 0x802a70, 2)
     sun_sprite_->sprite_sets = 0x802a70;
@@ -989,7 +1202,7 @@ void Colony::enter()
     I(0x7f8aac) = -1;         // g_Colony_TypeModelShownType
     B(0x77f5ac) = 0;          // g_Colony_ReusePreviewModel
     B(0x808ef2) = 0;          // g_ColonyUI_InfoPanelOpen
-    I(0x830420) = 0;          // g_Colony_ObjectsSelected
+    B(0x830420) = 0;          // g_Colony_ObjectsSelected
     // the surface's ambient sound (no sound yet; the rand() calls stay)
     const int surface = B(0x96f542 + static_cast<uint32_t>(cur) * 0x188);
     const uint32_t pd = static_cast<uint32_t>(cur) * 0x8ec;
@@ -1124,6 +1337,7 @@ void Colony::leave()
     m.at<int32_t>(0x982960) = old_planet;
     // UI_CleanupGlobalObjects1 and 2: the screen's objects
     buildings_.clear();
+    slot_views_.clear();
     built_ = false;
 }
 
@@ -1294,6 +1508,7 @@ void Colony::update_scene()
     B(0x78923f + pd) = visible; // g_PlanetData_IsVisibleOrSyncNeeded
     if (I(0x99ec70) != 0 && cur == I(0x99ec74))
         B(0x78923f + pd) = 1;
+    const bool visible_now = B(0x78923f + pd) != 0;
     // Colony_UpdatePreviewObject: not ported. The group under the mouse
     // (GrWar_CheckCoordinateCollision on the units' objects, not ported): none
     I(0x824be0) = -1; // g_Colony_MouseObject
@@ -1310,20 +1525,42 @@ void Colony::update_scene()
                 break;
             }
     }
+    update_lakes();
+    // a network battle on another empire's planet not seen by the player: the groups'
+    // selection dropped (but for those with bit 0x40000000)
+    if (I(0x99ec70) != 0 && cur == I(0x99ec74) && B(0x96f540 + p188) != static_cast<uint8_t>(player) &&
+        !B(0x789205 + pd + static_cast<uint32_t>(player))) {
+        I(0x992ccc) = 0; // g_SelectedUnit_Index
+        for (int i = 0; i < group_count(); i++)
+            if (GroundUnit* g = group(i); g && !(g->get<uint32_t>(0x188) & 0x40000000))
+                g->set<uint32_t>(0x188, g->get<uint32_t>(0x188) & 0xfffffff7u);
+    }
+    // the roads, rebuilt when marked dirty and the planet has no ground war on
+    // (g_Planet_GroundWarOn)
+    if (B(0x8304e8) && !B(0x96f584 + p188)) {
+        build_roads();
+        B(0x8304e8) = 0;
+    }
+    if (B(0x7f8aa9) && B(0x6ea190) && B(0x81f298)) { // the shadows: g_Colony_ShadowMapDirty
+        B(0x8304cc) = 0;                             // g_Colony_ShadowMapValid
+        B(0x81f298) = 0;
+    }
+    update_buildings(visible_now);
+    {
+        // g_Colony_ObjectsSelected: some group selected (bit 8) and not bit 2
+        int n = 0;
+        for (int i = 0; i < group_count(); i++)
+            if (GroundUnit* g = group(i); g && !(g->get<uint32_t>(0x188) & 2) && (g->get<uint32_t>(0x188) & 8))
+                n++;
+        B(0x830420) = n != 0 ? 1 : 0;
+    }
     // GrWar_UpdateSelectionVisuals for each unit (the objects of units the core has
     // removed dropped first, as GrWar_RemoveOneTank does)
     drop_removed_group_objects();
     for (int i = 0; i < group_count(); i++)
         if (GroundUnit* g = group(i))
             update_selection_visuals(*g);
-    update_lakes();
-    // the buildings' construction and markers, the groups' selection marks and
-    // GrWar_RenderHUD: not ported. The roads, rebuilt when marked
-    // dirty and the planet has no ground war on (g_Planet_GroundWarOn)
-    if (B(0x8304e8) && !B(0x96f584 + p188)) {
-        build_roads();
-        B(0x8304e8) = 0;
-    }
+    // GrWar_RenderHUD: not ported
     update_placement();
     if (!B(0x7f8ab0)) { // g_ColonyUI_BuildListOpen
         if ((B(0x77f5ae) || B(0x777029)) && B(0x6aea88)) {

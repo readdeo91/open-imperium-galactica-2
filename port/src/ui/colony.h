@@ -60,6 +60,13 @@ private:
     void draw_rain();           // Weather_DrawRain (0x445290)
     void build_roads();         // Colony_BuildRoads (0x444210)
     void update_lakes();        // UpdateColonyVisuals (0x44f7d0)
+    void building_centre(int slot, bool odd, float& px, float& py);
+    void find_building_top(int index, float& x, float& y, float& z); // Colony_FindBuildingTop (0x43fb20)
+    void init_building_effects(int slot);                             // ColonyView_InitBuildingEffects (0x44afb0)
+    void create_status_markers(int index);                            // ColonyView_CreateStatusMarkers (0x43ff40)
+    void animate_building_markers(int index);                         // ColonyView_AnimateBuildingMarkers (0x440110)
+    void update_buildings(bool visible);                              // Colony_UpdateScene's building loop
+    void construction_update_blocks(int slot, int level);             // Construction_UpdateBlocks (0x432de0)
     static void recalc_normals(XvMesh& mesh); // Mesh_RecalcNormals (0x4064f0)
     void add_road_piece(int line, int from, int to, int column); // Colony_AddRoadPiece (0x443d90)
     void update_scene();        // Colony_UpdateScene (0x44f9e0), so far its camera and render
@@ -153,6 +160,15 @@ private:
     // g_ColonyLight_BackgroundAmbient, g_ColonyLight_Sun_OrWinnerKnown, g_Colony_LightningLight
     int world_ambient_light_ = -1, background_light_ = -1, sun_light_ = -1, lightning_light_ = -1;
     std::vector<Handle> buildings_; // g_pPlanetObjectDataArray (0x98 bytes a building slot)
+    // the rest of each slot's record: the lightning, ember and cross markers (+8, +0x10,
+    // +0x18), the three places of ColonyView_InitBuildingEffects (+0x20, +0x30, +0x40)
+    // and the scaffolding's level (+0x50, -1 at first)
+    struct SlotView {
+        Handle markers[3];
+        float points[3][3] = {};
+        int level = -1;
+    };
+    std::vector<SlotView> slot_views_;
     std::map<std::string, std::shared_ptr<Model>> unit_models_;
     TextureRecord* selected_texture_ = nullptr; // g_SelectedTexture_ID: epkij.bmp
     TextureRecord* footprint_texture_ = nullptr; // the planet record's +0x15c: hazalap.bmp
