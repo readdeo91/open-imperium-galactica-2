@@ -140,6 +140,9 @@ private:
     std::vector<Handle> buildings_; // g_pPlanetObjectDataArray (0x98 bytes a building slot)
     std::map<std::string, std::shared_ptr<Model>> unit_models_;
     TextureRecord* selected_texture_ = nullptr; // g_SelectedTexture_ID: epkij.bmp
+    TextureRecord* footprint_texture_ = nullptr; // the planet record's +0x15c: hazalap.bmp
+    // Colony_DrawRedFootprint (0x41bc80)
+    void draw_red_footprint(int x, int y, int w, int h);
     // the planet record's +0x14c..+0x158 (g_PlanetData_ConfigPtr1..4): friend.bmp,
     // enemy.bmp, nyilak.bmp, epuletkij.bmp
     TextureRecord* overlay_textures_[4] = {};

@@ -193,6 +193,41 @@ void Colony::draw_selection_highlight()
     scene_.clip_and_draw_triangles(c, 3, 3, selected_texture_);
 }
 
+void Colony::draw_red_footprint(int x, int y, int w, int h)
+{
+    // Colony_DrawRedFootprint (0x41bc80)(cell x, cell y, cells wide, cells deep): two
+    // triangles of 0x29 units a cell, 15 below the ground at the cell (0 beyond cell
+    // 800), colour 0x80ff0000, mode 1
+    Memory& m = game_.mem;
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+    const float odd_x = std::fmod(static_cast<double>(w), 2.0) != 0 ? 1.0f : 0.0f;
+    const float odd_y = std::fmod(static_cast<double>(h), 2.0) != 0 ? 1.0f : 0.0f;
+    const float cx = -((((((static_cast<float>(x) + odd_x * 0.5f) / 2.0f) / 99.0f) * 100.0f * W) / 99.0f) - W / 2.0f);
+    const float cy = (((((static_cast<float>(y) + odd_y * -0.5f) / 2.0f) / 99.0f) * 100.0f * H) / 99.0f) - H / 2.0f;
+    const float hw = static_cast<float>((w * 0x29) / 2), hh = static_cast<float>((h * 0x29) / 2);
+    const float gx = static_cast<float>(static_cast<double>(x) / 4.0), gy = static_cast<float>(static_cast<double>(y) / 4.0);
+    float ground = 0.0f;
+    if (gx <= 200.0f && gy <= 200.0f)
+        ground = colony_get_terrain_height(game_, gx, gy, m.at<int32_t>(0x982960) - 1);
+    ground -= 15.0f;
+    const auto vert = [&](float px, float py, float u, float v) {
+        TLVertex t{};
+        t.x = ground;
+        t.y = px;
+        t.z = py;
+        t.rhw = 0.5f;
+        t.diffuse = 0x80ff0000u;
+        t.u = u;
+        t.v = v;
+        return t;
+    };
+    const float x0 = cx - hw, x1 = hw + cx, y1 = hh + cy, y0 = cy - hh;
+    const TLVertex a[3] = {vert(x0, y1, 0, 1), vert(x1, y1, 1, 1), vert(x1, y0, 1, 0)};
+    scene_.clip_and_draw_triangles(a, 3, 1, footprint_texture_);
+    const TLVertex c[3] = {vert(x0, y1, 0, 1), vert(x0, y0, 0, 0), vert(x1, y0, 1, 0)};
+    scene_.clip_and_draw_triangles(c, 3, 1, footprint_texture_);
+}
+
 void Colony::draw_minimap()
 {
     // Colony_DrawMinimap (0x44bce0): the buildings as 2x2 boxes (colour 2 for +0x19
@@ -306,11 +341,15 @@ void Colony::draw_hud()
     shown = shown || !B(0x99c582); // or not a network game
     if (!net_battle && (player != 7 || B(0x96f5eb + p188)) && B(0x96f5e4 + p188 + up) == 0 && !owner &&
         !B(0x789205 + pd + up)) {
-        for (int slot = 1; slot <= I(0x99e2d0 + static_cast<uint32_t>(cur) * 4); slot++)
-            if (bld(slot).type()) {
-                game_.not_ported("colony HUD: the red footprints of a spied planet (Colony_DrawRedFootprint)");
-                break;
-            }
+        // each building's footprint in red, hazalap.bmp (the planet record's +0x15c)
+        for (int slot = 1; slot <= I(0x99e2d0 + static_cast<uint32_t>(cur) * 4); slot++) {
+            const BuildingRecord b = bld(slot);
+            const uint32_t type = b.type();
+            if (!type)
+                continue;
+            draw_red_footprint(static_cast<int>(b.get<float>(0xc)), static_cast<int>(b.get<float>(0x10)),
+                               I(0x6ad124 + type * 0x6c), I(0x6ad128 + type * 0x6c));
+        }
     }
     draw_selection_highlight();
     // GrWar_InitializeBattleEnd (its name is the decompiler's guess): the groups'

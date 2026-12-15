@@ -1423,3 +1423,11 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - **A right click** lands every waiting unit near the cell (the core's grwar_land_troops, UpdatePlanetViewPosition).
 - **Not exercised**: none of the saves at hand has the player's units waiting to land.
 - **The waiting unit's design name** (Colony_DrawPlacementInfo 0x45e4a0..0x45e576, from the disassembly): with a unit of the player's waiting to land, the first waiting unit's design name is drawn at (0x2c, 0x8d). The second loop drops the owner test, so this unit can be another empire's, as in the original. Not exercised either.
+
+## A spied planet's red footprints
+
+- **Files**: `ui/colony_draw.cpp`, `ui/colony.cpp`, `ui/colony.h`.
+- **Colony_DrawRedFootprint (0x41bc80)**, called from Colony_DrawHud on another's planet that the player has not taken or allied with:
+  - each building's footprint is two triangles of hazalap.bmp (ColonyEffects_Load's +0x15c), 0x29 units a cell;
+  - they sit 15 below the ground at the building's cell (at 0 beyond cell 800), in colour 0x80ff0000, mode 1.
+- **Checked** with the condition forced on for a moment on the player's own colony (check98240), then reverted: the footprints sit under every building. No save at hand opens a spied planet.

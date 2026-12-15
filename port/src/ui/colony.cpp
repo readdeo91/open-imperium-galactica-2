@@ -201,6 +201,7 @@ void Colony::init_scene()
     prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
     assets_.texture_folder = "textures\\colony\\";
     selected_texture_ = assets_.load_texture("epkij.bmp"); // g_SelectedTexture_ID
+    footprint_texture_ = assets_.load_texture(mem_cstr(game_.mem, 0x6aefd4, 0x10)); // ColonyEffects_Load's hazalap.bmp
     // Render_SetFogRange(2000, 2200): the port draws no fog
     Model* world = scene_.world_model();
     world_frame_ = scene_.create_empty_model();
