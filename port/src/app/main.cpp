@@ -115,6 +115,8 @@ int main(int argc, char** argv)
         SDL_Quit();
         return 1;
     }
+    // the game draws its own cursor (MOUSE.BMP, Game_DrawFrame)
+    SDL_HideCursor();
     ig2::ui::Device dev;
     try {
         dev.init(window);
@@ -201,6 +203,7 @@ int main(int argc, char** argv)
     m.at<int32_t>(0xa03b78) = 240; // g_LastMouseY
 
     ig2::app::MainLoop loop(*game, window, dev, top_bar, text);
+    loop.draw2d = &draw;
     loop.set_screen(2, &starmap);
     loop.set_screen(3, &colony);
     loop.set_screen(4, &research);

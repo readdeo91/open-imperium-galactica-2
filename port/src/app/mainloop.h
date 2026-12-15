@@ -27,6 +27,7 @@ struct Game;
 
 namespace ig2::ui {
 class Device;
+class Draw2D;
 class TopBar;
 class Text;
 } // namespace ig2::ui
@@ -51,6 +52,9 @@ public:
     // "N:move:X:Y", "N:down:X:Y" / "N:up:X:Y" (the left button), "N:rdown:X:Y" /
     // "N:rup:X:Y", "N:shot:FILE.bmp" (that frame written); X and Y in 640x480 units
     void set_input(const char* spec);
+
+    // the 2D drawer, for the mouse cursor (MOUSE.BMP); no cursor is drawn without it
+    ui::Draw2D* draw2d = nullptr;
 
     // what the UI tick runs after UIBox_Tick and OptionsUI_Tick, whatever the view:
     // Starmap_UpdateCameraKeys, then (unless a switch or animation is pending)

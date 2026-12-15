@@ -1700,3 +1700,14 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - The texts' size offset is whatever size the bars, brackets or cross left. With none of them drawn, it is GetObjectProperties' third value (the object's +0xd4), which is set to 0 when the object is made; no other writer was found, so the port uses 0.
 - **Port detail**: the original draws each object's texts inside the loop and the list after it. The port draws the list first. Both are additive, so only the order of the additions changes.
 - **Not ported**: SpaceBattle_DrawCombatEffects (0x56e420) and the effect objects of the list +0x2de4 (their virtual draws). The core keeps no such objects; it logs a ship's beam effect as not ported.
+
+## The mouse cursor
+
+- **Files**: `app/mainloop.{h,cpp}`, `app/main.cpp`. No core file changed.
+- **Covers**: Game_DrawFrame's cursor (0x4b9f20).
+  - When no screen set a shape (g_Mouse_CursorShape −1), the flags of the UI element under the mouse are used (g_Mouse_CursorElement, g_UIElementsByID_Flags). A value outside 0..9 becomes 0.
+  - MOUSE.BMP (UI image 0x5b) is a grid of 20×20 cells. The column is the shape and the row is (g_Mouse_CursorAnimCounter / 5) % 40.
+  - Shapes 0 and 1 hang from the mouse; the others are centred on it (the original's 12-entry offset table).
+  - The cursor is drawn with black keyed out, then the shape is reset to −1. The previous draw position is kept in the two unused globals, as in the original.
+- **Port detail**: the system cursor is hidden (SDL_HideCursor), as the game draws its own.
+- **Checked**: on the starmap, where the map element gives the four-arrow shape.

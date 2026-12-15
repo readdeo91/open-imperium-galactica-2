@@ -97,7 +97,7 @@ original's does.
 - [x] **Click masks.** g_UI_MaskResource / g_UI_MaskPixels, so that
       `find_ui_element_at_mouse` hits mask elements. Many screens are mostly mask
       elements.
-- [ ] **The mouse cursor.** MOUSE.BMP, with the shape and animation rules in
+- [x] **The mouse cursor.** MOUSE.BMP, with the shape and animation rules in
       ig2source `docs/rendering.md`.
 - [x] **Tooltips.** The element tooltip text and its timing.
 - [ ] **The rest of the frame:** the version text, the cheat profiler grid, and the

@@ -1,5 +1,7 @@
 #include "app/mainloop.h"
 
+#include "ui/draw2d.h"
+
 #include "core/commands.h"
 #include "core/game.h"
 #include "core/memory.h"
@@ -998,10 +1000,31 @@ void MainLoop::game_draw_frame()
         // DrawText(text, x + 0x15, y + 2, length 0x63, font 0x1a, flags 0xc, colour 2)
         text_.draw(t.c_str(), m.at<int32_t>(0xa03b90) + 0x15, m.at<int32_t>(0xa03b8c) + 2, 0x63, 0x1a, 0xc, 2);
     }
-    // the mouse cursor (MOUSE.BMP): the port shows the system's cursor
-    m.at<int32_t>(0x9a3090) = m.at<int32_t>(kMouseX); // g_Mouse_CursorDrawX
-    m.at<int32_t>(0x9a3068) = m.at<int32_t>(kMouseY); // g_Mouse_CursorDrawY
-    m.at<int32_t>(0xa08920) = -1;                     // g_Mouse_CursorShape
+    // the mouse cursor. With no shape set by a screen this frame, the flags of the
+    // element under the mouse (g_Mouse_CursorElement), 0 when not 0..9. MOUSE.BMP
+    // (UI image 0x5b) is a grid of 20 x 20 cells: the column the shape, the row the
+    // frame (g_Mouse_CursorAnimCounter / 5 % 40). Shapes 0 and 1 hang from the mouse,
+    // the others are centred on it (the original's table of 12 offsets: 0, 0, then
+    // 10s). Drawn with the black keyed out.
+    m.at<int32_t>(0x9a2fec) = m.at<int32_t>(0x9a3068); // g_Mouse_PrevCursorDrawY_Unused
+    m.at<int32_t>(0x9a2ff0) = m.at<int32_t>(0x9a3090); // g_Mouse_PrevCursorDrawX_Unused
+    m.at<int32_t>(0x9a3090) = m.at<int32_t>(kMouseX);  // g_Mouse_CursorDrawX
+    m.at<int32_t>(0x9a3068) = m.at<int32_t>(kMouseY);  // g_Mouse_CursorDrawY
+    int32_t& shape = m.at<int32_t>(0xa08920);          // g_Mouse_CursorShape
+    if (shape == -1) {
+        const int el = ui::find_ui_element_at_mouse(game_);
+        m.at<int32_t>(0xa08918) = el; // g_Mouse_CursorElement
+        shape = m.at<int32_t>(0xa03c10 + static_cast<uint32_t>(el) * 0x80); // g_UIElementsByID_Flags
+        if (9 < shape || shape < 0)
+            shape = 0;
+    }
+    if (-1 < shape && draw2d) {
+        static constexpr int kOffset[12] = {0, 0, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10};
+        const int frame = (m.at<int32_t>(0x9a30b0) / 5) % 0x28; // g_Mouse_CursorAnimCounter
+        draw2d->tiled(0x5b, shape * 0x14, frame * 0x14, m.at<int32_t>(0x9a3090) - kOffset[shape],
+                      m.at<int32_t>(0x9a3068) - kOffset[shape], 0x14, 0x14, true, 0xffffffff); // DrawTiledBackground
+    }
+    shape = -1;
     // the cheat profiler grid: not ported
 
     // IG2_INPUT's shots
