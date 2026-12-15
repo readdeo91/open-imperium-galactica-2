@@ -1229,6 +1229,71 @@ void Scene::draw_lines_3d(uint32_t lines, int n)
     dev_.draw_lines(rs, nullptr, out.data(), static_cast<int>(out.size()));
 }
 
+void Scene::draw_particle_system(const std::vector<Particle>& ps, int mode, TextureRecord* tex)
+{
+    const float eps = -9.9999997e-05f; // g_Render_DepthEpsilon
+    const int last = std::max(0, (tex ? tex->frames : 0) - 1);
+    const float fw = tex ? tex->frame_w : 1.0f, fh = tex ? tex->frame_h : 1.0f;
+    const float W = static_cast<float>(dev_.width()), H = static_cast<float>(dev_.height()); // g_Render_Clip*
+    std::vector<TLVertex> out;
+    for (const Particle& p : ps) {
+        if (p.kind == 4 || !(0.0f < p.size))
+            continue;
+        const float w[3] = {p.x, p.y, p.z};
+        float v[3];
+        apply(view_rot, w, v);
+        TLVertex t{};
+        t.x = v[0] + view_origin[0];
+        t.y = v[1] + view_origin[1];
+        const float zv = v[2] + view_origin[2];
+        if (0 <= mode && mode < 2) {
+            const int k = 0xff - p.fade;
+            t.diffuse = 0xff000000u | static_cast<uint32_t>(((p.red * k) & 0xff00) << 8) |
+                        static_cast<uint32_t>((p.green * k) & 0xff00) | static_cast<uint32_t>((p.blue * k) >> 8);
+        }
+        const float zz = zv + eps;
+        const float f = -(focal / zz);
+        t.x = t.x * f + half_w;
+        t.y = t.y * f + half_h;
+        const float d = 1.0f - -(near_z / zz);
+        t.z = d;
+        t.rhw = 1.0f - d;
+        const float h = f * p.size;
+        if (!(0.0f <= t.x + h && t.x - h < W && 0.0f <= t.y + h && t.y - h < H))
+            continue;
+        const int frame = std::min(std::max(p.frame, 0), last);
+        const float u0 = tex && !tex->frame_uv.empty() ? tex->frame_uv[static_cast<std::size_t>(frame)][0] : 0.0f;
+        const float v0 = tex && !tex->frame_uv.empty() ? tex->frame_uv[static_cast<std::size_t>(frame)][1] : 0.0f;
+        TLVertex q[4] = {t, t, t, t};
+        q[0].x -= h, q[0].y -= h, q[0].u = u0, q[0].v = v0;
+        q[1].x -= h, q[1].y += h, q[1].u = u0, q[1].v = fh + v0;
+        q[2].x += h, q[2].y += h, q[2].u = fw + u0, q[2].v = fh + v0;
+        q[3].x += h, q[3].y -= h, q[3].u = fw + u0, q[3].v = v0;
+        for (int k : {0, 2, 3, 0, 2, 1})
+            out.push_back(q[k]);
+    }
+    if (out.empty())
+        return;
+    RenderState rs;
+    rs.blend = true;
+    rs.z_enable = true;
+    rs.linear = true;
+    if (mode == 0) {
+        rs.src = kOne;
+        rs.dst = kOne;
+        rs.z_write = false;
+    } else if (mode == 1) {
+        rs.src = kZero;
+        rs.dst = kInvSrcColor;
+        rs.z_write = false;
+    } else {
+        rs.src = kSrcAlpha;
+        rs.dst = kInvSrcAlpha;
+        rs.z_write = true;
+    }
+    dev_.draw(rs, tex && tex->loaded ? &tex->tex : nullptr, out.data(), static_cast<int>(out.size()));
+}
+
 void Scene::draw_line_3d(const float a[3], const float b[3], uint32_t colour)
 {
     const float near = -(near_z * 1.05f); // g_NearClipPlane

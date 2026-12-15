@@ -1452,3 +1452,22 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - **ColonyGround_AddCellQuad** adds the cell's quad (41.78 wide, 3 below the ground, colour 0x80ff0000) to that piece's list. Its corners' heights are read at the wrong corners, as in the original.
 - **The port** keeps the lists in the front end, per planet. The core's retreat and the colony's closing clear +0xa8, so they are rebuilt next time.
 - **Checked** with the condition forced on for one run on the player's colony (check98240), then reverted: a red outline runs around the town, 11 cells out. No save at hand has units waiting over another's planet.
+
+## The damaged units' smoke
+
+- **Files**: `ui/colony_war.cpp`, `ui/colony.cpp`, `ui/colony.h`, `ui/scene.cpp`, `ui/scene.h`.
+- **CreateVisualEffect (0x428f70)**: the core's UnitGroup_UpdateSmokeAndPulse hands each puff (its 9 rand() calls stay in the core) to Game::ground_war_smoke. The front end puts it on the planet's +0x1bc effect list (g_ColonyFx_Cloud2List, kind 3) with the original's tests: views 3, 2, 15, 13; the list's planet; owned, allied (+0x8b1) or seen (+0xa4) unless a network battle is on there.
+- **GrWar_UpdateEffects' list part (0x420400..0x420582)**, after the core's grwar_update_effects, in view 3 every 5th frame:
+  - the smoke fades by 15 a step (4 past 190) and goes past 240;
+  - it moves by its speed, which keeps 0.97 of itself, and grows by 0.5;
+  - past 190 each colour moves a fifth of the way to the average, truncated;
+  - a dropped particle takes the last one's place, which is looked at next.
+  This part draws no rand() for smoke. The other kinds of that list (buildings' effects) are not made in the port.
+- **Colony_DrawEffectLists (0x40a450)**, the effect frame's callback (as ColonyEffects_Load registers it), draws the list unless g_UI_AnimInProgress, with **Scene::draw_particle_system** (DrawParticleSystem 0x501af0):
+  - each particle is a screen-facing square of size x 2, not cut at the near plane;
+  - its colour is darkened by the fade;
+  - its texture frame is clamped to the texture's;
+  - the list's mode (+0xc, 0 here) picks added, darkening or alpha-blended drawing.
+  The texture is rcloud.bmp (ColonyEffects_Load's +0x1cc).
+- **CleanupPlanet** drops the lists.
+- **Checked** with every unit puffing smoke for one run (check98240), then reverted: fiery puffs rise and fade over the tanks. No save at hand has damaged units on the screen.

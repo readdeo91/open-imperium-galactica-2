@@ -142,6 +142,8 @@ private:
     std::map<std::string, std::shared_ptr<Model>> unit_models_;
     TextureRecord* selected_texture_ = nullptr; // g_SelectedTexture_ID: epkij.bmp
     TextureRecord* footprint_texture_ = nullptr; // the planet record's +0x15c: hazalap.bmp
+    std::map<int, std::vector<Scene::Particle>> smoke_; // by planet
+    TextureRecord* smoke_texture_ = nullptr;      // ColonyEffects_Load's +0x1cc: g_Str_RedCloud_BMP2
     TextureRecord* landz_textures_[14] = {};      // ColonyEffects_LoadLandZTextures: landz1..14.bmp
     // g_ColonyGround_Records' +0x38 / +0x70 lists, per planet (ProcessObjectPoolUpdates)
     std::map<int, std::array<std::vector<TLVertex>, 14>> landing_zone_;
@@ -149,6 +151,10 @@ private:
     void draw_red_footprint(int x, int y, int w, int h);
     // UpdateGroundWar (0x44d290): the placement grid
     void draw_placement_grid();
+    // the battles' +0x1bc effect lists (g_ColonyFx_Cloud2List): the damaged units' smoke
+    void add_smoke(const GroundSmoke& e); // CreateVisualEffect (0x428f70)
+    void update_smoke();                  // GrWar_UpdateEffects' (0x420400..) part
+    void draw_effect_lists();             // Colony_DrawEffectLists (0x40a450)
     // ProcessObjectPoolUpdates (0x40b010) and Colony_DrawHud's landing zone
     void build_landing_zone();
     void draw_landing_zone();

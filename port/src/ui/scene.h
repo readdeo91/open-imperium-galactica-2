@@ -238,6 +238,21 @@ public:
     // Render_DrawLines3D (0x503910)(lines, n): world-space lines (0x20 bytes each in
     // the image) through the frame's view, see scene.cpp
     void draw_lines_3d(uint32_t lines, int n);
+    // An effect list's particle (CreateVisualEffect 0x428f70's 0x40 bytes): +0 the
+    // velocity, +0xc the place, +0x18 red, green, blue, +0x24 how faded (0..255),
+    // +0x28, +0x2c the size, +0x30 the kind (4: not drawn), +0x34, +0x38 the frame
+    struct Particle {
+        float vx = 0, vy = 0, vz = 0, x = 0, y = 0, z = 0;
+        int red = 0, green = 0, blue = 0, fade = 0, f28 = 0;
+        float size = 0;
+        int kind = 0, f34 = 0, frame = 0, f3c = 0;
+    };
+    // DrawParticleSystem (0x501af0)(list): each particle (kind 4 and sizes <= 0 left
+    // out) as a square of size x 2 facing the screen (not cut at the near plane), its
+    // colour darkened by the fade (modes 0 and 1), its texture frame clamped to the
+    // texture's; mode 0 adds (ONE, ONE), 1 darkens (ZERO, INVSRCCOLOR), 2 blends
+    // by alpha and writes Z
+    void draw_particle_system(const std::vector<Particle>& ps, int mode, TextureRecord* tex);
     // Draw3DLine (0x4fe6b0)(a, b, colour): a line between two view-space points, cut at
     // the near plane, alpha blended, Z tested and written (g_Render_LineZOffset is
     // never set: 0)

@@ -505,10 +505,8 @@ void Colony::init_scene()
         if (GroundUnit* g = group(i))
             update_ground_war_objects(*g);
     game_.ground_war_objects = [this](GroundUnit& u) { update_ground_war_objects(u); };
-    // the damaged units' smoke (the particles of the planet's effect list): not drawn yet
-    game_.ground_war_smoke = [this](const GroundSmoke&) {
-        game_.not_ported("colony: the damaged units' smoke (CreateVisualEffect's particles)");
-    };
+    // the damaged units' smoke: the particles of the battle's +0x1bc effect list
+    game_.ground_war_smoke = [this](const GroundSmoke& e) { add_smoke(e); };
     // BuildMulDiv255Table; the jammer's random bytes (never read), 0x10000 rand()
     for (uint32_t i = 0; i < 0x10000; i++)
         B(0x750804 + i) = static_cast<uint8_t>(game_.crt.rand());
@@ -720,6 +718,7 @@ void Colony::leave()
     unregister_planet_objects(); // UnregisterPlanetObjects (the selected planet's)
     game_.ground_war_objects = nullptr;
     game_.ground_war_smoke = nullptr;
+    smoke_.clear(); // CleanupPlanet frees the battles' effect lists
     // the roads, ClearColonyObjectList, ClearGroundWarObjectList: the screen's; the
     // sounds registered again: not ported
     m.at<int32_t>(0x76a46c) = 0; // g_PreviousViewMode
@@ -859,6 +858,7 @@ void Colony::tick()
     // in the core, drawing live)
     pod_draws_.live = true;
     grwar_update_effects(game_, pod_draws_);
+    update_smoke(); // (its effect lists' part, in the front end)
     if (I(0x99c008) == 3 && !B(0x96e40c) && !B(0x990a61)) {
         // the smoke emitters and effects (every 5th): none here
         if (frames % 5 == 0) {

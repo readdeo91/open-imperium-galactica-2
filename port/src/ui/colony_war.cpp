@@ -51,6 +51,106 @@ void Colony::load_war_models()
     static const uint32_t names[4] = {0x6aef00, 0x6aef0c, 0x6aef18, 0x6aef24};
     for (int k = 0; k < 4; k++)
         overlay_textures_[k] = assets_.load_texture(mem_cstr(m, names[k], 0xc));
+    // +0x1cc rcloud.bmp (g_Str_RedCloud_BMP2, the +0x1bc list's), and the effect
+    // frame's empty object drawing the lists (Object_CreateEmpty(g_ColonyScene_
+    // EffectFrame), RegisterObjectCallback(Colony_DrawEffectLists))
+    smoke_texture_ = assets_.load_texture(mem_cstr(m, 0x6aee98, 0xc));
+    Handle fx = scene_.create_empty(effect_frame_.get());
+    fx->callback = [this] { draw_effect_lists(); };
+}
+
+void Colony::add_smoke(const GroundSmoke& e)
+{
+    // CreateVisualEffect (0x428f70) on the planet shown's +0x1bc list (the unit's
+    // planet is the one shown): in views 3, 2, 15 and 13; with the list's planet
+    // (+0x14) set it must be the one shown, and unless a network battle is on there
+    // the player must own it, or be allied there (the battle's +0x8b1 + empire), or
+    // see it (g_PlanetData +0xa4 + empire; empire 7 also when +0xab is clear)
+    Memory& m = game_.mem;
+    const int view = m.at<int32_t>(0x99c008), cur = m.at<int32_t>(0x982960), player = m.at<int32_t>(0x6d2c68);
+    if (view != 3 && view != 2 && view != 0xf && view != 0xd)
+        return;
+    const int planet = m.at<int32_t>(0x788b24 + static_cast<uint32_t>(cur) * 0x8ec);
+    if (planet != -1 && planet != cur)
+        return;
+    if (planet != -1 && !(m.at<int32_t>(0x99ec70) && cur == m.at<int32_t>(0x99ec74))) {
+        const uint32_t p188 = static_cast<uint32_t>(cur) * 0x188;
+        if (m.at<uint8_t>(0x96f540 + p188) != static_cast<uint8_t>(player) &&
+            !m.at<uint8_t>(0x789205 + static_cast<uint32_t>(player) + static_cast<uint32_t>(cur) * 0x8ec) &&
+            !(player == 7 && !m.at<uint8_t>(0x96f5eb + p188)) &&
+            !m.at<uint8_t>(0x96f5e4 + p188 + static_cast<uint32_t>(player)))
+            return;
+    }
+    Scene::Particle q;
+    q.x = e.x;
+    q.y = e.y;
+    q.z = e.z;
+    q.vx = e.vx;
+    q.vy = e.vy;
+    q.vz = e.vz;
+    q.red = e.red;
+    q.green = e.green;
+    q.blue = e.blue;
+    q.fade = q.f28 = 0;
+    q.size = e.size;
+    q.kind = 3;
+    q.frame = q.f3c = 0;
+    smoke_[cur].push_back(q);
+}
+
+void Colony::update_smoke()
+{
+    // GrWar_UpdateEffects (0x420310), each battle's +0x1bc list in view 3 every 5th
+    // frame; the smoke (kind 3): it fades by 15 a step (by 4 once past 190) and goes
+    // past 240; it moves by its speed, which keeps 0.97 of itself, and grows by 0.5;
+    // past 190 each colour moves a fifth of the way to the three's average (a float),
+    // truncated. A dropped particle takes the last one's place, which is looked at next.
+    Memory& m = game_.mem;
+    const int frame = static_cast<int32_t>(m.at<float>(0x830440)); // g_GameTime_Frames
+    if (m.at<int32_t>(0x99c008) != 3 || frame % 5 != 0)
+        return;
+    for (auto& [planet, list] : smoke_) {
+        if (planet < 1 || planet > m.at<int32_t>(0x993f04)) // g_ScenarioNumPlanets
+            continue;
+        for (std::size_t i = 0; i < list.size(); i++) {
+            Scene::Particle& p = list[i];
+            if (p.kind != 3)
+                continue;
+            p.fade += p.fade < 0xbe ? 0xf : 4;
+            if (0xf0 < p.fade) {
+                list[i] = list.back();
+                list.pop_back();
+                i--;
+                continue;
+            }
+            p.x = p.x + p.vx;
+            p.y = p.vy + p.y;
+            p.z = p.z + p.vz;
+            p.vx = static_cast<float>(static_cast<double>(p.vx) * 0.97);
+            p.vy = static_cast<float>(static_cast<double>(p.vy) * 0.97);
+            p.vz = static_cast<float>(static_cast<double>(p.vz) * 0.97);
+            p.size = static_cast<float>(static_cast<double>(p.size) + 0.5);
+            if (0xbe < p.fade) {
+                const float avg = static_cast<float>(static_cast<double>(p.red + p.green + p.blue) / 3.0);
+                for (int* c : {&p.red, &p.green, &p.blue})
+                    *c = static_cast<int>(static_cast<double>(avg - static_cast<float>(*c)) / 5.0 + static_cast<double>(*c));
+            }
+        }
+    }
+}
+
+void Colony::draw_effect_lists()
+{
+    // Colony_DrawEffectLists (0x40a450), unless g_UI_AnimInProgress: the planet
+    // shown's three effect lists (DrawParticleSystem). Only the +0x1bc list (mode 0,
+    // added) has particles in the port; the +0 and +0x1d4 lists stay empty.
+    Memory& m = game_.mem;
+    if (m.at<uint8_t>(0x96e40c))
+        return;
+    const auto it = smoke_.find(m.at<int32_t>(0x982960));
+    if (it != smoke_.end())
+        scene_.draw_particle_system(it->second, m.at<int32_t>(0x788b1c + static_cast<uint32_t>(it->first) * 0x8ec),
+                                    smoke_texture_);
 }
 
 void Colony::update_ground_war_objects(GroundUnit& u)
