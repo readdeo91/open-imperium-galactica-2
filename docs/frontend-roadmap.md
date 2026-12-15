@@ -24,18 +24,47 @@ what each step did once it is done.
 Sizes below are the original's machine code in bytes (from the name table). They are
 a rough guide to the work involved.
 
-## Where it stands (2026-12-14)
+## Where it stands (2026-12-15)
 
 - **Done:**
-  - The starmap's 3D scene, camera, time and speeds.
-  - Fleet icons, picking a fleet or planet, planet names, and the starmap lines:
-    orders, waypoints, redirects and wormholes.
-  - The overlay panels and UI boxes, and the text drawing.
-  - The top bar (time buttons, money, date, status icons) and the mouse UI element
-    table.
-  - The notification ticker, and the core's AddGameMessage / ShowNotification.
-- **Only screen:** the starmap. The app starts in it, straight from a save given on
-  the command line.
+  - The program around the screens: the view switch, the input pass, click masks,
+    tooltips.
+  - The starmap: the scene, camera, time and speeds, fleets and planets, the lines,
+    the panels, the minimap, most of Starmap_HandleMouse and Starmap_HandleInput.
+  - The top bar, its drop-down lists, the console line, and the notification ticker.
+  - Every in-game screen of Phase 4: colony, research, messages, info, design,
+    diplomacy, spies, trade, options, help. Each has its own "not ported" list in
+    `docs/changes/frontend.md`.
+  - The space battle's scene, glide, camera and draw (no panels or orders yet).
+  - The ground battle's units in the colony view (no HUD, effects or orders yet).
+- **Not started:** everything outside the game (Phase 6), sound (Phase 7), network
+  (Phase 8).
+- **Checker:** the full check from s1200 still gives 120294 steps, 0 with
+  differences, and no fleet record differences (2026-12-15, at 54ed649).
+
+## Bugs to fix and things to trace
+
+- [ ] **The colony can't be reopened from the starmap.** On check98240: F3 at frame
+      60, F2 at 300, F3 at 450. After F2 the starmap stays zoomed in on the planet,
+      and the second F3 doesn't open the colony, even 650 frames later. 2cec86b does
+      the same, so it is older than the ground battle work. Trace the colony's leave
+      (ColonyView_Leave, the starmap's glide out) and the F3 path in Input_HandleKeys.
+- [ ] **The colony's zoom keys.** g_ColonyCam_ZoomKeys (0x83043c) is cleared on enter
+      and read by the camera, but nothing in the port sets it. Find the original's
+      writer (likely Input_HandleKeys or ColonyUI_HandleKeys) and port it.
+- [ ] **Folder strings in the game's memory use '/'.** The colony's ground units
+      turn them into '\\' (`ui/colony_war.cpp`). Check every other place that reads
+      a folder name from memory rather than spelling it out; a wrong one gives an
+      empty model with no error.
+- [ ] **A save with a live ground battle.** The units were checked only with the
+      player's idle tanks on check98240's planet 52. Still unseen: mines, turrets,
+      enemy units, units being built (the pulse), the drop with the carrier, units
+      removed during the battle, the selection grid and the manipulation sign.
+- [ ] **The space battle on other saves.** It was checked only on check98240.
+- [ ] **A save with the story triangle** (Starmap_ObjectCallback), and one with
+      waypoint dashes and wormhole lines (see Phase 0).
+- [ ] **Delete `run/headbuild`**, the build of 2cec86b used to compare the colony
+      re-entry (after asking).
 
 ## Phase 0: loose ends
 
@@ -155,6 +184,14 @@ tick, draw, mouse and keys, and its own UI images.
 | 9 | 13 | options | OptionsUI_ 17 K | **done** (not the laser boxes and sparks, the sound, the gamma ramp, the registry); the switches, sliders, presets, the 24 save slots: save into --save-dir, load by starting again |
 | 10 | 1 | help | HelpUI_ 11 K | **done** (not the opening's laser boxes and sparks); HELP.DAT topics, the word wrap, tags, pictures, the scroll bar |
 
+Still missing on the colony screen, apart from the ground battle: the rain
+(Weather_DrawRain), UpdateColonyVisuals, the roads, the buildings' construction and
+markers, the red footprints of a spied planet, g_ColonyViewData's triangles.
+
+Shared by several screens: the openings' laser boxes and sparks (UI_DrawLaserBox,
+UISpark_Draw), the demo mode (DemoMode_ShowModel), DrawPolygon's effect polygons, the
+videos and voices on the messages screen.
+
 Done for each screen when it is reachable from the top bar, it looks like the
 original's in screenshots, and its actions change the game through the core.
 
@@ -172,9 +209,17 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
 - [ ] **The ground battle** (in the colony view). GrWar 115 K.
   - Done: the units' models and their per-frame placement (UpdateGroundWarObjects,
     GrWar_UpdateSelectionVisuals, UnregisterPlanetObjects; `ui/colony_war.cpp`).
-  - Still to port: the shadows, the path marks, the projectiles and effects, the HUD
-    (GrWar_RenderHUD), the selection overlay, the minimap's unit dots, the camera
-    following a unit, the mouse orders.
+  - Still to port, on the screen:
+    - the shadows (GrWar_DrawUnitModel; draws rand(), needs the shadows option);
+    - the path marks, the projectiles and effects;
+    - the HUD (GrWar_RenderHUD), the groups' selection overlay
+      (UnitGroup_DrawSelectedOverlay), the selection lines (Colony_DrawSelectionInfo,
+      kind 1), the placement footprint, the chosen group's design name;
+    - the minimap's unit dots (DrawDot_Opaque);
+    - clicking a unit (SelectUnitTarget), the landing pods' clicks, the camera
+      following a unit, the mouse orders;
+    - the battle's statistics (ShowGroundBattleStatistics), the network versus
+      banner.
   - The core lacks the waypoint lists, the effects and projectiles
     (Colony_TickBattleEffects), the colony self-destruct, and GrWar_TrimObjectLists'
     colony list.
