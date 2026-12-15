@@ -1229,6 +1229,53 @@ void Scene::draw_lines_3d(uint32_t lines, int n)
     dev_.draw_lines(rs, nullptr, out.data(), static_cast<int>(out.size()));
 }
 
+void Scene::draw_line_3d(const float a[3], const float b[3], uint32_t colour)
+{
+    const float near = -(near_z * 1.05f); // g_NearClipPlane
+    const float eps = -9.9999997e-05f;    // g_Render_DepthEpsilon
+    if (near < a[2] && near < b[2])
+        return;
+    TLVertex e[2]{};
+    for (int k = 0; k < 2; k++) {
+        const float* p = k ? b : a;
+        e[k].x = p[0];
+        e[k].y = p[1];
+        e[k].z = p[2];
+        e[k].diffuse = colour;
+    }
+    // Vertex_LerpToNearPlane, from the first end toward the second either way (both
+    // ends have the same colour here)
+    if (e[0].z <= near) {
+        if (near < e[1].z) {
+            const float t = (near - e[0].z) / (e[1].z - e[0].z);
+            e[1].x = (e[1].x - e[0].x) * t + e[0].x;
+            e[1].y = (e[1].y - e[0].y) * t + e[0].y;
+            e[1].z = near;
+        }
+    } else {
+        const float t = (near - e[0].z) / (e[1].z - e[0].z);
+        e[0].x = (e[1].x - e[0].x) * t + e[0].x;
+        e[0].y = (e[1].y - e[0].y) * t + e[0].y;
+        e[0].z = near;
+    }
+    for (TLVertex& p : e) {
+        const float zz = eps + p.z;
+        const float f = -(focal / zz);
+        p.x = f * p.x + half_w;
+        p.y = f * p.y + half_h;
+        const float d = 1.0f - -(near_z / zz);
+        p.z = d;
+        p.rhw = 1.0f - d;
+    }
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kSrcAlpha;
+    rs.dst = kInvSrcAlpha;
+    rs.z_enable = true;
+    rs.z_write = true;
+    dev_.draw_lines(rs, nullptr, e, 2);
+}
+
 void compose_rotation(const float m[9], float out[9], float a, float b)
 {
     float axis[3] = {b, -a, 0.0f};

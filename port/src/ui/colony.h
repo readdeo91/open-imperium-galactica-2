@@ -143,6 +143,8 @@ private:
     TextureRecord* footprint_texture_ = nullptr; // the planet record's +0x15c: hazalap.bmp
     // Colony_DrawRedFootprint (0x41bc80)
     void draw_red_footprint(int x, int y, int w, int h);
+    // UpdateGroundWar (0x44d290): the placement grid
+    void draw_placement_grid();
     // the planet record's +0x14c..+0x158 (g_PlanetData_ConfigPtr1..4): friend.bmp,
     // enemy.bmp, nyilak.bmp, epuletkij.bmp
     TextureRecord* overlay_textures_[4] = {};

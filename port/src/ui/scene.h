@@ -238,6 +238,10 @@ public:
     // Render_DrawLines3D (0x503910)(lines, n): world-space lines (0x20 bytes each in
     // the image) through the frame's view, see scene.cpp
     void draw_lines_3d(uint32_t lines, int n);
+    // Draw3DLine (0x4fe6b0)(a, b, colour): a line between two view-space points, cut at
+    // the near plane, alpha blended, Z tested and written (g_Render_LineZOffset is
+    // never set: 0)
+    void draw_line_3d(const float a[3], const float b[3], uint32_t colour);
 
 private:
     struct Node;

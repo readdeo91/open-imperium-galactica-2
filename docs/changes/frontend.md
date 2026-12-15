@@ -1431,3 +1431,13 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - each building's footprint is two triangles of hazalap.bmp (ColonyEffects_Load's +0x15c), 0x29 units a cell;
   - they sit 15 below the ground at the building's cell (at 0 beyond cell 800), in colour 0x80ff0000, mode 1.
 - **Checked** with the condition forced on for a moment on the player's own colony (check98240), then reverted: the footprints sit under every building. No save at hand opens a spied planet.
+
+## The placement grid
+
+- **Files**: `ui/colony_draw.cpp`, `ui/scene.cpp`, `ui/scene.h`, `ui/colony.h`.
+- **UpdateGroundWar (0x44d290; the name is wrong)**, from Colony_DrawHud while a building is being placed, unless the mouse is off the ground:
+  - the cells around the mouse's cell (the building's cells plus one on each side; odd sizes shift half a cell) each get a square 10 below the ground, red (0x80be0000) where g_Colony_OccupancyGrid is taken, grey (0x8082889b) where free;
+  - the live units' cells count as taken for the time (+8, then -8, as Colony_FindPlacementSpot does);
+  - the place found (g_Colony_PlaceSpotX / Y) is outlined 1 below the ground in 0x80e6e600, a line a cell, the far edges first.
+- **Scene::draw_line_3d** is Draw3DLine (0x4fe6b0): a view-space line cut at the near plane, alpha blended, Z tested and written. g_Render_LineZOffset is never set, so it is 0.
+- **Checked** on check98240: a click on the build list, then the mouse over the ground, shows the grid, red over the tank factory's cells.

@@ -193,6 +193,97 @@ void Colony::draw_selection_highlight()
     scene_.clip_and_draw_triangles(c, 3, 3, selected_texture_);
 }
 
+void Colony::draw_placement_grid()
+{
+    // UpdateGroundWar (0x44d290; the name is wrong): while placing a building, unless
+    // the mouse is off the ground: the cells around the mouse's cell, the building's
+    // footprint and one more on each side, each cell's square 10 below the ground, red
+    // (0x80be0000) where g_Colony_OccupancyGrid is taken, grey (0x8082889b) where free;
+    // the live units' cells counted taken for the time (+8, then -8); then the place
+    // found (g_Colony_PlaceSpotX / Y)'s outline 1 below the ground (0x80e6e600)
+    Memory& m = game_.mem;
+    if (m.at<uint8_t>(0x8249f8)) // g_Colony_MouseCellInvalid
+        return;
+    const int type = m.at<int32_t>(0x96e330); // g_Colony_PlaceBuildingType
+    const int cells_x = m.at<int32_t>(0x6ad124 + static_cast<uint32_t>(type) * 0x6c);
+    const int cells_y = m.at<int32_t>(0x6ad128 + static_cast<uint32_t>(type) * 0x6c);
+    const int cur = m.at<int32_t>(0x982960);
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+    const float odd_x = std::fmod(static_cast<double>(cells_x), 2.0) != 0 ? 0.5f : 0.0f;
+    const float odd_y = std::fmod(static_cast<double>(cells_y), 2.0) != 0 ? -0.5f : 0.0f;
+    const double half_x = static_cast<double>(cells_x + 2) / 2.0, half_y = static_cast<double>(cells_y + 2) / 2.0;
+    // a cell corner's view-space place, `below` under the ground there (0 beyond cell 800)
+    const auto corner = [&](float x, float y, float below, float out[3]) {
+        float ground = 0.0f;
+        const float gx = x / 4.0f, gy = y / 4.0f;
+        if (!(200.0f < gx) && !(200.0f < gy))
+            ground = colony_get_terrain_height(game_, gx, gy, cur - 1);
+        const float p[3] = {ground - below, -((((x / 2.0f) / 99.0f) * 100.0f * W) / 99.0f - W / 2.0f),
+                            (((y / 2.0f) / 99.0f) * 100.0f * H) / 99.0f - H / 2.0f};
+        scene_.to_view(p, out); // Camera_WorldToView
+    };
+    const auto mark = [&](int d) {
+        for (int i = 0; i < group_count(); i++) {
+            GroundUnit* g = group(i);
+            if (!g)
+                continue;
+            const uint32_t f = g->get<uint32_t>(0x188);
+            if ((f & 2) || (f & 0x40000000) || (g->raw[0x18c] & 4))
+                continue;
+            uint8_t& c = m.at<uint8_t>(
+                static_cast<uint32_t>(static_cast<int64_t>(0x77f5b0) + g->get<int32_t>(0x1a4) * 200 + g->get<int32_t>(0x1a0)));
+            c = static_cast<uint8_t>(c + d);
+        }
+    };
+    mark(8);
+    {
+        const double mx = m.at<int32_t>(0x6aea98), my = m.at<int32_t>(0x6aea9c); // g_Colony_MouseCellX / Y
+        const float x0 = static_cast<float>((mx - half_x) + odd_x), x1 = static_cast<float>(odd_x + half_x + mx);
+        const float y0 = static_cast<float>((my - half_y) + odd_y), y1 = static_cast<float>(odd_y + half_y + my);
+        float a[3], b[3];
+        for (int xi = static_cast<int>(x0); static_cast<float>(xi) < x1; xi++)
+            for (int yi = static_cast<int>(y0); static_cast<float>(yi) < y1; yi++) {
+                const float fx = static_cast<float>(xi), fy = static_cast<float>(yi);
+                const uint8_t taken = m.at<uint8_t>(static_cast<uint32_t>(static_cast<int64_t>(0x77f5b0) + yi * 200 + xi));
+                const uint32_t colour = taken ? 0x80be0000u : 0x8082889bu;
+                // (x, y) to (x+1, y), (x, y) to (x, y+1), (x+1, y+1) to (x, y+1),
+                // (x+1, y+1) to (x+1, y)
+                corner(fx, fy, 10.0f, a);
+                corner(fx + 1.0f, fy, 10.0f, b);
+                scene_.draw_line_3d(a, b, colour);
+                corner(fx, fy + 1.0f, 10.0f, b);
+                scene_.draw_line_3d(a, b, colour);
+                corner(fx + 1.0f, fy + 1.0f, 10.0f, a);
+                scene_.draw_line_3d(a, b, colour);
+                corner(fx + 1.0f, fy, 10.0f, b);
+                scene_.draw_line_3d(a, b, colour);
+            }
+    }
+    {
+        // the place found: its two edges along x (the far one first), then the two
+        // along y (the far one first), a line a cell; each edge's loops run once
+        const double sx = m.at<int32_t>(0x827efc), sy = m.at<int32_t>(0x825fa4);
+        const float x0 = static_cast<float>((sx - half_x) + odd_x), x1 = static_cast<float>(odd_x + sx + half_x);
+        const float y0 = static_cast<float>((sy - half_y) + odd_y), y1 = static_cast<float>(odd_y + sy + half_y);
+        const uint32_t colour = 0x80e6e600u;
+        float a[3], b[3];
+        for (const float y : {y1, y0})
+            for (float x = x0; x < x1; x += 1.0f) {
+                corner(x, y, 1.0f, a);
+                corner(x + 1.0f, y, 1.0f, b);
+                scene_.draw_line_3d(a, b, colour);
+            }
+        for (const float x : {x1, x0})
+            for (float y = y0; y < y1;) {
+                corner(x, y, 1.0f, a);
+                y += 1.0f;
+                corner(x, y, 1.0f, b);
+                scene_.draw_line_3d(a, b, colour);
+            }
+    }
+    mark(-8);
+}
+
 void Colony::draw_red_footprint(int x, int y, int w, int h)
 {
     // Colony_DrawRedFootprint (0x41bc80)(cell x, cell y, cells wide, cells deep): two
@@ -333,7 +424,7 @@ void Colony::draw_hud()
                 break;
             }
     if (B(0x750800)) // g_Colony_Placing
-        game_.not_ported("colony HUD: the placement footprint (UpdateGroundWar)");
+        draw_placement_grid();
     const bool net_battle = I(0x99ec70) != 0 && cur == I(0x99ec74);
     bool shown = net_battle;
     if (!owner && !B(0x789205 + up + pd))
