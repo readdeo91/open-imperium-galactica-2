@@ -75,6 +75,7 @@ private:
     void construction_step_topple(Block& b);                          // ConstructionBlock_StepTopple (0x433460)
     void construction_tick();                                         // ConstructionBlocks_Tick (0x4332b0)
     void building_finished(int slot);                                 // Building_FinishConstruction's view part
+    void add_building(int slot);                                      // ColonyView_AddBuilding (0x44b2f0)
     void apply_building_tags(Model* model);
     static void recalc_normals(XvMesh& mesh); // Mesh_RecalcNormals (0x4064f0)
     void add_road_piece(int line, int from, int to, int column); // Colony_AddRoadPiece (0x443d90)

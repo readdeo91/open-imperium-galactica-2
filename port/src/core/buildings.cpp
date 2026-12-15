@@ -396,7 +396,9 @@ int planet_add_building(Game& game, int planet, int type, bool built, float x, f
         b.set<int16_t>(0x1a, g::BuildingType_EnergyUse(m, type));
         b.raw[0x1e] = 0;
         b.raw[0x1f] = 1;
-        // (colony view open on this planet: ColonyView_AddBuilding; screen, not ported)
+        if (m.at<int32_t>(0x99c008) == 3 && planet == m.at<int32_t>(0x982960) && !m.at<uint8_t>(0x96e40c) &&
+            game.building_added) // g_CurrentViewMode, g_UI_AnimInProgress
+            game.building_added(slot);
         building_add_turrets(game, type, g::Planet_Owner(m, planet), slot, planet);
     }
     if (built)

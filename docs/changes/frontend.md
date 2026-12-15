@@ -1598,3 +1598,16 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - with the main building's time left forced to 2, the core finished it, the hook ran, and the stands fell away from the building's centre one by one, each after its random delay;
   - the hacks were then removed;
   - the core checks report 0 differences (s1200: 120294 steps; s178800: 12002 steps).
+
+## A new building on the colony screen
+
+- **Files**: `ui/colony.cpp`, `ui/colony.h`, `ui/scene.cpp`, `ui/scene.h`, and in the core `core/game.h` and `core/buildings.cpp`.
+- **The hook**: Planet_AddBuilding now calls a new core hook, `Game::building_added`, under the original's condition: the colony view (mode 3) of the planet, with no screen animation running. Before, the core left only a comment there. setup_check leaves the hook unset.
+- **ColonyView_AddBuilding (0x44b2f0)**:
+  - the slot table grows to the planet's slots;
+  - the building's object is new, or, when the placement model was just placed (g_Colony_ReusePreviewModel), it is the placement model itself. That model's ambient light is removed with the new `Scene::remove_light` (Light_Remove 0x405ae0). The placement's own handle is kept, as in the original;
+  - the object goes at the terrain's height under it (its vertices gathered with 0x400, as at the set-up), and its footprint is marked;
+  - its record's +0x14 gets that height − 1. The set-up keeps the height itself; both are as in the original;
+  - the roads are marked dirty;
+  - the effects, the markers and the scaffolding level are set up as at the set-up, and the shadow map is marked dirty.
+- **Checked** on check98240 by calling Planet_AddBuilding from a temporary hack: an unbuilt hospital appeared cut to the ground, and a built apartment block appeared standing, with the roads rebuilt to it. The hack was then removed. The core checks report 0 differences.

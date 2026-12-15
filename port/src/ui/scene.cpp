@@ -594,6 +594,13 @@ int Scene::add_light(Handle h, int type, uint32_t colour, const float v[3])
     return static_cast<int>(h->lights.size()) - 1;
 }
 
+void Scene::remove_light(Handle h, int light)
+{
+    // Light_Remove (0x405ae0): the light's slot freed (type -1)
+    if (h && light >= 0 && light < static_cast<int>(h->lights.size()))
+        h->lights[static_cast<std::size_t>(light)].type = -1;
+}
+
 void Scene::set_light_colour(Handle h, int light, uint32_t colour)
 {
     // Light_SetColour (0x405c90): the colour's low three bytes

@@ -169,6 +169,7 @@ public:
     static int add_light(Handle h, int type, uint32_t colour, const float v[3]); // Light_Add*
     static void set_light_vector(Handle h, int light, const float v[3]);         // Light_SetVector
     static void set_light_colour(Handle h, int light, uint32_t colour);          // Light_SetColour
+    static void remove_light(Handle h, int light);                               // Light_Remove
 
     // The camera (Camera_SetEuler): view = R(angles) * (p - pivot) - offset.
     float pivot[3] = {0, 0, 0}, offset[3] = {0, 0, 0}, angles[3] = {0, 0, 0};

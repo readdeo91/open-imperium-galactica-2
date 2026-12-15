@@ -863,6 +863,66 @@ void Colony::construction_tick()
     }
 }
 
+void Colony::add_building(int slot)
+{
+    // ColonyView_AddBuilding (0x44b2f0)(slot, record), from Planet_AddBuilding on the
+    // planet on screen: the slot table grows to the planet's slots; the building's
+    // object is the placement model when that was just placed (g_Colony_ReusePreviewModel:
+    // its light dropped, the placement's handle kept, as in the original), else a new
+    // one. It is set at the terrain's height under it (GetTerrainHeight over its own
+    // vertices, gathered with 0x400), its footprint marked, then the effects, markers
+    // and scaffolding level as at the set-up. The cracking sound: no sound yet
+    Memory& m = game_.mem;
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const int cur = m.at<int32_t>(0x982960);
+    const int used = m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(cur) * 4); // g_Planet_BuildingSlotsUsed
+    if (m.at<int32_t>(0x8249f0) < used) {                                     // g_Colony_NumUnits
+        buildings_.resize(static_cast<std::size_t>(used));
+        slot_views_.resize(static_cast<std::size_t>(used));
+        m.at<int32_t>(0x8249f0) = used;
+    }
+    BuildingRecord& rec = game_.buildings.at(static_cast<std::size_t>(cur)).at(static_cast<std::size_t>(slot));
+    const uint32_t bm = 0x6ad0cc + static_cast<uint32_t>(rec.type()) * 0x6c; // g_BuildingModel_File
+    Handle& obj = buildings_[static_cast<std::size_t>(slot - 1)];
+    if (slot < 1000) {
+        if (!B(0x77f5ac)) {
+            const std::shared_ptr<Model> model = unit_model(mem_cstr(m, bm, 0x50));
+            obj = scene_.create_unit(model, object_frame_.get(), (m.at<float>(bm + 0x50) / 1024.0f) / 1000.0f);
+            Scene::force_off(obj, 0x10000);
+        } else {
+            obj = placement_;
+            Scene::remove_light(placement_, placement_light_);
+            B(0x77f5ac) = 0;
+        }
+    }
+    Scene::set_position(obj, 0, 0, 0);
+    Scene::set_rotation(obj, 0, kHalfPi, 0);
+    Scene::force_on(obj, 0x400);
+    if (rec.type() == 10) {
+        Scene::force_on(obj, 0x100);
+        Scene::force_off(obj, 1);
+    }
+    const auto verts = scene_.gather_vertices();
+    Scene::force_off(obj, 0x400);
+    Scene::force_off(obj, 0x40);
+    Scene::set_transparency(obj, 0.0f);
+    const int cells_x = m.at<int32_t>(bm + 0x58), cells_y = m.at<int32_t>(bm + 0x5c);
+    float px, py;
+    building_centre(slot, true, px, py);
+    const float h = terrain_height_under(verts, px, py, cur - 1);
+    mark_occupancy(ftol(rec.get<float>(0xc)), ftol(rec.get<float>(0x10)), cells_x, cells_y, true);
+    rec.set<float>(0x14, h - 1.0f); // (the set-up keeps h itself)
+    Scene::set_position(obj, h - 1.0f, px, py);
+    B(0x8304e8) = 1; // g_Colony_RoadsDirty
+    Scene::force_on(obj, 0x80);
+    init_building_effects(slot);
+    create_status_markers(slot - 1);
+    B(0x81f298) = 1; // g_Colony_ShadowMapDirty
+    slot_views_[static_cast<std::size_t>(slot - 1)].level = -1;
+    // ColonyView_AddPowerPlantParticles: not ported (it draws no rand())
+    Scene::force_on(obj, 0x10000000);
+}
+
 void Colony::building_finished(int slot)
 {
     // Building_FinishConstruction (0x433680), its colony view part: the building lit
@@ -1489,6 +1549,7 @@ void Colony::enter()
             stands_[k] = scene_.load_model(mem_cstr(m, 0x6b0ba8 + k * 0x10, 16));
         blocks_.clear();
         game_.building_finished = [this](int slot) { building_finished(slot); };
+        game_.building_added = [this](int slot) { add_building(slot); };
     }
     sync_multiplayer_state(game_, 0x26, I(0x6d2c68), {CommandArg(cur)});
     I(0x81f298) = 0; // g_Colony_ShadowMapDirty
@@ -1564,6 +1625,7 @@ void Colony::leave()
     buildings_.clear();
     slot_views_.clear();
     game_.building_finished = nullptr;
+    game_.building_added = nullptr;
     built_ = false;
 }
 
