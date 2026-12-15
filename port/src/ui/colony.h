@@ -64,6 +64,20 @@ private:
     // +0x330 pointers): null for an unused slot
     int group_count();
     GroundUnit* group(int i);
+    // UpdateGroundWarObjects (0x4188b0): a ground unit's models (the tank's body and
+    // gun, a turret's gun, a mine; the selection grid, the manipulation sign, the
+    // carrier). Also the core's Game::ground_war_objects.
+    void update_ground_war_objects(GroundUnit& u);
+    // GrWar_UpdateSelectionVisuals (0x41a4b0): the unit's models placed, turned, shown
+    // and faded for this frame (Colony_UpdateScene, for each unit)
+    void update_selection_visuals(GroundUnit& u);
+    // ColonyEffects_Load's models for the units (racs2, akna, manipulated, hordozo)
+    void load_war_models();
+    // UnregisterObject on +0x160 and +0x168 of a group the core has removed (the
+    // original does it in GrWar_RemoveOneTank while the screen is up), and
+    // UnregisterPlanetObjects (0x40e8b0) on leaving
+    void drop_removed_group_objects();
+    void unregister_planet_objects();
     // GetFleetOwnerID (0x408900)(battle): the selected live groups are all turrets of
     // one building (and there is one)
     bool selection_is_one_buildings_turrets();
@@ -116,6 +130,15 @@ private:
     Handle placement_;          // g_Colony_PlacementModel
     int placement_light_ = -1;  // g_ColonyLight_PlacementAmbient
     TextureRecord* bg_texture_ = nullptr; // the buildings' _B_ / _C_ parts' texture
+    // the ground units' objects (the original's +0x160 body, +0x168 gun, +0x170 grid,
+    // +0x178 manipulation sign, +0x270 carrier, in the unit)
+    struct GroupObjects {
+        Handle body, gun, grid, sign, carrier;
+    };
+    std::map<const GroundUnit*, GroupObjects> group_objects_;
+    // the planet's record +0x194, +0x198, +0x19c, +0x1a4 (g_PlanetData_Transformation1..4)
+    std::shared_ptr<Model> war_grid_, war_mine_, war_sign_, war_carrier_;
+    std::map<std::string, std::shared_ptr<Model>> war_models_; // LoadModelXVB's cache, by folder
 };
 
 } // namespace ig2::ui

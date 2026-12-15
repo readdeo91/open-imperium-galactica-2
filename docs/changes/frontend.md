@@ -1306,3 +1306,49 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - **Core** (small, separate): `space_battle_setup_scene_state`, `space_battle_scale_scene`, `space_battle_free_scene_state` and `space_battle_add_object_lines` in `core/spacewar.{h,cpp}`: the simulation's parts of SetupScene, ScaleScene and FreeScene, split out so the screen calls the core's code. None of it runs during a simulation step.
 - **Not ported**: the panels and buttons, the mouse and keys, the HUD and line overlay callbacks (SpaceBattle_DrawHud, DrawLineOverlay, DrawProjectileMarkers), the selection models and rings, the shot camera, the focus glide, the battle editor, the network game's end, the sounds and music.
 - **Checked** on check98240: the battle opens with the glide from the starmap down to the battle, the planet and its clouds, the grid, the ships and the debris; the quick check from s178800 gives 12002 simulation steps, 0 with differences.
+
+## The ground battle's units (the colony view)
+
+- **Files**: `ui/colony_war.cpp` (new), with hooks in `ui/colony.{h,cpp}`.
+- **Covers**:
+  - ColonyEffects_Load (0x40ba60), only the models the units use: racs2.xvb (the selection grid), akna.xvb (the mine), manipulated.xvb (the manipulation sign), hordozo.xvb (the carrier).
+  - UpdateGroundWarObjects (0x4188b0), for each used unit when the colony scene is built, and through the core when a unit is added while the colony is shown:
+    - a mine: akna.xvb at its cell's middle on the ground (GetTerrainHeight);
+    - a tank: the chassis's model from its folder (by the chassis record's +0x34), with the owner's texture (at most 10), GrWar_UpdateUnitPosition and the ambient light;
+    - the tank's gun (the design's first weapon, else the second one; the two special cases 0x11 and 0x12 with their fixed scales);
+    - a turret's gun;
+    - a unit being built of the player's, half transparent;
+    - the selection grid, the manipulation sign and the carrier.
+  - GrWar_UpdateSelectionVisuals (0x41a4b0), each frame for each used unit, from Colony_UpdateScene:
+    - the bob;
+    - the planet's visibility byte, recomputed and restored afterwards;
+    - an enemy's hidden mine;
+    - the advanced radar;
+    - the turns;
+    - GrWar_SetMoveTarget;
+    - the speed factor (+0x150);
+    - the body and gun matrices and places (the drop offset when +0x278 bit 8 is set);
+    - the pulse of a unit being built;
+    - the grid's and the sign's fade and turn;
+    - the carrier;
+    - the hides for dead and unseen units.
+  - UnregisterPlanetObjects when the colony view closes.
+  - GrWar_RemoveOneTank's unregistering of the body and gun: the screen sees, each frame, which units the core removed. The grid, the sign and the carrier stay, as in the original.
+- **Writes to the game state**: like the original, these functions write the unit's own fields (+0x188 flags, +0x1d4..+0x1dc, +0x150, +0x40 matrix, +0x284) and briefly the planet's visibility byte. They run only in view 3, which the checker never enters.
+- **Core** (small, separate):
+  - `Game::ground_war_objects`: a std::function, like design_list_rebuild. AddTurretToPlanet, GrWar_PlaceMine and AddTankToPlanet call it in place of their not_ported (three one-line edits in `core/grwar.cpp`). The colony screen sets it while it is built.
+  - `grwar_update_unit_position` and `grwar_set_move_target`: wrappers in `core/grwar.{h,cpp}` that let the screen call the core's GrWar_UpdateUnitPosition and GrWar_SetMoveTarget.
+- **Folders**: the original's folder strings use '/', which the data files' names don't. The screen turns them into '\\'.
+- **Not ported**:
+  - the shadows (GrWar_DrawUnitModel draws rand());
+  - the path marks;
+  - the projectiles and effects;
+  - the HUD (GrWar_RenderHUD);
+  - the groups' selection overlay;
+  - the minimap's unit dots;
+  - the camera following a unit;
+  - the mouse orders.
+- **Checked**:
+  - On check98240's planet 52 (F3, then the minimap): 20 of the player's tanks on the ground, with the owner's camouflage and their guns.
+  - The quick check from s178800 gives 12002 simulation steps, 0 with differences.
+  - The full check from s1200 gives 120294 simulation steps, 0 with differences, and no fleet record differences.

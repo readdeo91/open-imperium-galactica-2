@@ -269,7 +269,7 @@ int add_turret_to_planet(Game& game, int planet, int type, int hp, int owner, in
     t.raw[0x130] = 1;
     if (m.at<int32_t>(0x99c008) == 3 && !m.at<uint8_t>(0x96e40c) && !m.at<uint8_t>(0x990a61) &&
         m.at<int32_t>(0x982960) == planet && !(t.get<uint32_t>(0x188) & 0x10))
-        game.not_ported("AddTurretToPlanet: UpdateGroundWarObjects (the colony view)");
+        game.ground_war_objects ? game.ground_war_objects(t) : game.not_ported("AddTurretToPlanet: UpdateGroundWarObjects (the colony view)");
     return slot;
 }
 
@@ -435,7 +435,7 @@ int place_mine(Game& game, int planet, int x, int y, int owner, int hp, uint32_t
     t.raw[0x28c] = 0;
     if (m.at<int32_t>(0x99c008) == 3 && !m.at<uint8_t>(0x96e40c) && !m.at<uint8_t>(0x990a61) &&
         m.at<int32_t>(0x982960) == planet)
-        game.not_ported("GrWar_PlaceMine: UpdateGroundWarObjects (the colony view)");
+        game.ground_war_objects ? game.ground_war_objects(t) : game.not_ported("GrWar_PlaceMine: UpdateGroundWarObjects (the colony view)");
     return slot;
 }
 
@@ -636,7 +636,7 @@ int add_tank_to_planet(Game& game, int planet, int design, int hp, int owner, in
     if (m.at<int32_t>(0x99c008) == 3 && !anim) {     // g_CurrentViewMode: the colony
         if (!m.at<uint8_t>(0x990a61) && m.at<int32_t>(0x982960) == planet && !(u.get<uint32_t>(0x188) & 0x10)) {
             u.set<int32_t>(0x168, 0);
-            game.not_ported("AddTankToPlanet: UpdateGroundWarObjects (the colony view)");
+            game.ground_war_objects ? game.ground_war_objects(u) : game.not_ported("AddTankToPlanet: UpdateGroundWarObjects (the colony view)");
         }
         return i;
     }
@@ -2936,6 +2936,18 @@ void grwar_ai_update(Game& game, int p)
 #include "core/grwar_engine.inc"
 
 } // namespace
+
+// GrWar_UpdateUnitPosition (0x41a360) and GrWar_SetMoveTarget (0x419ee0), for the
+// colony screen's UpdateGroundWarObjects and GrWar_UpdateSelectionVisuals
+void grwar_update_unit_position(Game& game, GroundUnit& u)
+{
+    update_unit_position(game, u);
+}
+
+void grwar_set_move_target(float* mat, float angle, float* s, bool snap)
+{
+    set_move_target(mat, angle, s, snap);
+}
 
 void grwar_tick(Game& game)
 {

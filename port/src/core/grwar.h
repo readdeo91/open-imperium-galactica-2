@@ -66,6 +66,11 @@ struct PlanetGroundUnits {
 // them; the port zeroes them.
 std::unique_ptr<GroundUnit> new_ground_unit(Game& game);
 
+// GrWar_UpdateUnitPosition (0x41a360) and GrWar_SetMoveTarget (0x419ee0), for the
+// colony screen
+void grwar_update_unit_position(Game& game, GroundUnit& u);
+void grwar_set_move_target(float* mat, float angle, float* s, bool snap);
+
 inline uint32_t grwar_battle(int planet) { return 0x789240 + static_cast<uint32_t>(planet - 1) * 0x8ec; }
 
 // GrWar_GetWinner (0x427540): the empire holding the planet's ground, -10 when no

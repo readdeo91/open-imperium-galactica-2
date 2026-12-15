@@ -494,10 +494,14 @@ void Colony::init_scene()
     texts->callback = [this] { top_bar_.draw_status_texts(); };
     Handle layer3 = scene_.create_empty(overlay_frame_.get()); // UI_AddLayer3Object
     layer3->callback = [this] { prims_.draw_layer(3); };
-    // ColonyEffects_Load and UpdateGroundWarObjects (the battle's units): not ported
-    // (neither draws rand())
-    if (I(grwar_battle(cur) + 0x180) > 0)
-        game_.not_ported("colony screen: the ground battle's units (UpdateGroundWarObjects)");
+    // ColonyEffects_Load (the units' models only; neither draws rand()), then
+    // UpdateGroundWarObjects for each unit of the planet
+    load_war_models();
+    group_objects_.clear();
+    for (int i = 0; i < group_count(); i++)
+        if (GroundUnit* g = group(i))
+            update_ground_war_objects(*g);
+    game_.ground_war_objects = [this](GroundUnit& u) { update_ground_war_objects(u); };
     // BuildMulDiv255Table; the jammer's random bytes (never read), 0x10000 rand()
     for (uint32_t i = 0; i < 0x10000; i++)
         B(0x750804 + i) = static_cast<uint8_t>(game_.crt.rand());
@@ -685,6 +689,8 @@ void Colony::leave()
         assets_.capture_screen_to_image(2);
         m.at<uint8_t>(0x99c580) = 0;
     }
+    unregister_planet_objects(); // UnregisterPlanetObjects (the selected planet's)
+    game_.ground_war_objects = nullptr;
     buildings_.clear();
     built_ = false;
 }
@@ -871,6 +877,12 @@ void Colony::update_scene()
                 break;
             }
     }
+    // GrWar_UpdateSelectionVisuals for each unit (the objects of units the core has
+    // removed dropped first, as GrWar_RemoveOneTank does)
+    drop_removed_group_objects();
+    for (int i = 0; i < group_count(); i++)
+        if (GroundUnit* g = group(i))
+            update_selection_visuals(*g);
     // UpdateColonyVisuals, the roads, the buildings' construction and markers, the
     // groups' selection marks and GrWar_RenderHUD: not ported
     update_placement();

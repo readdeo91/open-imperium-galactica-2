@@ -108,6 +108,10 @@ struct Game {
     // DesignUI_BuildDesignList: the design screen's list, rebuilt by the design commands
     // when the player's design screen is up (set by the front end)
     std::function<void()> design_list_rebuild;
+    // UpdateGroundWarObjects (0x4188b0): a new ground unit's models, made by
+    // AddTankToPlanet, AddTurretToPlanet and GrWar_PlaceMine when its planet is on the
+    // colony screen (set by the front end)
+    std::function<void(GroundUnit&)> ground_war_objects;
     std::function<uint32_t()> wall_clock = [] { return static_cast<uint32_t>(std::time(nullptr)); };
 
     // Where the game writes its saves (the half-year autosave: save24.ig2save); with

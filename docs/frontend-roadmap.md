@@ -170,6 +170,11 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
     (selection, orders, camera moves), the HUD and line overlay callbacks, the
     selection models, the shot camera, the battle editor, the sounds and music.
 - [ ] **The ground battle** (in the colony view). GrWar 115 K.
+  - Done: the units' models and their per-frame placement (UpdateGroundWarObjects,
+    GrWar_UpdateSelectionVisuals, UnregisterPlanetObjects; `ui/colony_war.cpp`).
+  - Still to port: the shadows, the path marks, the projectiles and effects, the HUD
+    (GrWar_RenderHUD), the selection overlay, the minimap's unit dots, the camera
+    following a unit, the mouse orders.
   - The core lacks the waypoint lists, the effects and projectiles
     (Colony_TickBattleEffects), the colony self-destruct, and GrWar_TrimObjectLists'
     colony list.
