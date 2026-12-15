@@ -31,6 +31,7 @@
 #include "ui/messages.h"
 #include "ui/design.h"
 #include "ui/spies.h"
+#include "ui/diplomacy.h"
 #include "ui/trade.h"
 #include "ui/help.h"
 #include "ui/options_screen.h"
@@ -135,6 +136,7 @@ int main(int argc, char** argv)
     ig2::ui::Design design(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::Trade trade(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::Spies spies(*game, scene, assets, draw, prims, text, top_bar);
+    ig2::ui::Diplomacy diplomacy(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::Help help(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::OptionsScreen options(*game, scene, assets, draw, prims, text, top_bar);
     options.game_dir = game_dir;
@@ -197,13 +199,14 @@ int main(int argc, char** argv)
     loop.set_screen(5, &design);
     loop.set_screen(8, &trade);
     loop.set_screen(7, &spies);
+    loop.set_screen(6, &diplomacy);
     loop.set_screen(1, &help);
     loop.set_screen(9, &info);
     loop.set_screen(10, &messages);
     loop.set_screen(13, &options);
     std::vector<std::unique_ptr<ig2::ui::Placeholder>> placeholders;
     for (int v = 1; v <= 16; v++)
-        if (v != 1 && v != 2 && v != 3 && v != 4 && v != 5 && v != 7 && v != 8 && v != 9 && v != 10 && v != 12 && v != 13) {
+        if (v != 1 && v != 2 && v != 3 && v != 4 && v != 5 && v != 6 && v != 7 && v != 8 && v != 9 && v != 10 && v != 12 && v != 13) {
             placeholders.push_back(std::make_unique<ig2::ui::Placeholder>(*game, dev, text, v));
             loop.set_screen(v, placeholders.back().get());
         }
@@ -223,6 +226,8 @@ int main(int argc, char** argv)
     trade.draw_frame = [&] { loop.nested_draw_frame(); };
     spies.update_game_logic = [&] { loop.nested_update_game_logic(); };
     spies.draw_frame = [&] { loop.nested_draw_frame(); };
+    diplomacy.update_game_logic = [&] { loop.nested_update_game_logic(); };
+    diplomacy.draw_frame = [&] { loop.nested_draw_frame(); };
     help.update_game_logic = [&] { loop.nested_update_game_logic(); };
     help.draw_frame = [&] { loop.nested_draw_frame(); };
     options.update_game_logic = [&] { loop.nested_update_game_logic(); };

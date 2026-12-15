@@ -82,6 +82,10 @@ if(SDL3_FOUND)
         src/ui/design_draw.cpp
         src/ui/spies.cpp
         src/ui/spies_draw.cpp
+        src/ui/diplomacy.cpp
+        src/ui/diplomacy_menus.cpp
+        src/ui/diplomacy_conv.cpp
+        src/ui/diplomacy_draw.cpp
         src/ui/trade.cpp
         src/ui/trade_draw.cpp
         src/ui/help.cpp

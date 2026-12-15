@@ -35,7 +35,7 @@ void init_message_system(Game& game);
 // alliance, trade), talk, threats, breaking treaties and war, in the order of
 // ig2source docs/diplomacy.md. The message goes through Diplomacy_SendMessage:
 // delivery, the receiver's judgement and answer, and an accepted treaty's effect
-// (exchanges, requests and gifts, categories 1-4, are not ported and throw).
+// (exchanges, requests and gifts, categories 1-4, included).
 void process_diplomacy_ai(Game& game);
 
 // Diplomacy_ProcessCommands (0x4829b0): the step's diplomacy commands 0x3d..0x41.
@@ -56,6 +56,11 @@ void diplomacy_on_empire_met(Game& game, int e, bool notify);
 // ends. The player meets an empire it declares war on, or that declares war on it;
 // the war message is not ported.
 void diplomacy_declare_war(Game& game, int a, int b, bool declared, int skip);
+
+// GetDiplomaticRelationship (0x47d9c0)(e1, e2, mode, request, forced): the tone (text
+// variant) of a message, for the diplomacy screen (mode 2: e1's own message; mode 3:
+// an answer, its coin flips on stream 9 with the state restored).
+int diplomacy_relationship(Game& game, int e1, int e2, int mode, int request, bool forced);
 
 // Diplomacy_SendWarDeclaration (0x482940)(a, b): a declares war on b, by message when
 // the diplomacy screens are on.

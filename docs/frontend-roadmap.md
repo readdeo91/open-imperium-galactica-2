@@ -149,7 +149,7 @@ tick, draw, mouse and keys, and its own UI images.
 | 3 | 10 | messages | MessagesUI_ 18 K | **done** (not the videos or the map); the message list and the story conversations; needs the story text and animations (anim.c) |
 | 4 | 9 | info | InfoUI_ 43 K | **done** (not DrawPolygon); charts; the core has `charts.cpp` and `infotext.cpp` |
 | 5 | 5 | design | DesignUI_ 33 K | **done** (not the opening's laser boxes and sparks, the demo mode); ship and tank designs; the core has `designs.cpp` |
-| 6 | 6 | diplomacy | DiplomacyUI_ 47 K | conversations; the core has `diplomacy.cpp` |
+| 6 | 6 | diplomacy | DiplomacyUI_ 47 K | **done** (not the sounds, the heads' animations on the circle, the tutorial's signal, the demo mode); the empires' balls, the 66 menus, the composed sentences, offers and answers (commands 0x3e-0x40), the exchanges |
 | 7 | 7 | spies | SpyUI_ 34 K | **done** (not the sounds, the face animations on the circle, the demo mode); the agents' carousel, the orders (commands 0x47-0x4c), the reports, hiring, the skills |
 | 8 | 8 | trade | TradeUI_ 13 K | **done** (not the sounds); the market, the preview, buying (command 0x51), the orders, the ticker |
 | 9 | 13 | options | OptionsUI_ 17 K | **done** (not the laser boxes and sparks, the sound, the gamma ramp, the registry); the switches, sliders, presets, the 24 save slots: save into --save-dir, load by starting again |

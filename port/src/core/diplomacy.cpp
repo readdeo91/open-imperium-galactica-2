@@ -1438,6 +1438,13 @@ void diplomacy_daily_update(Game& game)
     }
 }
 
+// GetDiplomaticRelationship (0x47d9c0), for the diplomacy screen
+int diplomacy_relationship(Game& game, int e1, int e2, int mode, int request, bool forced)
+{
+    Diplo d(game);
+    return d.relationship(e1, e2, mode, request, forced);
+}
+
 // Diplomacy_ProcessCommands (0x4829b0): every 0x3d, then every 0x3e, 0x3f, 0x40 and
 // 0x41 (each type drained before the next). The event record of an empire is the
 // last one with its id; with none the index is -1 and the write lands 0xc4 bytes

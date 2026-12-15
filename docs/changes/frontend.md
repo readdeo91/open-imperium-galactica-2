@@ -1279,3 +1279,17 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - the carousel turns to a clicked face and centres it; the status icons show the mission timer;
   - the mission list, the empire list and the planet list pick on release; the order shows the days, the chance and the cost;
   - send puts the agent on its mission (100 days), and the countdown runs on after leaving and reopening the screen.
+
+## The diplomacy screen (view 6)
+
+- **Files**: `ui/diplomacy.{h,cpp}` (the texts, the offers and answers), `ui/diplomacy_menus.cpp` (the 66 pop-up menus: DiplomacyUI_SetupBaseMenus, SetupMenus, SetupPartnerMenus, FillOfferMenus, BuildSpecialsMenu, DiploMenu_Draw, DrawSubmenu, PlaceSubmenu), `ui/diplomacy_conv.cpp` (DiplomacyUI_HandleConversation, 0x489d10), `ui/diplomacy_draw.cpp` (BuildScene, UpdateScene, AnimateScene, UpdateEventSquares, ClickEventObject), `ui/diplomacy_globals.h` (the original's globals in the memory image).
+- **Covers**:
+  - the opening and closing (the background, the tube, the empires' balls with their race squares and lights), the chosen empire's information panel, the event squares;
+  - the menus: hover, held clicks that open the submenus, release to pick; the menus' rows built from the game (the inventions by group, the planets, the empires, the hostages, the specials);
+  - DiploText_Compose's sentences from diplomac\*.eng, the offer's line, "send now" / "cancel", the two-stage exchange ("offer X for Y"), money from the menu;
+  - offers (command 0x3e), answers (0x3f) and taking back (0x40) through the core; the answers shown and dropped with OK.
+- **The original's quirks kept**: the stage-1 hover reset checks menu 20 but clears the submenus of menu 21's items; GetDiplomaticRelationship's argument orders (the player's request in block A, the answers' (ID, player, 3, …) in blocks E and F); case 5 of the send with TmpValue = OfferKind = OfferValue = 0; with no event chosen the event record before the first is read (event_rec(-1)).
+- **Filled per screen**: Diplomacy_LoadTextStrings' tables and g_InventionGroupNames (LoadInventionGroupNames, 0x4f7610: text 4/3), which LoadGameTextFiles fills at the start in the original.
+- **Not ported**: the sounds, the heads' animations (anim\fejek\*.ani); the circle (kor.xvb) they play on stays hidden, as its texture would show only the file's placeholder picture; the tutorial's signal, the demo mode.
+- **Core**: `diplomacy_relationship` in `core/diplomacy.{h,cpp}` (GetDiplomaticRelationship, 0x47d9c0), and the comment on its categories 1–4 corrected. The checker still reaches tick 161,998.
+- **Checked** on save14: F6 opens the screen with its opening; OK drops the pending answer; "Negotiate" and "Talk about something" open their submenus while held; releasing on an item composes the sentence; "Cancel" takes it back; "Send now" sends it and the empire's answer shows; "Offer something for something" lists money, info, planets and the twelve invention groups, and picking an invention goes to the exchange's second stage.
