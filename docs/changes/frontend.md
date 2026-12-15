@@ -1441,3 +1441,14 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - the place found (g_Colony_PlaceSpotX / Y) is outlined 1 below the ground in 0x80e6e600, a line a cell, the far edges first.
 - **Scene::draw_line_3d** is Draw3DLine (0x4fe6b0): a view-space line cut at the near plane, alpha blended, Z tested and written. g_Render_LineZOffset is never set, so it is 0.
 - **Checked** on check98240: a click on the build list, then the mouse over the ground, shows the grid, red over the tank factory's cells.
+
+## The landing zone's outline
+
+- **Files**: `ui/colony_draw.cpp`, `ui/colony.cpp`, `ui/colony.h`.
+- **Colony_DrawHud (0x45cb9b..0x45cc3a)**: on another's planet, while one of the units there waits in orbit (+0x18b bit 8), the planet's ground record's 14 lists are built if they are not (+0xa8) and drawn, each with its landzN.bmp, a triangle at a time, mode 3.
+- **ProcessObjectPoolUpdates (0x40b010; its log calls it GrWar::GenerateKorvonal)** builds them:
+  - the proximity grid is built if it is missing (the core's colony_build_proximity_map), as in the original;
+  - every cell (4..191 each way) near a building or taken (g_Colony_OccupancyGrid) gets its eight neighbours' test as a mask; a cell with all eight is skipped; the switch's table (48 masks) gives the edge piece 1-14, and other masks are logged and skipped;
+  - **ColonyGround_AddCellQuad** adds the cell's quad (41.78 wide, 3 below the ground, colour 0x80ff0000) to that piece's list. Its corners' heights are read at the wrong corners, as in the original.
+- **The port** keeps the lists in the front end, per planet. The core's retreat and the colony's closing clear +0xa8, so they are rebuilt next time.
+- **Checked** with the condition forced on for one run on the player's colony (check98240), then reverted: a red outline runs around the town, 11 cells out. No save at hand has units waiting over another's planet.

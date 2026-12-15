@@ -12,6 +12,7 @@
 #include "core/buildings.h"
 #include "core/grwar.h"
 
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -141,10 +142,16 @@ private:
     std::map<std::string, std::shared_ptr<Model>> unit_models_;
     TextureRecord* selected_texture_ = nullptr; // g_SelectedTexture_ID: epkij.bmp
     TextureRecord* footprint_texture_ = nullptr; // the planet record's +0x15c: hazalap.bmp
+    TextureRecord* landz_textures_[14] = {};      // ColonyEffects_LoadLandZTextures: landz1..14.bmp
+    // g_ColonyGround_Records' +0x38 / +0x70 lists, per planet (ProcessObjectPoolUpdates)
+    std::map<int, std::array<std::vector<TLVertex>, 14>> landing_zone_;
     // Colony_DrawRedFootprint (0x41bc80)
     void draw_red_footprint(int x, int y, int w, int h);
     // UpdateGroundWar (0x44d290): the placement grid
     void draw_placement_grid();
+    // ProcessObjectPoolUpdates (0x40b010) and Colony_DrawHud's landing zone
+    void build_landing_zone();
+    void draw_landing_zone();
     // the planet record's +0x14c..+0x158 (g_PlanetData_ConfigPtr1..4): friend.bmp,
     // enemy.bmp, nyilak.bmp, epuletkij.bmp
     TextureRecord* overlay_textures_[4] = {};

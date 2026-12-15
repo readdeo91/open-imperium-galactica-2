@@ -212,13 +212,12 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
     kind 1); the minimap's unit dots; UnitGroup_UpdateSmokeAndPulse (in the core);
     clicking a unit (SelectUnitTarget, GrWar_CheckCoordinateCollision); the camera
     following a unit; the landing pods' clicks and the waiting unit's design name (not exercised:
-    no save has them); a spied planet's red footprints; the placement grid (UpdateGroundWar).
+    no save has them); a spied planet's red footprints; the placement grid (UpdateGroundWar); the landing zone's outline (ProcessObjectPoolUpdates).
   - Still to port, on the screen:
     - the shadows (GrWar_DrawUnitModel; draws rand(), needs the shadows option);
     - the path marks, the projectiles and effects, the damaged units' smoke puffs
       (Game::ground_war_smoke gets them);
-    - the HUD (GrWar_RenderHUD: the effects' and projectiles' objects), the landing
-      zone's triangles (ProcessObjectPoolUpdates);
+    - the HUD (GrWar_RenderHUD: the effects' and projectiles' objects);
     - the battle's statistics (ShowGroundBattleStatistics: a cheat-only debug popup,
       g_Colony_CheatShowBattleStats), the network versus banner.
   - The core lacks the waypoint lists, the effects and projectiles

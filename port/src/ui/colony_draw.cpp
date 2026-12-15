@@ -193,6 +193,116 @@ void Colony::draw_selection_highlight()
     scene_.clip_and_draw_triangles(c, 3, 3, selected_texture_);
 }
 
+void Colony::build_landing_zone()
+{
+    // ProcessObjectPoolUpdates (0x40b010; the name is wrong; its log calls it
+    // GrWar::GenerateKorvonal, "outline"), on the planet's g_ColonyGround_Records
+    // entry: the proximity grid is built if missing; the old lists are dropped; then
+    // every cell (4..191, 4..191) that is near a building or taken
+    // (g_Colony_OccupancyGrid) gets its eight neighbours' same test as a mask (1 up,
+    // 2 up-left, 4 left, 8 down-left, 0x10 down, 0x20 down-right, 0x40 right, 0x80
+    // up-right); a cell with all eight is inside and skipped; the switch turns the
+    // mask into an edge piece 1-14 (others are logged and skipped), and the cell's
+    // quad goes into that piece's list (ColonyGround_AddCellQuad)
+    static constexpr int8_t kPiece[256] = {
+         0,  0,  0,  0,  0,  0,  0,  6,  0,  0,  0,  0,  0,  0,  0,  6,
+         0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  8,  0,  8,  7,
+         0,  0,  0,  0,  0,  0,  0,  6,  0,  0,  0,  0,  0,  0,  0,  6,
+         0,  0,  0,  0,  0,  0,  0,  6,  0,  0,  0,  0,  8,  0,  0,  7,
+         0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
+         0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
+         0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,
+         2,  0,  2,  2,  0,  0,  0, 13,  2,  0,  2,  0,  1,  0,  1,  9,
+         0,  0,  0,  0,  0,  0,  0,  6,  0,  0,  0,  0,  0,  0,  0,  6,
+         0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  8,  0,  0,  7,
+         0,  0,  0,  0,  0,  0,  0,  6,  0,  0,  0,  0,  0,  0,  0,  0,
+         0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  7,
+         0,  4,  0,  4,  0,  0,  0,  5,  0,  4,  0,  0,  0,  4,  0,  5,
+         0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  8, 14,  0, 12,
+         0,  4,  0,  0,  0,  0,  0,  5,  0,  0,  0,  0,  0,  0,  0,  5,
+         2,  3,  2,  3,  0,  0,  0, 11,  2,  3,  0,  3,  1, 10,  1,  0};
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const uint32_t rec = 0x76cac0 + static_cast<uint32_t>(cur) * 0xc0;
+    if (!m.at<uint8_t>(rec + 0xb8))
+        colony_build_proximity_map(game_, cur);
+    auto& lists = landing_zone_[cur];
+    for (auto& l : lists)
+        l.clear();
+    const auto& near = game_.proximity_grids.at(static_cast<std::size_t>(cur));
+    const auto test = [&](int k) {
+        return near[static_cast<std::size_t>(k)] != 0 || m.at<uint8_t>(0x77f5b0 + static_cast<uint32_t>(k)) != 0;
+    };
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+    const auto ground = [&](float gx, float gy) {
+        if (200.0f < gx || 200.0f < gy)
+            return 0.0f;
+        return colony_get_terrain_height(game_, gx, gy, cur - 1);
+    };
+    for (int x = 4; x < 0xc0; x++)
+        for (int y = 4; y < 0xc0; y++) {
+            const int k = y * 200 + x;
+            if (!test(k))
+                continue;
+            const int mask = (test(k - 200) ? 1 : 0) | (test(k - 201) ? 2 : 0) | (test(k - 1) ? 4 : 0) |
+                             (test(k + 199) ? 8 : 0) | (test(k + 200) ? 0x10 : 0) | (test(k + 201) ? 0x20 : 0) |
+                             (test(k + 1) ? 0x40 : 0) | (test(k - 199) ? 0x80 : 0);
+            if (mask == 0xff)
+                continue;
+            const int piece = kPiece[mask];
+            if (!piece) {
+                std::fprintf(stderr, "GrWar::GenerateKorvonal: %d\n", mask); // LogError(5, ...)
+                continue;
+            }
+            // ColonyGround_AddCellQuad (0x40b8a0..): a quad 41.78 wide at the cell's
+            // middle, 3 below the ground; its corners' heights are taken at the wrong
+            // corners, as in the original
+            const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+            const float mx = -(((((fx + 0.5f) / 2.0f) / 99.0f) * 100.0f * W) / 99.0f - W / 2.0f);
+            const float my = ((((fy + 0.5f) / 2.0f) / 99.0f) * 100.0f * H) / 99.0f - H / 2.0f;
+            const float x0 = mx - 20.89f, y0 = my - 20.89f, x1 = mx + 20.89f, y1 = my + 20.89f;
+            const float h_a = ground(static_cast<float>(x + 1) / 4.0f, fy / 4.0f) - 3.0f;
+            const float h_b = ground(fx / 4.0f, fy / 4.0f) - 3.0f;
+            const float h_c = ground(fx / 4.0f, static_cast<float>(y + 1) / 4.0f) - 3.0f;
+            const float h_d = ground(static_cast<float>(x + 1) / 4.0f, static_cast<float>(y + 1) / 4.0f) - 3.0f;
+            const auto vert = [](float h, float px, float py, float u, float v) {
+                TLVertex t{};
+                t.x = h;
+                t.y = px;
+                t.z = py;
+                t.rhw = 0.5f;
+                t.diffuse = 0x80ff0000u;
+                t.u = u;
+                t.v = v;
+                return t;
+            };
+            auto& l = lists[static_cast<std::size_t>(piece - 1)];
+            l.push_back(vert(h_a, x0, y0, 0.015f, 0.015f));
+            l.push_back(vert(h_b, x1, y0, 0.985f, 0.015f));
+            l.push_back(vert(h_d, x0, y1, 0.015f, 0.985f));
+            l.push_back(vert(h_c, x1, y1, 0.985f, 0.985f));
+            l.push_back(vert(h_b, x1, y0, 0.985f, 0.015f));
+            l.push_back(vert(h_d, x0, y1, 0.015f, 0.985f));
+        }
+    m.at<uint8_t>(rec + 0xa8) = 1;
+}
+
+void Colony::draw_landing_zone()
+{
+    // Colony_DrawHud (0x45cbc5..0x45cc3a), on another's planet while a unit there is
+    // waiting in orbit (+0x18b bit 8): the area around the buildings and the taken
+    // cells, outlined (built once, see build_landing_zone); each of the 14 edge pieces
+    // with its landzN.bmp, a triangle at a time, mode 3
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    if (!m.at<uint8_t>(0x76cac0 + static_cast<uint32_t>(cur) * 0xc0 + 0xa8) || !landing_zone_.count(cur))
+        build_landing_zone();
+    const auto& lists = landing_zone_[cur];
+    for (std::size_t k = 0; k < 14; k++)
+        for (std::size_t i = 0; i + 3 <= lists[k].size(); i += 3)
+            scene_.clip_and_draw_triangles(&lists[k][i], 3, 3, landz_textures_[k]);
+}
+
 void Colony::draw_placement_grid()
 {
     // UpdateGroundWar (0x44d290; the name is wrong): while placing a building, unless
@@ -420,7 +530,7 @@ void Colony::draw_hud()
     if (!owner)
         for (int i = 0; i < group_count(); i++)
             if (const GroundUnit* g = group(i); g && (g->raw[0x18b] & 8)) {
-                game_.not_ported("colony HUD: g_ColonyViewData's triangles (a selected group on another's planet)");
+                draw_landing_zone();
                 break;
             }
     if (B(0x750800)) // g_Colony_Placing

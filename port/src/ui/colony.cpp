@@ -202,6 +202,8 @@ void Colony::init_scene()
     assets_.texture_folder = "textures\\colony\\";
     selected_texture_ = assets_.load_texture("epkij.bmp"); // g_SelectedTexture_ID
     footprint_texture_ = assets_.load_texture(mem_cstr(game_.mem, 0x6aefd4, 0x10)); // ColonyEffects_Load's hazalap.bmp
+    for (uint32_t k = 0; k < 14; k++) // ColonyEffects_LoadLandZTextures (g_Str_LandZ1_BMP ... at 0x6aedd8, 12 apart)
+        landz_textures_[k] = assets_.load_texture(mem_cstr(game_.mem, 0x6aedd8 + k * 12, 12));
     // Render_SetFogRange(2000, 2200): the port draws no fog
     Model* world = scene_.world_model();
     world_frame_ = scene_.create_empty_model();
