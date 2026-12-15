@@ -76,6 +76,11 @@ void space_battle_leave_view(Game& game);
 void space_battle_set_weapon_mask(Game& game, uint32_t battle, int object, uint32_t and_mask, uint32_t or_mask);
 // the battle screen opening on the current battle (SpaceBattle_EnterView's scene set-up)
 void space_battle_enter_view(Game& game);
+// the battle screen's parts of it (spacewar.cpp)
+bool space_battle_setup_scene_state(Game& game);
+void space_battle_scale_scene(Game& game, uint32_t battle, float f);
+void space_battle_free_scene_state(Game& game, uint32_t battle);
+void space_battle_add_object_lines(Game& game, uint32_t battle); // SpaceBattle_AddObjectLines
 
 // SpaceBattle_DeploySideFormation (0x574c10)(side), thiscall on the battle: the
 // formation turned to face away from the empires' centres, the slots near objects

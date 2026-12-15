@@ -101,6 +101,7 @@ void Scene::reset()
     // the sprite sets' texture numbers go with the scene (the screen's set-up clears
     // the texture cache before building a new one)
     textures_.clear();
+    models_.clear();
 }
 
 std::shared_ptr<Model> Scene::from_xv(const std::shared_ptr<XvModel>& xv)
@@ -304,6 +305,22 @@ void Scene::add_rotation(Handle h, float a, float b, float c)
     if (!h)
         return;
     set_rotation(h, a + h->euler[0], b + h->euler[1], c + h->euler[2]);
+}
+
+void Scene::set_rotation_matrix(Handle h, const float m[9])
+{
+    if (h)
+        std::memcpy(h->rot, m, sizeof h->rot);
+}
+
+// Object_MultiplyScale: the scale matrix's diagonal times (x, y, z)
+void Scene::multiply_scale(Handle h, float x, float y, float z)
+{
+    if (!h)
+        return;
+    h->scale[0] *= x;
+    h->scale[4] *= y;
+    h->scale[8] *= z;
 }
 
 void Scene::set_scale(Handle h, float x, float y, float z)
@@ -628,6 +645,8 @@ void Scene::draw_model(Model* model, const Node& parent, int depth)
         }
         if (o.sprite_set_count > 0)
             draw_sprite_sets(o.sprite_sets, o.sprite_set_count, n);
+        if (o.line_count != 0)
+            draw_lines_3d(o.lines, o.line_count);
         if (o.callback)
             o.callback();
         path_.pop_back();
@@ -809,8 +828,107 @@ void Scene::draw_sprite_sets(uint32_t sets, int count, const Node& n)
         const uint32_t pts = mem_.at<uint32_t>(rec);
         const uint32_t tex_id = mem_.at<uint32_t>(rec + 4);
         const int n_pts = mem_.at<int32_t>(rec + 0x10);
-        if (mem_.at<uint8_t>(rec + 0xc) != 0 || !pts || n_pts <= 0)
+        if (!pts || n_pts <= 0)
             continue;
+        if (mem_.at<uint8_t>(rec + 0xc) != 0) {
+            // the set's +0xc: each point (its size +0x14 not 0) is the model at +8
+            // (none: nothing). Seen at most 2 pixels wide (focal / -z x size): a dot of
+            // its colour darkened by its alpha, added. Else, inside the frustum, the model
+            // turned by CreateViewMatrix(the point's +0x18 direction, +0x28 roll) times
+            // the view, scaled by the size, faded by alpha / 256, at frame +0x2c x 256,
+            // with the node's flags and 0x1000 (Render_DrawObject).
+            const uint32_t mid = mem_.at<uint32_t>(rec + 8);
+            Model* model = mid >= 1 && mid <= models_.size() ? models_[mid - 1].get() : nullptr;
+            if (!model)
+                continue;
+            verts_.clear();
+            for (int i = 0; i < n_pts; i++) {
+                const uint32_t p = pts + static_cast<uint32_t>(i) * 0x4c;
+                const float size = mem_.at<float>(p + 0x14);
+                if (size == 0.0f)
+                    continue;
+                const float w[3] = {mem_.at<float>(p), mem_.at<float>(p + 4), mem_.at<float>(p + 8)};
+                float v[3];
+                apply(n.Rot, w, v);
+                for (int k = 0; k < 3; k++)
+                    v[k] += n.t[k];
+                const float z = v[2] + -9.9999997e-05f; // g_Render_DepthEpsilon
+                const float k = -(focal / z);
+                const uint32_t colour = mem_.at<uint32_t>(p + 0xc);
+                if (k * size <= 2.0f) {
+                    if (!(v[2] < near_plane))
+                        continue;
+                    TLVertex t;
+                    t.x = k * v[0] + half_w;
+                    t.y = k * v[1] + half_h;
+                    t.z = 1.0f - -(near_z / z);
+                    t.rhw = 1.0f - t.z;
+                    const uint32_t keep = 0xff - (colour >> 24);
+                    t.diffuse = scale_rgb(colour, keep) | 0xff000000u;
+                    verts_.push_back(t);
+                    continue;
+                }
+                // the frustum (g_Frustum_*): the point's sphere of radius size against the
+                // four side planes of the view
+                const float hx = half_w / focal, hy = half_h / focal;
+                if (std::fabs(v[0]) > -v[2] * hx + size * std::sqrt(1 + hx * hx) ||
+                    std::fabs(v[1]) > -v[2] * hy + size * std::sqrt(1 + hy * hy))
+                    continue;
+                const float* dir = &mem_.at<float>(p + 0x18);
+                const float roll = mem_.at<float>(p + 0x28);
+                // CreateViewMatrix (0x4027a0)(dir, roll)
+                const float sr = std::sin(roll), cr = std::cos(roll);
+                float a[3] = {-(cr * dir[2]), sr * dir[2], cr * dir[0] - sr * dir[1]};
+                float l = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+                if (l != 0.0f)
+                    for (float& c : a)
+                        c /= l;
+                float b[3] = {a[2] * dir[1] - a[1] * dir[2], a[0] * dir[2] - a[2] * dir[0], a[1] * dir[0] - a[0] * dir[1]};
+                l = std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+                if (l != 0.0f)
+                    for (float& c : b)
+                        c /= l;
+                const float cv[9] = {-dir[0], -b[0], -a[0], -dir[1], -b[1], -a[1], -dir[2], -b[2], -a[2]};
+                Node pn;
+                float r[9];
+                mul(view_rot, cv, r); // Matrix3x3Multiply(cv, view)
+                for (int j = 0; j < 9; j++) {
+                    pn.Rot[j] = r[j];
+                    pn.M[j] = r[j] * size;
+                }
+                std::memcpy(pn.t, v, sizeof pn.t);
+                pn.flags = n.flags | 0x1000;
+                pn.transparency = static_cast<float>(colour >> 24) / 256.0f;
+                pn.anim_frame = static_cast<int>(mem_.at<float>(p + 0x2c) * 256.0f);
+                pn.lights = n.lights;
+                if (model->mesh)
+                    draw_mesh(*model->mesh, pn);
+                else
+                    draw_model(model, pn, 1);
+            }
+            if (!verts_.empty()) {
+                // the dots: a point list, added, Z tested, not written
+                RenderState rs;
+                rs.blend = true;
+                rs.src = kOne;
+                rs.dst = kOne;
+                rs.z_enable = true;
+                rs.z_write = false;
+                std::vector<TLVertex> tri;
+                for (const TLVertex& t : verts_) {
+                    TLVertex q = t;
+                    const float fx = std::floor(t.x), fy = std::floor(t.y);
+                    q.x = fx, q.y = fy;
+                    tri.push_back(q);
+                    q.x = fx + 2;
+                    tri.push_back(q);
+                    q.x = fx, q.y = fy + 2;
+                    tri.push_back(q);
+                }
+                dev_.draw(rs, nullptr, tri.data(), static_cast<int>(tri.size()));
+            }
+            continue;
+        }
         const TextureRecord* tr = tex_id ? texture_by_id(tex_id) : nullptr;
         verts_.clear();
         for (int i = 0; i < n_pts; i++) {
@@ -991,6 +1109,124 @@ void Scene::clip_and_draw_triangles(const TLVertex* in, int n, int mode, Texture
         out.push_back(v[i]);
     if (!out.empty())
         dev_.draw(rs, tex && tex->loaded ? &tex->tex : nullptr, out.data(), static_cast<int>(out.size()));
+}
+
+// Render_DrawLines3D (0x503910)(lines, n): each line (0x20 bytes: x, y, z, colour,
+// x, y, z, colour) whose first colour is not 0, through the frame's view (the view
+// rotation and origin, not the object's); the colours darkened by their alpha (c x
+// (255 - a) >> 8, alpha then 255); one end in front of the near plane is enough, the
+// other is cut at the plane (Vertex_LerpToNearPlane); then clipped to the screen
+// (Line2D_Clip*) and drawn as a line list, added (ONE, ONE), Z tested and written,
+// untextured.
+void Scene::draw_lines_3d(uint32_t lines, int n)
+{
+    if (!lines || n <= 0)
+        return;
+    const float near = -(near_z * 1.05f); // g_NearClipPlane
+    const float eps = -9.9999997e-05f;    // g_Render_DepthEpsilon
+    std::vector<TLVertex> out;
+    for (int i = 0; i < n; i++) {
+        const uint32_t l = lines + static_cast<uint32_t>(i) * 0x20;
+        if (mem_.at<uint32_t>(l + 0xc) == 0)
+            continue;
+        TLVertex e[2];
+        for (int k = 0; k < 2; k++) {
+            const uint32_t q = l + static_cast<uint32_t>(k) * 0x10;
+            const float w[3] = {mem_.at<float>(q), mem_.at<float>(q + 4), mem_.at<float>(q + 8)};
+            float v[3];
+            apply(view_rot, w, v);
+            e[k].x = v[0] + view_origin[0];
+            e[k].y = v[1] + view_origin[1];
+            e[k].z = v[2] + view_origin[2];
+            const uint32_t c = mem_.at<uint32_t>(q + 0xc);
+            const uint32_t keep = 0xff - (c >> 24);
+            uint32_t d = 0xff000000u;
+            for (int s = 0; s < 24; s += 8) {
+                const int x = static_cast<int>((c >> s) & 0xff) * static_cast<int>(keep);
+                d |= static_cast<uint32_t>(static_cast<uint8_t>((x + ((x >> 31) & 0xff)) >> 8)) << s;
+            }
+            e[k].diffuse = d;
+            e[k].u = e[k].v = 0;
+        }
+        const bool in0 = e[0].z < near, in1 = e[1].z < near;
+        if (!in0 && !in1)
+            continue;
+        const auto lerp = [&](const TLVertex& a, const TLVertex& b) {
+            TLVertex o = a;
+            const float t = (near - a.z) / (b.z - a.z);
+            const int k = static_cast<int>(t * 65536.0f);
+            uint32_t d = 0;
+            for (int s = 0; s < 32; s += 8) {
+                const int ca = static_cast<int>((a.diffuse >> s) & 0xff), cb = static_cast<int>((b.diffuse >> s) & 0xff);
+                const int x = (cb - ca) * k;
+                d |= static_cast<uint32_t>(static_cast<uint8_t>(((x + ((x >> 31) & 0xffff)) >> 16) + ca)) << s;
+            }
+            o.diffuse = d;
+            o.x = (b.x - a.x) * t + a.x;
+            o.y = (b.y - a.y) * t + a.y;
+            o.z = near;
+            return o;
+        };
+        if (e[0].z <= near) {
+            if (near < e[1].z)
+                e[1] = lerp(e[0], e[1]);
+        } else
+            e[0] = lerp(e[1], e[0]);
+        bool ok = true;
+        for (TLVertex& p : e) {
+            const float zz = eps + p.z;
+            const float f = -(focal / zz);
+            p.x = f * p.x + half_w;
+            p.y = f * p.y + half_h;
+            const float d = 1.0f - -(near_z / zz);
+            p.z = d;
+            p.rhw = 1.0f - d;
+        }
+        // Line2D_ClipLeft/Right/Top/Bottom: the ends moved along the line onto the
+        // screen's edges
+        const float W = static_cast<float>(dev_.width()), H = static_cast<float>(dev_.height());
+        const auto clip = [&](int axis, float lim, bool lower) {
+            float a = axis == 0 ? e[0].x : e[0].y, b = axis == 0 ? e[1].x : e[1].y;
+            const bool oa = lower ? a < lim : a > lim, ob = lower ? b < lim : b > lim;
+            if (oa && ob) {
+                ok = false;
+                return;
+            }
+            if (!oa && !ob)
+                return;
+            TLVertex& o = oa ? e[0] : e[1];
+            const TLVertex& in = oa ? e[1] : e[0];
+            const float ov = axis == 0 ? o.x : o.y, iv = axis == 0 ? in.x : in.y;
+            const float t = (lim - iv) / (ov - iv);
+            o.x = (o.x - in.x) * t + in.x;
+            o.y = (o.y - in.y) * t + in.y;
+            o.z = (o.z - in.z) * t + in.z;
+            o.rhw = 1.0f - o.z;
+            (axis == 0 ? o.x : o.y) = lim;
+            (void)a;
+            (void)b;
+        };
+        clip(0, 0, true);
+        if (ok)
+            clip(0, W - 1, false);
+        if (ok)
+            clip(1, 0, true);
+        if (ok)
+            clip(1, H - 1, false);
+        if (!ok)
+            continue;
+        out.push_back(e[0]);
+        out.push_back(e[1]);
+    }
+    if (out.empty())
+        return;
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kOne;
+    rs.dst = kOne;
+    rs.z_enable = true;
+    rs.z_write = true;
+    dev_.draw_lines(rs, nullptr, out.data(), static_cast<int>(out.size()));
 }
 
 void compose_rotation(const float m[9], float out[9], float a, float b)

@@ -112,6 +112,14 @@ public:
     std::string production_line(uint32_t planet_rec, int empire, int design);                 // Starmap_FleetCallback 0x5bee60 (part)                 // Starmap_HandleMouse's panels (from 0x5b204e)
     void transfer_close();                 // Transfer_Close 0x5ade20
 
+    // the space battle screen's parts in the starmap's scene (space_battle.cpp)
+    void battle_scale(float f);           // SpaceBattle_ScaleScene's starmap part
+    void battle_shift(const float d[3]);  // SpaceBattle_ShiftScene's starmap part
+    void battle_update_scene(float zoom); // SpaceBattle_UpdateStarmapScene (0x582720), the parts ported
+    Handle galaxy_core() const { return core_; } // g_Starmap_PlanetCoreModel
+    Model* battle_group() const { return battle_group_model_.get(); } // g_SpaceBattle_SceneGroup
+    Handle battle_group_object() const { return battle_group_; }      // g_SpaceBattle_SceneGroupObject
+
     // shared with the colony screen's info panel (Colony_DrawInfoPanel)
     void build_planet_problem_list();             // Starmap_BuildPlanetProblemList 0x5b9db0
     void planet_info_texts(int x, int y);         // PlanetInfo_DrawTexts 0x5b9e90
@@ -165,6 +173,10 @@ private:
     float path_end_[4] = {0, 0, 0, 0};
     int path_dash_ = 0; // the same function's dash counter (ebp)
     std::vector<Handle> planets_, clouds_, clouds2_;
+    Handle core_; // g_Starmap_PlanetCoreModel (gomb.xvb)
+    Handle selection_, particles_; // g_Starmap_SelectionObject, g_Starmap_ParticleObject
+    std::shared_ptr<Model> battle_group_model_; // g_SpaceBattle_SceneGroup
+    Handle battle_group_;                         // g_SpaceBattle_SceneGroupObject
     Handle pad_;
     int pad_orange_ = -1, pad_blue_ = -1;
     // the build panel: g_Starmap_UnitModelGroup (an empty model under the world, for

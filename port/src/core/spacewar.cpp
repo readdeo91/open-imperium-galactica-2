@@ -4793,8 +4793,21 @@ void space_battle_enter_view(Game& game)
 {
     auto& m = game.mem;
     const uint32_t battle = 0xa9e6c8 + static_cast<uint32_t>(m.at<int32_t>(0xabb210)) * 0x2dec;
-    if (!m.at<uint8_t>(battle + 0x1f7e) || m.at<uint8_t>(battle + 0x1f7c))
+    if (!space_battle_setup_scene_state(game))
         return;
+    // SpaceBattle_ScaleScene(2500)
+    m.at<float>(battle + 0x1fd8) = f32(2500.0 * d(m.at<float>(battle + 0x1fd8)));
+}
+
+// SpaceBattle_SetupScene's simulation state (see space_battle_enter_view), without the
+// glide's ScaleScene(2500): for the battle screen, whose glide ends in
+// space_battle_scale_scene. False when there is no scene to set up.
+bool space_battle_setup_scene_state(Game& game)
+{
+    auto& m = game.mem;
+    const uint32_t battle = 0xa9e6c8 + static_cast<uint32_t>(m.at<int32_t>(0xabb210)) * 0x2dec;
+    if (!m.at<uint8_t>(battle + 0x1f7e) || m.at<uint8_t>(battle + 0x1f7c))
+        return false;
     m.at<uint32_t>(0x6f1490) = battle;
     m.at<uint8_t>(battle + 0x1f7c) = 1;
     m.at<uint8_t>(battle + 0x2008) = 0;
@@ -4808,8 +4821,45 @@ void space_battle_enter_view(Game& game)
     m.at<int32_t>(battle + 0x200c) = 0;
     m.at<uint8_t>(battle + 0x200b) = 0;
     m.at<uint8_t>(battle + 0x1d31) = 0;
-    // SpaceBattle_ScaleScene(2500)
-    m.at<float>(battle + 0x1fd8) = f32(2500.0 * d(m.at<float>(battle + 0x1fd8)));
+    return true;
+}
+
+// SpaceBattle_ScaleScene (0x58b510)(f)'s battle part: the scene scale +0x1fd8 times f,
+// +0x1d31 cleared, SpaceBattle_AddObjectLines, the wings' sprites
+// (SpaceBattle_UpdateShotSprites) and each shot type's (SpaceBattle_UpdateTypeSprites,
+// the types 0x7020e0.. 0x78 apart up to 0x7033a0). The camera, the scene's objects and
+// the starmap's are the screen's.
+void space_battle_scale_scene(Game& game, uint32_t battle, float f)
+{
+    auto& m = game.mem;
+    m.at<uint8_t>(battle + 0x1d31) = 0;
+    m.at<float>(battle + 0x1fd8) = m.at<float>(battle + 0x1fd8) * f;
+    add_object_lines(game, battle);
+    update_shot_sprites(game, battle);
+    for (uint32_t t = 0x7020e0, i = 0; t < 0x7033a0; t += 0x78, i++)
+        update_type_sprites(game, battle, t, static_cast<int>(i));
+}
+
+// SpaceBattle_FreeScene (0x58a890)'s battle part, once +0x1f7c is set: the scene's
+// handles (0xe4 dwords from +0x16f4) cleared, each object's model +0x34, the scene
+// flag +0x1f7c cleared.
+void space_battle_free_scene_state(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(battle + 0x1f7c))
+        return;
+    const int n = m.at<int32_t>(battle + 0xc28);
+    for (int i = 0; i < n; i++)
+        m.at<uint32_t>(m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(i) * 600 + 0x34) = 0;
+    zero(game, battle + 0x16f4, 0xe4 * 4);
+    m.at<float>(0xb821f4) = 0; // g_SpaceBattle_EnterProgress
+    m.at<uint8_t>(battle + 0x1f7c) = 0;
+}
+
+// SpaceBattle_AddObjectLines, for the battle screen's SpaceBattle_ShiftScene
+void space_battle_add_object_lines(Game& game, uint32_t battle)
+{
+    add_object_lines(game, battle);
 }
 
 void space_battle_set_weapon_mask(Game& game, uint32_t battle, int object, uint32_t and_mask, uint32_t or_mask)

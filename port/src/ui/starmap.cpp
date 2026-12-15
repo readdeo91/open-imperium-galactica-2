@@ -396,6 +396,7 @@ void Starmap::init()
 
     // the galaxy's core
     Handle core = scene_.create_scaled(scene_.load_model("gomb.xvb"), world, 2.0f);
+    core_ = core;
     Scene::force_on(core, 0xc0000);
     Scene::force_off(core, 6);
     for (int k = 0; k < 2; k++)
@@ -468,7 +469,12 @@ void Starmap::init()
     story->callback = [this] { object_callback(); };
     Handle selection = scene_.create_empty(world); // g_Starmap_SelectionObject: the planet sprites
     Handle particles = scene_.create_empty(world); // g_Starmap_ParticleObject: sets 0..10
-    // g_SpaceBattle_SceneGroupObject: not yet
+    selection_ = selection;
+    particles_ = particles;
+    // g_SpaceBattle_SceneGroup (CreateObjectHandle): an empty model and its object
+    // g_SpaceBattle_SceneGroupObject in the world, the space battle's scene
+    battle_group_model_ = scene_.create_empty_model();
+    battle_group_ = scene_.create_scaled(battle_group_model_, world, 1.0f);
     Handle overlay = scene_.create_empty(world); // g_Starmap_OverlayObject
     overlay->callback = [this] { draw_overlay(); };
 
@@ -4964,6 +4970,84 @@ int Starmap::pick_own_planet(float x, float y, float scale, int* kind)
     }
     *kind = 0;
     return 0;
+}
+
+// SpaceBattle_ScaleScene (0x58ccf0)(f)'s starmap part: the galaxy core's scale and
+// place, the planets' and their clouds' scales, and the points of the starmap's
+// sprite sets (Sprites0..10 and PlanetSprites0..7: place, +0x10 and the size +0x14)
+// times f.
+void Starmap::battle_scale(float f)
+{
+    Memory& m = game_.mem;
+    Scene::multiply_scale(core_, f, f, f);
+    if (core_)
+        for (float& c : core_->pos)
+            c *= f;
+    const int n = m.at<int32_t>(0x6d2cf4); // g_MaxPlanets_Global
+    for (int i = 0; i < n && i < static_cast<int>(planets_.size()); i++) {
+        Scene::multiply_scale(planets_[static_cast<std::size_t>(i)], f, f, f);
+        Scene::multiply_scale(clouds_[static_cast<std::size_t>(i)], f, f, f);
+        Scene::multiply_scale(clouds2_[static_cast<std::size_t>(i)], f, f, f);
+    }
+    const auto sets = [&](uint32_t from, uint32_t to) {
+        for (uint32_t rec = from; rec + 0x10 < to; rec += 0x38) {
+            const int count = set_count(m, rec);
+            uint32_t p = set_points(m, rec);
+            for (int k = 0; k < count; k++, p += 0x4c)
+                for (uint32_t a : {0u, 4u, 8u, 0x14u, 0x10u})
+                    m.at<float>(p + a) = f * m.at<float>(p + a);
+        }
+    };
+    sets(kStarmapSprites, 0xaecf28);
+    sets(kPlanetSprites, 0xb80d48);
+}
+
+// SpaceBattle_ShiftScene (0x58d4b0)(d)'s starmap part: the starmap's sprite points
+// and the galaxy core moved by -d (the wormholes' swirl and glow lists are not ported).
+void Starmap::battle_shift(const float d[3])
+{
+    Memory& m = game_.mem;
+    const auto sets = [&](uint32_t from, uint32_t to) {
+        for (uint32_t rec = from; rec + 0x10 < to; rec += 0x38) {
+            const int count = set_count(m, rec);
+            uint32_t p = set_points(m, rec);
+            for (int k = 0; k < count; k++, p += 0x4c)
+                for (uint32_t a = 0; a < 3; a++)
+                    m.at<float>(p + a * 4) = m.at<float>(p + a * 4) - d[a];
+        }
+    };
+    sets(kStarmapSprites, 0xaecf28);
+    sets(kPlanetSprites, 0xb80d48);
+    if (core_)
+        for (int a = 0; a < 3; a++)
+            core_->pos[a] -= d[a] / 1024.0f;
+}
+
+// SpaceBattle_UpdateStarmapScene (0x582720): g_Starmap_GridSweepStep on, the radar
+// outline, g_Starmap_ZoomOutLevel = log(zoom / g_Starmap_GlobalScale) / 3 + 0.4 within
+// 0..1 (at 0 the particle and selection objects hidden, g_Starmap_ZoomedInHide), then
+// Starmap_Update3D, Starmap_TwinkleStars, Starmap_PulsePlanetSprites. Not ported: the
+// selection ring's 40 points (set 3), the globe and flag, the pad lights and the overlay
+// fade.
+void Starmap::battle_update_scene(float zoom)
+{
+    Memory& m = game_.mem;
+    m.at<float>(0xb821fc) = m.at<float>(0xb821fc) + 1.0f; // g_Starmap_GridSweepStep
+    radar_build_outline();
+    float level = static_cast<float>(std::log(static_cast<double>(zoom / m.at<float>(0xb776a4))) / 3.0 + 0.4);
+    if (level > 1.0f)
+        level = 1.0f;
+    else if (level < 0.0f)
+        level = 0.0f;
+    m.at<float>(0x70bcbc) = level;
+    m.at<uint8_t>(0xb8226c) = level == 0.0f;
+    if (particles_)
+        particles_->hidden = level == 0.0f;
+    if (selection_)
+        selection_->hidden = level == 0.0f;
+    update_3d();
+    twinkle_stars();
+    pulse_planet_sprites();
 }
 
 void Starmap::leave()

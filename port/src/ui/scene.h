@@ -64,6 +64,11 @@ struct Object {
     std::function<void()> callback; // +0xfc
     uint32_t sprite_sets = 0; // +0xf0: address of sprite set records (0x38 bytes) in the image
     int sprite_set_count = 0; // +0xec
+    // +0xf8, +0xf4 (SetObjectProperties2 0x4019f0): a list of 3D lines in the image
+    // (0x20 bytes each: a point, its colour, a point, its colour), drawn after the
+    // sprite sets by Render_DrawLines3D
+    uint32_t lines = 0;
+    int line_count = 0;
 };
 
 struct Model {
@@ -137,6 +142,8 @@ public:
 
     static void set_position(Handle h, float x, float y, float z); // SetObjectPosition (/1024)
     static void set_rotation(Handle h, float a, float b, float c); // SetObjectRotation
+    static void set_rotation_matrix(Handle h, const float m[9]);   // Object_SetRotationMatrix
+    static void multiply_scale(Handle h, float x, float y, float z); // Object_MultiplyScale
     static void add_rotation(Handle h, float a, float b, float c); // AddObjectRotation (0x404550)
     static void set_scale(Handle h, float x, float y, float z);    // SetObjectScaleNonUniform
     static void force_off(Handle h, uint32_t f);                   // SetObjectFlags
@@ -216,6 +223,21 @@ public:
     {
         return id >= 1 && id <= textures_.size() ? textures_[id - 1] : nullptr;
     }
+    // The same for a model in a sprite set record's +8 (the record's +0xc set: each
+    // point drawn as the model, see draw_sprite_sets)
+    uint32_t model_id(const std::shared_ptr<Model>& m)
+    {
+        if (!m)
+            return 0;
+        for (std::size_t i = 0; i < models_.size(); i++)
+            if (models_[i] == m)
+                return static_cast<uint32_t>(i + 1);
+        models_.push_back(m);
+        return static_cast<uint32_t>(models_.size());
+    }
+    // Render_DrawLines3D (0x503910)(lines, n): world-space lines (0x20 bytes each in
+    // the image) through the frame's view, see scene.cpp
+    void draw_lines_3d(uint32_t lines, int n);
 
 private:
     struct Node;
@@ -233,6 +255,7 @@ private:
     std::shared_ptr<Model> top_, world_model_;
     std::vector<TLVertex> verts_;
     std::vector<TextureRecord*> textures_;
+    std::vector<std::shared_ptr<Model>> models_;
 };
 
 } // namespace ig2::ui

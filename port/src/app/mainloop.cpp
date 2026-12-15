@@ -1066,6 +1066,7 @@ void MainLoop::run(int start_view)
     // the command line's "load" path: SingleStartGame, SetGameSpeed(1, 1), the save
     // loaded (by the program before this), SetGameSpeed(1, 1), the start screen with
     // its animation flag set
+    I(0x9a30c0) = 0;   // g_InUpdateLoopFlag: 0 in a new process (a checker's save can hold its 1)
     B(0x99c582) = 0;   // g_IsNetworkGame
     B(0xa08c34) = 0;   // g_Multiplayer_StatusFlags
     I(0x99c54c) = 1;   // g_Net_StepInterval

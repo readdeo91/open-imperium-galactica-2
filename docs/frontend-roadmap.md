@@ -163,11 +163,12 @@ original's in screenshots, and its actions change the game through the core.
 This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
 `grwar_engine.inc`. Agree with that session first: they are being changed there.
 
-- [ ] **The space battle screen** (view 11). SpaceBattle_ 104 K and SpaceBattleUI_
-      4 K.
-  - The core still lacks SpaceBattle_SetupScene / SpaceBattle_FreeScene and the
-    battle's script objects (+0x2de4).
-  - A played battle is the one the app enters through g_RequestedViewMode 0xb.
+- [x] **The space battle screen** (view 11): the scene, the glide in and out, the
+      camera, the draw and the tick (`ui/space_battle.{h,cpp}`).
+  - Still to port: the panels (weapon and formation buttons, the selection's and the
+    unit's panels, the height marker, the retreat confirmation), the mouse and keys
+    (selection, orders, camera moves), the HUD and line overlay callbacks, the
+    selection models, the shot camera, the battle editor, the sounds and music.
 - [ ] **The ground battle** (in the colony view). GrWar 115 K.
   - The core lacks the waypoint lists, the effects and projectiles
     (Colony_TickBattleEffects), the colony self-destruct, and GrWar_TrimObjectLists'

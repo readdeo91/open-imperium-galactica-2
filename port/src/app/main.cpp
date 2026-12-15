@@ -32,6 +32,7 @@
 #include "ui/design.h"
 #include "ui/spies.h"
 #include "ui/diplomacy.h"
+#include "ui/space_battle.h"
 #include "ui/trade.h"
 #include "ui/help.h"
 #include "ui/options_screen.h"
@@ -137,6 +138,8 @@ int main(int argc, char** argv)
     ig2::ui::Trade trade(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::Spies spies(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::Diplomacy diplomacy(*game, scene, assets, draw, prims, text, top_bar);
+    ig2::ui::SpaceBattle space_battle(*game, scene, assets, draw, prims, text, top_bar);
+    space_battle.set_starmap(&starmap);
     ig2::ui::Help help(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::OptionsScreen options(*game, scene, assets, draw, prims, text, top_bar);
     options.game_dir = game_dir;
@@ -204,9 +207,10 @@ int main(int argc, char** argv)
     loop.set_screen(9, &info);
     loop.set_screen(10, &messages);
     loop.set_screen(13, &options);
+    loop.set_screen(11, &space_battle);
     std::vector<std::unique_ptr<ig2::ui::Placeholder>> placeholders;
     for (int v = 1; v <= 16; v++)
-        if (v != 1 && v != 2 && v != 3 && v != 4 && v != 5 && v != 6 && v != 7 && v != 8 && v != 9 && v != 10 && v != 12 && v != 13) {
+        if (v != 1 && v != 2 && v != 3 && v != 4 && v != 5 && v != 6 && v != 7 && v != 8 && v != 9 && v != 10 && v != 11 && v != 12 && v != 13) {
             placeholders.push_back(std::make_unique<ig2::ui::Placeholder>(*game, dev, text, v));
             loop.set_screen(v, placeholders.back().get());
         }
