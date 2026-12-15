@@ -133,6 +133,12 @@ bool planet_has_info_tag(Game& game, int planet, int tag)
     return false;
 }
 
+int get_spy_mission_chance(Game& game, int empire, int slot, int mission, int target)
+{
+    Ai a(game);
+    return a.spy_mission_chance(empire, slot, mission, target);
+}
+
 int planet_get_production_percent(Game& game, int planet)
 {
     Ai a(game);

@@ -36,6 +36,13 @@ void remove_building_from_planet(Game& game, int planet, int slot);
 // recall, 0x49 new mission, 0x4a a caught spy's fate, 0x4b hire or turn away a
 // candidate, 0x4c spend a skill point), then spies_count_hired.
 struct StepCommands;
+
+// EstimateSpyEvadeChance (0x59e5c0)(empire, slot, mission, target empire, trials,
+// stream): the percent of `trials` tries of the counter-intelligence encounter
+// (Spies::encounter's evasion roll) the spy passes; 100 for a mission without an
+// enemy target, 0 for a mission without a countdown. Draws from `stream` (the spy
+// screen: 1000 trials on stream 0; spy.cpp lines 0xe17, 0xe18).
+int estimate_spy_evade_chance(Game& game, int empire, int slot, int mission, int target, int trials, int stream);
 void spy_commands(Game& game, StepCommands& cmds);
 
 } // namespace ig2

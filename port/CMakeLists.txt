@@ -80,6 +80,8 @@ if(SDL3_FOUND)
         src/ui/research_draw.cpp
         src/ui/design.cpp
         src/ui/design_draw.cpp
+        src/ui/spies.cpp
+        src/ui/spies_draw.cpp
         src/ui/trade.cpp
         src/ui/trade_draw.cpp
         src/ui/help.cpp

@@ -827,6 +827,57 @@ void spies_count_hired(Game& game)
 }
 
 
+// EstimateSpyEvadeChance (0x59e5c0): the encounter's evasion roll tried `trials`
+// times. Unlike Spies::encounter, the defenders' counter-intelligence is summed as
+// ci * 10 / k for the k-th pick, and the picks stop once k passes the defenders
+// left (both as the original); a try passes when the defenders' roll is not above
+// the spy's or no defender was picked.
+int estimate_spy_evade_chance(Game& game, int e, int s, int mission, int tgt, int trials, int stream)
+{
+    Spies sp(game);
+    Memory& m = game.mem;
+    if (!sp.mis<uint8_t>(mission, 0x18)) // g_SpyMission_HasEnemyTarget
+        return 100;
+    int passed = 0;
+    for (int t = trials; t > 0; t--) {
+        uint8_t flags[13] = {};
+        int left = 0, sum = 0;
+        for (int o = 1; o <= sp.slots(tgt); o++)
+            if (sp.state(tgt, o) == 3 && sp.mission(tgt, o) == 13) {
+                left++;
+                flags[o] = 1;
+            }
+        int last = 0;
+        for (int k = 1; k <= left; k++) {
+            int picked = 0;
+            game.pick.reset();
+            for (int o = 1; o <= sp.slots(tgt); o++)
+                if (flags[o] && game.pick.pick(game.rng, stream, 1))
+                    picked = o;
+            if (picked > 0) {
+                flags[picked] = 0;
+                left--;
+                sum += sp.counter_int(tgt, picked) * 10 / k;
+                last = picked;
+            }
+        }
+        int a = game.rng.draw(stream, 0, sp.infiltrate(e, s) * 0x8c);
+        const int b = game.rng.draw(stream, 0, sum * 10);
+        if (sp.known_by(e, s, tgt))
+            a /= 3;
+        if (sp.race(e) == 3)
+            a = ftol(a * m.at<double>(0x67e308)); // 1.5
+        if (m.at<int32_t>(0x712668) == 1 && !sp.network() && sp.controller(e) == 1) // g_Difficulty
+            a = ftol(a * m.at<double>(0x67e308));
+        if (b <= a || last == 0)
+            passed++;
+    }
+    int r = passed * 100 / trials;
+    if (mission > 0 && sp.mis<uint8_t>(mission, 0x1a)) // g_SpyMission_NoCountdown
+        r = 0;
+    return r;
+}
+
 // Net_ReceiveSpyCommands (0x59dbe0): the spy commands 0x47..0x4f of the step, one at
 // a time, then the hired spies recounted (spies_count_hired). Arguments after the
 // sender's empire; a spy is (empire, slot), record at 0x993f30 + (slot + e*13)*0x4c.

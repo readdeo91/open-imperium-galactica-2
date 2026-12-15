@@ -1259,3 +1259,23 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - the sound and game tabs switch, and a switch click toggles its value;
   - a slot click selects it, Save opens the name edit (typing replaces the name), Enter writes `save4.ig2save` and goes back to the starmap;
   - Load on that slot starts the program again on it.
+
+## The spies screen (view 7)
+
+- `ui/spies.{h,cpp}` (the screen's logic), `ui/spies_draw.cpp` (the scene and the drawing), `ui/spies_globals.h` (the original's globals' addresses). The state stays in the original's globals (g_SpyUI_*, g_Spy_Records, the report queue).
+- **Ported**:
+  - SpyUI_Enter, CreateElements, Refresh, Close (the closing loop), Tick, HandleArrowKeys, and ProcessSpyUIAction: a new order, fire with its confirmation, call back, send (command 0x49), cancel, the mission, empire and target lists (open on a press, pick on the release), the training levels, the reports' buttons (again, OK, hire, the double agent's choices), the skill points, the dragging of the carousel;
+  - SpyUI_InitializeScene, UpdateScene, UpdateAgentCarousel (the twelve places, their fade, the status icons with the mission's timer, a click on a face), TurnCarouselToSelected;
+  - SpyUI_Draw (the lists' and the buttons' panels), DrawReports and the agents' names, DrawInfo (every report type's texts, the agent, the skills, the order with its days, chance and cost, the agent's mission), DrawActionMenu.
+- **The original's bugs kept**: the target list of chassis takes only those whose small byte is 0, with no cheat override; the type 7 mission report shows item P2 (the register's value); the "+" for the skills shows only in states 1 to 3.
+- **Guarded where the original reads out of bounds**: the selected agent with no place (the original reads place -1); a target list with no rows (the original divides by zero).
+- **Not ported**: the sounds, the face animations on the circle (anim\\fejek\\*.ani), the demo mode, the text slope (the port's text does not slant).
+- **Core**:
+  - `estimate_spy_evade_chance` in `core/espionage.{h,cpp}` (EstimateSpyEvadeChance, 0x59e5c0), for the order's chance;
+  - `get_spy_mission_chance` in `core/ai_daily.{h,cpp}`, a wrapper of the AI's GetSpyMissionChance (0x59e860).
+  - The checker still reaches tick 161,998.
+- **Checked** on save14:
+  - the screen list opens the screen with its opening; the reports show one after another and OK drops each;
+  - the carousel turns to a clicked face and centres it; the status icons show the mission timer;
+  - the mission list, the empire list and the planet list pick on release; the order shows the days, the chance and the cost;
+  - send puts the agent on its mission (100 days), and the countdown runs on after leaving and reopening the screen.

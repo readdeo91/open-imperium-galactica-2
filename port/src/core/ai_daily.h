@@ -38,6 +38,11 @@ int ai_check_for_nearby_enemy_fleets(Game& game, int fleet, float x, float y, fl
 // priority for its race (item +0xb7 + race; 0 only when nothing else).
 void ai_pick_research(Game& game, int empire);
 
+// GetSpyMissionChance (0x59e860)(empire, slot, mission, target): the mission's
+// success percent for the spy (the spy screen's order shows it; the AI's spying
+// uses it too).
+int get_spy_mission_chance(Game& game, int empire, int slot, int mission, int target);
+
 // Planet_GetProductionPercent (0x4710c0): the planet's base production percent
 // (+4 of the owner record) times the owner's race factor (0x6bd0d8, the player's
 // race when unowned) plus an info tag bonus (single player: tag 0xc3a or 0x1f41
