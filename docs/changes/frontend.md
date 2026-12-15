@@ -1611,3 +1611,20 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - the roads are marked dirty;
   - the effects, the markers and the scaffolding level are set up as at the set-up, and the shadow map is marked dirty.
 - **Checked** on check98240 by calling Planet_AddBuilding from a temporary hack: an unbuilt hospital appeared cut to the ground, and a built apartment block appeared standing, with the roads rebuilt to it. The hack was then removed. The core checks report 0 differences.
+
+## A building removed on the colony screen
+
+- **Files**: `ui/colony.cpp`, `ui/colony.h`, and in the core `core/game.h` and `core/espionage.cpp`.
+- **Why**: until now, a building demolished, sabotaged or destroyed while its colony screen was open left its model standing (the core only logged not_ported).
+- **The core** (RemoveBuildingFromPlanet's call of ColonyView_RemoveBuilding):
+  - BuildingBlast_Construct (0x437030)'s rand() calls are now drawn when the building has its object (the core's stand-in for that is still the record's type) and the screen isn't changing (g_UI_AnimInProgress, g_ViewSwitchPending). That is 73 draws (CreateVisualEffect, then 24 DrawParticle of three draws each), plus 2 more in each DrawParticle while the planet's battle +0x334 is not 0, as the core already counts for GrWar_DamageTarget's own blast. So a building destroyed in battle on screen now draws both blasts, as in the original.
+  - The step and snapshot checks cannot see this: they report the same results with or without the draws, so the count follows the disassembly alone.
+  - A new hook, `Game::building_removed(slot, type, x, y)`, gets the cell as two ftol values, as the original's call does.
+- **ColonyView_RemoveBuilding (0x44b830)**:
+  - a placement under way is dropped (g_Colony_Placing off, g_Colony_PlacementModelRemove on);
+  - when the slot has its object, the object goes. In the original the blast takes the object over and sinks it; that animation is not ported, so the object is unregistered at once;
+  - the footprint is cleared (ColonyGrid_ClearFootprint 0x4445c0);
+  - the roads are marked dirty unless the planet *before* this one has a ground war (g_Planet_GroundWarOn_PrevPlanet 0x96f3fc, as the original reads it);
+  - the slot's scaffolding is set to topple, its three markers are dropped, and the shadow map is marked dirty.
+- **Checked** on check98240 by removing the main building through RemoveBuildingFromPlanet from a temporary hack, while it stood under construction: the building and its slab went, the roads were redone, its scaffolding toppled, and the panel went back to the planet's info. The hack was then removed. The core checks report 0 differences.
+- **Still not drawn**: the wreck markers a removal leaves (g_Colony_EffectObjectList, drawn by 0x439cf0 as a textured, fading quad at the building's or unit's place, with two rand() calls per draw). The core keeps only each marker's fade, not its place, size or dirt texture, so drawing them needs those added to `Game::colony_wrecks` at its three call sites.

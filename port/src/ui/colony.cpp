@@ -923,6 +923,71 @@ void Colony::add_building(int slot)
     Scene::force_on(obj, 0x10000000);
 }
 
+void Colony::clear_occupancy(int x, int y, int w, int h, bool clear_border)
+{
+    // ColonyGrid_ClearFootprint (0x4445c0): the footprint's inside back to 0, its border
+    // 0x20 less
+    Memory& m = game_.mem;
+    const auto rem2 = [](int v) { return v % 2; };
+    if (x >= 200 || y >= 200 || x < 0 || y < 0)
+        return;
+    const int x_hi = w / 2 + rem2(w) + x;
+    const int x_lo = x - w / 2 - 1;
+    const int y_hi = y + h / 2;
+    const int y_lo = y - h / 2 - rem2(h) - 1;
+    for (int i = x_lo; i < x_hi + 1; i++)
+        for (int j = y_lo; j < y_hi + 1; j++) {
+            uint8_t& c = m.at<uint8_t>(static_cast<uint32_t>(static_cast<int64_t>(0x77f5b0) + j * 200 + i));
+            if (i == x_lo || j == y_lo || i == x_hi || j == y_hi) {
+                if (clear_border)
+                    c = static_cast<uint8_t>(c - 0x20);
+            } else {
+                c = 0;
+            }
+        }
+}
+
+void Colony::remove_building(int slot, int type, int x, int y)
+{
+    // ColonyView_RemoveBuilding (0x44b830)(slot, type, x, y), from
+    // RemoveBuildingFromPlanet on the planet on screen: a placement under way is
+    // dropped; then, when the slot has its object, the blast (BuildingBlast_Construct
+    // takes the object over: its storm model, sinking and lights are not ported, so the
+    // object goes at once; its rand() calls and dirt marker are the core's), the
+    // footprint cleared, the roads redone (unless the planet before this one has a
+    // ground war: g_Planet_GroundWarOn_PrevPlanet, as in the original), its scaffolding
+    // set to topple and its markers dropped. The cracking sound: no sound yet
+    Memory& m = game_.mem;
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const int cur = m.at<int32_t>(0x982960);
+    if (B(0x750800) && m.at<int32_t>(0x99c008) == 3 && !B(0x990a61) && !B(0x96e40c)) { // g_Colony_Placing
+        B(0x750800) = 0;
+        B(0x824a60) = 1; // g_Colony_PlacementModelRemove
+    }
+    if (slot < 1 || static_cast<std::size_t>(slot - 1) >= buildings_.size())
+        return;
+    Handle& obj = buildings_[static_cast<std::size_t>(slot - 1)];
+    if (!obj)
+        return;
+    Scene::unregister(obj);
+    const uint32_t bm = 0x6ad0cc + static_cast<uint32_t>(type) * 0x6c;
+    clear_occupancy(x, y, m.at<int32_t>(bm + 0x58), m.at<int32_t>(bm + 0x5c), true);
+    if (!B(0x96f3fc + static_cast<uint32_t>(cur) * 0x188))
+        B(0x8304e8) = 1; // g_Colony_RoadsDirty
+    for (auto& k : blocks_)
+        if (k && k->slot == slot)
+            k->finishing = true;
+    B(0x825000) = 0;
+    for (auto& k : blocks_)
+        if (k && k->finishing) {
+            B(0x825000) = 1;
+            break;
+        }
+    for (Handle& h : slot_views_[static_cast<std::size_t>(slot - 1)].markers)
+        Scene::unregister(h);
+    B(0x81f298) = 1; // g_Colony_ShadowMapDirty
+}
+
 void Colony::building_finished(int slot)
 {
     // Building_FinishConstruction (0x433680), its colony view part: the building lit
@@ -1550,6 +1615,7 @@ void Colony::enter()
         blocks_.clear();
         game_.building_finished = [this](int slot) { building_finished(slot); };
         game_.building_added = [this](int slot) { add_building(slot); };
+        game_.building_removed = [this](int slot, int type, int x, int y) { remove_building(slot, type, x, y); };
     }
     sync_multiplayer_state(game_, 0x26, I(0x6d2c68), {CommandArg(cur)});
     I(0x81f298) = 0; // g_Colony_ShadowMapDirty
@@ -1626,6 +1692,7 @@ void Colony::leave()
     slot_views_.clear();
     game_.building_finished = nullptr;
     game_.building_added = nullptr;
+    game_.building_removed = nullptr;
     built_ = false;
 }
 

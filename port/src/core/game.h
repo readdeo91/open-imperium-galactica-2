@@ -116,6 +116,9 @@ struct Game {
     std::function<void(int slot)> building_finished;
     // ColonyView_AddBuilding (0x44b2f0), from Planet_AddBuilding (set by the front end)
     std::function<void(int slot)> building_added;
+    // ColonyView_RemoveBuilding (0x44b830)'s screen part, from RemoveBuildingFromPlanet
+    // (set by the front end)
+    std::function<void(int slot, int type, int x, int y)> building_removed;
     // CreateVisualEffect of UnitGroup_UpdateSmokeAndPulse: a damaged unit's smoke on
     // the colony screen (set by the front end)
     std::function<void(const GroundSmoke&)> ground_war_smoke;

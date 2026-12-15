@@ -76,6 +76,8 @@ private:
     void construction_tick();                                         // ConstructionBlocks_Tick (0x4332b0)
     void building_finished(int slot);                                 // Building_FinishConstruction's view part
     void add_building(int slot);                                      // ColonyView_AddBuilding (0x44b2f0)
+    void remove_building(int slot, int type, int x, int y);           // ColonyView_RemoveBuilding (0x44b830)
+    void clear_occupancy(int x, int y, int w, int h, bool clear_border); // ColonyGrid_ClearFootprint (0x4445c0)
     void apply_building_tags(Model* model);
     static void recalc_normals(XvMesh& mesh); // Mesh_RecalcNormals (0x4064f0)
     void add_road_piece(int line, int from, int to, int column); // Colony_AddRoadPiece (0x443d90)
