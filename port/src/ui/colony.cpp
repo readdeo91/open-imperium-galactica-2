@@ -1001,62 +1001,108 @@ void Colony::update_scene()
         cell(pivot[1], pivot[2], gx, gy);
         pivot[0] = colony_get_terrain_height(game_, gx, gy, cur - 1);
     }
-    if (B(0x8304e2)) // g_ColonyCam_Follow: following a unit
-        game_.not_ported("colony screen: the camera following a unit");
+    // g_ColonyCam_Follow: behind the first selected unit, turning toward its heading by
+    // at most 0.025 a frame (g_ColonyCam_FollowAngle 0x6aeae4); with none selected it
+    // stops. The original counts the selected units again after the weather (the same
+    // count: nothing between changes them) to skip the free camera below.
+    bool following = false;
+    if (B(0x8304e2)) {
+        int n = 0;
+        for (int i = 0; i < group_count(); i++)
+            if (GroundUnit* g = group(i); g && !(g->get<uint32_t>(0x188) & 2) && (g->get<uint32_t>(0x188) & 8))
+                n++;
+        if (n == 0) {
+            B(0x8304e2) = 0;
+        } else {
+            following = true;
+            // the first selected unit that is live, placed and not in a pod; the original
+            // reads past the list when there is none (the port leaves the camera)
+            GroundUnit* u = nullptr;
+            for (int i = 0; i < group_count() && !u; i++)
+                if (GroundUnit* g = group(i)) {
+                    const uint32_t f = g->get<uint32_t>(0x188);
+                    if (!(f & 2) && !(f & 0x40000000) && !(g->raw[0x18c] & 4) && (f & 8))
+                        u = g;
+                }
+            if (u) {
+                const float ground = u->get<float>(0x1dc);
+                pivot[1] = u->get<float>(0x1d4);
+                pivot[2] = u->get<float>(0x1d8);
+                pivot[0] = ground - 30.0f;
+                const float heading = -u->get<float>(0x1c0) - 1.57075f;
+                float& angle = F(0x6aeae4);
+                if (angle != -1000.0f) {
+                    if (0.025 <= std::fabs(static_cast<double>(heading - angle))) {
+                        const float d = heading - angle;
+                        angle = static_cast<float>((static_cast<double>(d) / std::fabs(static_cast<double>(d))) * 0.025 + angle);
+                    } else {
+                        angle = heading;
+                    }
+                } else {
+                    angle = heading; // (the original's fVar7 is the heading then)
+                }
+                offset[0] = ground - 90.0f;
+                offset[1] = static_cast<float>(std::sin(static_cast<double>(angle)) * 130.0 + pivot[1]);
+                offset[2] = static_cast<float>(std::cos(static_cast<double>(angle)) * 130.0 + pivot[2]);
+            }
+        }
+    }
     scene_.near_z = 25.0f; // g_Render_NearZ = 0x41c80000
     // Colony_UpdateLighting, the weather's updates: not ported
-    // the camera behind the pivot, (zoom - 800) away, kept within 3900 and above the ground
-    offset[0] = F(0x96df70) - 800.0f;
-    pivot[0] = 0;
-    offset[2] = 0;
-    const float d = offset[0];
-    offset[1] = offset[0];
-    offset[0] = static_cast<float>(std::cos(static_cast<double>(F(0x982d24))) * d);
-    offset[1] = static_cast<float>(std::sin(static_cast<double>(F(0x982d24))) * offset[1]);
-    const float r = offset[1];
-    offset[1] = static_cast<float>(std::sin(static_cast<double>(F(0x9961ec))) * r);
-    offset[2] = static_cast<float>(std::cos(static_cast<double>(F(0x9961ec))) * r);
-    offset[0] += pivot[0];
-    offset[1] += pivot[1];
-    offset[2] += pivot[2];
-    {
-        // Point_ClampAlongLineAndShift(offset, pivot, 3900)
-        const float lim = 3900.0f;
-        const float dy = offset[1] - pivot[1], dz = offset[2] - pivot[2];
-        const float oy = offset[1], oz = offset[2];
-        if (lim < offset[1]) {
-            offset[1] = lim;
-            offset[2] = ((lim - pivot[1]) / dy) * dz + pivot[2];
+    if (!following) {
+        // the camera behind the pivot, (zoom - 800) away, kept within 3900 and above the ground
+        offset[0] = F(0x96df70) - 800.0f;
+        pivot[0] = 0;
+        offset[2] = 0;
+        const float d = offset[0];
+        offset[1] = offset[0];
+        offset[0] = static_cast<float>(std::cos(static_cast<double>(F(0x982d24))) * d);
+        offset[1] = static_cast<float>(std::sin(static_cast<double>(F(0x982d24))) * offset[1]);
+        const float r = offset[1];
+        offset[1] = static_cast<float>(std::sin(static_cast<double>(F(0x9961ec))) * r);
+        offset[2] = static_cast<float>(std::cos(static_cast<double>(F(0x9961ec))) * r);
+        offset[0] += pivot[0];
+        offset[1] += pivot[1];
+        offset[2] += pivot[2];
+        {
+            // Point_ClampAlongLineAndShift(offset, pivot, 3900)
+            const float lim = 3900.0f;
+            const float dy = offset[1] - pivot[1], dz = offset[2] - pivot[2];
+            const float oy = offset[1], oz = offset[2];
+            if (lim < offset[1]) {
+                offset[1] = lim;
+                offset[2] = ((lim - pivot[1]) / dy) * dz + pivot[2];
+            }
+            if (lim < offset[2]) {
+                offset[2] = lim;
+                offset[1] = ((lim - pivot[2]) / dz) * dy + pivot[1];
+            }
+            if (offset[1] < -lim) {
+                offset[1] = -lim;
+                offset[2] = -((lim + pivot[1]) / dy) * dz + pivot[2];
+            }
+            if (offset[2] < -lim) {
+                offset[2] = -lim;
+                offset[1] = -((lim + pivot[2]) / dz) * dy + pivot[1];
+            }
+            pivot[1] = (offset[1] - oy) + pivot[1];
+            pivot[2] = (offset[2] - oz) + pivot[2];
         }
-        if (lim < offset[2]) {
-            offset[2] = lim;
-            offset[1] = ((lim - pivot[2]) / dz) * dy + pivot[1];
+        if (pivot[1] == cx && -pivot[2] == cy) {
+            F(0x6aeae8) = -1.0f;
+            F(0x6aeaec) = -1.0f;
+        } else {
+            F(0x6aeaec) = -pivot[2];
+            F(0x6aeae8) = pivot[1];
         }
-        if (offset[1] < -lim) {
-            offset[1] = -lim;
-            offset[2] = -((lim + pivot[1]) / dy) * dz + pivot[2];
-        }
-        if (offset[2] < -lim) {
-            offset[2] = -lim;
-            offset[1] = -((lim + pivot[2]) / dz) * dy + pivot[1];
-        }
-        pivot[1] = (offset[1] - oy) + pivot[1];
-        pivot[2] = (offset[2] - oz) + pivot[2];
-    }
-    if (pivot[1] == cx && -pivot[2] == cy) {
-        F(0x6aeae8) = -1.0f;
-        F(0x6aeaec) = -1.0f;
-    } else {
-        F(0x6aeaec) = -pivot[2];
-        F(0x6aeae8) = pivot[1];
-    }
-    {
-        float gx, gy;
-        cell(offset[1], offset[2], gx, gy);
-        const float ground = colony_get_terrain_height(game_, gx, gy, cur - 1) - 100.0f;
-        if (ground < offset[0]) {
-            pivot[0] = -(offset[0] - ground);
-            offset[0] = ground;
+        {
+            float gx, gy;
+            cell(offset[1], offset[2], gx, gy);
+            const float ground = colony_get_terrain_height(game_, gx, gy, cur - 1) - 100.0f;
+            if (ground < offset[0]) {
+                pivot[0] = -(offset[0] - ground);
+                offset[0] = ground;
+            }
         }
     }
     // the buildings' 0x80 (off while placing one)

@@ -1404,3 +1404,11 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - **GrWar_CheckCoordinateCollision (0x413ca0)**: a circle of 35 units projected, at least 10 pixels. Both mouse coordinates are scaled by the screen's width (the original's slip). Wall turrets (designs 0xa1..0xa4) and hidden units are never hit.
 - A world object's drawn place (Object::drawn) is in the scene's own units. The hit test uses it as it is; multiplying by 1024 would make every radius the 10-pixel minimum.
 - **Checked** on check98240: after a, a click on one tank selects it alone, and the box shows "Mega tank", the owner, the health bar, the range and the chassis.
+
+## The colony camera following a unit
+
+- **File**: `ui/colony.cpp` (UpdateGroundWar's camera, grwar.c 0x451000 onward).
+- With g_ColonyCam_Follow on (c's fourth preset), the camera sits 90 units above and 130 behind the first selected live unit. It turns toward the unit's heading by at most 0.025 a frame (g_ColonyCam_FollowAngle). The free camera is skipped.
+- With no unit selected, the follow switches off.
+- **Port difference**: where every selected unit is in a pod or not placed, the original reads past the unit list. The port leaves the camera where it was.
+- **Checked** on check98240: a, a click on a tank, then c three times puts the camera behind that tank.
