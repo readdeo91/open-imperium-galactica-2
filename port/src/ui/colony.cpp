@@ -701,7 +701,8 @@ void Colony::leave()
     // the construction blocks, the effect, smoke and effect object lists, the
     // clouds and flares: the screen's, gone with the scene
     {
-        // g_ColonyViewData's lists (the port never fills them): cleared
+        // g_ColonyViewData's lists (the front end keeps the landing zone's in
+        // landing_zone_; +0xa8 cleared makes them rebuilt): cleared
         const uint32_t pv = static_cast<uint32_t>(m.at<int32_t>(0x982960)) * 0xc0;
         if (m.at<uint8_t>(0x76cb68 + pv)) {
             m.at<uint32_t>(0x76cb70 + pv) = 0; // g_pColonyViewObjectList
