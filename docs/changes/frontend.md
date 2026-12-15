@@ -1422,3 +1422,4 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - **a left click on an empty cell** lands the first waiting unit there (the core's grwar_land_unit, GrWar_SetCameraTarget).
 - **A right click** lands every waiting unit near the cell (the core's grwar_land_troops, UpdatePlanetViewPosition).
 - **Not exercised**: none of the saves at hand has the player's units waiting to land.
+- **The waiting unit's design name** (Colony_DrawPlacementInfo 0x45e4a0..0x45e576, from the disassembly): with a unit of the player's waiting to land, the first waiting unit's design name is drawn at (0x2c, 0x8d). The second loop drops the owner test, so this unit can be another empire's, as in the original. Not exercised either.

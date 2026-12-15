@@ -556,9 +556,17 @@ void Colony::draw_placement_info()
         }
         draw_.tiled(0x11, x, frame * 0x17, 0x3b, 0x94, 0x5b, 0x17, false); // UIImage_DrawRect
     }
-    for (int i = 0; i < group_count(); i++)
-        if (const GroundUnit* g = group(i); g && chosen(*g)) {
-            game_.not_ported("colony: the chosen group's design name");
+    // with a unit of the player's waiting to land, the design name of the first waiting
+    // unit (of any owner: the second loop drops the owner test)
+    bool waiting = false;
+    for (int i = 0; i < group_count() && !waiting; i++)
+        if (const GroundUnit* g = group(i); g && chosen(*g))
+            waiting = true;
+    for (int i = 0; i < group_count() && waiting; i++)
+        if (const GroundUnit* g = group(i); g && (g->get<uint32_t>(0x188) & 0x8000000)) {
+            const uint8_t* d = unit_design(game_, g->get<int32_t>(0x194), g->get<int32_t>(0x15c));
+            const std::string name(reinterpret_cast<const char*>(d), strnlen(reinterpret_cast<const char*>(d), 0x84));
+            text_.draw(name.c_str(), 0x2c, 0x8d, 0x14, 2, 5, 2); // DrawText
             break;
         }
     int32_t& layer = I(0x6d1718);
