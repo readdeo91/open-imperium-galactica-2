@@ -338,6 +338,144 @@ void Colony::draw_rain()
     }
 }
 
+void Colony::build_roads()
+{
+    // Colony_BuildRoads (0x444210), with the roads option on (g_Option_Roads). The old
+    // pieces go (UnloadModel_ByName of ut0..ut9.xvb: the port keeps no model cache to
+    // unload); then each row of g_Colony_OccupancyGrid's runs of 0x20-or-more cells
+    // (the buildings' borders) longer than 3 get a piece along them, each end pulled
+    // in by one where the cells above and below it are borders too; then each column's
+    // runs of border cells not already under a row's piece (bit 8) get one, with no
+    // length limit; then bit 8 is cleared everywhere
+    Memory& m = game_.mem;
+    if (!m.at<uint8_t>(0x824c4c))
+        return;
+    for (Handle& h : roads_)
+        Scene::unregister(h);
+    roads_.clear();
+    const auto cell = [&](int k) { return m.at<uint8_t>(static_cast<uint32_t>(0x77f5b0 + k)); };
+    int len = 0, start = 0;
+    for (int row = 0, base = 0; base < 40000; base += 200, row++) {
+        bool run = false;
+        int c = 0;
+        // the run's two ends: the far one is the column before c (c - 1 if the cells
+        // above and below it are borders), the near one start (start + 1 likewise)
+        const auto close = [&](int far_col, int far_above, int far_below) {
+            int a = 0;
+            if (0 < base && cell(far_above) >= 0x20)
+                a = 1;
+            if (base < 0x9b78 && cell(far_below) >= 0x20)
+                a++;
+            const int end = a == 2 ? far_col - 1 : far_col;
+            int b = 0;
+            if (0 < base && cell(base + start - 200) >= 0x20)
+                b = 1;
+            if (base < 0x9b78 && cell(base + start + 200) >= 0x20)
+                b++;
+            add_road_piece(row, b == 2 ? start + 1 : start, end, 0);
+        };
+        for (c = 0; c < 200; c++) {
+            if (cell(base + c) >= 0x20) {
+                if (run) {
+                    len++;
+                } else {
+                    len = 1;
+                    start = c;
+                    run = true;
+                }
+            } else {
+                if (run && 3 < len)
+                    close(c, base + c - 0xc9, base + c + 0xc7);
+                run = false;
+            }
+        }
+        if (run && 3 < len)
+            close(200, base + 200 - 0xc9, base + 200 + 0xc7);
+    }
+    for (int col = 0; col < 200; col++) {
+        bool run = false;
+        int r = 0;
+        for (r = 0; r < 200; r++) {
+            const uint8_t v = cell(r * 200 + col);
+            if (v < 0x20 || (v & 8)) {
+                if (run)
+                    add_road_piece(col, start, r, 1);
+                run = false;
+            } else if (!run) {
+                run = true;
+                start = r;
+            }
+        }
+        if (run)
+            add_road_piece(col, start, r, 1);
+    }
+    for (int k = 0; k < 40000; k++)
+        m.at<uint8_t>(static_cast<uint32_t>(0x77f5b0 + k)) &= 0xf7;
+}
+
+void Colony::add_road_piece(int line, int from, int to, int column)
+{
+    // Colony_AddRoadPiece (0x443d90)(line, from, to, along a column): a run longer than 9
+    // is cut into pieces of at most 9. A row's piece marks its cells (bit 8, unless
+    // bit 0x80) so the columns skip them. ut<n>.xvb, n the length, scaled by the table at
+    // 0x6aeab4 (whose first entry is g_Colony_LensFlareStep), stands on the terrain at
+    // the run's middle, 2.5 down, turned a quarter (a row's also a quarter about x)
+    Memory& m = game_.mem;
+    int n = to - from;
+    if (9 < n) {
+        for (int k = (n - 1) / 9 + 1; k > 0; k--) {
+            const int end = 9 < to - from ? from + 9 : to;
+            add_road_piece(line, from, end, column);
+            from = end;
+        }
+        return;
+    }
+    if (column == 0)
+        for (int c = from; c < to; c++) {
+            uint8_t& v = m.at<uint8_t>(static_cast<uint32_t>(0x77f5b0 + line * 200 + c));
+            if (!(v & 0x80))
+                v |= 8;
+        }
+    if (9 < n)
+        n = 9;
+    char name[32];
+    std::snprintf(name, sizeof name, "ut%d.xvb", n); // g_Str_Road_XVB
+    Handle h = scene_.create_scaled(scene_.load_model(name), object_frame_.get(),
+                                    m.at<float>(0x6aeab4 + static_cast<uint32_t>(n) * 4));
+    const double W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+    const int cur = m.at<int32_t>(0x982960);
+    const double sum = from + to, dl = line;
+    float along = static_cast<float>(sum / 2.0), across = static_cast<float>(dl + 0.5);
+    along = static_cast<float>(static_cast<double>(along) / 2.0);
+    across = static_cast<float>(static_cast<double>(across) / 2.0);
+    along = static_cast<float>(static_cast<double>(along) / 99.0 * 100.0);
+    across = static_cast<float>(static_cast<double>(across) / 99.0 * 100.0);
+    const float along8 = static_cast<float>(sum / 8.0), line4 = static_cast<float>(dl / 4.0);
+    float y, z, height = 0.0f;
+    if (column == 0) {
+        y = static_cast<float>(-(W * along / 99.0 - W / 2.0));
+        z = static_cast<float>(H * across / 99.0 - H / 2.0);
+        if (!(200.0f < along8) && !(200.0f < line4))
+            height = colony_get_terrain_height(game_, along8, line4, cur - 1);
+        Scene::set_rotation(h, 0, kHalfPi, 0);
+        const float axis[3] = {1.0f, 0.0f, 0.0f};
+        Scene::rotate_local(h, axis, kHalfPi);
+    } else {
+        y = static_cast<float>(-(W * across / 99.0 - W / 2.0));
+        z = static_cast<float>(H * along / 99.0 - H / 2.0);
+        if (!(200.0f < line4) && !(200.0f < along8))
+            height = colony_get_terrain_height(game_, line4, along8, cur - 1);
+        Scene::set_rotation(h, 0, kHalfPi, 0);
+    }
+    Scene::set_position(h, static_cast<float>(static_cast<double>(height) - 2.5), y, z);
+    Scene::force_on(h, 0x2000);
+    if (!m.at<uint8_t>(0x7f8aa9)) // g_Option_Shadows
+        Scene::force_off(h, 0x800000);
+    else
+        Scene::force_on(h, 0x800000);
+    roads_.push_back(h);
+}
+
 void Colony::init_scene()
 {
     // InitializeColony3DScene (0x448530)
@@ -354,6 +492,7 @@ void Colony::init_scene()
     assets_.texture_folder = "textures\\colony\\";
     assets_.clear_texture_cache();
     scene_.reset();
+    roads_.clear(); // (the old pieces went with the scene)
     unit_models_.clear(); // InitializeModelCache
     assets_.texture_folder = "textures\\design_screen\\";
     prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
@@ -632,7 +771,7 @@ void Colony::init_scene()
             F(p + 0x10) = 0.0f;
         }
     }
-    // Colony_BuildRoads: not ported
+    build_roads();
     B(0x8304e8) = 0; // g_Colony_RoadsDirty
     B(0x8304e0) = 1; // g_Colony3D_Built_NeverRead
     Handle battle_draw = scene_.create_empty(world_frame_.get()); // g_Colony_BattleDrawObject
@@ -1092,8 +1231,13 @@ void Colony::update_scene()
     for (int i = 0; i < group_count(); i++)
         if (GroundUnit* g = group(i))
             update_selection_visuals(*g);
-    // UpdateColonyVisuals, the roads, the buildings' construction and markers, the
-    // groups' selection marks and GrWar_RenderHUD: not ported
+    // UpdateColonyVisuals, the buildings' construction and markers, the groups'
+    // selection marks and GrWar_RenderHUD: not ported. The roads, rebuilt when marked
+    // dirty and the planet has no ground war on (g_Planet_GroundWarOn)
+    if (B(0x8304e8) && !B(0x96f584 + p188)) {
+        build_roads();
+        B(0x8304e8) = 0;
+    }
     update_placement();
     if (!B(0x7f8ab0)) { // g_ColonyUI_BuildListOpen
         if ((B(0x77f5ae) || B(0x777029)) && B(0x6aea88)) {

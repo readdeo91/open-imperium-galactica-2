@@ -1529,3 +1529,17 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - The original's quarter turn is always the float 0x3fc90e56 (1.57075). ig2nt.exe holds neither the exact float π/2 (0x3fc90fdb) nor the double, and its only fldpi instructions are in the C runtime.
 - The space battle's and the ground battle's kHalfPi, and the starmap's eight set_rotation calls, used 1.5707963. They now use 1.57075.
 - The radar outline's step (Radar_AddOutlineCircle) now spells out the original's double 1.5707963285 (0x67f440). Its results for k = 2, 3 and 4 are unchanged.
+
+## The roads
+
+- **Files**: `ui/colony.cpp`, `ui/colony.h`.
+- **Colony_BuildRoads (0x444210)** runs at the end of the colony's set-up, and in Colony_UpdateScene when g_Colony_RoadsDirty is set and the planet has no ground war on. It needs the roads option (g_Option_Roads, on by default).
+  - The old pieces are unregistered. UnloadModel_ByName of ut0..9.xvb has nothing to do: the port keeps no model cache.
+  - **Rows**: every run of more than 3 cells of 0x20 or more in g_Colony_OccupancyGrid (the buildings' borders) gets a piece. Each end is pulled in by one where the cells above and below it are borders too. Off-grid reads at the grid's edges are as in the original.
+  - **Columns**: every run of border cells that a row's piece has not marked (bit 8) gets a piece, with no length limit.
+  - Then bit 8 is cleared everywhere.
+- **Colony_AddRoadPiece (0x443d90)**:
+  - a run longer than 9 is cut into pieces of at most 9. A row's piece marks its cells with bit 8 (unless bit 0x80 is set);
+  - ut<n>.xvb is placed under the object frame, scaled by the table at 0x6aeab4 (n = the length; entry 0 is g_Colony_LensFlareStep, as in the original) and turned a quarter (a row's also a quarter about x);
+  - it stands 2.5 below Colony_GetTerrainHeight at the run's middle, which is taken as 0 past cell 200. It casts shadows with the shadows option.
+- **Checked** on check98240: the roads fill the gaps between the buildings, with their dashed edges lined up.

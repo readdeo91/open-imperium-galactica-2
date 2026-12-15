@@ -58,6 +58,8 @@ private:
     void weather_update_snow(); // Weather_UpdateSnow (0x4446d0)
     void weather_update_rain(); // Weather_UpdateRainAndLightning (0x4449f0)
     void draw_rain();           // Weather_DrawRain (0x445290)
+    void build_roads();         // Colony_BuildRoads (0x444210)
+    void add_road_piece(int line, int from, int to, int column); // Colony_AddRoadPiece (0x443d90)
     void update_scene();        // Colony_UpdateScene (0x44f9e0), so far its camera and render
     // GetTerrainHeight (0x443c00)(x, y, planet - 1): over the gathered vertices of the
     // object being placed (those within the top 0.5 % of its height range), the
@@ -143,6 +145,7 @@ private:
     Handle world_root_, panel_root_, overlay_root_, object_root_, effect_root_, preview_root_;
     Handle background_, terrain_, sun_, sun_sprite_;
     Handle snow_; // g_Weather_SnowObject (0x779750)
+    std::vector<Handle> roads_; // g_Colony_RoadObjects (0x8304ec), g_Colony_RoadCount
     // the lights Colony_UpdateLighting and the lightning recolour: g_ColonyLight_WorldAmbient,
     // g_ColonyLight_BackgroundAmbient, g_ColonyLight_Sun_OrWinnerKnown, g_Colony_LightningLight
     int world_ambient_light_ = -1, background_light_ = -1, sun_light_ = -1, lightning_light_ = -1;

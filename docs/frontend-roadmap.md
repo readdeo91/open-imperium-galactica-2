@@ -183,9 +183,9 @@ tick, draw, mouse and keys, and its own UI images.
 | 10 | 1 | help | HelpUI_ 11 K | **done** (not the opening's laser boxes and sparks); HELP.DAT topics, the word wrap, tags, pictures, the scroll bar |
 
 Still missing on the colony screen, apart from the ground battle: UpdateColonyVisuals,
-the roads, the buildings' construction and markers, g_ColonyViewData's triangles, the
+the buildings' construction and markers, g_ColonyViewData's triangles, the
 fog (Render_SetFogColor and the fog base's colours). Done since: the weather (the rain,
-the snow's drift, the lightning) and Colony_UpdateLighting's lights and sun.
+the snow's drift, the lightning), Colony_UpdateLighting's lights and sun, the roads.
 
 Shared by several screens: the openings' laser boxes and sparks (UI_DrawLaserBox,
 UISpark_Draw), the demo mode (DemoMode_ShowModel), DrawPolygon's effect polygons, the
