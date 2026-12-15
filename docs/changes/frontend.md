@@ -1471,3 +1471,20 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   The texture is rcloud.bmp (ColonyEffects_Load's +0x1cc).
 - **CleanupPlanet** drops the lists.
 - **Checked** with every unit puffing smoke for one run (check98240), then reverted: fiery puffs rise and fade over the tanks. No save at hand has damaged units on the screen.
+
+## The units' shadows and path marks
+
+- **Files**: `ui/colony_war.cpp`, `ui/colony.cpp`, `ui/colony.h`.
+- **Colony_DrawBattleAndFlare (0x45cac0)** is now g_Colony_BattleDrawObject's callback. It runs:
+  - **GrWar_DrawBattle (0x42d380)**: each used group that is not gone nor a mine or turret, with its tank base's shadow texture (ColonyEffects_Load's +0x120..+0x130: kerekes, kozepes, lebego, mega, aknarako.bmp; the base's GameAssert kept); then the projectiles (the core makes none: not_ported if any); then the line queue (g_LineQueue, drawn with Draw3DLine and emptied).
+  - The wreck markers' draw (0x439cf0) and the lens flare are reported not ported: the core keeps only the markers' fades.
+- **UnitGroup_DrawModelAndPathMarks (0x41b440)**:
+  - With the battle record's +0x8eb set, the shadow is drawn when the shadows option and g_Render_ShadowMapSupported are on and the player can see the planet. Seeing means a network battle there, or satellite level 2 or more (empire 7 only with +0xab), or owning it, or being allied there. This differs from CreateVisualEffect's test; both are kept as they are.
+  - For the player's selected group, a cross is drawn under each waypoint left: 10 below the ground, arms 6 + 3 sin(tick / 10), colour 0x808288be. The core keeps no waypoints (it throws on a list), so the crosses are never drawn yet.
+- **GrWar_DrawUnitModel (0x41b800)**, read from the disassembly:
+  - two triangles at the unit's height − 2, a square of half side g_GlobalFloatArray_1[base] around the unit's place plus g_GlobalFloatArray_2[base];
+  - the uv corners turn with the heading;
+  - grey 255, or for a landing pod from its height (0 at −200 or below, and the square grows by (255 − g) / 4 and moves with the pod);
+  - drawn with ClipAndDrawTriangles mode 2 (darkening);
+  - each triangle first adds 1 + rand() % 3 to g_ParticleEffect_Counter (the CRT stream, as in the original).
+- **Checked** on check98240: soft dark shadows under the tanks.

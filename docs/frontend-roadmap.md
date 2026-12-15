@@ -212,11 +212,12 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
     kind 1); the minimap's unit dots; UnitGroup_UpdateSmokeAndPulse (in the core);
     clicking a unit (SelectUnitTarget, GrWar_CheckCoordinateCollision); the camera
     following a unit; the landing pods' clicks and the waiting unit's design name (not exercised:
-    no save has them); a spied planet's red footprints; the placement grid (UpdateGroundWar); the landing zone's outline (ProcessObjectPoolUpdates); the damaged units' smoke (the +0x1bc effect list, DrawParticleSystem).
+    no save has them); a spied planet's red footprints; the placement grid (UpdateGroundWar); the landing zone's outline (ProcessObjectPoolUpdates); the damaged units' smoke (the +0x1bc effect list, DrawParticleSystem); the units' shadows and path marks (Colony_DrawBattleAndFlare, GrWar_DrawBattle, UnitGroup_DrawModelAndPathMarks, GrWar_DrawUnitModel).
   - Still to port, on the screen:
-    - the shadows (GrWar_DrawUnitModel; draws rand(), needs the shadows option);
-    - the path marks, the projectiles and effects (the battle's +0 effect list and
-      the other kinds of the +0x1bc list);
+    - the projectiles and effects (the battle's +0 effect list and the other kinds
+      of the +0x1bc list); the wreck markers' draw (0x439cf0: the core keeps only
+      their fades, not their places, sizes and textures);
+    - the lens flare (Colony_DrawLensFlare, Colony_MarkSunPixel's read-back);
     - the HUD (GrWar_RenderHUD: the effects' and projectiles' objects);
     - the battle's statistics (ShowGroundBattleStatistics: a cheat-only debug popup,
       g_Colony_CheatShowBattleStats), the network versus banner.

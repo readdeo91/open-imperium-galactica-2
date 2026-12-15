@@ -151,6 +151,11 @@ private:
     void draw_red_footprint(int x, int y, int w, int h);
     // UpdateGroundWar (0x44d290): the placement grid
     void draw_placement_grid();
+    // Colony_DrawBattleAndFlare (0x45cac0), g_Colony_BattleDrawObject's callback
+    void draw_battle_and_flare();
+    void draw_unit_and_path_marks(GroundUnit& u); // UnitGroup_DrawModelAndPathMarks (0x41b440)
+    void draw_unit_shadow(GroundUnit& u);         // GrWar_DrawUnitModel (0x41b800)
+    TextureRecord* shadow_textures_[5] = {};      // ColonyEffects_Load's +0x120..+0x130
     // the battles' +0x1bc effect lists (g_ColonyFx_Cloud2List): the damaged units' smoke
     void add_smoke(const GroundSmoke& e); // CreateVisualEffect (0x428f70)
     void update_smoke();                  // GrWar_UpdateEffects' (0x420400..) part

@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <set>
+#include <stdexcept>
 #include <string>
 
 namespace ig2::ui {
@@ -55,6 +56,9 @@ void Colony::load_war_models()
     // frame's empty object drawing the lists (Object_CreateEmpty(g_ColonyScene_
     // EffectFrame), RegisterObjectCallback(Colony_DrawEffectLists))
     smoke_texture_ = assets_.load_texture(mem_cstr(m, 0x6aee98, 0xc));
+    // +0x120.. the shadows by tank base: kerekes, kozepes, lebego, mega, aknarako.bmp
+    for (uint32_t k = 0; k < 5; k++)
+        shadow_textures_[k] = assets_.load_texture(mem_cstr(m, 0x6aeec0 + k * 0xc, 0xc));
     Handle fx = scene_.create_empty(effect_frame_.get());
     fx->callback = [this] { draw_effect_lists(); };
 }
@@ -747,6 +751,177 @@ void Colony::draw_target_marker(GroundUnit& u)
     const TLVertex c[3] = {vert(x - hx, y + hy, 0, 1), vert(x - hx, y - hy, 0, 0), vert(x + hx, y - hy, 1, 0)};
     counter = counter + 1 + game_.crt.rand() % 3;
     scene_.clip_and_draw_triangles(c, 3, 3, tex);
+}
+
+
+void Colony::draw_battle_and_flare()
+{
+    // Colony_DrawBattleAndFlare (0x45cac0): GrWar_DrawBattle (0x42d380) on the planet
+    // shown's battle: each used group that is not gone (+0x188 bit 2) nor a mine or
+    // turret (0x4020000) with its tank base's shadow texture (SetSurfacePalette(battle
+    // +0x120 + base x 4); the base must not be negative, GameAssert)
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    for (int i = 0; i < group_count(); i++) {
+        GroundUnit* g = group(i);
+        if (!g)
+            continue;
+        const uint32_t f = g->get<uint32_t>(0x188);
+        if ((f & 2) || (f & 0x4020000))
+            continue;
+        if (g->get<int32_t>(0x134) < 0)
+            throw std::logic_error("GrWar_DrawBattle: GameAssert (TankBase >= 0)");
+        draw_unit_and_path_marks(*g);
+    }
+    // the projectiles (GrWar_DrawProjectile): the core makes none (Colony_
+    // TickBattleEffects throws on one)
+    for (int i = 0; i < m.at<int32_t>(0x8249dc); i++) // g_GrWar_ProjectileCount
+        game_.not_ported("GrWar_DrawBattle: a projectile (GrWar_DrawProjectile)");
+    // the line queue (g_LineQueue_End0 0x802af8: from -0x10, to +0, colour +0x10, 0x24
+    // apart), then emptied
+    int32_t& lines = m.at<int32_t>(0x830458); // g_LineQueue_Count
+    for (int i = 0; i < lines; i++) {
+        const uint32_t e = 0x802af8 + static_cast<uint32_t>(i) * 0x24;
+        const float a[3] = {m.at<float>(e - 0x10), m.at<float>(e - 0xc), m.at<float>(e - 8)};
+        const float b[3] = {m.at<float>(e), m.at<float>(e + 4), m.at<float>(e + 8)};
+        scene_.draw_line_3d(a, b, m.at<uint32_t>(e + 0x10));
+    }
+    lines = 0;
+    // each g_Colony_EffectObjectList object's draw (the wreck markers, 0x439cf0): the
+    // core keeps only their fades, not their places
+    if (!game_.colony_wrecks.empty())
+        game_.not_ported("Colony_DrawBattleAndFlare: the wreck markers (0x439cf0)");
+    // in clear weather the lens flare at the sun (Colony_DrawLensFlare(sun x, y, 255, 160))
+    if (m.at<uint8_t>(0x8304aa))
+        game_.not_ported("Colony_DrawBattleAndFlare: the lens flare (Colony_DrawLensFlare)");
+    (void)cur;
+}
+
+void Colony::draw_unit_and_path_marks(GroundUnit& u)
+{
+    // UnitGroup_DrawModelAndPathMarks (0x41b440): with the planet's +0x8eb (battle
+    // record) set: the shadow when the shadows option is on (and the card can) and,
+    // unless a network battle is on there, the player sees the planet (satellite level
+    // +0xa4 + empire at least 2; empire 7 only with +0xab), owns it, or is allied there
+    // (+0x8b1 + empire); then for the player's selected group (+0x188 bit 8) a cross
+    // under each waypoint left (+0x230 up to the count +0x22c, the list +0x234, 8 bytes
+    // each: x, y in quarter cells), 10 below the ground, its arms 6 + 3 sin(tick / 10)
+    // long, colour 0x808288be. (The core keeps no waypoints: the list stays empty.)
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960), player = m.at<int32_t>(0x6d2c68);
+    const uint32_t b = static_cast<uint32_t>(cur) * 0x8ec;
+    if (!m.at<uint8_t>(0x78923f + b))
+        return;
+    const bool net = m.at<int32_t>(0x99ec70) && cur == m.at<int32_t>(0x99ec74);
+    if (m.at<uint8_t>(0x7f8aa9) && m.at<uint8_t>(0x6ea190)) { // g_Option_Shadows, g_Render_ShadowMapSupported
+        const uint32_t p = static_cast<uint32_t>(cur) * 0x188;
+        bool draw = net;
+        if (!draw && (player != 7 || m.at<uint8_t>(0x96f5eb + p)) &&
+            m.at<uint8_t>(0x96f5e4 + p + static_cast<uint32_t>(player)) >= 2)
+            draw = true;
+        if (!draw && (m.at<uint8_t>(0x96f540 + p) == static_cast<uint32_t>(player) ||
+                      m.at<uint8_t>(0x789205 + b + static_cast<uint32_t>(player))))
+            draw = true;
+        if (draw)
+            draw_unit_shadow(u);
+    }
+    if (u.get<int32_t>(0x194) != player || !(u.get<uint32_t>(0x188) & 8))
+        return;
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90); // g_PlanetWidth, g_PlanetHeight
+    const uint32_t list = u.get<uint32_t>(0x234);
+    for (int i = u.get<int32_t>(0x230); i < u.get<int32_t>(0x22c); i++) {
+        const float y = static_cast<float>(m.at<int32_t>(list + static_cast<uint32_t>(i) * 8 + 4));
+        const float x = static_cast<float>(m.at<int32_t>(list + static_cast<uint32_t>(i) * 8));
+        const float px = -static_cast<float>(static_cast<double>(W * (((x / 2.0f) / 99.0f) * 100.0f) / 99.0f) -
+                                             static_cast<double>(W) / 2.0);
+        const float py = static_cast<float>(static_cast<double>(H * (((y / 2.0f) / 99.0f) * 100.0f) / 99.0f) -
+                                            static_cast<double>(H) / 2.0);
+        const float gx = x / 4.0f, gy = y / 4.0f;
+        float ground = 0.0f;
+        if (!(200.0f < gx) && !(200.0f < gy))
+            ground = colony_get_terrain_height(game_, gx, gy, cur - 1);
+        ground = ground - 10.0f;
+        const auto arm = [&] {
+            return std::sin(static_cast<double>(m.at<int32_t>(0x830454)) / 10.0) * 3.0 + 6.0; // g_GrWar_TickCounter
+        };
+        float a[3], c[3], va[3], vc[3];
+        a[0] = c[0] = ground;
+        a[1] = static_cast<float>(static_cast<double>(px) - arm());
+        c[1] = static_cast<float>(arm() + static_cast<double>(px));
+        a[2] = c[2] = py;
+        scene_.to_view(a, va);
+        scene_.to_view(c, vc);
+        scene_.draw_line_3d(va, vc, 0x808288be);
+        a[1] = c[1] = px;
+        a[2] = static_cast<float>(static_cast<double>(py) - arm());
+        c[2] = static_cast<float>(arm() + static_cast<double>(py));
+        scene_.to_view(a, va);
+        scene_.to_view(c, vc);
+        scene_.draw_line_3d(va, vc, 0x808288be);
+    }
+}
+
+void Colony::draw_unit_shadow(GroundUnit& u)
+{
+    // GrWar_DrawUnitModel (0x41b800): unless a mine or turret (0x4020000), a square of
+    // half side R = g_GlobalFloatArray_1[base] (0x6ad0c8) around the unit's place
+    // offset by g_GlobalFloatArray_2[base] (0x6ad0dc) on both axes, 2 below its height,
+    // grey by g = 255; its uv corners turn with the heading (+0x1c0): (1 + sin, cos of
+    // 0.785375 .. 5.497625 less the heading) / 2. A landing pod (+0x278 bit 8): g = 0
+    // at +0x26c <= -200, else g = ftol(+0x26c / 200 x 255 + 255), R grows by
+    // (255 - g) / 4 and the place moves by (+0x264, +0x268). Each of the two triangles
+    // first adds 1 + rand() % 3 to g_ParticleEffect_Counter; drawn in mode 2 (the
+    // background darkened by the texture's colour).
+    Memory& m = game_.mem;
+    if (u.get<uint32_t>(0x188) & 0x4020000)
+        return;
+    const double hd = static_cast<double>(u.get<float>(0x1c0));
+    const auto half = [](double v) { return static_cast<float>((v + 1.0) * 0.5); };
+    const float s1 = half(std::sin(0.785375 - hd)), c1 = half(std::cos(0.785375 - hd));
+    const float s2 = half(std::sin(2.356125 - hd)), c2 = half(std::cos(2.356125 - hd));
+    const float s3 = half(std::sin(3.9268750000000003 - hd)), c3 = half(std::cos(3.9268750000000003 - hd));
+    const float s4 = half(std::sin(5.497625 - hd)), c4 = half(std::cos(5.497625 - hd));
+    const int base = u.get<int32_t>(0x134);
+    const uint32_t k = static_cast<uint32_t>(base) * 4;
+    float X = u.get<float>(0x1d4) + m.at<float>(0x6ad0dc + k);
+    float Y = u.get<float>(0x1d8) + m.at<float>(0x6ad0dc + k);
+    float R = m.at<float>(0x6ad0c8 + k);
+    int32_t g = 0xff;
+    if (u.raw[0x278] & 8) {
+        if (u.get<float>(0x26c) <= -200.0f) {
+            g = 0;
+        } else {
+            g = static_cast<int32_t>(static_cast<double>(u.get<float>(0x26c)) / 200.0 * 255.0 + 255.0); // __ftol
+            R = static_cast<float>(static_cast<double>(0xff - g) / 4.0 + static_cast<double>(R));
+            X = X + u.get<float>(0x264);
+            Y = Y + u.get<float>(0x268);
+        }
+    }
+    // (g x 255) / 255 as the compiler's multiply, then 0xff in the top byte by an or
+    const int32_t q = static_cast<int32_t>((static_cast<int64_t>(g) * 255) / 255);
+    const uint32_t uq = static_cast<uint32_t>(q);
+    const uint32_t colour = ((((uq | 0xffffff00u) << 8) | uq) << 8) | uq;
+    const float h = u.get<float>(0x1dc) - 2.0f;
+    const float xl = X - R, yh = R + Y, xh = R + X, yl = Y - R;
+    const auto vert = [&](float px, float py, float tu, float tv) {
+        TLVertex t{};
+        t.x = h;
+        t.y = px;
+        t.z = py;
+        t.rhw = 0.5f;
+        t.diffuse = colour;
+        t.u = tu;
+        t.v = tv;
+        return t;
+    };
+    TextureRecord* tex = 0 <= base && base < 5 ? shadow_textures_[base] : nullptr;
+    int32_t& counter = m.at<int32_t>(0x830468); // g_ParticleEffect_Counter
+    const TLVertex a[3] = {vert(xl, yh, c3, s3), vert(xh, yh, c2, s2), vert(xh, yl, c1, s1)};
+    counter = counter + 1 + game_.crt.rand() % 3;
+    scene_.clip_and_draw_triangles(a, 3, 2, tex);
+    const TLVertex c[3] = {vert(xl, yh, c3, s3), vert(xl, yl, c4, s4), vert(xh, yl, c1, s1)};
+    counter = counter + 1 + game_.crt.rand() % 3;
+    scene_.clip_and_draw_triangles(c, 3, 2, tex);
 }
 
 } // namespace ig2::ui

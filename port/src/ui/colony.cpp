@@ -473,7 +473,8 @@ void Colony::init_scene()
     // Colony_BuildRoads: not ported
     B(0x8304e8) = 0; // g_Colony_RoadsDirty
     B(0x8304e0) = 1; // g_Colony3D_Built_NeverRead
-    scene_.create_empty(world_frame_.get()); // g_Colony_BattleDrawObject (Colony_DrawBattleAndFlare: not ported)
+    Handle battle_draw = scene_.create_empty(world_frame_.get()); // g_Colony_BattleDrawObject
+    battle_draw->callback = [this] { draw_battle_and_flare(); };
     effect_root_ = scene_.create_scaled(effect_frame_, world_frame_.get(), 1.0f);
     Scene::force_on(effect_root_, 0x10000);
     Handle hud = scene_.create_empty(world_frame_.get()); // g_Colony_HudObject
