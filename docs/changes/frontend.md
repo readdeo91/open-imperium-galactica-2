@@ -1214,3 +1214,24 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - holding Cél lists the trade planets, and releasing it sets the destination and the delivery time;
   - OK buys: the money drops, the offer leaves the market, the order shows in the orders panel;
   - leaving and coming back plays the closing and opening animations.
+
+## The help screen (view 1)
+
+- `ui/help.{h,cpp}`. The state stays in the original's globals (g_HelpUI_*): the topic records, the wrapped text, the line table and the picture names. The C++ side holds only the overlay objects.
+- **Ported**:
+  - EnterScreen (the return view past messages and options, the opening, helpmain.txt's `<TOPIC>` and `<SUBTOPIC>` entries), CreateControls, Frame (the scroll buttons, dragging the scroll bar, Back), Tick, LeaveScreen (the closing loop);
+  - the text: LoadTopicText (the `*`, `+` and `-` line marks), WrapLine (69 columns), BuildLineTable, ParseTagAt (`<C>`, `<F>`, `<P>`, `<SUBTOPIC>`);
+  - the pictures: LoadTopicPictures (UI images 0x23 on, from `..\help\`), DrawPicturesAbove, DrawVisiblePictures, and UIImage_BltRect's clipping to the viewport;
+  - BuildScene, DrawPanels, DrawScrollbar, RenderCallback (the topic and subtopic lists and their clicks, the text with its tags), Draw (the tinted capture, the panels' effect lines).
+- The CRT static initialisers that set g_HelpUI_TopicRowStep, SubtopicRowStep and SubtopicX (0x4a3680, 0x4a36a0, 0x4a36b0) don't run in the port. EnterScreen sets the three instead.
+- **The original's bugs kept**:
+  - the topic panel's effect lines take the scroll bar panel's brightness;
+  - DrawVisiblePictures places a picture one line low (it sums the heights from the second shown line up to its own);
+  - a subtopic near the end backs up by the topic panel's height, not the text's.
+- **Not ported**: the opening's laser boxes and sparks (UI_DrawLaserBox, UISpark_Draw).
+- **Core**: no changes.
+- **Checked** on save14:
+  - F1 opens the screen over the tinted starmap;
+  - clicking topics opens their text with colours, fonts and pictures, and shows their subtopics;
+  - the scroll-down button scrolls to the end, and the pictures above the first line are clipped to the text;
+  - Back returns to the starmap.

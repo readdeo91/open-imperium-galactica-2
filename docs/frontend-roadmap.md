@@ -153,7 +153,7 @@ tick, draw, mouse and keys, and its own UI images.
 | 7 | 7 | spies | SpyUI_ 34 K | the core has `espionage.cpp` / `spies.cpp` |
 | 8 | 8 | trade | TradeUI_ 13 K | **done** (not the sounds); the market, the preview, buying (command 0x51), the orders, the ticker |
 | 9 | 13 | options | OptionsUI_ 17 K | the settings switches (Options_ReadSwitchValues), saved as the port's settings file |
-| 10 | 1 | help | HelpUI_ 11 K | HELP.DAT |
+| 10 | 1 | help | HelpUI_ 11 K | **done** (not the opening's laser boxes and sparks); HELP.DAT topics, the word wrap, tags, pictures, the scroll bar |
 
 Done for each screen when it is reachable from the top bar, it looks like the
 original's in screenshots, and its actions change the game through the core.
