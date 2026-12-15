@@ -1576,3 +1576,25 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
     - then ColonyView_AnimateBuildingMarkers (0x440110), and the building is shown or hidden with the planet's visibility. The roads follow that visibility too (g_Colony_RoadsShown);
   - g_Colony_ObjectsSelected (0x830420, a byte) is set when some group is selected. The right-click orders read it, but until now nothing set it. The screen's reset now writes it as a byte.
 - **Checked** on check98240 by forcing the flags (lightning, ember and cross on different buildings) and putting the main building halfway through construction: the markers spin and swell over the roofs, and the building is cut at its height. The hack was then removed. The core checks still report 0 differences (s1200: 120294 steps; s178800: 12002 steps).
+
+## The construction scaffolding
+
+- **Files**: `ui/colony.cpp`, `ui/colony.h`, and in the core `core/game.h` and `core/economy.cpp`. The core gets a new hook, `Game::building_finished`. Building_FinishConstruction calls it instead of not_ported when the front end has set it. setup_check leaves it unset, so the checks run as before.
+- **BuildingModel_InitBlockGrids (0x442020)**, at the colony's set-up: each building type's model record gets its 10 × 10 byte grid of scaffolding heights (g_BuildingModel_BlockGrids 0x6a7f14, 100 bytes a type) in +0x60. g_BuildingModel_MaxBlockLevel is filled too, though nothing reads it.
+- **ColonyUI_LoadStandModels (0x433120)**: the ten stand models, "allvany1.xvb" to "allvany10.xvb".
+- **Construction_UpdateBlocks (0x432de0)**, called by the scene update when a building's level (done × 10) goes up:
+  - for each cell of the footprint (half a cell further for an odd size), it finds or adds the block (ConstructionBlocks_FindOrAdd 0x433060);
+  - it sets the block to the level, but no higher than the grid allows there (ConstructionBlock_SetLevel 0x432c20). The block's object is made again from that level's stand model, at g_ConstructionBlock_LevelScale × 0.038, unlit, on the cell's centre at the building's height plus the type's size.
+- **ConstructionBlocks_Tick (0x4332b0)**, every 5th frame in ColonyView_Tick:
+  - the blocks are shown when the planet is seen, as the buildings are;
+  - with g_Construction_AnyBlockFinishing (0x825000) set, the finishing blocks topple (ConstructionBlock_StepTopple 0x433460). On its first step a block takes the axis away from its building's cell and draws **rand() % 30** steps of delay from the shared CRT, as the original does. It then tips by an angle that grows 0.005 more each step, fades out past 45°, and goes once it passes a quarter turn.
+- **Building_FinishConstruction (0x433680)**'s view part, through the hook:
+  - the building is lit again (0x40 off) and its blocks are marked finishing;
+  - its "_A_", "_B_", "_C_" and "+r" parts are redone as at the set-up (now shared as `apply_building_tags`);
+  - the shadow map is marked dirty.
+- **CleanupPlanet** drops the blocks and the hook.
+- **Checked** on check98240:
+  - with three buildings forced under construction, the stands rise over their footprints, stepped by the type's grid;
+  - with the main building's time left forced to 2, the core finished it, the hook ran, and the stands fell away from the building's centre one by one, each after its random delay;
+  - the hacks were then removed;
+  - the core checks report 0 differences (s1200: 120294 steps; s178800: 12002 steps).

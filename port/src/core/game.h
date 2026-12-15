@@ -112,6 +112,8 @@ struct Game {
     // AddTankToPlanet, AddTurretToPlanet and GrWar_PlaceMine when its planet is on the
     // colony screen (set by the front end)
     std::function<void(GroundUnit&)> ground_war_objects;
+    // Building_FinishConstruction (0x433680)'s colony view part (set by the front end)
+    std::function<void(int slot)> building_finished;
     // CreateVisualEffect of UnitGroup_UpdateSmokeAndPulse: a damaged unit's smoke on
     // the colony screen (set by the front end)
     std::function<void(const GroundSmoke&)> ground_war_smoke;

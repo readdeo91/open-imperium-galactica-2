@@ -680,11 +680,247 @@ void Colony::update_buildings(bool visible)
     }
 }
 
+void Colony::init_block_grids()
+{
+    // BuildingModel_InitBlockGrids (0x442020): each building type from 1 on gets its 10 x
+    // 10 byte grid of scaffolding heights (g_BuildingModel_BlockGrids 0x6a7f14, 100 bytes
+    // a type) in its model record's +0x60, and its highest level over its cells in
+    // g_BuildingModel_MaxBlockLevel (0x808e98, never read)
+    Memory& m = game_.mem;
+    int k = 0;
+    for (uint32_t grid = 0x6a7f14, rec = 0x6ad190; grid < 0x6a9684; grid += 100, rec += 0x6c, k++) {
+        m.at<uint32_t>(rec + 8) = grid;
+        uint8_t top = 0;
+        const int cx = m.at<int32_t>(rec), cy = m.at<int32_t>(rec + 4);
+        for (int x = 0; x < cx; x++)
+            for (int y = 0; y < cy; y++)
+                top = std::max(top, m.at<uint8_t>(grid + static_cast<uint32_t>(x + y * 10)));
+        m.at<uint8_t>(0x808e98 + static_cast<uint32_t>(k)) = top;
+    }
+}
+
 void Colony::construction_update_blocks(int slot, int level)
 {
-    // Construction_UpdateBlocks (0x432de0): the scaffolding: not ported yet
-    (void)slot;
-    (void)level;
+    // Construction_UpdateBlocks (0x432de0): a scaffolding block on each cell of the
+    // building's footprint (half a cell further for an odd size), raised to `level` but
+    // no higher than the type's grid allows there (its +0x60, 10 bytes a row)
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const BuildingRecord& rec = game_.buildings.at(static_cast<std::size_t>(cur)).at(static_cast<std::size_t>(slot));
+    const uint32_t bm = 0x6ad0cc + static_cast<uint32_t>(rec.type()) * 0x6c;
+    const int cells_x = m.at<int32_t>(bm + 0x58), cells_y = m.at<int32_t>(bm + 0x5c);
+    const float odd_x = std::fmod(static_cast<double>(static_cast<float>(cells_x)), 2.0) != 0.0 ? 1.0f : 0.0f;
+    const float odd_y = std::fmod(static_cast<double>(static_cast<float>(cells_y)), 2.0) != 0.0 ? 1.0f : 0.0f;
+    const float ax = static_cast<float>(static_cast<double>(odd_x) * 0.5);
+    const float ay = static_cast<float>(static_cast<double>(odd_y) * -0.5);
+    const double hx = static_cast<double>(cells_x) / 2.0, hy = static_cast<double>(cells_y) / 2.0;
+    const float x0 = static_cast<float>((static_cast<double>(rec.get<float>(0xc)) - hx) + static_cast<double>(ax));
+    const float x1 = static_cast<float>((static_cast<double>(rec.get<float>(0xc)) + static_cast<double>(ax)) + hx);
+    const float y0 = static_cast<float>((static_cast<double>(rec.get<float>(0x10)) - hy) + static_cast<double>(ay));
+    const float y1 = static_cast<float>((static_cast<double>(rec.get<float>(0x10)) + static_cast<double>(ay)) + hy);
+    uint32_t row = m.at<uint32_t>(bm + 0x60);
+    for (int iy = ftol(y0); static_cast<float>(iy) < y1; iy++, row += 10) {
+        uint32_t p = row;
+        for (int ix = ftol(x0); static_cast<float>(ix) < x1; ix++, p++) {
+            const int lvl = std::min(level, static_cast<int>(m.at<uint8_t>(p)));
+            const int i = construction_find_or_add(ix, iy, slot);
+            construction_set_level(*blocks_[static_cast<std::size_t>(i)], slot, lvl, ix, iy);
+        }
+    }
+}
+
+int Colony::construction_find_or_add(int cx, int cy, int slot)
+{
+    // ConstructionBlocks_FindOrAdd (0x433060): the block of that cell and slot, or a new
+    // one in the first free place (the list grows by one when none is free)
+    for (std::size_t i = 0; i < blocks_.size(); i++)
+        if (blocks_[i] && blocks_[i]->cx == cx && blocks_[i]->cy == cy && blocks_[i]->slot == slot)
+            return static_cast<int>(i);
+    std::size_t i = 0;
+    while (i < blocks_.size() && blocks_[i])
+        i++;
+    if (i == blocks_.size())
+        blocks_.emplace_back();
+    blocks_[i] = std::make_unique<Block>();
+    return static_cast<int>(i);
+}
+
+void Colony::construction_set_level(Block& b, int slot, int level, int cx, int cy)
+{
+    // ConstructionBlock_SetLevel (0x432c20): on a new level, the block's object is made
+    // again from that level's stand model ("allvanyN.xvb"), at the level's scale x 0.038
+    // (g_ConstructionBlock_LevelScale), unlit (0x200), on its cell's centre at the
+    // building's height plus the type's size, turned a quarter. +8 keeps the height plus
+    // the model record's +0x64
+    if (level == b.level)
+        return;
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const BuildingRecord& rec = game_.buildings.at(static_cast<std::size_t>(cur)).at(static_cast<std::size_t>(slot));
+    const int h = ftol(rec.get<float>(0x14));
+    const uint32_t type = rec.type();
+    b.cy = cy;
+    b.cx = cx;
+    b.level = level;
+    b.slot = slot;
+    Scene::unregister(b.obj);
+    b.obj = scene_.create_scaled(stands_[level], effect_frame_.get(),
+                                 static_cast<float>(static_cast<double>(m.at<float>(0x6ad0f8 + static_cast<uint32_t>(level) * 4)) * 0.038));
+    Scene::force_on(b.obj, 0x200);
+    const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+    const float fx = static_cast<float>(static_cast<double>(cx) + 0.5);
+    const float fy = static_cast<float>(static_cast<double>(cy) + 0.5);
+    const float px = static_cast<float>(-((W * (((fx / 2.0f) / 99.0f) * 100.0f)) / 99.0f - static_cast<double>(W) / 2.0));
+    const float py = static_cast<float>((H * (((fy / 2.0f) / 99.0f) * 100.0f)) / 99.0f - static_cast<double>(H) / 2.0);
+    b.x = px;
+    b.y = py;
+    b.top = static_cast<float>(h) + m.at<float>(0x6ad130 + type * 0x6c);
+    Scene::set_position(b.obj, static_cast<float>(h) + m.at<float>(0x6a7e20 + type * 4), px, py);
+    Scene::set_rotation(b.obj, 0, kHalfPi, 0);
+}
+
+void Colony::construction_remove_slot(int slot)
+{
+    // (0x433000): the slot's blocks dropped
+    for (auto& b : blocks_)
+        if (b && b->slot == slot) {
+            Scene::unregister(b->obj);
+            b.reset();
+        }
+}
+
+void Colony::construction_step_topple(Block& b)
+{
+    // ConstructionBlock_StepTopple (0x433460): the first call sets the block to fall
+    // away from its building's cell (the axis (0, dy, -dx) / the distance, 1 when 0)
+    // after rand() % 30 steps; then it tips about that axis by a growing angle (0.005
+    // more each step) and fades out from 45° on
+    Memory& m = game_.mem;
+    if (!b.toppling) {
+        const int cur = m.at<int32_t>(0x982960);
+        const BuildingRecord& rec = game_.buildings.at(static_cast<std::size_t>(cur)).at(static_cast<std::size_t>(b.slot));
+        const float fy = static_cast<float>(ftol(rec.get<float>(0x10)));
+        const float fx = static_cast<float>(ftol(rec.get<float>(0xc)));
+        const float W = m.at<float>(0x6aea8c), H = m.at<float>(0x6aea90);
+        const float a = ((fx / 2.0f) / 99.0f) * 100.0f, c = ((fy / 2.0f) / 99.0f) * 100.0f;
+        const float px = static_cast<float>(-((W * a) / 99.0f - static_cast<double>(W) / 2.0));
+        const float py = static_cast<float>((H * c) / 99.0f - static_cast<double>(H) / 2.0);
+        const float dx = px - b.x, dy = py - b.y;
+        float len = static_cast<float>(std::sqrt(static_cast<double>(dy * dy + dx * dx)));
+        if (len == 0.0f)
+            len = 1.0f;
+        b.axis[0] = 0;
+        b.angle = 0;
+        b.toppling = true;
+        b.axis[1] = dy / len;
+        b.axis[2] = -(dx / len);
+        b.delay = game_.crt.rand() % 0x1e;
+        return;
+    }
+    if (b.delay != 0) {
+        b.delay--;
+        return;
+    }
+    Scene::set_rotation(b.obj, 0, kHalfPi, 0);
+    Scene::rotate_local(b.obj, b.axis, b.angle);
+    const float t = -b.angle;
+    Scene::set_transparency(b.obj, t < 0.785375 ? 0.0f : static_cast<float>((static_cast<double>(t) - 0.785375) / 0.785375));
+    b.angle -= b.speed;
+    b.speed = static_cast<float>(static_cast<double>(b.speed) + 0.005);
+}
+
+void Colony::construction_tick()
+{
+    // ConstructionBlocks_Tick (0x4332b0), every 5th frame: the blocks shown when the
+    // planet is seen (or holds the network battle); with g_Construction_AnyBlockFinishing,
+    // the finishing ones topple and go once past a quarter turn
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const int player = m.at<int32_t>(0x6d2c68);
+    const uint32_t p188 = static_cast<uint32_t>(cur) * 0x188, pd = static_cast<uint32_t>(cur) * 0x8ec;
+    const auto hidden = [&] {
+        return (m.at<int32_t>(0x99ec70) == 0 || cur != m.at<int32_t>(0x99ec74)) &&
+               m.at<uint8_t>(0x96f540 + p188) != static_cast<uint8_t>(player) &&
+               (player != 7 || m.at<uint8_t>(0x96f5eb + p188) != 0) &&
+               m.at<uint8_t>(0x96f5e4 + p188 + static_cast<uint32_t>(player)) == 0 &&
+               m.at<uint8_t>(0x789205 + pd + static_cast<uint32_t>(player)) == 0;
+    };
+    for (auto& b : blocks_)
+        if (b)
+            Scene::set_hidden(b->obj, hidden());
+    if (!m.at<uint8_t>(0x825000)) // g_Construction_AnyBlockFinishing
+        return;
+    for (auto& b : blocks_) {
+        if (b && b->finishing) {
+            construction_step_topple(*b);
+            if (b->angle <= -1.57075f) {
+                Scene::unregister(b->obj);
+                b.reset();
+            }
+        }
+        if (b)
+            Scene::set_hidden(b->obj, hidden());
+    }
+}
+
+void Colony::building_finished(int slot)
+{
+    // Building_FinishConstruction (0x433680), its colony view part: the building lit
+    // again (0x40 off), its blocks set to topple, its tagged parts made over as the
+    // set-up does, and the shadow map marked dirty
+    Memory& m = game_.mem;
+    if (static_cast<std::size_t>(slot - 1) >= buildings_.size())
+        return;
+    Handle b = buildings_[static_cast<std::size_t>(slot - 1)];
+    Scene::force_off(b, 0x40);
+    for (auto& k : blocks_)
+        if (k && k->slot == slot)
+            k->finishing = true;
+    m.at<uint8_t>(0x825000) = 0;
+    for (auto& k : blocks_)
+        if (k && k->finishing) {
+            m.at<uint8_t>(0x825000) = 1;
+            break;
+        }
+    const bool shadows = m.at<uint8_t>(0x7f8aa9) && m.at<uint8_t>(0x6ea190);
+    if (shadows)
+        Scene::force_on(b, 0x400000);
+    if (b)
+        apply_building_tags(b->model.get());
+    m.at<uint8_t>(0x81f298) = 1; // g_Colony_ShadowMapDirty
+    Scene::force_on(b, 0x10000000);
+}
+
+void Colony::apply_building_tags(Model* model)
+{
+    // the building model's tagged parts, in each level of detail: "_A_" half seen
+    // (0.6, 8 on), "_B_" the background's texture (0xc000 on), "_C_" both, "+r" cast
+    // shadows only with the shadow map
+    const bool shadows = game_.mem.at<uint8_t>(0x7f8aa9) && game_.mem.at<uint8_t>(0x6ea190);
+    for (Model* lod = model; lod; lod = Scene::next_level(lod)) {
+        for (int i = Scene::next_sub_object(lod, "_A_", 0); i != -1; i = Scene::next_sub_object(lod, "_A_", i + 1)) {
+            Scene::set_transparency(Handle{lod, i}, 0.6f);
+            Scene::force_on(Handle{lod, i}, 8);
+        }
+        for (int i = Scene::next_sub_object(lod, "_B_", 0); i != -1; i = Scene::next_sub_object(lod, "_B_", i + 1)) {
+            Scene::set_texture(Handle{lod, i}, bg_texture_);
+            Scene::force_on(Handle{lod, i}, 0xc000);
+        }
+        for (int i = Scene::next_sub_object(lod, "_C_", 0); i != -1; i = Scene::next_sub_object(lod, "_C_", i + 1)) {
+            Scene::set_texture(Handle{lod, i}, bg_texture_);
+            Scene::force_on(Handle{lod, i}, 0xc000);
+            Scene::set_transparency(Handle{lod, i}, 0.6f);
+            Scene::force_on(Handle{lod, i}, 8);
+        }
+        for (int i = Scene::next_sub_object(lod, "+r", 0); i != -1; i = Scene::next_sub_object(lod, "+r", i + 1)) {
+            if (!shadows)
+                Scene::force_off(Handle{lod, i}, 0x800000);
+            else
+                Scene::force_on(Handle{lod, i}, 0x800000);
+            if (shadows)
+                Scene::force_off(Handle{lod, i}, 0x400000);
+        }
+    }
 }
 
 void Colony::update_lakes()
@@ -776,6 +1012,7 @@ void Colony::init_scene()
     const int cur = I(0x982960);
     B(0x6ea198) = B(0xa08ccc); // g_BuildingRes_Applied = g_Option_BuildingRes
     I(0x808ed8) = cur;         // g_SelectedPlanetID
+    init_block_grids();
     load_planet_weather();
     I(0x8304c0)++; // g_SceneInitializationCounter
     assets_.vector_folder = "vector\\colony\\";
@@ -996,30 +1233,7 @@ void Colony::init_scene()
         Scene::force_on(obj, 0x80);
         if (B(0x7f8aa9) && B(0x6ea190))
             Scene::force_on(obj, 0x400000);
-        for (Model* lod = model.get(); lod; lod = Scene::next_level(lod)) {
-            for (int i = Scene::next_sub_object(lod, "_A_", 0); i != -1; i = Scene::next_sub_object(lod, "_A_", i + 1)) {
-                Scene::set_transparency(Handle{lod, i}, 0.6f);
-                Scene::force_on(Handle{lod, i}, 8);
-            }
-            for (int i = Scene::next_sub_object(lod, "_B_", 0); i != -1; i = Scene::next_sub_object(lod, "_B_", i + 1)) {
-                Scene::set_texture(Handle{lod, i}, bg_texture);
-                Scene::force_on(Handle{lod, i}, 0xc000);
-            }
-            for (int i = Scene::next_sub_object(lod, "_C_", 0); i != -1; i = Scene::next_sub_object(lod, "_C_", i + 1)) {
-                Scene::set_texture(Handle{lod, i}, bg_texture);
-                Scene::force_on(Handle{lod, i}, 0xc000);
-                Scene::set_transparency(Handle{lod, i}, 0.6f);
-                Scene::force_on(Handle{lod, i}, 8);
-            }
-            for (int i = Scene::next_sub_object(lod, "+r", 0); i != -1; i = Scene::next_sub_object(lod, "+r", i + 1)) {
-                if (!B(0x7f8aa9) || !B(0x6ea190))
-                    Scene::force_off(Handle{lod, i}, 0x800000);
-                else
-                    Scene::force_on(Handle{lod, i}, 0x800000);
-                if (B(0x7f8aa9) && B(0x6ea190))
-                    Scene::force_off(Handle{lod, i}, 0x400000);
-            }
-        }
+        apply_building_tags(model.get());
         Scene::set_position(obj, 0, 0, 0);
         Scene::set_rotation(obj, 0, kHalfPi, 0);
         Scene::force_on(obj, 0x400);
@@ -1268,7 +1482,14 @@ void Colony::enter()
             B(0x788ad8 + pd) = 0;
         }
     }
-    // ColonyUI_LoadStandModels: not ported (it draws no rand())
+    {
+        // ColonyUI_LoadStandModels (0x433120): the scaffolding's ten levels
+        // ("allvany1.xvb".. "allvany10.xvb", g_Str_Stand1_XVB 0x6b0ba8, 16 apart)
+        for (uint32_t k = 0; k < 10; k++)
+            stands_[k] = scene_.load_model(mem_cstr(m, 0x6b0ba8 + k * 0x10, 16));
+        blocks_.clear();
+        game_.building_finished = [this](int slot) { building_finished(slot); };
+    }
     sync_multiplayer_state(game_, 0x26, I(0x6d2c68), {CommandArg(cur)});
     I(0x81f298) = 0; // g_Colony_ShadowMapDirty
     if (B(0x99c68e))
@@ -1336,8 +1557,13 @@ void Colony::leave()
     m.at<float>(0x788b0c + pd) = m.at<float>(0x9961ec); // g_ColonyCam_Yaw
     m.at<int32_t>(0x982960) = old_planet;
     // UI_CleanupGlobalObjects1 and 2: the screen's objects
+    for (auto& b : blocks_)
+        if (b)
+            Scene::unregister(b->obj);
+    blocks_.clear(); // g_Construction_Blocks
     buildings_.clear();
     slot_views_.clear();
+    game_.building_finished = nullptr;
     built_ = false;
 }
 
@@ -1393,8 +1619,9 @@ void Colony::tick()
     }
     F(0x830440) = static_cast<float>(F(0x830440) + 1.0); // g_GameTime_Frames
     const int frames = ftol(F(0x830440));
-    // the colony speech queue's delays (every 10th) and ConstructionBlocks_Tick (every
-    // 5th): none here
+    // the colony speech queue's delays (every 10th): none here
+    if (frames % 5 == 0)
+        construction_tick();
     int32_t& ping = I(0x6aeaf0);
     int32_t& counter = I(0x830508);
     int32_t& dir = I(0x6aec94);

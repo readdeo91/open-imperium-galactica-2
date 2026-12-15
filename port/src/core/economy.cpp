@@ -153,7 +153,12 @@ void building_finish_construction(Game& game, int slot, int planet)
     reset_planet_unit_states(game, planet, slot);
     if (planet == game.mem.at<int32_t>(0x982960) && game.mem.at<int32_t>(0x99c008) == 3 && // g_CurrentViewMode
         game.mem.at<uint8_t>(0x96e40c) == 0)                                                 // g_UI_AnimInProgress
-        game.not_ported("Building_FinishConstruction: the colony view");
+    {
+        if (game.building_finished)
+            game.building_finished(slot);
+        else
+            game.not_ported("Building_FinishConstruction: the colony view");
+    }
 }
 
 } // namespace

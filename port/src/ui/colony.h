@@ -67,6 +67,15 @@ private:
     void animate_building_markers(int index);                         // ColonyView_AnimateBuildingMarkers (0x440110)
     void update_buildings(bool visible);                              // Colony_UpdateScene's building loop
     void construction_update_blocks(int slot, int level);             // Construction_UpdateBlocks (0x432de0)
+    struct Block;
+    void init_block_grids();                                          // BuildingModel_InitBlockGrids (0x442020)
+    int construction_find_or_add(int cx, int cy, int slot);           // ConstructionBlocks_FindOrAdd (0x433060)
+    void construction_set_level(Block& b, int slot, int level, int cx, int cy); // ConstructionBlock_SetLevel (0x432c20)
+    void construction_remove_slot(int slot);                          // (0x433000)
+    void construction_step_topple(Block& b);                          // ConstructionBlock_StepTopple (0x433460)
+    void construction_tick();                                         // ConstructionBlocks_Tick (0x4332b0)
+    void building_finished(int slot);                                 // Building_FinishConstruction's view part
+    void apply_building_tags(Model* model);
     static void recalc_normals(XvMesh& mesh); // Mesh_RecalcNormals (0x4064f0)
     void add_road_piece(int line, int from, int to, int column); // Colony_AddRoadPiece (0x443d90)
     void update_scene();        // Colony_UpdateScene (0x44f9e0), so far its camera and render
@@ -169,6 +178,20 @@ private:
         int level = -1;
     };
     std::vector<SlotView> slot_views_;
+    // a scaffolding block (0x44 bytes): its object, the height (+8), place (+0xc, +0x10),
+    // slot (+0x14), level (+0x18), cell (+0x1c, +0x20), finishing (+0x24), toppling
+    // (+0x25), delay (+0x28), axis (+0x2c), angle (+0x3c) and its speed (+0x40)
+    struct Block {
+        Handle obj;
+        float top = 0, x = 0, y = 0;
+        int slot = -1, level = -1, cx = 0, cy = 0;
+        bool finishing = false, toppling = false;
+        int delay = 0;
+        float axis[3] = {};
+        float angle = 0, speed = 0;
+    };
+    std::vector<std::unique_ptr<Block>> blocks_; // g_Construction_Blocks (0x824ff8)
+    std::shared_ptr<Model> stands_[10];          // the stand models (0x824fd0)
     std::map<std::string, std::shared_ptr<Model>> unit_models_;
     TextureRecord* selected_texture_ = nullptr; // g_SelectedTexture_ID: epkij.bmp
     TextureRecord* footprint_texture_ = nullptr; // the planet record's +0x15c: hazalap.bmp
