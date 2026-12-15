@@ -704,7 +704,9 @@ void MainLoop::input_handle_keys()
                     if (m.at<uint8_t>(0x9a2f24) != 0) // g_Console_Line
                         game_.not_ported("Console_ProcessCommand");
                 } else {
-                    if (view == 0xd || view == 0xe || view == 0xf || view == 0x10)
+                    if (view == 0xd && options_save_named)
+                        options_save_named(); // OptionsUI_SaveNamedGame
+                    if (view == 0xe || view == 0xf || view == 0x10)
                         game_.not_ported("Input_HandleKeys: Enter in the text edit of view " + std::to_string(view));
                     if (view == 5 && design_end_name_edit)
                         design_end_name_edit(); // DesignUI_EndNameEdit
@@ -730,7 +732,10 @@ void MainLoop::input_handle_keys()
                     else if (view == 5) {
                         if (design_cancel_edit)
                             design_cancel_edit(); // DesignUI_CancelEdit
-                    } else if (view == 0xd || view == 0xf)
+                    } else if (view == 0xd) {
+                        if (options_cancel_save_name)
+                            options_cancel_save_name(); // OptionsUI_CancelSaveName
+                    } else if (view == 0xf)
                         game_.not_ported("Input_HandleKeys: Escape in the text edit of view " + std::to_string(view));
                     else if (view == 0xe)
                         m.at<int32_t>(kRequested) = 0xf;
@@ -866,7 +871,8 @@ void MainLoop::main_game_loop_update()
             m.at<int32_t>(0xbca2b0)++; // g_Tutorial_Tick
         // MenuScreens_Update, ServiceSoundSystem: not ported
         ui::ui_box_tick(game_);
-        // OptionsUI_Tick: not ported
+        if (ui::Screen* s = screen(0xd))
+            s->tick(); // OptionsUI_Tick
         if (camera_keys)
             camera_keys();
         if (!m.at<uint8_t>(kPending) && !m.at<uint8_t>(kAnim)) {

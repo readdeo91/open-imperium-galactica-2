@@ -32,6 +32,7 @@
 #include "ui/design.h"
 #include "ui/trade.h"
 #include "ui/help.h"
+#include "ui/options_screen.h"
 #include "ui/info.h"
 #include "ui/research.h"
 
@@ -48,6 +49,8 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 namespace {
 
@@ -131,6 +134,8 @@ int main(int argc, char** argv)
     ig2::ui::Design design(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::Trade trade(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::Help help(*game, scene, assets, draw, prims, text, top_bar);
+    ig2::ui::OptionsScreen options(*game, scene, assets, draw, prims, text, top_bar);
+    options.game_dir = game_dir;
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
         m.at<uint8_t>(0x99c68c) = 1;
@@ -192,9 +197,10 @@ int main(int argc, char** argv)
     loop.set_screen(1, &help);
     loop.set_screen(9, &info);
     loop.set_screen(10, &messages);
+    loop.set_screen(13, &options);
     std::vector<std::unique_ptr<ig2::ui::Placeholder>> placeholders;
     for (int v = 1; v <= 16; v++)
-        if (v != 1 && v != 2 && v != 3 && v != 4 && v != 5 && v != 8 && v != 9 && v != 10 && v != 12) {
+        if (v != 1 && v != 2 && v != 3 && v != 4 && v != 5 && v != 8 && v != 9 && v != 10 && v != 12 && v != 13) {
             placeholders.push_back(std::make_unique<ig2::ui::Placeholder>(*game, dev, text, v));
             loop.set_screen(v, placeholders.back().get());
         }
@@ -214,6 +220,29 @@ int main(int argc, char** argv)
     trade.draw_frame = [&] { loop.nested_draw_frame(); };
     help.update_game_logic = [&] { loop.nested_update_game_logic(); };
     help.draw_frame = [&] { loop.nested_draw_frame(); };
+    options.update_game_logic = [&] { loop.nested_update_game_logic(); };
+    options.draw_frame = [&] { loop.nested_draw_frame(); };
+    loop.options_save_named = [&] { options.save_named_game(); };
+    loop.options_cancel_save_name = [&] { options.cancel_save_name(); };
+    options.load_save = [&](const std::filesystem::path& file) {
+        // the options screen's load: the program started again on the save (a Game
+        // cannot be swapped under the screens)
+        std::vector<std::string> args = {argv[0], game_dir.string(), file.string()};
+        if (!save_dir.empty()) {
+            args.push_back("--save-dir");
+            args.push_back(save_dir.string());
+        }
+        std::vector<char*> cargs;
+        for (std::string& a : args)
+            cargs.push_back(a.data());
+        cargs.push_back(nullptr);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        unsetenv("IG2_INPUT"); // the scripted input was this run's
+        execv("/proc/self/exe", cargs.data());
+        std::fprintf(stderr, "ig2: could not start again on %s\n", file.string().c_str());
+        std::exit(1);
+    };
     loop.design_end_name_edit = [&] { design.end_name_edit(); };
     loop.design_cancel_edit = [&] { design.cancel_edit(); };
     game->design_list_rebuild = [&] { design.rebuild_list(); };

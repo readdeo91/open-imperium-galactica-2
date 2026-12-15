@@ -1235,3 +1235,27 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - clicking topics opens their text with colours, fonts and pictures, and shows their subtopics;
   - the scroll-down button scrolls to the end, and the pictures above the first line are clipped to the text;
   - Back returns to the starmap.
+
+## The options screen (view 13)
+
+- `ui/options_screen.{h,cpp}`; the switch table's helpers in `ui/options.{h,cpp}`. The state stays in the original's globals (g_OptionsUI_*, g_OptionSwitches_*, g_SaveSlots): the sliders, the 24 slot headers, the 16 switch records.
+- **Ported**:
+  - EnterScreen (the return view past help and messages, the slider records with their "- " labels, the slot headers, the scene's overlay objects, the tab's sliders), EnterStep2 and EnterStep3 (the elements, the tutorial's extra one), Frame (quit and its confirmation by Save, the save name's text edit, load, the slot list, dragging the sliders, Back, the tabs, the graphics presets), Tick (now called from the 10 ms tick like the original's), Draw (the tinted capture), LeaveScreen (the closing loop, the options applied, the pause restored);
+  - DrawPanels (each button's panel opening at its stage of the opening, the slot list's effect line, the flashes, the slider tracks, the tabs, the presets), DrawTexts (the sliders' texts and bars, the buttons, the slot list, the tabs, the presets, the name being edited), DrawSwitches (a click steps the value and makes the preset custom);
+  - SaveNamedGame and CancelSaveName, from Input_HandleKeys' Enter and Escape in view 13's text edit;
+  - InitializeScriptEngine's switch labels, Options_ReadSwitchValues, Options_UpdateSwitchEnabled, and Options_SaveTableToRegistry's options (`options_set_defaults` now reads the switches).
+- **The saves**:
+  - a slot shows the port's `save<N>.ig2save` in `--save-dir` when there is one, else the original's `Saves\save<N>.sav` in the game folder;
+  - Save writes `save<N>.ig2save` into `--save-dir` (the port writes no original saves); without `--save-dir` it reports "not ported" and writes nothing;
+  - Load starts the program again on the slot's file (with the same game folder and `--save-dir`, without `IG2_INPUT`), since a Game can't be swapped under the screens. ProcessGameSaveLoad's tail (SetGameSpeed, the start view, the IsPlanetOccupiedByPlayer loop that sets the requested colony view) is not replicated: the fresh start does its own set-up.
+- **The original's bugs kept**:
+  - SaveNamedGame's branch for return view 11 sits inside `< 11` and can never run;
+  - in the tutorial, the second quit panel reuses panel index 2;
+  - the quit panel's stage reaches 102 at the end of the opening; at exactly 66 it keeps the save panel's stage.
+- **Not ported**: the opening's laser boxes and sparks, the sounds and the volumes' effect, the gamma ramp, the registry (the settings last until the program ends), the load's race video (taken as played), the main menu's and the network game's paths, the tutorial voice.
+- **Core**: no changes.
+- **Checked** on save14:
+  - Escape opens the screen over the tinted starmap with the graphics tab, the switches and presets, and the slot list (the original's saves);
+  - the sound and game tabs switch, and a switch click toggles its value;
+  - a slot click selects it, Save opens the name edit (typing replaces the name), Enter writes `save4.ig2save` and goes back to the starmap;
+  - Load on that slot starts the program again on it.

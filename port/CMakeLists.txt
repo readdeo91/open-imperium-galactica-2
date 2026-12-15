@@ -83,6 +83,7 @@ if(SDL3_FOUND)
         src/ui/trade.cpp
         src/ui/trade_draw.cpp
         src/ui/help.cpp
+        src/ui/options_screen.cpp
         src/ui/info.cpp
         src/ui/info_draw.cpp
         src/ui/messages.cpp
