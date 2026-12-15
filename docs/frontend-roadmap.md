@@ -211,14 +211,13 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
     ground quad, target marker, counts); the selection lines (Colony_DrawSelectionInfo,
     kind 1); the minimap's unit dots; UnitGroup_UpdateSmokeAndPulse (in the core);
     clicking a unit (SelectUnitTarget, GrWar_CheckCoordinateCollision); the camera
-    following a unit.
+    following a unit; the landing pods' clicks (not exercised: no save has them).
   - Still to port, on the screen:
     - the shadows (GrWar_DrawUnitModel; draws rand(), needs the shadows option);
     - the path marks, the projectiles and effects, the damaged units' smoke puffs
       (Game::ground_war_smoke gets them);
     - the HUD (GrWar_RenderHUD), the placement footprint, the chosen group's design
       name;
-    - the landing pods' clicks;
     - the battle's statistics (ShowGroundBattleStatistics), the network versus
       banner.
   - The core lacks the waypoint lists, the effects and projectiles

@@ -1412,3 +1412,13 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - With no unit selected, the follow switches off.
 - **Port difference**: where every selected unit is in a pod or not placed, the original reads past the unit list. The port leaves the camera where it was.
 - **Checked** on check98240: a, a click on a tank, then c three times puts the camera behind that tank.
+
+## The landing pods' clicks
+
+- **File**: `ui/colony_ui.cpp` (Colony_GetObjectIDAtMousePosition 0x44a730).
+- When the player has units waiting in orbit over another's planet:
+  - **a left click on a landed unit of the player's** at the mouse's cell opens it (GrWar_SetSelectedUnitID 0x42d790: +0x278's landing bits, +0x188 bit 2 cleared);
+  - **a left click on another's unit** goes on to the right button's part;
+  - **a left click on an empty cell** lands the first waiting unit there (the core's grwar_land_unit, GrWar_SetCameraTarget).
+- **A right click** lands every waiting unit near the cell (the core's grwar_land_troops, UpdatePlanetViewPosition).
+- **Not exercised**: none of the saves at hand has the player's units waiting to land.

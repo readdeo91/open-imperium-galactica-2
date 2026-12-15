@@ -529,15 +529,39 @@ int Colony::object_at_mouse(float x, float y)
                 return true;
         return false;
     };
+    const int mcx = I(0x6aea98), mcy = I(0x6aea9c); // g_Colony_MouseCellX / Y
     if (B(0xa03b6a) && pod_group() && !own) {
-        // a click on a pod at the mouse's cell (GrWar_SetSelectedUnitID) or elsewhere
-        // (GrWar_SetCameraTarget): not ported
-        game_.not_ported("colony screen: a landing pod's click (GrWar_SetSelectedUnitID, GrWar_SetCameraTarget)");
-        B(0xa03b74) = 1;
-        return 0;
+        // a left click with pods on another's planet: a landed unit of the player's on
+        // the mouse's cell is opened (GrWar_SetSelectedUnitID 0x42d790); another's there
+        // lets the click go on to the right button's part; an empty cell lands the
+        // first waiting unit there (GrWar_SetCameraTarget, in the core)
+        bool other = false;
+        for (int i = 0; i < group_count(); i++) {
+            GroundUnit* g = group(i);
+            if (!g || (g->get<uint32_t>(0x188) & 0x8000000) || g->get<int32_t>(0x1a0) != mcx || g->get<int32_t>(0x1a4) != mcy)
+                continue;
+            if (g->get<int32_t>(0x194) != player) {
+                other = true;
+                break;
+            }
+            const uint32_t f = g->get<uint32_t>(0x278);
+            if (f & 1) {
+                const uint32_t v = (f & 2) ? ((f & 0xffffffefu) | 8) : (f & 0xffffffe7u);
+                g->set<uint32_t>(0x278, v | 0x20);
+                g->set<uint32_t>(0x188, g->get<uint32_t>(0x188) & 0xfffffffdu);
+            }
+            B(0xa03b74) = 1; // g_Mouse_InUpdateLoop
+            return 0;
+        }
+        if (!other) {
+            grwar_land_unit(game_, cur, mcx, mcy, player);
+            B(0xa03b74) = 1;
+            return 0;
+        }
     }
     if (B(0xa03b5d) && pod_group()) {
-        game_.not_ported("colony screen: the landing pods' right click (UpdatePlanetViewPosition)");
+        // a right click: every waiting unit lands near the cell (UpdatePlanetViewPosition)
+        grwar_land_troops(game_, cur, mcx, mcy, player, false);
         B(0xa03b74) = 1;
         return 0;
     }
@@ -549,7 +573,7 @@ int Colony::object_at_mouse(float x, float y)
     }
     int slot = I(0x6aeaa0) + 1; // g_Colony_MouseBuildingIdx0
     const bool alt = B(0x982d2d), ctrl = B(0x992c70), shift = B(0x98fff4);
-    const int cell_x = I(0x6aea98), cell_y = I(0x6aea9c);
+    const int cell_x = mcx, cell_y = mcy;
     const bool cell_ok = !B(0x8249f8);
     if (B(0x830420) && B(0xa03b5d)) { // groups selected, a right click: an order
         if (B(0xa03b3b)) {
