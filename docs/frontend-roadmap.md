@@ -35,6 +35,7 @@ a rough guide to the work involved.
   - Every in-game screen of Phase 4: colony, research, messages, info, design,
     diplomacy, spies, trade, options, help. Each has its own "not ported" list in
     `docs/changes/frontend.md`.
+  - The game's own mouse cursor (MOUSE.BMP).
   - The space battle's scene, glide, camera and draw; its mouse, keys, orders, focus
     glide and shot camera, panels, selection models, overlay and HUD (no combat effects yet).
   - The ground battle's units in the colony view (no HUD, effects or orders yet).
@@ -100,8 +101,8 @@ original's does.
 - [x] **The mouse cursor.** MOUSE.BMP, with the shape and animation rules in
       ig2source `docs/rendering.md`.
 - [x] **Tooltips.** The element tooltip text and its timing.
-- [ ] **The rest of the frame:** the version text, the cheat profiler grid, and the
-      three blink flags (100, 200 and 300 ticks).
+- [ ] **The rest of the frame:** the cheat profiler grid (Debug_DrawProfilerGrid,
+      cheat mode only). The version text and the three blink flags are done.
 - [ ] **Program start (InitializeApplication, 5 KB):** ig2.ini, the language (the core
       already sets g_Language), and Options_LoadFromRegistry as a settings file.
 
