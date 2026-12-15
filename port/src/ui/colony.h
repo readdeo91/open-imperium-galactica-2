@@ -95,6 +95,10 @@ private:
     // Colony_GetObjectIDAtMousePosition (0x44a730)(x, y): the ground units' click and
     // orders; returns the building slot under the mouse (0 for none)
     int object_at_mouse(float x, float y);
+    // SelectUnitTarget (0x4197a0), GrWar_CheckCoordinateCollision (0x413ca0)
+    int select_unit_target(float x, float y);
+    bool unit_hit(const GroundUnit& g, float x, float y);
+    bool unit_screen_place(const GroundUnit& g, float out[3]);
     // Colony_FindPlacementSpot (0x441b80)(&x, &y): the nearest free spot of the
     // building being placed on g_Colony_OccupancyGrid, the live groups' cells taken
     bool find_placement_spot(int& x, int& y);

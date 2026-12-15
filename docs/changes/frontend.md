@@ -1396,3 +1396,11 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - several: their count and the first one's owner;
   - then the equipment shown in turn, a new one every 120 frames (GetEmpireRaceName_Localized 0x4312f0, a wrong name: it picks an item).
 - **Checked**: quick 12002 steps and full 120294 steps, 0 with differences, no fleet differences. On check98240, after a: the rings shrink in and pulse, the counts show over the tanks, the minimap has green dots, the box reads "20 kiválasztva".
+
+## Clicking a ground unit
+
+- **Files**: `ui/colony_ui.cpp`, `ui/colony.h`.
+- **SelectUnitTarget (0x4197a0)**: of the live units under the mouse that are the player's or an ally's, the nearest on screen. It compares the mouse in 640x480 units against screen pixels, as the original does. The orders and selection that use it were already ported.
+- **GrWar_CheckCoordinateCollision (0x413ca0)**: a circle of 35 units projected, at least 10 pixels. Both mouse coordinates are scaled by the screen's width (the original's slip). Wall turrets (designs 0xa1..0xa4) and hidden units are never hit.
+- A world object's drawn place (Object::drawn) is in the scene's own units. The hit test uses it as it is; multiplying by 1024 would make every radius the 10-pixel minimum.
+- **Checked** on check98240: after a, a click on one tank selects it alone, and the box shows "Mega tank", the owner, the health bar, the range and the chassis.

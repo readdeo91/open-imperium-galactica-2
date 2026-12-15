@@ -209,14 +209,15 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
     GrWar_UpdateSelectionVisuals, UnregisterPlanetObjects; `ui/colony_war.cpp`); the
     keys (Colony_HandleInput); the selection overlay (UnitGroup_DrawSelectedOverlay:
     ground quad, target marker, counts); the selection lines (Colony_DrawSelectionInfo,
-    kind 1); the minimap's unit dots; UnitGroup_UpdateSmokeAndPulse (in the core).
+    kind 1); the minimap's unit dots; UnitGroup_UpdateSmokeAndPulse (in the core);
+    clicking a unit (SelectUnitTarget, GrWar_CheckCoordinateCollision).
   - Still to port, on the screen:
     - the shadows (GrWar_DrawUnitModel; draws rand(), needs the shadows option);
     - the path marks, the projectiles and effects, the damaged units' smoke puffs
       (Game::ground_war_smoke gets them);
     - the HUD (GrWar_RenderHUD), the placement footprint, the chosen group's design
       name;
-    - clicking a unit (SelectUnitTarget), the landing pods' clicks, the camera
+    - the landing pods' clicks, the camera
       following a unit, the mouse orders;
     - the battle's statistics (ShowGroundBattleStatistics), the network versus
       banner.

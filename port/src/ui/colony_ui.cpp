@@ -425,6 +425,87 @@ void Colony::update_placement()
     B(0x6aea94) = !blocked;
 }
 
+bool Colony::unit_screen_place(const GroundUnit& g, float out[3])
+{
+    // GetObjectProperties on the body (+0x160) or a turret's gun (+0x168), then
+    // WorldToScreen (screen pixels; out[2] the camera's z). False where the original
+    // reads nothing (a turret without a gun: it keeps what was there before)
+    auto it = group_objects_.find(const_cast<GroundUnit*>(&g));
+    if (it == group_objects_.end())
+        return false;
+    const bool turret = g.get<uint32_t>(0x188) & 0x4000000;
+    Handle h = turret ? (g.raw[0x130] ? it->second.gun : Handle{}) : it->second.body;
+    if (!h)
+        return false;
+    // (a world object's drawn place is in the scene's own units already)
+    const float* p = h->drawn;
+    const float k = -(scene_.focal / p[2]);
+    out[0] = k * p[0] + scene_.half_w;
+    out[1] = k * p[1] + scene_.half_h;
+    out[2] = p[2];
+    return true;
+}
+
+bool Colony::unit_hit(const GroundUnit& g, float x, float y)
+{
+    // GrWar_CheckCoordinateCollision (0x413ca0): (x, y) in 640x480 units within the
+    // unit's circle on screen, 35 world units projected, at least 10 pixels. Both
+    // coordinates are scaled by the screen's width (the original's slip). A wall
+    // turret (designs 0xa1..0xa4) and a hidden unit are never hit.
+    const uint32_t f = g.get<uint32_t>(0x188);
+    const int design = g.get<int32_t>(0x15c);
+    if ((f & 0x4000000) && 0xa0 < design && design < 0xa5)
+        return false;
+    if (f & 0x20)
+        return false;
+    float s[3];
+    if (!unit_screen_place(g, s))
+        return false; // the original's uninitialised place: the port says no hit
+    const float w1 = static_cast<float>(scene_.dev().width() - 1);
+    float r = -((scene_.focal * 35.0f) / s[2]); // Camera_ProjectCoord(35, z)
+    if (r < 10.0f)
+        r = 10.0f;
+    const float dy = (w1 * y) / 639.0f - s[1];
+    const float dx = (w1 * x) / 639.0f - s[0];
+    return dy * dy + dx * dx < r * r;
+}
+
+int Colony::select_unit_target(float x, float y)
+{
+    // SelectUnitTarget (0x4197a0): of the live units hit at (x, y) that are the
+    // player's or an ally's on this planet (the planet record's +0x8b1 + empire), the
+    // one whose screen place is nearest (x, y): the mouse in 640x480 units against
+    // screen pixels, as the original compares them. -1 for none.
+    Memory& m = game_.mem;
+    const int cur = m.at<int32_t>(0x982960);
+    const int player = m.at<int32_t>(0x6d2c68);
+    const uint32_t rec = 0x788954 + static_cast<uint32_t>(cur) * 0x8ec;
+    int hits[100];
+    int n = 0;
+    for (int i = 0; i < group_count(); i++) {
+        GroundUnit* g = group(i);
+        if (!g || (g->get<uint32_t>(0x188) & 2) || !unit_hit(*g, x, y))
+            continue;
+        if (g->get<int32_t>(0x194) != player && !m.at<uint8_t>(rec + 0x8b1 + static_cast<uint32_t>(player)))
+            continue;
+        if (n > 99)
+            break; // GameAssert "hanyjovan 100"
+        hits[n++] = i;
+    }
+    float best = 1e15f;
+    int found = -1;
+    float s[3] = {0, 0, 0}; // kept from one unit to the next, as the original's stack is
+    for (int k = 0; k < n; k++) {
+        unit_screen_place(*group(hits[k]), s);
+        const float d = (y - s[1]) * (y - s[1]) + (x - s[0]) * (x - s[0]);
+        if (d < best) {
+            found = hits[k];
+            best = d;
+        }
+    }
+    return found;
+}
+
 int Colony::object_at_mouse(float x, float y)
 {
     Memory& m = game_.mem;
@@ -464,16 +545,7 @@ int Colony::object_at_mouse(float x, float y)
     const bool dragged = B(0x777028) && std::abs(dx) + std::abs(dy) >= 0x10; // g_Colony_DragSelecting
     int target = -1;
     if (!dragged) {
-        // SelectUnitTarget (0x419830): the nearest on screen of the groups whose
-        // GrWar_CheckCoordinateCollision holds at (x, y): the units' objects are not
-        // ported, so none is hit
-        (void)x;
-        (void)y;
-        for (int i = 0; i < group_count(); i++)
-            if (GroundUnit* g = group(i); g && !(g->get<uint32_t>(0x188) & 2)) {
-                game_.not_ported("colony screen: clicking a ground unit (SelectUnitTarget)");
-                break;
-            }
+        target = select_unit_target(x, y);
     }
     int slot = I(0x6aeaa0) + 1; // g_Colony_MouseBuildingIdx0
     const bool alt = B(0x982d2d), ctrl = B(0x992c70), shift = B(0x98fff4);
