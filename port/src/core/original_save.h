@@ -49,13 +49,14 @@ struct RecordedHeapCopy {
     std::vector<uint8_t> bytes;
 };
 
-// What the recorder's state save (IG2REC_STATE: ProcessSaveData(2) just before each
-// snapshot) changes in the recorded game's ground battles: SaveGroundWarState clears
+// What writing a save (ProcessSaveData(2): the half-year autosave, and the recorder's
+// state save just before each snapshot, IG2REC_STATE) changes in the ground battles:
+// SaveGroundWarState clears
 // the battle's +0x8cc, and GrWar_SerializeUnitGroup ends the same way saving as
 // loading for each used group: +0x125 (the live member cache) cleared, +0x280 set to
 // the battle's planet, a building target's attack distance (+0x14c) set again and
 // the turret rate (+0xe0) set to 0.65 (undoing the chassis' rate from AddTankToPlanet).
-void recorder_state_save_effects(Game& game);
+void save_write_effects(Game& game);
 
 // A game at a recorded snapshot (recorder IG2REC_STATE): `blocks` are what the game's
 // save writer (ProcessSaveData 2) wrote just before the snapshot, `data` the snapshot

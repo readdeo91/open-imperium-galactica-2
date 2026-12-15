@@ -848,6 +848,13 @@ CHECKER_SCREEN_RANGES += [(0xa9e6c8 + b * 0x2dec + e * 0x6c + lo, 0xa9e6c8 + b *
                            "battle %d empire %d status" % (b, e))
                           for b in range(10) for e in range(19) for lo, hi in ((0, 1), (0x54, 0x58), (0x68, 0x69))]
 CHECKER_SCREEN_RANGES += [(0xa9e6c8 + b * 0x2dec + 0x2de8, 0xa9e6c8 + b * 0x2dec + 0x2de9, "battle %d once flag" % b) for b in range(10)]
+# The fleet transfer window (g_Transfer_Open, its two fleets g_Transfer_SideB/A and
+# g_Transfer_WithPlanet): command 0x14 (split) opens it for the player, and when the
+# screen closes it, Transfer_Close deletes an empty side of the player's at once (no
+# command); the checker runs that when the flag goes to 0 (freegame: the split at
+# 174,266 left an empty fleet the original deleted).
+CHECKER_SCREEN_RANGES += [(0x96f4f0, 0x96f4f1, "transfer window open"), (0x99bee8, 0x99bef0, "transfer window fleets"),
+                          (0x96e3bc, 0x96e3bd, "transfer window with a planet")]
 
 
 SCREEN_SIM_RANGES = [
@@ -1647,6 +1654,7 @@ def cmd_tick_vectors(args):
     (`N tick` lines name them), up to --snapshots, from tick --snapshots-from on, at
     ticks that are multiples of --snapshots-every; their fleet records (the heap
     copies, recorder format 5+) to OUTPUT.fleets<tick> as slot (uint32) + 0x80 bytes.
+    `F slot tick`: a save written (after the T line of the tick it follows).
     `P step sender hex`: commands that arrived for a step (the player's actions,
     REC_COMMANDS with data). `W addr hex`: the screens' writes between ticks to what
     the simulation reads (CHECKER_SCREEN_RANGES). Streamed: any recording length."""
@@ -1702,6 +1710,12 @@ def cmd_tick_vectors(args):
                 tick_rand, _n_frames, n_states = FRAME_RAND.unpack_from(p)
                 frames = struct.unpack_from("<%dI" % n_states, p, FRAME_RAND.size)
                 out.write("C %08x%s\n" % (tick_rand, "".join(" %08x" % f for f in frames)))
+            elif rtype == REC_SAVE and ticks:
+                # `F slot tick`: the game wrote a save here (slot 24: the half-year
+                # autosave, which the port makes itself; others: the player's, from
+                # the save screen). Writing a save changes the game a little.
+                sv = Save(*SAVE.unpack(p))
+                out.write("F %d %d\n" % (sv.slot, sv.tick))
             elif rtype == REC_STRAY_READ and ticks:
                 # `S site ok index x y`: what a ground battle's read past a list gave
                 # (recorder/record.h RecStrayRead), in the order of the step's reads

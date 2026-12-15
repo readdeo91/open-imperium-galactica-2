@@ -2442,11 +2442,8 @@ void assign_units_to_groups(Game& game, int p)
     }
 }
 
-// FireSpecialWeapon (0x430d30)(x, y, kind, e): not ported.
-void fire_special_weapon(Game&, int, int, int, int, int)
-{
-    throw std::logic_error("FireSpecialWeapon: a computer player's laser or air strike (not ported)");
-}
+// FireSpecialWeapon (0x430d30): in grwar_engine.inc.
+void fire_special_weapon(Game& game, int p, int x, int y, int kind, int e);
 
 // The angles of GrWarAI_Update's formations (the doubles as the code has them).
 double ai_angle(uint64_t bits)

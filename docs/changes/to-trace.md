@@ -317,9 +317,10 @@ Still open:
   (empire 7 wins) and finishes when its screen closes at 101,925. A second battle
   follows at 102,591 and ends at 102,804 with the player invading. The played ground
   battle on planet 87 that starts there is ported as far as it has needed (landing,
-  path finder, move and attack commands, the pods), and the checker now stops at tick
-  161,998 (from the tick-102,000 start state `run/vectors/freegame/s102000`, made with
-  `ig2rec.py start-state ... --tick 102000`, in under a second). While a battle is played no day runs
+  path finder, move and attack commands, the pods), and the checker now runs to the end of the recording from the
+  tick-178,800 start state (`run/vectors/freegame/s178800`; start states at 1,200,
+  102,000 and 148,800 too, each made with `ig2rec.py start-state ... --tick T` in
+  under a second). While a battle is played no day runs
   (`g_Net_SpaceBattleActive`): the step only calls `UpdateGlobalCombatStatus`, and
   the same holds on the colony screen of a planet the player has taken
   (`IsPlanetOccupiedByPlayer`); the port's step now has that branch and reads the
@@ -587,17 +588,86 @@ Still open:
     a tank stack's design from the fleet owner's design table before checking the
     stack is the fleet's; another empire's design index ran past it. The original
     computes the address but reads it only after the fleet check.
-  - **Tick 161,998:** the port draws stream 2 0..4 where the original draws nothing
-    more in the step.
+  - **Tick 161,998, solved:** the port drew stream 2 0..4 (a ground tank's reload)
+    where the original drew nothing more in the step. The half-year autosave at
+    161,788 writes the ground battles through `SaveGroundWarState` /
+    `GrWar_SerializeUnitGroup`, which set every group's turret rate (+0xe0) to 0.65
+    and clear +0x8cc / +0x125 on the way; the port's autosave did not. The effects
+    the checker already applied at the recorder's snapshot saves
+    (`save_write_effects`, was `recorder_state_save_effects`) now also run in
+    `game_day_began`'s autosave. Found by comparing the port's planet 41 groups
+    (`IG2_GROUND_BIN`) with the recording's held records.
+  - **Tick 178,395, solved:** the Anti-matter ray's area damage in
+    `ShotEffects_MoveTypeShots` (weapon 0xb: every unit of every ship within a third
+    of the shot sprite's scaled size, `ApplyDamageToShip` each step).
+  - **Tick 179,401, solved:** the original paused for a ground battle on planet 58
+    that the port's fleet 38 reached 450 steps late. The player's fleets use
+    waypoints from 175,419 on; `Fleet_AddWaypoint`, `Fleet_PopWaypoint`,
+    `Waypoint_Alloc` and `Waypoint_FreeChain` are now ported (`fleets.cpp`, the
+    records in `game.fleet_waypoints`). A start state at 178,800
+    (`run/vectors/freegame/s178800`) reproduces this stretch in seconds.
+  - **Tick 180,408, solved:** a computer player's air strikes in a ground battle.
+    Ported `FireSpecialWeapon`, `GrWar_SpawnLaserAirStrike`,
+    `GrWar_SpawnFighterAirStrike`, `GrWar_SpawnFighterBomb`,
+    `ApplyAreaDamageToUnits`, the fighters' flight in `GrWar_UpdateProjectiles`
+    (+0x32c) and effect kinds 1 and 2 (the beams and the bombs).
+  - **The end of the recording:** from the tick-178,800 start state the checker runs
+    the rest of the freegame vectors (12,002 steps) with no difference. What is
+    left on the way is screen-side only (`AddGameMessage`, `PlayRaceSpeech`, the
+    colony screen's lists and building blast).
+  - **Command 0x14, solved: split a fleet** (`UpdateStarmapVisuals`). If the sender
+    owns the fleet, `g_NewFleetCreationCounter` goes down by one and
+    `CreateNewFleet` makes an empty fleet at the fleet's place. The new fleet gets
+    the default name and the old fleet's story id, and the old fleet stops
+    (`Fleet_SetOrder(fleet, 0, ...)`). For the player the transfer window opens
+    with the two fleets. When the screen closes that window, `Transfer_Close` deletes
+    an empty side of the player's at once (single player, no command). The tick
+    vectors now carry the window's flag and fleets (`CHECKER_SCREEN_RANGES`), and
+    the checker runs the port's `transfer_close` when the flag goes to 0. The
+    freegame vectors were regenerated for this (no other line changed; the
+    regenerated `F` lines now also list the autosaves, which the checker skips).
+    From tick 1,200 the full run has no difference and no fleet record differing.
+  - **Not ported, no recording has it: the beam weapon (0xc) in space battles.**
+    `ShotEffects_MoveTypeShots` attaches a 0x7c-byte effect object to every ship
+    within a distance of the beam (ship +0x244, the shot at +0x248, a counter of 9
+    at +0x24c). `SpaceBattle_MoveShips` and `FighterGroup_Update` then act on it
+    (their `unported_step`s). This needs a recording with the weapon to check it.
+  - **The player's saves.** Writing any save changes the game, not only the
+    half-year autosave: the ground battles' save effects, the fleet lists resized
+    and `CleanupGameResources` rebuilding the fleets' strengths (+0x68 is a sum of
+    truncated terms, so it can change). `ig2rec.py tick-vectors` now writes an
+    `F slot tick` line after the tick a save follows. The checker runs
+    `game_save_effects` for slots other than 24 (the port's step makes the autosave
+    itself). The freegame recording has player saves at 86,245, 97,903 and
+    142,785; the fleet strengths that differed from 98,400 to 102,000 and at
+    142,800 now match. (The three F lines were put into the existing
+    `run/vectors/freegame/ticks.txt` by hand.)
+  - **Solved: the fleet positions at 66,000 to 68,400** (from the tick-1,200 start
+    state). The cause was research. When the player's research finishes,
+    `UpdateResearch` sets speed 1 (`ResumeNormalGameSpeed`) partway through its loop
+    over the empires, and it reads the speed again for each empire. The port read it
+    once before the loop. At tick 14,895 (speed 16) the player's research finished,
+    so empire 8 got 1 point instead of 16 on item 91. It finished 15 steps later and
+    started item 83 later, ending up 50 money and 15 points apart from the port.
+    That small difference later moved some of its fleets. Found with the checker's
+    new `IG2_WATCH_DOUBLE=addr,...`, which prints each change of those doubles per
+    tick. From 1,200 the whole run now has no fleet record differing.
+  - The checker now says when a snapshot file is missing (it is named after the
+    vector file: `ticks.txt.snapN`), instead of reporting 0 bytes differing.
+  - Kind 0 effects (the lasers of `CreateLaserAttackEffect`) make three `rand()`
+    calls per step for their trail in the original, which the port does not count.
+    Kinds 1 and 2 count theirs. The checker sets the CRT state from each tick's C
+    line, so this shows only with `IG2_DBG_CRT`.
   - The remaining `rand()` users of a played space battle's step: a destroyed ship's
     explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
     debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,
     `ApplyDamageToShip`, `PlayRaceSpeech`; none came up in this battle's last steps.
-  - The colony screen's part of `GrWar_Tick` (`GrWarAI_Update`,
-    `GrWar_UpdateProjectiles` for the shown planet, about 1,600 lines; without a
-    ground war it clears the planet's AI tactic table). It is not ported, so the
-    checker leaves the port's `g_CurrentViewMode` as the start state had it. The
-    348 bytes of `g_GrWarAI_Tactic_E1` differ in every snapshot for this reason.
+  - ~~The colony screen's part of `GrWar_Tick`~~ Done: `grwar_tick` has it
+    (`grwar_ai_update`, `grwar_update_projectiles`, the tactic table cleared without a
+    ground war), and the checker now sets `g_CurrentViewMode` to 3 for every colony
+    screen, not only one opened through `g_RequestedViewMode` (the planet shown comes
+    in the W lines). The run from s1200 stays at 0 differences, and the snapshots have
+    29,949 fewer differing bytes in all.
   - `Fleet_AddWaypoint`, `AddGameMessage`, the unit orientation matrices.
   - The 16 colony-screen ticks without a step that the T lines cannot tell apart
     from `IsPlanetOccupiedByPlayer`'s no-step path (`Planets_RepairBuildings` and
@@ -620,8 +690,16 @@ start-up:
   (`g_PathMaps_*`);
 - text-loaded names in data tables: the item names (+0 of each item record), the
   default unit designs' names (`g_DefaultUnitDesigns` +0), the diplomacy lines;
-- every planet's ground battle record +0x1e8 is -1 in the original and 0 in the port
-  (not found yet who sets it; the save does not carry it);
+- ~~every planet's ground battle record +0x1e8 is -1 in the original and 0 in the port~~
+  Done: the C runtime's static constructors set it. `GrBattle`'s constructor (0x465d40)
+  runs over the 200 ground battle records (0x789240), 0x465bb0 over the 200 records at
+  0x76cb80 (+0xbc = -1) and `SpaceBattle_Construct` (0x58fb60, which is
+  `SpaceBattle_ClearRecord`) over the 10 space battle records (0xa9e6c8). The exe's
+  data section has them all zero. `Game::open_game_dir` now runs the three, and all
+  three arrays match the original's start-up snapshot (`war4/setup.txt.before`) byte
+  for byte. The other constructor arrays are strings (`StringConstructor`) or zero;
+  the rest of the start-up difference is screen tables (fog, sqrt, the colony effect
+  tables), the texts and the items below;
 - `g_Language` (1 in the port, 4 in the original).
 
 Which of these the simulation reads has not been checked one by one.

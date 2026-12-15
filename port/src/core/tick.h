@@ -12,6 +12,10 @@ void time_advance_clock(Game& game);
 // Game_HalfYearAutosave (0x5240f0): true once per new day (g_GameStartDay holds
 // the last). On the 1st of months 1 and 7 it autosaves (single player, option on,
 // no tutorial): not ported.
+// What writing a save does to the running game (any save: the half-year autosave
+// and the player's): the ground battles' save effects, the fleet lists resized and
+// CleanupGameResources.
+void game_save_effects(Game& game);
 bool game_day_began(Game& game);
 
 // MainGameLoop_Update (0x4c1140) on every 50 ms tick, step or not: the total tick

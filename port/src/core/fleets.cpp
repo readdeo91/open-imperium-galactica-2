@@ -271,15 +271,125 @@ void create_quick_start_fleets(Game& game)
     }
 }
 
+namespace {
+
+// A g_FleetWaypoints record (0xc bytes): x, y (floats) and the next record's index
+// (int16 at +8: 0 ends the chain, -1 marks a free record). Record 0 is not used.
+std::array<uint8_t, 0xc>& waypoint(Game& game, int i)
+{
+    return game.fleet_waypoints.at(static_cast<std::size_t>(i));
+}
+int16_t& waypoint_next(Game& game, int i)
+{
+    return *reinterpret_cast<int16_t*>(waypoint(game, i).data() + 8);
+}
+
+// Waypoint_Alloc (0x51dfd0): the first free record of 1..g_FleetWaypointCount, else
+// a new one at the end (next = -1). The array grows by 0x1fe records once the count
+// reaches its size - 3; the new array gets records 1..count copied.
+int waypoint_alloc(Game& game)
+{
+    auto& m = game.mem;
+    int32_t& count = m.at<int32_t>(0x9930cc); // g_FleetWaypointCount
+    int32_t& size = m.at<int32_t>(0x99ca78);  // g_FleetWaypointAlloc
+    for (int i = 1; i <= count; i++)
+        if (waypoint_next(game, i) == -1)
+            return i;
+    if (size - 3 <= count) {
+        std::vector<std::array<uint8_t, 0xc>> grown(static_cast<std::size_t>(size + 0x1fe));
+        for (int i = 1; i <= count; i++)
+            grown[static_cast<std::size_t>(i)] = waypoint(game, i);
+        game.fleet_waypoints = std::move(grown);
+        size += 0x1fe;
+        game.heap_pointer(0x99ca74, true); // g_FleetWaypoints
+    }
+    count++;
+    waypoint_next(game, count) = -1;
+    return count;
+}
+
+// Waypoint_FreeChain (0x51e0c0)(record): the record and those after it marked free;
+// a record already free is only logged ("Clearing empty waypoint").
+void waypoint_free_chain(Game& game, int i)
+{
+    const int16_t next = waypoint_next(game, i);
+    if (next < 0)
+        return;
+    if (next != 0)
+        waypoint_free_chain(game, next);
+    waypoint_next(game, i) = -1;
+}
+
+// Fleet_AddWaypoint (0x51e100)(fleet, x, y): a fleet with an order (meant to be
+// moving to a point) gets the point at the end of its chain (+0x50 the first record);
+// an idle fleet is sent to the point instead.
+void fleet_add_waypoint(Game& game, int fleet, uint32_t x, uint32_t y)
+{
+    if (field<int16_t>(game.fleet(fleet), 0x40) == 0) {
+        fleet_set_order(game, fleet, 1, 0, x, y);
+        return;
+    }
+    // (an order other than 1 to a point is only logged: "Invalid FlottaAddWaypoint call")
+    const int16_t head = field<int16_t>(game.fleet(fleet), 0x50);
+    int rec;
+    if (head == 0) {
+        rec = waypoint_alloc(game);
+        field<int16_t>(game.fleet(fleet), 0x50) = static_cast<int16_t>(rec);
+    } else {
+        int last = -1, i = head;
+        while (i > 0) {
+            last = i;
+            i = waypoint_next(game, i);
+        }
+        if (last < 0)
+            throw std::logic_error("Fleet_AddWaypoint: a fleet's chain starts with a free record (the original writes through its x)");
+        // (a chain ending in a free record is logged: "Waypoint list damaged")
+        rec = waypoint_alloc(game);
+        waypoint_next(game, last) = static_cast<int16_t>(rec);
+    }
+    waypoint_next(game, rec) = 0;
+    std::memcpy(waypoint(game, rec).data(), &x, 4);
+    std::memcpy(waypoint(game, rec).data() + 4, &y, 4);
+}
+
+// Fleet_PopWaypoint (0x51e1d0): the fleet's first record leaves the chain. Without
+// the patrol flag (+0x52 bit 1) it is freed. On a patrol it gets the fleet's
+// position and goes to the end of the chain, so the fleet comes back here; but when
+// it was the last record it is not put back anywhere (next 0, not free): the patrol
+// ends after this leg and the record stays used for good.
+void fleet_pop_waypoint(Game& game, int fleet)
+{
+    uint8_t* f = game.fleet(fleet);
+    const int16_t head = field<int16_t>(f, 0x50);
+    if (head == 0)
+        return;
+    const int16_t next = waypoint_next(game, head);
+    field<int16_t>(f, 0x50) = next;
+    if (!(field<uint8_t>(f, 0x52) & 2)) {
+        waypoint_next(game, head) = -1;
+        return;
+    }
+    waypoint_next(game, head) = 0;
+    if (next != 0) {
+        int last = next;
+        while (waypoint_next(game, last) != 0)
+            last = waypoint_next(game, last);
+        waypoint_next(game, last) = head;
+    }
+    std::memcpy(waypoint(game, head).data(), f + 0x30, 8);
+}
+
+} // namespace
+
 void fleet_set_order(Game& game, int fleet, int order, int kind, uint32_t target, uint32_t target2)
 {
     auto& m = game.mem;
     uint8_t* f = game.fleet(fleet);
     if (order == 13 || order == 14) {
         if (field<int16_t>(f, 0x40) == 1 && field<int16_t>(f, 0x42) == 0) {
-            game.not_ported("Fleet_AddWaypoint");
+            fleet_add_waypoint(game, fleet, target, target2);
             if (order == 14)
-                field<uint8_t>(f, 0x52) |= 2;
+                field<uint8_t>(game.fleet(fleet), 0x52) |= 2;
             return;
         }
         order = 1;
@@ -301,10 +411,18 @@ void fleet_set_order(Game& game, int fleet, int order, int kind, uint32_t target
     field<int16_t>(f, 0x42) = static_cast<int16_t>(kind);
     field<uint32_t>(f, 0x44) = target;
     field<uint32_t>(f, 0x48) = target2;
+    // the waypoints are dropped (+0x52 bit 1, the patrol, with them); a chain whose
+    // first record is free is only logged ("Clearing empty waypoint") and left
     if (fleet > 0 && fleet <= m.at<int32_t>(kFleetCount) && field<int16_t>(f, 0x50) != 0) {
+        const int16_t head = field<int16_t>(f, 0x50);
         field<int16_t>(f, 0x50) = 0;
         field<uint8_t>(f, 0x52) &= 0xfd;
-        game.not_ported("Waypoint_FreeChain (a fleet's waypoints, g_FleetWaypoints)");
+        const int16_t next = waypoint_next(game, head);
+        if (next < 0)
+            return;
+        if (next != 0)
+            waypoint_free_chain(game, next);
+        waypoint_next(game, head) = -1;
     }
 }
 
@@ -312,7 +430,8 @@ void fleet_next_waypoint(Game& game, int fleet)
 {
     uint8_t* f = game.fleet(fleet);
     if (field<int16_t>(f, 0x50) != 0 && field<int16_t>(f, 0x40) == 1 && field<int16_t>(f, 0x42) == 0) {
-        game.not_ported("Fleet_PopWaypoint");
+        std::memcpy(f + 0x44, waypoint(game, field<int16_t>(f, 0x50)).data(), 8);
+        fleet_pop_waypoint(game, fleet);
         return;
     }
     fleet_stop(game, fleet);
@@ -585,6 +704,37 @@ int find_nearest_fleet_to_planet(Game& game, int planet, float max_dist, bool sa
         }
     }
     return best;
+}
+
+// Transfer_Close (0x5ade20): the fleet transfer window closes (screen code, no
+// command). The starmap's current fleet moves to the side that still has ships, and
+// in a single-player game an empty side of the player's (left by a split, 0x14) is
+// deleted at once.
+void transfer_close(Game& game)
+{
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(0x96f4f0)) // g_Transfer_Open
+        return;
+    m.at<uint8_t>(0x96f4f0) = 0;
+    m.at<uint8_t>(0xb821dc) = 1;
+    m.at<uint8_t>(0xb821da) = 0; // g_Transfer_ModelsReady
+    m.at<uint8_t>(0xb821db) = 0; // g_Transfer_GroupsBuilt
+    const int a = m.at<int32_t>(0x99beec), b = m.at<int32_t>(0x99bee8); // g_Transfer_SideA, _SideB
+    auto units = [&](int f) { return field<int32_t>(game.fleet(f), 0x54); };
+    int32_t& cur = m.at<int32_t>(kCurrentFleet);
+    if (units(cur) <= 0 && cur == b && a > 0)
+        cur = a;
+    if (units(cur) <= 0 && cur == a && b > 0)
+        cur = b;
+    if (m.at<uint8_t>(0x96e3bc) || m.at<uint8_t>(0x99c582)) // g_Transfer_WithPlanet, g_IsNetworkGame
+        return;
+    if (m.at<uint8_t>(0xbc81a4))
+        game.not_ported("Transfer_Close: the tutorial's event 5");
+    const int player = m.at<int32_t>(0x6d2c68); // g_Player_EmpireID
+    if (game.fleet(a)[0x15] == player && units(a) <= 0)
+        fleet_delete(game, a);
+    if (game.fleet(b)[0x15] == player && units(b) <= 0)
+        fleet_delete(game, b);
 }
 
 } // namespace ig2

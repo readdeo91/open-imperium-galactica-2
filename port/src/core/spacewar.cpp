@@ -2716,6 +2716,8 @@ bool shot_passes(Game& game, uint32_t s, const float* point)
 // ship strikes any asteroid within 1024 times its scale. A shot that misses stops
 // steering. Each shot ages (+0x10) and ends after its weapon's life (+0x4c, ten times at
 // a structure).
+void apply_damage_to_ship(Game& game, uint32_t battle, uint32_t o, int i, int hits, uint32_t killer);
+
 void move_type_shots(Game& game, uint32_t battle, uint32_t type, const std::vector<uint32_t>& asteroids)
 {
     auto& m = game.mem;
@@ -2800,8 +2802,27 @@ void move_type_shots(Game& game, uint32_t battle, uint32_t type, const std::vect
             m.at<uint8_t>(s + 0x70) = 1;
         }
         m.at<int32_t>(s + 0x10)++;
-        if (m.at<int32_t>(s) == 0xb)
-            unported_step("ShotEffects_MoveTypeShots (an area shot's damage)");
+        if (m.at<int32_t>(s) == 0xb) {
+            // an area shot (weapon 0xb) hurts every unit of every ship whose centre is
+            // within a third of the shot's sprite size (+0x14 of its sprite, set by
+            // UpdateTypeSprites: the scaled size, compared with the unscaled distance),
+            // each step of its life: ApplyDamageToShip(ship, unit, hits, source) with
+            // hits = ftol(float(damage vs the ship's class * shot +8) * shot +0xc)
+            const uint32_t sp = m.at<uint32_t>(type + 0x3c) + static_cast<uint32_t>(k) * 0x4c;
+            for (int j = 0; j < m.at<int32_t>(battle + 0xc28); j++) {
+                const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(j) * 600;
+                if (!m.at<uint8_t>(o))
+                    continue;
+                const float dist = vec3_distance(&m.at<float>(o + 0x44), &m.at<float>(sp));
+                if (!(d(m.at<float>(sp + 0x14)) / 3.0 > dist))
+                    continue;
+                for (int i = 0; i < m.at<int32_t>(o + 0x1b0); i++) {
+                    const int raw = mul32(m.at<int32_t>(rec + 8 + static_cast<uint32_t>(m.at<int32_t>(o + 8)) * 4), m.at<int32_t>(s + 8));
+                    const int hits = ftol(d(f32(static_cast<double>(raw))) * m.at<float>(s + 0xc));
+                    apply_damage_to_ship(game, battle, o, i, hits, m.at<uint32_t>(s + 0x14));
+                }
+            }
+        }
         if (m.at<int32_t>(s) == 0xc && m.at<int32_t>(s + 0x1c) == 0)
             unported_step("ShotEffects_MoveTypeShots (a beam's damage)");
         int life = m.at<int32_t>(rec + 0x4c);

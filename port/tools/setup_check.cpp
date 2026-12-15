@@ -9,6 +9,7 @@
 // the port made as many random draws as the original (the next recorded draw finds
 // its stream in the port's state), then compares the globals the step wrote with
 // the snapshot.
+#include "core/fleets.h"
 #include "core/galaxy.h"
 #include "core/original_save.h"
 #include "core/game.h"
@@ -31,6 +32,7 @@
 #include <new>
 #include <string>
 #include <optional>
+#include <map>
 #include <vector>
 
 struct Draw {
@@ -332,6 +334,16 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 std::memcpy(game.buildings[static_cast<std::size_t>(planet)][static_cast<std::size_t>(slot)].raw.data() + 0x14, z, 4);
             continue;
         }
+        if (line[0] == 'F') {
+            // `F slot tick`: the game wrote a save. Slot 24 is the half-year autosave,
+            // which the port's step makes itself; another slot is the player's, from
+            // the save screen between steps.
+            int slot = 0;
+            std::sscanf(line, "F %d", &slot);
+            if (slot != 24)
+                ig2::game_save_effects(game);
+            continue;
+        }
         if (line[0] == 'S') {
             // a ground battle's read past a list (tick-vectors): GrWar_FindEnemyInRange's
             // (site 2: index the enemy, x the value, y the reader's member count)
@@ -398,6 +410,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         return 1;
                 }
             }
+            // the transfer window closed (g_Transfer_Open to 0): Transfer_Close deletes
+            // the player's empty side, on the heap
+            if (from == 0x96f4f0 && line[pos] == '0' && line[pos + 1] == '0' && m.at<uint8_t>(from))
+                ig2::transfer_close(game);
             for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2, at++) {
                 unsigned v = 0;
                 std::sscanf(q, "%2x", &v);
@@ -508,6 +524,20 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int pos = 0;
             std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);
             last_tick = tick;
+            // IG2_WATCH_DOUBLE=addr,...: each change of those doubles, with the tick
+            if (const char* wd = std::getenv("IG2_WATCH_DOUBLE")) {
+                static std::map<uint32_t, double> seen;
+                for (const char* q = wd; *q;) {
+                    char* e = nullptr;
+                    const uint32_t a = static_cast<uint32_t>(std::strtoul(q, &e, 16));
+                    const double v = m.at<double>(a);
+                    if (auto it = seen.find(a); it == seen.end() || it->second != v) {
+                        std::printf("  watch %x tick %d: %.6f (%+.6f)\n", a, tick, v, it == seen.end() ? 0.0 : v - it->second);
+                        seen[a] = v;
+                    }
+                    q = *e ? e + 1 : e;
+                }
+            }
             if (battle_dump && tick >= battle_from && tick <= battle_to)
                 write_battle_dump(game, battle_dump, tick);
             uint32_t streams[ig2::RandomTable::kStreams];
@@ -546,12 +576,14 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         m.at<int32_t>(0x982960) = m.at<int32_t>(0x96df64);            // g_CurrentPlanetID
                     m.at<int32_t>(0x96df64) = 0;
                     m.at<int32_t>(0x98fd50) = 0;
-                    if (view == 3) {
-                        if (colony_kept_view < 0)
-                            colony_kept_view = m.at<int32_t>(0x99c008);
-                        m.at<int32_t>(0x99c008) = 3; // g_CurrentViewMode
-                    }
-                } else if (colony_kept_view >= 0 && view != 3) {
+                }
+                // any colony screen becomes g_CurrentViewMode (the planet on screen comes
+                // in the W lines), so GrWar_Tick does its part for the shown planet
+                if (view == 3) {
+                    if (colony_kept_view < 0)
+                        colony_kept_view = m.at<int32_t>(0x99c008);
+                    m.at<int32_t>(0x99c008) = 3; // g_CurrentViewMode
+                } else if (colony_kept_view >= 0) {
                     m.at<int32_t>(0x99c008) = colony_kept_view;
                     colony_kept_view = -1;
                 }
@@ -705,6 +737,23 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         }
                 }
             }
+            // IG2_GROUND_BIN=planet:tick: after that step, the planet's ground groups to
+            // ground<planet>_<tick>.bin (slot u32, then 0x290 bytes each), to compare
+            // byte for byte with the recording's held objects
+            if (const char* gb = std::getenv("IG2_GROUND_BIN")) {
+                int pl = 0, at = 0;
+                std::sscanf(gb, "%d:%d", &pl, &at);
+                if (tick == at && pl >= 1 && static_cast<std::size_t>(pl) <= game.ground_units.size()) {
+                    const auto& g = game.ground_units[static_cast<std::size_t>(pl - 1)];
+                    std::ofstream of("ground" + std::to_string(pl) + "_" + std::to_string(tick) + ".bin", std::ios::binary);
+                    for (std::size_t i = 0; i < g.used.size(); i++)
+                        if (g.used[i] && g.units[i]) {
+                            const uint32_t slot = static_cast<uint32_t>(i);
+                            of.write(reinterpret_cast<const char*>(&slot), 4);
+                            of.write(reinterpret_cast<const char*>(g.units[i]->raw.data()), 0x290);
+                        }
+                }
+            }
             // IG2_DRAWS_AT=t: every draw of tick t, the original's and the port's side by side
             if (const char* at = std::getenv("IG2_DRAWS_AT"); at && std::atoi(at) == tick)
                 for (std::size_t i = 0; i < std::max(log.size(), pending.size()); i++) {
@@ -771,6 +820,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int tick = 0;
             std::sscanf(line, "N %d", &tick);
             std::ifstream sf(std::string(path) + ".snap" + std::to_string(tick), std::ios::binary);
+            if (!sf) // compared as empty: nothing is reported as differing
+                std::printf("snapshot at tick %d: no file %s.snap%d\n", tick, path, tick);
             const std::vector<uint8_t> want((std::istreambuf_iterator<char>(sf)), {});
             // heap pointers: only whether they are null is compared (as after the set-up)
             for (uint32_t a : game.heap_slots)
@@ -782,7 +833,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 }
             // the recorder saved the game just before the snapshot (IG2REC_STATE)
             if (g_from_state)
-                ig2::recorder_state_save_effects(game);
+                ig2::save_write_effects(game);
             int diff = 0;
             for (std::size_t i = 0; i < want.size(); i++)
                 diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];
