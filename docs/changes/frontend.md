@@ -1729,3 +1729,45 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - Difficulty 3 becomes 4.
 - **Not ported**: the config's "campaign" and "Difficulty" (GetConfigString; taken as 0, which gives the free game's defaults and keeps the current difficulty).
 - **Checked**: a headless skirmish (player empire 1, 3 computer players, 60 planets, 50,000 money) runs 3,000 steps with nothing logged as not ported. Skirmish_StartGame takes the planet count and the money themselves, not the panel's indexes: 2 planets stops InitializeEmpires ("an empire without a planet").
+
+## The main menu (view 15)
+
+- **Files**: `ui/main_menu.{h,cpp}` (new); `app/main.cpp`, `app/mainloop.{h,cpp}`, `ui/options_screen.{h,cpp}`. No core file changed.
+- **Covers**:
+  - MainMenu_BuildScene (0x4c5980):
+    - the camera, the loading halves loadi1/loadi2 and their three pictures, the galaxy;
+    - the ten sprite sets: the four spiral clouds (MainMenu_FillSpiralCloud 0x4c53e0), texcsor, the two far galaxies, the grid cloud (MainMenu_FillBoxCloud 0x4c50b0) and the two srand(400) grids;
+    - the three meteors, the eight flags with their lights (MainMenu_StartFlagFlight 0x4c4c70), the ring items (MainMenu_CreateRingItems 0x4c5740), the label textures, the lobby's korke rings and the two scene lights.
+  - MainMenu_UpdateScene (0x4c6c00):
+    - the camera's drift and the leaving fly-off;
+    - the clouds' colours and turns, the meteors' fade-in, the flags' heading (CreateViewMatrix) and roll;
+    - the ring items circling at the zoom; the hit tests and the elements over the labels (top level, single, multiplayer and tutorial menus);
+    - the hovered label's selected texture, the hovered race's intro queue, the loading halves closing in, the render.
+  - MenuScreens_Update (0x4d04d0), run every 10 ms UI tick:
+    - the scenario panel's opening and closing;
+    - the clock, the meteors' and flags' flight, push-aside and respawn;
+    - the idle zoom-out after 3,000 still ticks; the zoom toward its target (the ring count set at zoom 5);
+    - the scene's fade, the leaving countdown and the scenario picture's fade.
+  - MainMenuUI_EnterScreen, EnterStep2 (the 0x27 elements), EnterStep3, Frame, OnKey, LeaveScreen (the fly-off loop drawn and run until the countdown ends; the lights removed unless going to the lobby, the IRC screen or the options), Draw.
+  - MainMenu_GoBack (Escape), MainMenu_CancelTextEdit and MainMenu_ConfirmTextEdit (the player's name: trimmed, an empty one keeps the edit open).
+  - MainMenuUI_DrawPanels and DrawTexts for the player's name panel (the multiplayer ring asks for the name first).
+  - The Load ring (Frame 0x25): SingleStartGame, then the options screen (view 13) with g_Multiplayer_MessageQueueCount set. The options screen now keeps the menu's scene and draws it behind itself (MainMenu_UpdateScene); its "from the main menu" path is no longer logged as not ported.
+  - The Exit ring (Frame 0x26) ends the program (`MainLoop::request_exit`).
+- **The original's own behaviour, kept**:
+  - The meteors' respawn counter is a local copy: once one meteor respawns, the others in the same tick wait for the next 50 ticks.
+  - The flags' heading matrix is set even while a flag is hidden.
+  - The two srand(400) grids use the same numbers, so their points are the same.
+  - FillBoxCloud seeds from the time, then seeds again with 400 (the time is never used).
+  - The scene draws with view 2 changed to 15 around the render.
+- **Not ported**:
+  - the campaign screen (MainMenu_BuildCampaignScreen, the emblems, the race intro, StartCampaign), the tutorials (Tutorial_StartGame: the tutorial rings do nothing), the credits video;
+  - the scenario list and the Skirmish panel (ScenarioList_Build; the list is empty, so the Scenarios ring does nothing yet);
+  - the network (the IRC, local and join rings, the net error, the join panel), the high score's name;
+  - the intro videos, the sounds and music, DemoMode.
+- **Port details**:
+  - The scene is also built when the menu is entered from the options screen with no scene yet (a program started on that screen).
+  - The `IG2_VERBOSE` exit dump no longer reads fleet 0 when there are no fleets.
+- **Checked** (`ig2 GAME_DIR`, Hungarian data):
+  - the scene fades in and the six rings fly in to zoom 1; after 3,000 still ticks the menu zooms out to 4;
+  - the Single-player ring opens its three rings; the Multiplayer ring opens the name panel, and Escape goes back to the top level;
+  - the Load ring opens the options screen over the moving menu scene, with the save list.

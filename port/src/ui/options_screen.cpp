@@ -267,8 +267,8 @@ void OptionsScreen::enter()
 
 void OptionsScreen::build_scene()
 {
-    // EnterScreen's scene: no models, the overlay objects (the main menu's
-    // g_Multiplayer_MessageQueueCount path keeps its own scene: not ported)
+    // EnterScreen's scene: no models, the overlay objects (from the main menu,
+    // g_Multiplayer_MessageQueueCount, the menu's scene is kept and drawn behind)
     Memory& m = game_.mem;
     if (!m.at<uint8_t>(kMQC)) {
         assets_.clear_texture_cache();
@@ -285,9 +285,8 @@ void OptionsScreen::build_scene()
         m.at<int32_t>(kVpBottom) = (m.at<int32_t>(kScreenH) * 0x1df - 0x1df) / 0x1df;
         m.at<int32_t>(kVpWidth) = m.at<int32_t>(kVpRight) + 1;
         m.at<int32_t>(kVpHeight) = m.at<int32_t>(kVpBottom) + 1;
-    } else {
-        game_.not_ported("OptionsUI_EnterScreen: from the main menu");
     }
+    // (from the main menu, g_Multiplayer_MessageQueueCount: the menu's scene is kept)
     assets_.texture_folder = "textures\\design_screen\\";
     prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
     Model* world = scene_.world_model();
@@ -622,7 +621,8 @@ void OptionsScreen::draw()
     if (!built_)
         return;
     if (B(kMQC) || B(kDrawMenuScene)) {
-        game_.not_ported("MainMenu_UpdateScene");
+        if (main_menu_scene)
+            main_menu_scene(); // MainMenu_UpdateScene
         B(kDrawMenuScene) = 1;
         return;
     }

@@ -37,6 +37,7 @@
 #include "ui/space_battle.h"
 #include "ui/trade.h"
 #include "ui/help.h"
+#include "ui/main_menu.h"
 #include "ui/options_screen.h"
 #include "ui/info.h"
 #include "ui/research.h"
@@ -158,6 +159,7 @@ int main(int argc, char** argv)
     space_battle.set_starmap(&starmap);
     ig2::ui::Help help(*game, scene, assets, draw, prims, text, top_bar);
     ig2::ui::OptionsScreen options(*game, scene, assets, draw, prims, text, top_bar);
+    ig2::ui::MainMenu main_menu(*game, scene, assets, draw, prims, text, top_bar);
     options.game_dir = game_dir;
     top_bar.create_elements(); // InitializeGameSimulation_Alt's TopBar_CreateUIElements
     if (std::getenv("IG2_CHEAT")) // debugging: g_CheatMode
@@ -225,9 +227,10 @@ int main(int argc, char** argv)
     loop.set_screen(10, &messages);
     loop.set_screen(13, &options);
     loop.set_screen(11, &space_battle);
+    loop.set_screen(15, &main_menu);
     std::vector<std::unique_ptr<ig2::ui::Placeholder>> placeholders;
     for (int v = 1; v <= 16; v++)
-        if (v != 1 && v != 2 && v != 3 && v != 4 && v != 5 && v != 6 && v != 7 && v != 8 && v != 9 && v != 10 && v != 11 && v != 12 && v != 13) {
+        if (v != 1 && v != 2 && v != 3 && v != 4 && v != 5 && v != 6 && v != 7 && v != 8 && v != 9 && v != 10 && v != 11 && v != 12 && v != 13 && v != 15) {
             placeholders.push_back(std::make_unique<ig2::ui::Placeholder>(*game, dev, text, v));
             loop.set_screen(v, placeholders.back().get());
         }
@@ -253,6 +256,13 @@ int main(int argc, char** argv)
     help.draw_frame = [&] { loop.nested_draw_frame(); };
     options.update_game_logic = [&] { loop.nested_update_game_logic(); };
     options.draw_frame = [&] { loop.nested_draw_frame(); };
+    options.main_menu_scene = [&] { main_menu.update_scene(); };
+    main_menu.update_game_logic = [&] { loop.nested_update_game_logic(); };
+    main_menu.draw_frame = [&] { loop.nested_draw_frame(); };
+    main_menu.exit_program = [&] { loop.request_exit(); };
+    loop.menu_go_back = [&] { main_menu.go_back(); };
+    loop.menu_confirm_edit = [&] { main_menu.confirm_text_edit(); };
+    loop.menu_cancel_edit = [&] { main_menu.cancel_text_edit(); };
     loop.options_save_named = [&] { options.save_named_game(); };
     loop.options_cancel_save_name = [&] { options.cancel_save_name(); };
     options.load_save = [&](const std::filesystem::path& file) {
@@ -287,7 +297,10 @@ int main(int argc, char** argv)
         loop.run(m.at<int32_t>(0x710650) > 0 ? m.at<int32_t>(0x710650) : 2);
     if (std::getenv("IG2_VERBOSE"))
     {
-        uint8_t* f = game->fleet(m.at<int32_t>(0x990c24));
+        // (no fleets before a game starts: a zeroed record)
+        static uint8_t none[0x80] = {};
+        const auto fi = static_cast<std::size_t>(m.at<int32_t>(0x990c24));
+        uint8_t* f = fi < game->fleets.size() ? game->fleet(static_cast<int>(fi)) : none;
         float tx, ty;
         std::memcpy(&tx, f + 0x44, 4);
         std::memcpy(&ty, f + 0x48, 4);

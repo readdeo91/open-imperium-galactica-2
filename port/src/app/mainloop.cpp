@@ -438,7 +438,8 @@ void MainLoop::escape_key()
         }
         options_toggle(false);
     } else if (view == 0xf) {
-        // the main menu's submenus go back (MainMenu_GoBack: not ported)
+        if (menu_go_back)
+            menu_go_back(); // MainMenu_GoBack
     } else if (view == 0xe)
         m.at<int32_t>(kRequested) = 0xf;
     else if (view != 0x10) {
@@ -708,7 +709,9 @@ void MainLoop::input_handle_keys()
                 } else {
                     if (view == 0xd && options_save_named)
                         options_save_named(); // OptionsUI_SaveNamedGame
-                    if (view == 0xe || view == 0xf || view == 0x10)
+                    if (view == 0xf && menu_confirm_edit)
+                        menu_confirm_edit(); // MainMenu_ConfirmTextEdit
+                    if (view == 0xe || view == 0x10)
                         game_.not_ported("Input_HandleKeys: Enter in the text edit of view " + std::to_string(view));
                     if (view == 5 && design_end_name_edit)
                         design_end_name_edit(); // DesignUI_EndNameEdit
@@ -725,8 +728,9 @@ void MainLoop::input_handle_keys()
             } else if (code == 0x1b) {
                 // Escape, when no screen switch is under way: the console closed; the
                 // lobby back to the main menu; on the starmap the text saved when the
-                // edit began (0x990b18) put back; elsewhere (not the options, main menu,
-                // IRC screens, not ported; the design screen's DesignUI_CancelEdit) the edit ends
+                // edit began (0x990b18) put back; the main menu's MainMenu_CancelTextEdit;
+                // elsewhere (not the options or the IRC screen, not ported; the design
+                // screen's DesignUI_CancelEdit) the edit ends
                 m.at<uint8_t>(0x9828ec) = 0;
                 if (!m.at<uint8_t>(kPending) && !m.at<uint8_t>(kAnim) && m.at<int32_t>(kRequested) < 1) {
                     if (m.at<int32_t>(0x99658c) == 1)
@@ -737,8 +741,10 @@ void MainLoop::input_handle_keys()
                     } else if (view == 0xd) {
                         if (options_cancel_save_name)
                             options_cancel_save_name(); // OptionsUI_CancelSaveName
-                    } else if (view == 0xf)
-                        game_.not_ported("Input_HandleKeys: Escape in the text edit of view " + std::to_string(view));
+                    } else if (view == 0xf) {
+                        if (menu_cancel_edit)
+                            menu_cancel_edit(); // MainMenu_CancelTextEdit
+                    }
                     else if (view == 0xe)
                         m.at<int32_t>(kRequested) = 0xf;
                     else if (view != 0x10) {
@@ -871,7 +877,9 @@ void MainLoop::main_game_loop_update()
         // Lobby_CountDownNotReadyBlink, Tutorial_Update: not ported
         if (!m.at<uint8_t>(0xbc8198)) // g_TutorialWaitClickFlag
             m.at<int32_t>(0xbca2b0)++; // g_Tutorial_Tick
-        // MenuScreens_Update, ServiceSoundSystem: not ported
+        if (ui::Screen* s = screen(0xf))
+            s->tick(); // MenuScreens_Update
+        // ServiceSoundSystem: not ported
         ui::ui_box_tick(game_);
         if (ui::Screen* s = screen(0xd))
             s->tick(); // OptionsUI_Tick

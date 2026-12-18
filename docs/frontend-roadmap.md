@@ -235,8 +235,11 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
 
 ## Phase 6: outside the game
 
-- [ ] **The main menu** (view 15, MainMenuUI_ 14 K). ig2source
-      `docs/main-menu.md`.
+- [~] **The main menu** (view 15, MainMenuUI_ 14 K). ig2source
+      `docs/main-menu.md`. Done: the scene, the rings and their menus, the idle zoom,
+      the fly-off, the player's name panel, Load (into the options screen) and Exit.
+      Left: the scenario list and Skirmish panel (with the new-game setup), the
+      campaign screen, the tutorials, the credits, the network rings.
 - [ ] **New game setup** (start.c). ig2source `docs/game-setup.md`. The core's
       `session.cpp` / `galaxy.cpp` set the game up.
 - [ ] **Load and save screens** (save.c, Save* 102 K, Load* 16 K). The core reads and

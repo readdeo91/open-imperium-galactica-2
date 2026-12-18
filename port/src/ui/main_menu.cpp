@@ -1,0 +1,1367 @@
+// The main menu (view 15). See main_menu.h.
+#include "ui/main_menu.h"
+
+#include "core/game.h"
+#include "core/memory.h"
+#include "core/session.h"
+#include "core/x87vec.h"
+#include "ui/assets.h"
+#include "ui/draw2d.h"
+#include "ui/elements.h"
+#include "ui/text.h"
+#include "ui/textedit.h"
+#include "ui/topbar.h"
+#include "ui/uiprim.h"
+
+#include <cmath>
+#include <cstring>
+#include <ctime>
+
+namespace ig2::ui {
+
+namespace {
+
+inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+
+// the program's views and switches
+constexpr uint32_t kView = 0x99c008, kSetUp = 0x96e328, kUIAnim = 0x96e40c, kPending = 0x990a61;
+constexpr uint32_t kInitialView = 0x710650;   // g_Startup_InitialViewMode
+constexpr uint32_t kOptionsReturn = 0x990b04; // g_OptionsUI_ReturnView
+constexpr uint32_t kMQC = 0x96f28c;           // g_Multiplayer_MessageQueueCount
+constexpr uint32_t kDemo = 0x99c68e, kDebug = 0x99c68c;
+constexpr uint32_t kHoverID = 0x993e68, kHover = 0x990394;
+constexpr uint32_t kMouseX = 0xa03b7c, kMouseY = 0xa03b78, kAnyPressed = 0xa03b3b, kLeftDown = 0xa03b6a;
+constexpr uint32_t kCursorShape = 0xa08920, kInMouseLoop = 0xa03b74;
+constexpr uint32_t kScreenW = 0x830794, kScreenH = 0x830790;
+constexpr uint32_t kVpLeft = 0x993a30, kVpRight = 0x993a2c, kVpTop = 0x993a60, kVpBottom = 0x993a5c;
+constexpr uint32_t kVpWidth = 0x993f2c, kVpHeight = 0x993f10;
+constexpr uint32_t kLastRender = 0x99c554, kCurRender = 0x99c558, kTickCount = 0x99c550;
+constexpr uint32_t kPaused = 0x999f58; // g_IsGameSimulationPaused
+// the text edit (g_TextEdit_*)
+constexpr uint32_t kEditActive = 0x96e31c, kEditField = 0x99658c, kEditBuffer = 0x996964, kEditCursor = 0x993a18,
+                   kEditMaxLen = 0x990064, kEditX = 0x992ce0, kEditY = 0x992ce4, kEditFont = 0x993e64,
+                   kEditColour = 0x990c18, kEditReplace = 0x9828ec;
+constexpr uint32_t kPlayerName = 0x6de420; // g_PlayerName
+
+// the menu's state (g_MainMenu_*)
+constexpr uint32_t kClock = 0x9b6e04, kSceneFade = 0x9d135c, kSceneFadeStep = 0x6de580, kSceneDrawn = 0x9a331c;
+constexpr uint32_t kZoom = 0x9d367c, kZoomTarget = 0x9d1978, kIdleTicks = 0x9d19e0;
+constexpr uint32_t kLastMouseX = 0x9d34c4, kLastMouseY = 0x9d34c0;
+constexpr uint32_t kLeaving = 0x9a331d, kLeaveCountdown = 0x9a3400;
+constexpr uint32_t kTopLevel = 0x9d19b0, kSingleMenu = 0x9d2265, kMultiMenu = 0x9d0eac, kTutorialMenu = 0x9a3408;
+constexpr uint32_t kOpenTutorialMenu = 0xbca340, kCampaignScreen = 0x9d3438, kCampaignClosing = 0x9d3598;
+constexpr uint32_t kScenarioPanel = 0x9a30f0, kPanelAnim = 0x9a326c, kPanelClosing = 0x9a34f8;
+constexpr uint32_t kPicFade = 0x9b6d78, kPicFadeTarget = 0x9d3684, kShownScenario = 0x9b6e00,
+                   kSelectedScenario = 0x9a32b4;
+constexpr uint32_t kDebugQuickJoin = 0x9a32b0, kStartTutorial = 0x9d1974, kTutorialNumber = 0x9d34b4,
+                   kStartScenario = 0x9d34bc;
+constexpr uint32_t kJoinPanel = 0x9d1374, kEditingPlayerName = 0x9d2fd0, kEditingScoreName = 0x9d2264,
+                   kNetErrorShown = 0x9d36b8, kEditingIRC = 0x9d22f4;
+constexpr uint32_t kRingItems = 0x9d2300, kRingItemCount = 0x9d19d0, kHoverItem = 0x9d35ec;
+constexpr uint32_t kHoverRace = 0x9a3478, kOpenFrame = 0x9a34fc, kCampaignOpened = 0x9d36b1, kEmblemAnim = 0x9d34b0,
+                   kEmblemAnimTarget = 0x9a34a0, kEmblemCircleAngle = 0x9d0ebc, kCampaignRace = 0x9d13a4,
+                   kRaceChosen = 0x9d3439, kBackToRaces = 0x9d1358, kCampaignStarting = 0x9d36b0,
+                   kDifficultyChoice = 0x9d197c;
+constexpr uint32_t kIntroText = 0x9d1a88, kIntroCursor = 0x9d1370, kIntroQueue = 0x9d0ec0, kIntroQueueLen = 0x9d3680,
+                   kEmpireInfoText = 0x9d2418;
+constexpr uint32_t kShowFlags = 0x6de4f0, kShowMeteors = 0x6de4f1;
+constexpr uint32_t kMeteorX = 0x9a34c8, kMeteorSpin = 0x9a3418, kMeteorSpeed = 0x9d3670, kMeteorSoundPlayed = 0x9d3430,
+                   kMeteorFarZ = 0x6de4e8, kMeteorFadedInZ = 0x6de4ec, kMeteorRespawnTicks = 0x9a3474,
+                   kRespawnNow = 0x9d3784;
+constexpr uint32_t kFlagX = 0x9d33b0, kFlagStart = 0x9d34c8, kFlagEnd = 0x9d35f0, kFlagStep = 0x9b6d80,
+                   kFlagFadeIn = 0x9d1984, kFlagSoundPlayed = 0x9d1350, kFlagBank = 0x9a34a4, kFlagRolls = 0x9d3690,
+                   kFlagSpins = 0x9d1a7c, kFlagRestartTicks = 0x9d36b4;
+constexpr uint32_t kCameraSpriteSets = 0x9d3788;
+constexpr uint32_t kMPConnectFade = 0x9d1980, kMPLobbyFade = 0x9d34b8; // g_MPConnectUI_ / g_MPLobbyUI_OpenFade
+constexpr uint32_t kPanels = 0x9d13a8; // g_MainMenuUI_Panels
+
+// the sprite sets (record, points, number of points): MainMenu_BuildScene
+struct SpriteSet {
+    uint32_t rec, pts;
+    int n;
+};
+constexpr SpriteSet kSets[10] = {
+    {0x9b6e08, 0x9b6e40, 350}, {0x9bd630, 0x9bd668, 350}, {0x9c3e58, 0x9c3e90, 350}, {0x9ca680, 0x9ca6b8, 150},
+    {0x9d2fd8, 0x9d3010, 1},   {0x9d3064, 0x9d309c, 1},   {0x9d30f0, 0x9d3128, 1},   {0x9a3500, 0x9a3538, 350},
+    {0x9a9d28, 0x9a9d60, 175}, {0x9b0550, 0x9b0588, 175},
+};
+
+const char* const kTopFiles[6] = {"_credits.bmp", "_exitus!.bmp", "_loadgam.bmp", "_multipl.bmp", "_singlep.bmp", "_tutoria.bmp"};
+const char* const kSingleFiles[3] = {"__camp.bmp", "__scenar.bmp", "__back.bmp"};
+const char* const kMultiFiles[4] = {"___irc.bmp", "___local.bmp", "___inet.bmp", "__back.bmp"};
+const char* const kDifficultyFiles[3] = {"fokozatok/easy.bmp", "fokozatok/hard.bmp", "fokozatok/normal.bmp"};
+const char* const kTutorialFiles[6] = {"tutorial/part1.bmp", "tutorial/part2.bmp", "tutorial/part3.bmp",
+                                       "tutorial/part4.bmp", "tutorial/part5.bmp", "__back.bmp"};
+
+// CreateViewMatrix (0x404c60)(direction, roll, out): the rotation that looks along d
+// with the roll; as Scene::draw_sprite_sets has it
+void create_view_matrix(const float d[3], float roll, float out[9])
+{
+    const float cr = std::cos(roll), sr = std::sin(roll);
+    float a[3] = {-cr * d[2], sr * d[2], cr * d[0] - sr * d[1]};
+    float l = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    if (l != 0.0f)
+        for (float& v : a)
+            v /= l;
+    float b[3] = {a[2] * d[1] - a[1] * d[2], a[0] * d[2] - a[2] * d[0], a[1] * d[0] - a[0] * d[1]};
+    l = std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+    if (l != 0.0f)
+        for (float& v : b)
+            v /= l;
+    const float m[9] = {-d[0], -b[0], -a[0], -d[1], -b[1], -a[1], -d[2], -b[2], -a[2]};
+    std::memcpy(out, m, sizeof m);
+}
+
+} // namespace
+
+// ---- the scene ----
+
+void MainMenu::fill_box_cloud(uint32_t pts, int n, float r, float g, float b, int alpha, float x0, float y0, float z0,
+                              float step)
+{
+    // MainMenu_FillBoxCloud (0x4c50b0): points on a 100-step grid from (x0, y0, z0),
+    // size 1, grey-ish colours; seeded from the time, then again with 400
+    Memory& m = game_.mem;
+    auto& crt = game_.crt;
+    crt.srand(static_cast<uint32_t>(std::time(nullptr)));
+    crt.srand(400);
+    for (int i = 0; i < n; i++) {
+        const uint32_t p = pts + static_cast<uint32_t>(i) * 0x4c;
+        m.at<float>(p) = static_cast<float>(crt.rand() % 100) * step + x0;
+        m.at<float>(p + 4) = static_cast<float>(crt.rand() % 100) * step + y0;
+        m.at<float>(p + 8) = static_cast<float>(crt.rand() % 100) * step + z0;
+        m.at<float>(p + 0x14) = 1.0f;
+        const uint32_t cr = static_cast<uint32_t>(ftol(static_cast<float>(crt.rand() % 127 + 128) * r));
+        const uint32_t cg = static_cast<uint32_t>(ftol(static_cast<float>(crt.rand() % 127 + 128) * g));
+        const uint32_t cb = static_cast<uint32_t>(ftol(static_cast<float>(crt.rand() % 127 + 128) * b));
+        m.at<uint32_t>(p + 0xc) = ((cr | static_cast<uint32_t>(alpha) << 8) << 8 | cg) << 8 | cb;
+    }
+}
+
+void MainMenu::fill_spiral_cloud(uint32_t pts, int n, float r, float g, float b, int alpha, float x0, float y0,
+                                 float z0, float scale)
+{
+    // MainMenu_FillSpiralCloud (0x4c53e0): a point on one of two crossing bars (rand's
+    // low bit, with MSVC's sign test), turned by an angle that grows with its distance
+    // from the middle (the spiral), thinner away from it; size 25..39
+    Memory& m = game_.mem;
+    auto& crt = game_.crt;
+    for (int i = 0; i < n; i++) {
+        const uint32_t p = pts + static_cast<uint32_t>(i) * 0x4c;
+        const int k = crt.rand() & static_cast<int>(0x80000001u);
+        const bool even = k >= 0 ? k == 0 : ((static_cast<uint32_t>(k) - 1) | 0xfffffffeu) == 0xffffffffu;
+        const float kx = even ? 1.0f : 0.0f, ky = even ? 0.0f : 1.0f;
+        const int thick = crt.rand();
+        int r1 = crt.rand(), r2 = crt.rand();
+        const float a = (static_cast<float>(r1 % 600 - 300) * kx + static_cast<float>(r2 % 50)) - 25.0f;
+        r1 = crt.rand();
+        r2 = crt.rand();
+        const float c = (static_cast<float>(r1 % 600 - 300) * ky + static_cast<float>(r2 % 50)) - 25.0f;
+        const double d = static_cast<double>(a * a + c * c);
+        const float dist = static_cast<float>(std::sqrt(d) / 100.0);
+        const double rel = std::sqrt(d) / std::sqrt(180000.0);
+        const float x = static_cast<float>(((1.0 - rel) + 0.3) * static_cast<float>(thick % 30 - 15));
+        const int span = ftol(dist * 100.0f);
+        const int j = span < 1 ? 0 : crt.rand() % span;
+        const float ang = static_cast<float>((static_cast<double>(j) / 100.0 - dist / 2.0f) / 2.5 + dist);
+        const double ca = std::cos(static_cast<double>(ang)), sa = std::sin(static_cast<double>(ang));
+        const float y = static_cast<float>(ca * a - sa * c);
+        const float z = static_cast<float>(sa * a + ca * c);
+        m.at<float>(p) = x * scale + x0;
+        m.at<float>(p + 4) = y * scale + y0;
+        m.at<float>(p + 8) = z * scale + z0;
+        m.at<float>(p + 0x14) = static_cast<float>(crt.rand() % 15 + 25);
+        const uint32_t cr = static_cast<uint32_t>(ftol(static_cast<float>(crt.rand() % 20 + 235) * r));
+        const uint32_t cg = static_cast<uint32_t>(ftol(static_cast<float>(crt.rand() % 20 + 235) * g));
+        const uint32_t cb = static_cast<uint32_t>(ftol(static_cast<float>(crt.rand() % 20 + 235) * b));
+        m.at<uint32_t>(p + 0xc) = ((cr | static_cast<uint32_t>(alpha) << 8) << 8 | cg) << 8 | cb;
+    }
+}
+
+void MainMenu::start_flag_flight(int i)
+{
+    // MainMenu_StartFlagFlight (0x4c4c70): shown one time in six; from a random place
+    // far ahead to 3000 behind the camera, at 2.0..6.9 / 8000 of the way a tick
+    Memory& m = game_.mem;
+    auto& crt = game_.crt;
+    const uint32_t i16 = static_cast<uint32_t>(i) * 0x10;
+    Scene::set_hidden(flags_[i], crt.rand() % 6 != 0);
+    float e[9], t[9];
+    rotation_from_euler(scene_.angles[0], scene_.angles[1], scene_.angles[2], e);
+    x87::transpose(e, t);
+    const float* o = scene_.offset;
+    m.at<float>(kFlagBank + static_cast<uint32_t>(i) * 4) = 0.0f;
+    const float cx = o[0] * t[0] + o[1] * t[1] + o[2] * t[2] + scene_.pivot[0];
+    const float cy = o[0] * t[3] + o[1] * t[4] + o[2] * t[5] + scene_.pivot[1];
+    const float cz = o[0] * t[6] + o[1] * t[7] + o[2] * t[8] + scene_.pivot[2];
+    float* start = &m.at<float>(kFlagStart + i16);
+    float* end = &m.at<float>(kFlagEnd + i16);
+    float* pos = &m.at<float>(kFlagX + i16);
+    float* step = &m.at<float>(kFlagStep + i16);
+    start[0] = static_cast<float>(crt.rand() % 3000 - 1000);
+    start[1] = static_cast<float>(crt.rand() % 3000 - 1500);
+    start[2] = static_cast<float>(crt.rand() % 2000 - 9000);
+    end[0] = cx;
+    end[1] = cy;
+    end[2] = cz + 3000.0f;
+    pos[0] = start[0];
+    pos[1] = start[1];
+    pos[2] = start[2];
+    m.at<float>(kFlagFadeIn + static_cast<uint32_t>(i) * 4) = 1.0f;
+    const float f = static_cast<float>(crt.rand() % 50) / 10.0f + 2.0f;
+    m.at<uint8_t>(kFlagSoundPlayed + static_cast<uint32_t>(i)) = 0;
+    for (int k = 0; k < 3; k++)
+        step[k] = ((end[k] - start[k]) * f) / 8000.0f;
+}
+
+void MainMenu::create_ring_items()
+{
+    // MainMenu_CreateRingItems (0x4c5740): ten korke1 rings (0.7) with their szrke0..9
+    // labels (0.3) in view space, see-through 0.3, unlit
+    Memory& m = game_.mem;
+    Model* world = scene_.world_model();
+    for (int i = 0; i < 10; i++) {
+        const uint32_t rec = kRingItems + static_cast<uint32_t>(i) * 0x1c;
+        const float x = m.at<float>(rec + 0x10), y = m.at<float>(rec + 0x14), z = m.at<float>(rec + 0x18);
+        const auto setup = [&](Handle h) {
+            Scene::set_position(h, x, y, z);
+            Scene::set_world(h, false);
+            Scene::set_transparency(h, 0.3f);
+            Scene::force_off(h, 8);
+            Scene::force_off(h, 4);
+            Scene::force_off(h, 2);
+            Scene::force_on(h, 0x20);
+            Scene::set_lit(h, false);
+        };
+        rings_[i] = scene_.create_scaled(scene_.load_model("korke1.xvb"), world, 0.7f);
+        setup(rings_[i]);
+        std::string label = "szrke0.xvb";
+        label[5] = static_cast<char>('0' + i);
+        labels_[i] = scene_.create_scaled(scene_.load_model(label), world, 0.3f);
+        setup(labels_[i]);
+    }
+}
+
+void MainMenu::build_scene()
+{
+    // MainMenu_BuildScene (0x4c5980)
+    Memory& m = game_.mem;
+    auto& crt = game_.crt;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const double clk = F(kClock);
+    scene_.offset[0] = static_cast<float>((std::cos(clk / 50.0) + 1.0) * 100.0);
+    scene_.offset[1] = static_cast<float>(std::sin(clk / 82.0) * 200.0);
+    scene_.offset[2] = static_cast<float>(std::sin(clk / 165.0 + 1.57075) * 1000.0 + 1500.0);
+    F(kMPConnectFade) = 1.0f; // g_MPConnectUI_OpenFade
+    scene_.angles[0] = static_cast<float>(std::cos(clk / 150.0 + 3.1415) / 3.0 + 0.2);
+    assets_.clear_texture_cache();
+    scene_.reset(); // InitializeModelCache
+    for (Handle& h : overlay_)
+        h = {};
+    panels_object_ = texts_object_ = net_error_object_ = {};
+    background_ = {};
+    assets_.texture_folder = "textures\\design_screen\\";
+    prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
+    assets_.texture_folder = "textures\\main\\";
+    assets_.vector_folder = "vector\\main\\";
+    Model* world = scene_.world_model();
+    const auto loading = [&](const char* name) {
+        Handle h = scene_.create_scaled(scene_.load_model(name), world, 0.21f);
+        Scene::set_position(h, 0, 0, -900.0f);
+        Scene::set_world(h, false);
+        Scene::force_off(h, 2);
+        Scene::force_off(h, 4);
+        Scene::force_off(h, 8);
+        Scene::force_on(h, 0x200);
+        Scene::set_lit(h, false);
+        Scene::set_rotation(h, 0, 0, 0);
+        Scene::set_hidden(h, true);
+        return h;
+    };
+    loadi1_ = loading("loadi1.xvb");
+    loadi2_ = loading("loadi2.xvb");
+    for (int i = 0; i < 3; i++)
+        load_textures_[i] = assets_.load_texture("load" + std::to_string(i + 1) + ".bmp");
+    I(kLastMouseX) = I(kMouseX);
+    I(kLastMouseY) = I(kMouseY);
+    galaxy_ = scene_.create_scaled(scene_.load_model("galaxy.xvb"), world, 0.6f);
+    Scene::set_transparency(galaxy_, 0.5f);
+    Scene::force_off(galaxy_, 8);
+    Scene::force_off(galaxy_, 4);
+    Scene::force_on(galaxy_, 0x20);
+    Scene::set_lit(galaxy_, false);
+
+    // the sprite sets: each an empty object carrying its one set record, size 100
+    const auto set = [&](int k, const char* texture) {
+        const SpriteSet& s = kSets[k];
+        sprites_[k] = scene_.create_empty(world);
+        sprites_[k]->sprite_sets = s.rec; // SetObjectProperties(object, set, 1)
+        sprites_[k]->sprite_set_count = 1;
+        m.at<uint32_t>(s.rec) = s.pts;
+        m.at<int32_t>(s.rec + 0x10) = s.n;
+        m.at<uint8_t>(s.rec + 0xc) = 0;
+        m.at<uint32_t>(s.rec + 4) = texture ? scene_.texture_id(assets_.load_texture(texture)) : 0;
+        m.at<float>(s.rec + 0x14) = 100.0f;
+    };
+    set(0, "n2.bmp");
+    fill_spiral_cloud(kSets[0].pts, 350, 0.1f, 0.1f, 0.1f, 200, 0, 0, 0, 1.4f);
+    set(1, "felho2.bmp");
+    fill_spiral_cloud(kSets[1].pts, 350, 1.0f, 1.0f, 1.0f, 100, 0, 0, 0, 2.0f);
+    set(2, "n2.bmp");
+    fill_spiral_cloud(kSets[2].pts, 350, 0.5f, 0.7f, 1.0f, 200, 0, 0, 0, 3.0f);
+    set(3, "n2.bmp");
+    fill_spiral_cloud(kSets[3].pts, 150, 0.5f, 0.7f, 1.0f, 200, 0, 0, 0, 0.8f);
+    const auto one = [&](int k, const char* texture, float x, float y, float z, float size, uint32_t colour) {
+        set(k, texture);
+        const uint32_t p = kSets[k].pts;
+        F(p) = x;
+        F(p + 4) = y;
+        F(p + 8) = z;
+        F(p + 0x14) = size;
+        m.at<uint32_t>(p + 0xc) = colour;
+    };
+    one(4, "texcsor.bmp", -400.0f, -400.0f, -100.0f, 1350.0f, 0x64ffffff);
+    one(5, "galaxy_1.bmp", -500.0f, 1500.0f, -3000.0f, 300.0f, 0x8cffffff);
+    one(6, "galaxy_1.bmp", -900.0f, 1900.0f, -3000.0f, 200.0f, 0x8cffffff);
+    I(kCameraSpriteSets) = 2;
+    set(7, nullptr);
+    fill_box_cloud(kSets[7].pts, 350, 0.5f, 0.5f, 0.5f, 0, -1000.0f, -800.0f, -1800.0f, 30.0f);
+    const auto grid = [&](int k) {
+        crt.srand(400);
+        for (int i = 0; i < kSets[k].n; i++) {
+            const uint32_t p = kSets[k].pts + static_cast<uint32_t>(i) * 0x4c;
+            F(p) = static_cast<float>(crt.rand() % 150) * 30.0f - 1000.0f;
+            F(p + 4) = static_cast<float>(crt.rand() % 150) * 30.0f - 800.0f;
+            F(p + 8) = static_cast<float>(crt.rand() % 150) * 30.0f - 1800.0f;
+            F(p + 0x14) = static_cast<float>(crt.rand() % 30 + 30);
+            m.at<uint32_t>(p + 0xc) = 0x32787878; // 1.4462891e-08 as written
+        }
+    };
+    set(8, "torpedo.bmp");
+    grid(8);
+    set(9, "n2.bmp");
+    grid(9);
+
+    // the meteors: smaller and slower spin for the later ones, far ahead
+    std::shared_ptr<Model> meteor = scene_.load_model("meteor.xvb");
+    for (int i = 0; i < 3; i++) {
+        const uint32_t i16 = static_cast<uint32_t>(i) * 0x10;
+        float s = ((3.0f / (static_cast<float>(i) + 0.5f)) / 3.0f) * 1.5f;
+        if (s <= 0.0f)
+            s = 0.1f;
+        meteors_[i] = scene_.create_scaled(meteor, world, (static_cast<float>(crt.rand() % 3) / 10.0f + 0.5f) * s);
+        Scene::set_world(meteors_[i], false);
+        F(kMeteorX + i16) = static_cast<float>(crt.rand() % 5000 - 5000);
+        F(kMeteorX + i16 + 4) = static_cast<float>(crt.rand() % 5000 - 5000);
+        const int n = ftol(-F(kMeteorFarZ));
+        F(kMeteorX + i16 + 8) = static_cast<float>(-(n < 1 ? 0 : crt.rand() % n));
+        F(kMeteorSpin + i16) = (static_cast<float>(crt.rand() % 10) / 55.0f) / s;
+        F(kMeteorSpin + i16 + 4) = (static_cast<float>(crt.rand() % 10) / 55.0f) / s;
+        const int rz = crt.rand();
+        B(kMeteorSoundPlayed + static_cast<uint32_t>(i)) = 0;
+        F(kMeteorSpeed + static_cast<uint32_t>(i) * 4) = 25.0f;
+        F(kMeteorSpin + i16 + 8) = (static_cast<float>(rz % 10) / 55.0f) / s;
+    }
+
+    // the eight races' flags, each with its light
+    assets_.texture_folder = "textures\\spacewar\\";
+    assets_.vector_folder = "vector\\spacewar\\";
+    for (int i = 0; i < 8; i++) {
+        std::string name = "flag50.xvb";
+        name[4] = static_cast<char>('0' + i + 1);
+        m.at<float>(kFlagBank + static_cast<uint32_t>(i) * 4) = 0.0f;
+        flags_[i] = scene_.create_scaled(scene_.load_model(name), world, 0.5f);
+        Scene::set_world(flags_[i], false);
+        start_flag_flight(i);
+        B(kFlagRolls + static_cast<uint32_t>(i)) = i + 1 == 3 ? 1 : 0;
+        B(kFlagSpins + static_cast<uint32_t>(i)) = i + 1 == 2 ? 1 : 0;
+        const float dir[3] = {-1000.0f, 0.0f, 2000.0f};
+        flag_lights_[i] = Scene::add_light(flags_[i], 1, 0x323238, dir); // g_MainMenu_FlagLight
+    }
+
+    assets_.texture_folder = "textures\\main\\";
+    assets_.vector_folder = "vector\\main\\";
+    F(kZoom) = 10.0f;
+    F(kZoomTarget) = 1.0f;
+    // MainMenu_BuildCampaignScreen: not ported (the campaign screen)
+    I(kHoverRace) = -1;
+    F(kOpenFrame) = 0.0f;
+    B(kCampaignOpened) = 0;
+    F(kEmblemAnim) = 0.0f;
+    F(kEmblemAnimTarget) = 100.0f;
+    F(kEmblemCircleAngle) = 2.5f;
+    I(kCampaignRace) = -1;
+    B(kRaceChosen) = 0;
+    B(kBackToRaces) = 0;
+    B(kCampaignStarting) = 0;
+    // the background and its sub-objects 3..8 shown, MainMenu_ResetEmblems: the
+    // campaign screen's (not ported)
+    I(kDifficultyChoice) = 0;
+    create_ring_items();
+    const auto textures = [&](const char* const* files, int n, TextureRecord** out) {
+        for (int i = 0; i < n; i++)
+            out[i] = assets_.load_texture(files[i]);
+    };
+    assets_.texture_folder = "textures\\main\\eng\\unselected\\";
+    textures(kTopFiles, 6, top_);
+    textures(kSingleFiles, 3, single_);
+    textures(kMultiFiles, 4, multi_);
+    textures(kDifficultyFiles, 3, difficulty_);
+    textures(kTutorialFiles, 6, tutorial_);
+    assets_.texture_folder = "textures\\main\\eng\\selected\\";
+    textures(kTopFiles, 6, top_sel_);
+    textures(kSingleFiles, 3, single_sel_);
+    textures(kMultiFiles, 4, multi_sel_);
+    textures(kDifficultyFiles, 3, difficulty_sel_);
+    textures(kTutorialFiles, 6, tutorial_sel_);
+    assets_.texture_folder = "textures\\main\\";
+    assets_.vector_folder = "vector\\main\\";
+    // the lobby's eight korke rings (hidden here; ring 0's callback draws the lobby's
+    // players in view 0xe: not ported)
+    for (int i = 0; i < 8; i++) {
+        korke_[i] = scene_.create_scaled(scene_.load_model("korke1.xvb"), world, 0.027f);
+        Scene::set_world(korke_[i], false);
+        if (i < 4)
+            Scene::set_position(korke_[i], -220.0f, static_cast<float>(i * 94 - 150), -500.0f);
+        else
+            Scene::set_position(korke_[i], 225.0f, static_cast<float>(i * 94 - 526), -500.0f);
+        Scene::force_on(korke_[i], 8);
+        Scene::set_hidden(korke_[i], true);
+    }
+    // g_UnusedVec (30, 25, -210)
+    scene_.near_z = 0.05f;
+    scene_.lod_threshold = 3600.0f;
+    I(kVpLeft) = 0;
+    I(kVpRight) = (I(kScreenW) * 0x27f - 0x27f) / 0x27f;
+    I(kVpTop) = 0;
+    I(kVpBottom) = (I(kScreenH) * 0x1df - 0x1df) / 0x1df;
+    I(kVpWidth) = I(kVpRight) + 1;
+    I(kVpHeight) = I(kVpBottom) + 1;
+    scene_.angles[0] = scene_.angles[1] = scene_.angles[2] = 0.0f;
+    scene_.half_w = (static_cast<float>(I(kScreenW) - 1) * 320.0f) / 639.0f;
+    scene_.half_h = (static_cast<float>(I(kScreenH) - 1) * 240.0f) / 479.0f;
+    const float d1[3] = {200.0f, -1000.0f, 500.0f}, d2[3] = {0.0f, 1400.0f, 500.0f};
+    light1_ = Scene::add_light(scene_.world_object(), 1, 0xc86464, d1); // g_MainMenu_Light
+    light2_ = Scene::add_light(scene_.world_object(), 1, 0x829cff, d2); // g_MainMenu_Light2
+    I(kRingItemCount) = 6;
+    assets_.texture_folder = "textures\\";
+    assets_.vector_folder = "vector\\";
+    built_ = true;
+}
+
+void MainMenu::remove_objects()
+{
+    // UI_CleanupGlobalObjects1 / 2 and the menu's own overlay objects
+    for (Handle& h : overlay_)
+        if (h.model)
+            Scene::unregister(h);
+    for (Handle* h : {&panels_object_, &texts_object_, &net_error_object_})
+        if (h->model)
+            Scene::unregister(*h);
+    overlays_ = false;
+}
+
+// ---- entering and leaving ----
+
+void MainMenu::enter()
+{
+    // MainMenuUI_EnterScreen (0x4ca700). The intro videos, ScenarioList_Build (the
+    // scenario list stays empty), LoadEmpireInfoText, DemoMode_StartGame, the fly-by
+    // sounds, the music and the autojoin file are not ported.
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    prims_.set_reset(kPanels); // UIPanelSet_Reset
+    if (B(kDemo))
+        game_.not_ported("DemoMode_StartGame");
+    B(kTutorialMenu) = B(kOpenTutorialMenu) != 0;
+    B(kSingleMenu) = B(kMultiMenu) = B(kCampaignScreen) = B(kCampaignClosing) = 0;
+    B(kScenarioPanel) = B(kPanelClosing) = B(kLeaving) = B(kDebugQuickJoin) = 0;
+    B(kStartTutorial) = B(kStartScenario) = 0;
+    if (B(kTutorialMenu))
+        B(kOpenTutorialMenu) = 0;
+    B(kTopLevel) = !B(kTutorialMenu);
+    F(kMPConnectFade) = 1.0f;     // g_MPConnectUI_OpenFade
+    F(kMPLobbyFade) = 1.0f;
+    m.at<uint32_t>(0x99c694) = 0x6de588; // g_CurrentScreen_SpriteTable
+    I(0x96df68) = 0xb;            // g_Screen_EnterValue_Unused
+    B(kMQC) = 0;
+    B(0x99ca7c) = 0;              // g_NewGame_GalaxyBuilt
+    B(kJoinPanel) = B(kEditingIRC) = B(kEditingPlayerName) = B(kEditingScoreName) = B(kNetErrorShown) = 0;
+    set_game_speed(game_, 1, true);
+    const int setup = I(kSetUp);
+    if (setup == 0x10 || setup == 0xe || (setup == 0xd && I(kOptionsReturn) == 0xf)) {
+        F(kZoom) = 10.0f;
+        F(kZoomTarget) = 1.0f;
+        I(kIdleTicks) = 0;
+        if (setup == 0x10 || setup == 0xe) {
+            B(kTopLevel) = 0;
+            B(kSingleMenu) = 0;
+            B(kMultiMenu) = 1;
+        }
+    }
+    if (!built_ || !(setup == 0x10 || setup == 0xe || (setup == 0xd && I(kOptionsReturn) == 0xf))) {
+        // (the port also builds the scene when it has none: a program started on the
+        // options screen)
+        build_scene();
+        F(kClock) = 0.0f;
+        F(kSceneFade) = 0.0f;
+        I(kFlagRestartTicks) = 0;
+        I(kMeteorRespawnTicks) = 0;
+        B(kSceneDrawn) = 0;
+    }
+    Model* world = scene_.world_model();
+    overlay_[0] = scene_.create_empty(world); // UI_AddStatusIconsObject
+    overlay_[0]->callback = [this] { top_bar_.draw_status_icons(); };
+    overlay_[1] = scene_.create_empty(world); // UI_AddLayer1Object
+    overlay_[1]->callback = [this] { prims_.draw_layer(1); };
+    panels_object_ = scene_.create_empty(world);
+    panels_object_->callback = [this] { draw_panels(); };
+    overlay_[2] = scene_.create_empty(world); // UI_AddLayer2Object
+    overlay_[2]->callback = [this] { prims_.draw_layer(2); };
+    texts_object_ = scene_.create_empty(world);
+    texts_object_->callback = [this] { draw_texts(); };
+    net_error_object_ = scene_.create_empty(world);
+    net_error_object_->callback = [this] { draw_net_error(); };
+    overlay_[3] = scene_.create_empty(world); // UI_AttachStatusTextOverlay
+    overlay_[3]->callback = [this] { top_bar_.draw_status_texts(); };
+    overlay_[4] = scene_.create_empty(world); // UI_AddLayer3Object
+    overlay_[4]->callback = [this] { prims_.draw_layer(3); };
+    overlays_ = true;
+    F(kPicFade) = 0.0f;
+    F(kPicFadeTarget) = 100.0f;
+    if (I(0x99ec40) != 0) // g_HighScore_Pending
+        game_.not_ported("MainMenuUI_EnterScreen: the high score's name (MainMenu_OpenScenarioList)");
+    B(kAnyPressed) = 0;
+}
+
+void MainMenu::enter2()
+{
+    // MainMenuUI_EnterStep2 (0x4cc390): the edit panels' buttons (9..0xb), the name
+    // panel (0xc), the whole screen (0xd), the scenario panel's buttons, list, race,
+    // players, difficulty, planets, tech, money, population, scroll bar and scores
+    Memory& m = game_.mem;
+    m.at<int32_t>(0xa03b84) = 0x27; // g_UI_ElementCount
+    m.at<int32_t>(0xa03b70) = 0;    // g_UI_MaskResource
+    const auto t = [&](int n) { return game_.text.get(0xf, 1, n); };
+    struct E {
+        int n, x, y, w, h, tip, type;
+    };
+    static constexpr E kElements[] = {
+        {9, 0x7b, 0xf0, 0x78, 0xc, 1, 0},       {10, 0x107, 0xf0, 0x78, 0xc, 1, 0},
+        {0xb, 0x193, 0xf0, 0x78, 0xc, 1, 0},     {0xc, 0x92, 0xa8, 0x15b, 0x5b, 2, 0},
+        {0xd, 0, 0, 0x280, 0x1e0, 3, 1},         {0x15, 0x1ae, 0x1b6, 0x57, 0x22, 4, 1},
+        {0x16, 0x20b, 0x1b6, 0x57, 0x22, 5, 1},  {0x17, 0x1b3, 0x41, 0xa8, 0x163, 6, 1},
+        {0x18, 0x27, 0x198, 0x21, 0xf, 7, 1},    {0x19, 0x4c, 0x198, 0x21, 0xf, 8, 1},
+        {0x1a, 0x27, 0x1be, 0x21, 0xf, 9, 1},    {0x1b, 0x4c, 0x1be, 0x21, 0xf, 10, 1},
+        {0x1c, 0x267, 0x40, 0xe, 0x16c, 0xb, 0}, {0x1d, 0x72, 0x1be, 0x21, 0xf, 0xc, 1},
+        {0x1e, 0x97, 0x1be, 0x21, 0xf, 0xd, 1},  {0x1f, 0xbd, 0x1be, 0x21, 0xf, 0xe, 1},
+        {0x20, 0xe2, 0x1be, 0x21, 0xf, 0xf, 1},  {0x21, 0x108, 0x1be, 0x21, 0xf, 0x10, 1},
+        {0x22, 0x12d, 0x1be, 0x21, 0xf, 0x11, 1}, {0x23, 0x153, 0x1be, 0x21, 0xf, 0x12, 1},
+        {0x24, 0x178, 0x1be, 0x21, 0xf, 0x13, 1}, {0x25, 0x72, 0x186, 0x21, 0xf, 0x14, 1},
+        {0x26, 0x97, 0x186, 0x21, 0xf, 0x15, 1}, {0x27, 300, 0x1be, 0x6e, 0x13, 0x16, 1},
+    };
+    for (const E& e : kElements)
+        create_ui_element(game_, e.n, 0, e.x, e.y, e.w, e.h, t(e.tip).c_str(), static_cast<uint8_t>(e.type), 1);
+}
+
+void MainMenu::enter3()
+{
+    // MainMenuUI_EnterStep3 (0x4cca60): which elements are on
+    Memory& m = game_.mem;
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    if (!B(kEditingIRC) && !B(kJoinPanel))
+        disable_ui_element_range(game_, 9, 0xb);
+    else
+        for (int n = 9; n <= 0xb; n++)
+            show_ui_element(game_, n); // (no info socket: the buttons off)
+    if (B(kScenarioPanel) && F(kPanelAnim) > 99.0f)
+        hide_ui_element_range(game_, 0x15, 0x17);
+    else
+        disable_ui_element_range(game_, 0x15, 0x17);
+    disable_ui_element_range(game_, 1, 8);
+    show_ui_element(game_, 0xc);
+    show_ui_element(game_, 0xd);
+    disable_ui_element_range(game_, 0xe, 0x14);
+    // the Skirmish controls: the scenario list is not ported (no entries)
+    disable_ui_element_range(game_, 0x18, 0x1b);
+    disable_ui_element_range(game_, 0x1d, 0x26);
+    hide_ui_element(game_, 0x27);
+    enable_ui_element(game_, 0x1c, false);
+    if (B(kEditingScoreName))
+        disable_ui_element_range(game_, 0x15, 0x27);
+}
+
+void MainMenu::leave()
+{
+    // MainMenuUI_LeaveScreen (0x4cb0c0): unless to the lobby, the IRC screen or the
+    // options, the scene flies off and the loading picture closes in (the game drawn
+    // and run until the countdown ends)
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (B(kDemo) || !built_)
+        return;
+    int view = I(kView);
+    if (!B(kDebugQuickJoin) && view != 0xe && view != 0x10 && view != 0xd) {
+        // the loading picture: the campaign's or the scenario's race (no campaign or
+        // scenarios: the first)
+        Scene::set_texture(Scene::sub_object(loadi1_, 0), load_textures_[0]);
+        B(kLeaving) = 1;
+        F(kLeaveCountdown) = 100.0f;
+        I(kView) = 0xf;
+        do {
+            I(kCursorShape) = -2;
+            B(0x99c574) = 1; // g_DrawFrame_Forced
+            F(kZoomTarget) = 6.0f;
+            if (draw_frame)
+                draw_frame();
+            if (update_game_logic)
+                update_game_logic();
+            B(0x99c574) = 0;
+            if (!draw_frame || !update_game_logic)
+                break;
+        } while (0.0f < F(kLeaveCountdown));
+        B(kLeaving) = 0;
+        I(kView) = view;
+    }
+    B(kDebugQuickJoin) = 0;
+    view = I(kView);
+    if (view != 0xe && view != 0x10 && view != 0xd) {
+        Scene::remove_light(scene_.world_object(), light1_);
+        Scene::remove_light(scene_.world_object(), light2_);
+        for (int i = 0; i < 8; i++)
+            Scene::remove_light(flags_[i], flag_lights_[i]);
+        built_ = false;
+    }
+    remove_objects();
+    // the starts: the campaign, the tutorial and the scenarios are not ported
+    if (B(kCampaignStarting))
+        game_.not_ported("MainMenu_StartCampaign");
+    else if (B(kStartTutorial)) {
+        B(kStartTutorial) = 0;
+        F(kZoomTarget) = 6.0f;
+        game_.not_ported("Tutorial_StartGame");
+    } else if (B(kStartScenario))
+        game_.not_ported("Scenario_StartSinglePlayer, Skirmish_StartGame");
+}
+
+// ---- the mouse and the keys ----
+
+void MainMenu::frame()
+{
+    // MainMenuUI_Frame (0x4cb990)
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const int id = I(kHoverID);
+    if (id == 0x2b)
+        game_.not_ported("MainMenuUI_Frame: the campaign screen");
+    if (id == 0x1f)
+        game_.not_ported("MainMenu_StartDebugGame");
+    if (id == 0x2a) {
+        B(kTutorialMenu) = 1;
+        B(kTopLevel) = 0;
+        F(kZoomTarget) = 5.0f;
+        return;
+    }
+    if (id == 0x20)
+        game_.not_ported("MainMenu_OpenScenarioList");
+    if (id == 0x21 || id == 0x22 || id == 0x23 || id == 0x24)
+        game_.not_ported("MainMenuUI_Frame: the network");
+    if (id == 0x25) {
+        // the load game ring: a game started for the options screen to load into
+        single_start_game(game_);
+        F(kZoomTarget) = 6.0f;
+        set_game_speed(game_, 1, false);
+        const int t = I(kTickCount);
+        B(kPaused) = 1;
+        B(kMQC) = 1;
+        I(kView) = 0xd;
+        B(kUIAnim) = 1;
+        B(kInMouseLoop) = 1;
+        I(kLastRender) = (t / 0x32) * 0x32;
+        I(kCurRender) = I(kLastRender);
+    }
+    if (id == 0x26 && exit_program)
+        exit_program(); // exit(0)
+    // 0x27..0x29 (the join panel's servers), 0x2c..0x32 (the campaign) and the scenario
+    // panel's elements: not ported
+}
+
+void MainMenu::key(int vk, int, bool down)
+{
+    // MainMenuUI_OnKey (0x4d1230): in debug mode Enter starts the debug game
+    Memory& m = game_.mem;
+    if (m.at<uint8_t>(kDebug) && vk == 0xd && down && !m.at<uint8_t>(kNetErrorShown))
+        game_.not_ported("MainMenu_StartDebugGame");
+}
+
+void MainMenu::go_back()
+{
+    // MainMenu_GoBack (0x4d1280): Escape
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (B(kScenarioPanel) && !B(kPanelClosing)) {
+        B(kPanelClosing) = 1;
+        F(kPicFadeTarget) = 0.0f;
+        I(kRingItemCount) = 3;
+    } else if (B(kNetErrorShown)) {
+        B(kNetErrorShown) = 0;
+    } else if (B(kJoinPanel) || B(kEditingIRC)) {
+        F(kZoomTarget) = 1.0f;
+        I(kIdleTicks) = 0;
+    } else if (!B(kCampaignScreen)) {
+        if (F(kZoom) == 1.0f || B(kEditingPlayerName)) {
+            F(kZoomTarget) = 5.0f;
+            I(kIdleTicks) = 0;
+            B(kTopLevel) = 1;
+            B(kSingleMenu) = B(kMultiMenu) = B(kTutorialMenu) = 0;
+        }
+    } else
+        game_.not_ported("MainMenu_GoBack: the campaign screen");
+}
+
+void MainMenu::cancel_text_edit()
+{
+    // MainMenu_CancelTextEdit (0x4ce660): the player's name edit ends (and the
+    // multiplayer menu goes back); the IRC address and the join panel: not ported
+    Memory& m = game_.mem;
+    const int field = m.at<int32_t>(kEditField);
+    if (field == 0x98) {
+        m.at<uint8_t>(kEditActive) = 0;
+        m.at<uint8_t>(kEditingPlayerName) = 0;
+        if (m.at<uint8_t>(kMultiMenu))
+            go_back();
+    } else if (field == 0x9a || field == 0x97)
+        game_.not_ported("MainMenu_CancelTextEdit: the network");
+}
+
+void MainMenu::confirm_text_edit()
+{
+    // MainMenu_ConfirmTextEdit (0x4ce6f0): the player's name, trimmed (trailing, then
+    // leading spaces); an empty one keeps the edit open
+    Memory& m = game_.mem;
+    const int field = m.at<int32_t>(kEditField);
+    if (field == 0x98) {
+        char* name = reinterpret_cast<char*>(&m.at<uint8_t>(kPlayerName));
+        int n = static_cast<int>(std::strlen(name));
+        while (n > 0 && name[n - 1] == ' ')
+            name[--n] = 0;
+        int s = 0;
+        while (name[s] == ' ')
+            s++;
+        if (s > 0)
+            std::memmove(name, name + s, static_cast<std::size_t>(n - s + 1));
+        m.at<int32_t>(kEditCursor) = static_cast<int32_t>(std::strlen(text_edit_buffer(game_)));
+        if (name[0] == 0)
+            return;
+        m.at<uint8_t>(kEditActive) = 0;
+        m.at<uint8_t>(kEditingPlayerName) = 0;
+        // Options_SaveToRegistry: not ported
+    } else if (field == 0x99)
+        game_.not_ported("MainMenu_ConfirmTextEdit: HighScore_Add");
+    else
+        game_.not_ported("MainMenu_ConfirmTextEdit: the network");
+}
+
+// ---- the tick ----
+
+void MainMenu::tick()
+{
+    // MenuScreens_Update (0x4d04d0): the menu's clock, the meteors and the flags, the
+    // idle zoom out, the zoom toward its target; in the menu the scene's fade
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto& crt = game_.crt;
+    const int view = I(kView);
+    bool body = false;
+    if (view == 0xe)
+        body = true;
+    else if (view == 0x10)
+        body = B(0x99f124) != 0; // g_MPConnectUI_SceneDrawn
+    else if (view == 0xd)
+        body = B(kMQC) != 0;
+    else if (view == 0xf)
+        body = B(kSceneDrawn) != 0;
+    if (!built_)
+        body = false;
+    if (body) {
+        prims_.set_update(kPanels); // UIPanelSet_Update
+        if (B(kScenarioPanel)) {
+            float& a = F(kPanelAnim);
+            if (!B(kPanelClosing)) {
+                if (a < 100.0f && 100.0f <= (a = a + 1.0f))
+                    a = 100.0f;
+            } else if (0.0f < a && (a = a - 1.0f) <= 0.0f) {
+                B(kPanelClosing) = 0;
+                a = 0.0f;
+                B(kSingleMenu) = 1;
+                B(kScenarioPanel) = 0;
+                F(kZoomTarget) = 1.0f;
+            }
+        }
+        // the campaign screen's emblems and the MPConnect / MPLobby fades: not ported
+        F(kClock) = F(kClock) + 0.1f;
+        I(kFlagRestartTicks)++;
+        I(kMeteorRespawnTicks)++;
+        const bool moving = (!B(kUIAnim) && !B(kPending)) || B(kLeaving);
+        if (moving) {
+            int ticks = I(kMeteorRespawnTicks);
+            for (int i = 0; i < 3; i++) {
+                float* p = &F(kMeteorX + static_cast<uint32_t>(i) * 0x10);
+                const float lim = scene_.offset[2] + 1000.0f;
+                if (p[2] < lim) {
+                    float k = 1.0f;
+                    if (B(kLeaving))
+                        k = (1.0f - F(kLeaveCountdown) / 100.0f) * 10.0f + 1.0f;
+                    p[2] = k * F(kMeteorSpeed + static_cast<uint32_t>(i) * 4) + p[2];
+                }
+                for (int c = 0; c < 2; c++) {
+                    if (p[c] - 500.0f < 0.0f && 0.0f <= p[c])
+                        p[c] = p[c] + 10.0f;
+                    if (0.0f < p[c] + 500.0f && p[c] < 0.0f)
+                        p[c] = p[c] - 10.0f;
+                }
+                if (p[2] < 3000.0f && -3000.0f < p[2] && p[1] < 1500.0f && -150.0f < p[1]) {
+                    if (0.0f < p[0] && p[0] < 500.0f)
+                        p[0] = p[0] + 1.0f;
+                    if (p[0] < 0.0f && -500.0f < p[0])
+                        p[0] = p[0] - 1.0f;
+                }
+                if (lim < p[2] && (0x32 < ticks || B(kRespawnNow))) {
+                    p[2] = F(kMeteorFarZ) - static_cast<float>(crt.rand() % 2000);
+                    p[0] = static_cast<float>(crt.rand() % 3500 - 2500);
+                    const int ry = crt.rand();
+                    ticks = 0;
+                    I(kMeteorRespawnTicks) = 0;
+                    B(kMeteorSoundPlayed + static_cast<uint32_t>(i)) = 0;
+                    p[1] = static_cast<float>(ry % 4500 - 2500);
+                }
+            }
+            for (int i = 0; i < 8; i++) {
+                const uint32_t i16 = static_cast<uint32_t>(i) * 0x10;
+                float* p = &F(kFlagX + i16);
+                float& bank = F(kFlagBank + static_cast<uint32_t>(i) * 4);
+                if (p[2] < 3000.0f && -3000.0f < p[2] && p[1] < 1500.0f && -150.0f < p[1]) {
+                    if (0.0f < p[0] && p[0] < 500.0f) {
+                        p[0] = p[0] + 1.0f;
+                        bank = bank - 0.005f;
+                    }
+                    if (p[0] < 0.0f && -500.0f < p[0]) {
+                        p[0] = p[0] - 1.0f;
+                        bank = bank + 0.005f;
+                    }
+                }
+                if (0.0f < bank)
+                    bank = bank * 0.99f;
+                if (bank < 0.0f)
+                    bank = bank * 0.99f;
+                if (std::fabs(bank) < 0.001f)
+                    bank = 0.0f;
+                if (2.0f < bank)
+                    bank = 2.0f;
+                if (bank < -2.0f)
+                    bank = -2.0f;
+                if (50.0f <= std::fabs(p[2] - F(kFlagEnd + i16 + 8))) {
+                    float k = 1.0f;
+                    if (B(kLeaving))
+                        k = (1.0f - F(kLeaveCountdown) / 100.0f) * 5.0f + 1.0f;
+                    for (int c = 0; c < 3; c++)
+                        p[c] = k * F(kFlagStep + i16 + static_cast<uint32_t>(c) * 4) + p[c];
+                } else if (200 < I(kFlagRestartTicks) || B(kRespawnNow)) {
+                    // (the decompile drops StartFlagFlight's argument: the flag's own)
+                    start_flag_flight(i);
+                    I(kFlagRestartTicks) = 0;
+                }
+                float& fade = F(kFlagFadeIn + static_cast<uint32_t>(i) * 4);
+                if (fade != 0.0f) {
+                    const float f = fade;
+                    fade = f - 0.02f;
+                    if (f - 0.02f < 0.0f)
+                        fade = 0.0f;
+                }
+            }
+        }
+        if (view == 0xf && !B(kCampaignScreen)) {
+            I(kIdleTicks)++;
+            if (I(kMouseX) == I(kLastMouseX) && I(kMouseY) == I(kLastMouseY) && !B(kAnyPressed)) {
+                if (3000 < I(kIdleTicks) && F(kZoomTarget) != 6.0f)
+                    F(kZoomTarget) = 4.0f;
+            } else {
+                I(kIdleTicks) = 0;
+                if (F(kZoomTarget) < 5.0f)
+                    F(kZoomTarget) = 1.0f;
+            }
+        }
+        I(kLastMouseX) = I(kMouseX);
+        I(kLastMouseY) = I(kMouseY);
+        float& zoom = F(kZoom);
+        const float target = F(kZoomTarget);
+        if (zoom != target && !B(kCampaignClosing)) {
+            if (target < zoom) {
+                zoom = zoom - 0.05f;
+                if (zoom <= target)
+                    zoom = target;
+            } else if (zoom < target) {
+                zoom = zoom + 0.05f;
+                if (target <= zoom) {
+                    zoom = target;
+                    if (target == 5.0f) {
+                        I(kRingItemCount) = B(kSingleMenu) ? 3 : (B(kMultiMenu) ? 4 : 6);
+                        F(kZoomTarget) = 1.0f;
+                    }
+                }
+            }
+        }
+        if (view != 0xf)
+            return;
+    } else if (view != 0xf)
+        return;
+    if (!B(kLeaving)) {
+        if (F(kSceneFade) < 1.0f)
+            F(kSceneFade) = F(kSceneFadeStep) + F(kSceneFade);
+        if (1.0f < F(kSceneFade))
+            F(kSceneFade) = 1.0f;
+    } else {
+        float& cd = F(kLeaveCountdown);
+        bool fade = true;
+        if (cd <= 0.0f || (cd = cd - 0.5f, 0.0f < cd)) {
+            if (25.0f <= cd)
+                fade = false;
+        } else
+            cd = 0.0f;
+        if (fade)
+            F(kSceneFade) = cd / 25.0f;
+    }
+    float& pic = F(kPicFade);
+    const float pic_target = F(kPicFadeTarget);
+    if (pic_target <= pic) {
+        if (pic_target < pic && (pic = pic - 2.0f) <= pic_target) {
+            pic = 0.0f;
+            F(kPicFadeTarget) = 100.0f;
+            I(kShownScenario) = I(kSelectedScenario);
+            // the scenario's picture (UI image 0x3e): no scenario list
+        }
+    } else if (!B(kLeaving) && !B(kPanelClosing) && pic_target <= (pic = pic + 2.0f))
+        pic = 100.0f;
+}
+
+// ---- the draw ----
+
+void MainMenu::draw()
+{
+    // MainMenuUI_Draw (0x4ccc20)
+    if (!game_.mem.at<uint8_t>(kDemo))
+        update_scene();
+}
+
+bool MainMenu::ring_screen(int item, float& sx, float& sy)
+{
+    // GetObjectPosition_Fast(label) x 1024, WorldToScreen, then to 640 x 480
+    Memory& m = game_.mem;
+    const Handle h = labels_[item];
+    if (!h.model)
+        return false;
+    const float v[3] = {h->pos[0] * 1024.0f, h->pos[1] * 1024.0f, h->pos[2] * 1024.0f};
+    const float f = scene_.focal / v[2];
+    sx = -f * v[0] + scene_.half_w;
+    sy = -f * v[1] + scene_.half_h;
+    sx = (sx * 639.0f) / static_cast<float>(m.at<int32_t>(kScreenW) - 1);
+    sy = (sy * 479.0f) / static_cast<float>(m.at<int32_t>(kScreenH) - 1);
+    return true;
+}
+
+bool MainMenu::ring_hit(int item, float ws, float hs)
+{
+    // the mouse within the label's square; hovered, the hand cursor
+    Memory& m = game_.mem;
+    float sx, sy;
+    if (!ring_screen(item, sx, sy))
+        return false;
+    const float mx = static_cast<float>(m.at<int32_t>(kMouseX));
+    if (!(sx - ws <= mx && mx < ws + sx))
+        return false;
+    const float my = static_cast<float>(m.at<int32_t>(kMouseY));
+    if (!(sy - hs <= my && my < hs + sy))
+        return false;
+    return true;
+}
+
+void MainMenu::ring_element(int number, int item, int tooltip, float ws, float hs)
+{
+    // an element over the label: its square, on; hovered, the item is
+    Memory& m = game_.mem;
+    float sx, sy;
+    if (!ring_screen(item, sx, sy))
+        return;
+    const int iw = ftol(ws) * 2, ih = ftol(hs) * 2;
+    create_ui_element(game_, number, 0, ftol(sx - ws), ftol(sy - hs), iw, ih,
+                      game_.text.get(0xf, 1, tooltip).c_str(), 1, 1);
+    hide_ui_element(game_, number); // HideUIElement: on
+    if (m.at<int32_t>(kHover) == number)
+        m.at<int32_t>(kHoverItem) = item;
+}
+
+void MainMenu::ring_menus()
+{
+    // UpdateScene's menus: the ring items' elements and hit tests
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    I(kHoverItem) = -1;
+    const float ws = static_cast<float>((I(kScreenW) * 0x28 - 0x28) / 0x27f);
+    const float hs = static_cast<float>((I(kScreenH) * 0x28 - 0x28) / 0x1df);
+    if (I(kView) != 0xf || B(kJoinPanel) || B(kEditingPlayerName) || B(kNetErrorShown) || B(kEditingIRC))
+        return;
+    disable_ui_element_range(game_, 1, 0xd);
+    const bool click = B(kAnyPressed) && B(kLeftDown);
+    const auto hit = [&](int item) {
+        if (!ring_hit(item, ws, hs))
+            return false;
+        I(kHoverItem) = item;
+        I(kCursorShape) = 1;
+        return true;
+    };
+    const auto back = [&] {
+        B(kTopLevel) = 1;
+        B(kSingleMenu) = 0;
+        B(kMultiMenu) = 0;
+        F(kZoomTarget) = 5.0f;
+    };
+    if (F(kZoom) == 1.0f) {
+        if (B(kTopLevel)) {
+            if (hit(0) && click)
+                game_.not_ported("PlayCDEntryVideo: credits.bik"); // the credits
+            ring_element(0xc, 5, 2, ws, hs);   // the tutorial (0x2a)
+            ring_element(7, 2, 0x18, ws, hs);  // load game (0x25)
+            ring_element(8, 1, 0x19, ws, hs);  // exit (0x26)
+            if (hit(4) && click) {
+                B(kTopLevel) = 0;
+                B(kSingleMenu) = 1;
+                F(kZoomTarget) = 5.0f;
+            }
+            if (hit(3) && click) {
+                // multiplayer: the CD check (taken as passed), then the player's name
+                // edited first
+                m.at<uint32_t>(kEditBuffer) = kPlayerName;
+                m.at<int32_t>(kEditCursor) = static_cast<int32_t>(std::strlen(text_edit_buffer(game_)));
+                B(kTopLevel) = 0;
+                B(kMultiMenu) = 1;
+                F(kZoomTarget) = 5.0f;
+                B(kEditingPlayerName) = 1;
+                B(kEditActive) = 1;
+                I(kEditField) = 0x98;
+                I(kEditMaxLen) = 9;
+                I(kEditX) = 0x11c;
+                I(kEditY) = 0xe6;
+                I(kEditFont) = 3;
+                I(kEditColour) = 2;
+                B(kEditReplace) = 0;
+            }
+        } else if (B(kSingleMenu) && !B(kCampaignScreen)) {
+            ring_element(0xd, 0, 3, ws, hs);    // the campaign (0x2b)
+            ring_element(2, 1, 0x1a, ws, hs);   // the scenarios (0x20)
+            ring_element(1, 1, 0x1b, ws, hs);   // the debug game (0x1f), off
+            show_ui_element(game_, 1);
+            if (hit(2) && click)
+                back();
+        } else if (B(kMultiMenu)) {
+            ring_element(5, 0, 0x1c, ws, hs);   // IRC (0x23)
+            ring_element(4, 1, 0x1d, ws, hs);   // local (0x22)
+            ring_element(6, 2, 0x1e, ws, hs);   // join (0x24)
+            if (hit(3) && click)
+                back();
+        } else if (B(kTutorialMenu)) {
+            for (int i = 0; i < 5; i++)
+                if (hit(i) && click)
+                    // the tutorial: TutorialMenu cleared, the zoom out, the start
+                    // screen with g_MainMenu_StartTutorial = 1 and the tutorial's
+                    // number; not ported, the click does nothing
+                    game_.not_ported("Tutorial_StartGame");
+            if (hit(5) && click) {
+                B(kTopLevel) = 1;
+                B(kTutorialMenu) = 0;
+                F(kZoomTarget) = 5.0f;
+            }
+        }
+    } else if (F(kZoom) <= 1.333f && B(kSingleMenu) && B(kCampaignScreen)) {
+        // the campaign screen's difficulty rings (0x11..0x13): not ported
+    }
+}
+
+void MainMenu::update_scene()
+{
+    // MainMenu_UpdateScene (0x4c6c00): the camera drifts; the clouds, the galaxy, the
+    // meteors and the flags; the ring items circle (spread by the zoom); the hit tests;
+    // the labels' textures; the loading picture closing in; the scene drawn
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    auto& crt = game_.crt;
+    if (!built_)
+        return;
+    B(kSceneDrawn) = 1;
+    scene_.pivot[0] = scene_.pivot[1] = scene_.pivot[2] = 0.0f;
+    const float c = F(kClock);
+    scene_.offset[0] = static_cast<float>((std::cos(static_cast<double>(c / 50.0f)) + 1.0) * 100.0);
+    scene_.offset[1] = static_cast<float>(std::sin(static_cast<double>(c / 82.0f)) * 100.0 - 100.0);
+    scene_.offset[2] = static_cast<float>(std::sin(static_cast<double>(c / 165.0f) + 1.57075) * 100.0 + 2000.0);
+    scene_.angles[0] = static_cast<float>(std::cos(static_cast<double>(c / 150.0f) + 3.1415) / 3.0 + 0.2);
+    if (B(kLeaving)) {
+        const float t = 100.0f - F(kLeaveCountdown);
+        scene_.offset[2] = scene_.offset[2] - t * 30.0f;
+        scene_.pivot[0] = t * 5.0f + scene_.pivot[0];
+    }
+    const float fade = F(kSceneFade);
+    const auto dim = [&](uint32_t pts, int n) {
+        for (int i = 0; i < n; i++) {
+            const uint32_t r = static_cast<uint32_t>(ftol(static_cast<float>(crt.rand() % 127 + 128) * fade * 0.5f));
+            const uint32_t g = static_cast<uint32_t>(ftol(static_cast<float>(crt.rand() % 127 + 128) * fade * 0.5f));
+            const uint32_t b = static_cast<uint32_t>(ftol(static_cast<float>(crt.rand() % 127 + 128) * fade * 0.5f));
+            m.at<uint32_t>(pts + static_cast<uint32_t>(i) * 0x4c + 0xc) = (r << 8 | g) << 8 | b;
+        }
+    };
+    crt.srand(400);
+    dim(kSets[7].pts, 350);
+    crt.srand(400);
+    for (int i = 0; i < 175; i++) {
+        crt.rand();
+        crt.rand();
+        crt.rand();
+        m.at<uint32_t>(kSets[8].pts + static_cast<uint32_t>(i) * 0x4c + 0xc) = 0;
+    }
+    crt.srand(400);
+    dim(kSets[9].pts, 175);
+    if (I(kView) == 0xf)
+        disable_ui_element_range(game_, 0x11, 0x14);
+    for (int i = 0; i < I(kCameraSpriteSets); i++) {
+        // the two far galaxies keep their distance from the camera
+        const uint32_t p = kSets[4].pts + static_cast<uint32_t>(i) * 0x8c;
+        Scene::set_position(sprites_[4 + i], F(p), F(p + 4), (scene_.offset[2] / 1.2f + static_cast<float>(i / 10)) - 3000.0f);
+        const uint32_t a = static_cast<uint32_t>(ftol(fade * 140.0f));
+        const uint32_t w = static_cast<uint32_t>(ftol(fade * 255.0f));
+        m.at<uint32_t>(p + 0xc) = ((a << 8 | w) << 8 | w) << 8 | w;
+    }
+    const float xaxis[3] = {1.0f, 0.0f, 0.0f};
+    Scene::set_rotation(galaxy_, 0, 0, (c / -25.0f) / 2.0f);
+    Scene::rotate_local(galaxy_, xaxis, 1.0471f);
+    const auto cloud = [&](int k, float div, float alpha, float r, float g, float b) {
+        Scene::set_rotation(sprites_[k], 0, 1.5708f, (c / div) / 4.0f);
+        Scene::rotate_local(sprites_[k], xaxis, 1.0f);
+        const uint32_t ca = static_cast<uint32_t>(ftol(fade * alpha)), cr = static_cast<uint32_t>(ftol(fade * r)),
+                       cg = static_cast<uint32_t>(ftol(fade * g)), cb = static_cast<uint32_t>(ftol(fade * b));
+        const uint32_t colour = ((ca << 8 | cr) << 8 | cg) << 8 | cb;
+        for (int i = 0; i < kSets[k].n; i++)
+            m.at<uint32_t>(kSets[k].pts + static_cast<uint32_t>(i) * 0x4c + 0xc) = colour;
+    };
+    cloud(0, -20.0f, 130.0f, 153.0f, 153.0f, 229.5f);
+    cloud(1, -30.0f, 170.0f, 51.0f, 102.0f, 153.0f);
+    cloud(2, -40.0f, 150.0f, 51.0f, 76.5f, 127.5f);
+    cloud(3, -10.0f, 100.0f, 178.5f, 178.5f, 178.5f);
+
+    for (int i = 0; i < 3; i++) {
+        const float* p = &F(kMeteorX + static_cast<uint32_t>(i) * 0x10);
+        const float* spin = &F(kMeteorSpin + static_cast<uint32_t>(i) * 0x10);
+        Handle h = meteors_[i];
+        if (!B(kShowMeteors)) {
+            Scene::set_hidden(h, true);
+            continue;
+        }
+        Scene::add_rotation(h, spin[0], spin[1], spin[2]);
+        Scene::set_position(h, p[0], p[1], p[2]);
+        const float far = F(kMeteorFarZ), faded_in = F(kMeteorFadedInZ);
+        if (far < p[2]) {
+            Scene::set_hidden(h, false);
+            float t;
+            if (faded_in <= p[2])
+                t = 1.0f - fade;
+            else {
+                float k = (p[2] - faded_in) / (far - faded_in);
+                if (k > 1.0f)
+                    k = 1.0f;
+                else if (k < 0.0f)
+                    k = 0.0f;
+                t = fade * k + (1.0f - fade);
+            }
+            Scene::set_transparency(h, t);
+        } else
+            Scene::set_hidden(h, true);
+        // the fly-by sounds: not ported
+    }
+    for (int i = 0; i < 8; i++) {
+        const uint32_t i16 = static_cast<uint32_t>(i) * 0x10;
+        const float* p = &F(kFlagX + i16);
+        Handle h = flags_[i];
+        if (!B(kShowFlags))
+            Scene::set_hidden(h, true);
+        else {
+            Scene::set_position(h, p[0], p[1], p[2]);
+            Scene::set_transparency(h, (1.0f - fade) + fade * F(kFlagFadeIn + static_cast<uint32_t>(i) * 4));
+        }
+        float d[3];
+        for (int k = 0; k < 3; k++)
+            d[k] = F(kFlagEnd + i16 + static_cast<uint32_t>(k) * 4) - F(kFlagStart + i16 + static_cast<uint32_t>(k) * 4);
+        const float l = static_cast<float>(std::sqrt(static_cast<double>(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])));
+        for (float& v : d)
+            v /= l;
+        const uint8_t rolls = B(kFlagRolls + static_cast<uint32_t>(i));
+        const float roll = rolls == 0
+                               ? static_cast<float>(std::sin(static_cast<double>(F(kFlagBank + static_cast<uint32_t>(i) * 4))) + 1.57075)
+                               : (static_cast<float>(rolls) * c) / 20.0f + 1.57075f;
+        float a[9], b[9], out[9];
+        create_view_matrix(d, roll, a);
+        const float spin = (static_cast<float>(B(kFlagSpins + static_cast<uint32_t>(i))) * c) / 20.0f + 1.57075f;
+        rotation_from_euler(0, 0, spin, b);
+        x87::mat_mul(b, a, out);
+        Scene::set_rotation_matrix(h, out);
+        // the fly-by sounds: not ported
+    }
+
+    const int count = I(kRingItemCount);
+    const float zoom = F(kZoom);
+    for (int i = 0; i < 10; i++) {
+        const uint32_t rec = kRingItems + static_cast<uint32_t>(i) * 0x1c;
+        if (i < count) {
+            Scene::set_hidden(rings_[i], false);
+            Scene::set_hidden(labels_[i], false);
+            const double a = static_cast<double>(c) / 50.0 + (6.283 / static_cast<double>(count)) * i;
+            F(rec + 0x10) = static_cast<float>(std::sin(a) * zoom * 800.0);
+            F(rec + 0x14) = static_cast<float>(std::cos(a) * zoom * 800.0);
+            F(rec + 0x18) = -3000.0f - (zoom - 1.0f) * 400.0f;
+            Scene::set_position(rings_[i], F(rec + 0x10), F(rec + 0x14), F(rec + 0x18));
+            Scene::set_position(labels_[i], F(rec + 0x10), F(rec + 0x14), F(rec + 0x18));
+            Scene::set_rotation(rings_[i], ((zoom - 1.0f) / 5.0f) * 3.1415f, 0,
+                                c / static_cast<float>(18 + 2 * i) + (6.283f / static_cast<float>(count)) * static_cast<float>(i));
+        } else {
+            Scene::set_hidden(rings_[i], true);
+            Scene::set_hidden(labels_[i], true);
+        }
+    }
+    ring_menus();
+
+    // a race hovered on the campaign screen: its intro typed out
+    const int h = I(kHover);
+    if (0xd < h && h < 0x11 && h - 0xe != I(kHoverRace)) {
+        I(kHoverRace) = h - 0xe;
+        for (uint32_t a = kIntroText; a < 0x9d2258; a += 8)
+            if (m.at<char>(a) != ' ') {
+                m.at<char>(a) = ' ';
+                m.at<int32_t>(a + 4) = 0;
+            }
+        I(kIntroCursor) = 0;
+        const std::string intro = mem_cstr(m, kEmpireInfoText + static_cast<uint32_t>(h - 0xe) * 1000, 1000);
+        std::memcpy(&m.at<char>(kIntroQueue), intro.c_str(), intro.size() + 1);
+        I(kIntroQueueLen) = static_cast<int32_t>(intro.size());
+    }
+
+    // the labels: the hovered one in its selected texture
+    if (F(kZoomTarget) != 5.0f) {
+        TextureRecord** normal = nullptr;
+        TextureRecord** sel = nullptr;
+        int n = count;
+        if (B(kTopLevel)) {
+            normal = top_;
+            sel = top_sel_;
+            n = 6;
+        } else if (B(kSingleMenu)) {
+            const bool difficulty = B(kRaceChosen) || B(kBackToRaces);
+            normal = difficulty ? difficulty_ : single_;
+            sel = difficulty ? difficulty_sel_ : single_sel_;
+        } else if (B(kMultiMenu)) {
+            normal = multi_;
+            sel = multi_sel_;
+        } else if (B(kTutorialMenu)) {
+            normal = tutorial_;
+            sel = tutorial_sel_;
+        }
+        if (normal)
+            for (int i = 0; i < n; i++)
+                Scene::set_texture(Scene::sub_object(labels_[i], 0), I(kHoverItem) == i ? sel[i] : normal[i]);
+    }
+    // MainMenu_UpdateRaceEmblems: the campaign screen (not ported)
+    if (I(kView) == 0xf && B(kLeaving) && F(kLeaveCountdown) < 50.0f) {
+        const float t = F(kLeaveCountdown) / 50.0f;
+        Scene::set_hidden(loadi1_, false);
+        Scene::set_hidden(loadi2_, false);
+        Scene::set_transparency(loadi1_, t);
+        Scene::set_transparency(loadi2_, t);
+        Scene::set_position(loadi1_, 0, t * -100.0f, -1400.0f);
+        Scene::set_rotation(loadi1_, 0, t * 1.57075f, 0);
+        Scene::set_position(loadi2_, 0, t * 100.0f, -1400.0f);
+        Scene::set_rotation(loadi2_, 0, t * -1.57075f, 0);
+    }
+    const int view = I(kView);
+    if (view == 2)
+        I(kView) = 0xf;
+    scene_.render(false);
+    I(kView) = view;
+    // MainMenu_DrawRaceIntro: the campaign screen (not ported)
+    if (B(kCampaignStarting) && F(kEmblemAnim) == 100.0f && !B(kLeaving)) {
+        B(kUIAnim) = 1;
+        I(kView) = I(kInitialView);
+    }
+}
+
+// ---- the overlays ----
+
+void MainMenu::draw_panels()
+{
+    // MainMenuUI_DrawPanels (0x4cebb0): only the player's name panel (the net error,
+    // join, high score, IRC and scenario panels: not ported)
+    Memory& m = game_.mem;
+    m.at<int32_t>(0x6d1718) = 2; // g_UIPrim_Layer
+    int n = 0;
+    const auto panel = [&](float x, float y, float w, float h) {
+        const float b = m.at<float>(0x9d1510 + static_cast<uint32_t>(n) * 4);
+        prims_.set_panel(n, kPanels, x, y, w, h, false, {0, b * 54.0f, b * 90.0f, 100.0f},
+                         {0, b * 90.0f, b * 130.0f, 30.0f}, 0.005f, 0.005f);
+        n++;
+    };
+    if (m.at<uint8_t>(kNetErrorShown) || m.at<uint8_t>(kJoinPanel) || m.at<uint8_t>(kEditingScoreName) ||
+        m.at<uint8_t>(kEditingIRC) || m.at<uint8_t>(kScenarioPanel))
+        game_.not_ported("MainMenuUI_DrawPanels: the network, high score and scenario panels");
+    if (m.at<uint8_t>(kEditingPlayerName))
+        panel(111.0f, 163.0f, 420.0f, 98.0f);
+}
+
+void MainMenu::draw_texts()
+{
+    // MainMenuUI_DrawTexts (0x4ccc30): only the player's name edit (field 0x98): its
+    // caption, the name centred in its field and the blinking cursor box
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    if (!m.at<uint8_t>(kEditActive) || I(kEditField) != 0x98)
+        return;
+    text_.draw(game_.text.get(0xf, 3, 2).c_str(), 0x140, 0xbc, 0x28, 4, 7, 1);
+    const char* b = text_edit_buffer(game_);
+    const int font = I(kEditFont), x = I(kEditX), y = I(kEditY) - 9, max = I(kEditMaxLen);
+    text_.draw(b, x, y, max, font, 5, I(kEditColour));
+    if (m.at<uint8_t>(0x99c55d)) { // g_UI_Blink200
+        const int cw = I(0x6d2c7c + static_cast<uint32_t>(font) * 4), ch = I(0x6d2c90 + static_cast<uint32_t>(font) * 4);
+        const int cur = I(kEditCursor);
+        if (cur < max)
+            draw_.colored_box(cw * cur + x + ((max - static_cast<int>(std::strlen(b))) * cw >> 1), y, cw, ch, 1, false);
+        else
+            draw_.colored_box((max - 1) * cw + x, y, cw, ch, 1, false);
+    }
+}
+
+void MainMenu::draw_net_error()
+{
+    // MainMenuUI_DrawNetError (0x4d0050): the network (not ported)
+}
+
+} // namespace ig2::ui

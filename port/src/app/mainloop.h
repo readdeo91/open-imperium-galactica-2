@@ -65,6 +65,9 @@ public:
     std::function<void()> design_end_name_edit, design_cancel_edit;
     // OptionsUI_SaveNamedGame and OptionsUI_CancelSaveName (view 13's save name)
     std::function<void()> options_save_named, options_cancel_save_name;
+    // the main menu's MainMenu_GoBack, MainMenu_ConfirmTextEdit, MainMenu_CancelTextEdit
+    std::function<void()> menu_go_back, menu_confirm_edit, menu_cancel_edit;
+    void request_exit() { exit_ = true; } // exit(0)
 
     // for the screens' own loops (the starmap's close-up zoom): UpdateGameLogic
     // (0x4c1110) and Game_DrawFrame (0x4b9f20) once each

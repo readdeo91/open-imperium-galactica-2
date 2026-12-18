@@ -60,6 +60,8 @@ public:
     void cancel_save_name(); // OptionsUI_CancelSaveName (0x4efd20)
 
     std::function<void()> update_game_logic, draw_frame;
+    // MainMenu_UpdateScene: the main menu's scene behind the screen opened from it
+    std::function<void()> main_menu_scene;
     // the original's saves folder's parent (Saves\save<N>.sav)
     std::filesystem::path game_dir;
     // ProcessGameSaveLoad(slot, "", 1): the program started again on the file
