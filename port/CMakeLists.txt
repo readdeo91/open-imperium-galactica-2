@@ -102,6 +102,7 @@ if(SDL3_FOUND)
         src/ui/info_draw.cpp
         src/ui/messages.cpp
         src/ui/messages_text.cpp
+        src/ui/messages_map.cpp
         src/ui/starmap_mouse.cpp
         src/ui/uiprim.cpp
         src/ui/uibox.cpp

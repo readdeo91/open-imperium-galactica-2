@@ -411,7 +411,7 @@ int Messages::add_block(int number, int from)
         return -1;
     parse_header(found);
     if (m.at<int32_t>(kMapId) != 0)
-        game_.not_ported("messages screen: a message's map (RenderMessageUI)");
+        render_map(m.at<int32_t>(kMapId));
     int32_t& tl = m.at<int32_t>(kTextLen);
     const int at = tl;
     m.at<char>(kText + static_cast<uint32_t>(at)) = '|';

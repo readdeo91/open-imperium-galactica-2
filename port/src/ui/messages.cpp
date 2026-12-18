@@ -933,20 +933,6 @@ void Messages::draw_overlay()
     scene_.dev().draw(rs, overlay_texture_ && overlay_texture_->loaded ? &overlay_texture_->tex : nullptr, v, 6);
 }
 
-void Messages::draw_map()
-{
-    // MessagesUI_DrawMap (0x4d9350): with the cheats, the map's numbers; the map
-    // itself (g_MessageUI_BackgroundBitmap, made by RenderMessageUI) is not ported
-    Memory& m = game_.mem;
-    if (m.at<uint8_t>(kCheat)) {
-        text_.draw(std::to_string(m.at<int32_t>(0x9e30dc)).c_str(), 10, 0xf, 5, 2, 0, 2);  // g_MsgBlock_MapId
-        text_.draw(std::to_string(m.at<int32_t>(0x9fb3cc)).c_str(), 10, 0x19, 5, 2, 0, 7); // g_MessageUI_FrameCounter
-        text_.draw(std::to_string(m.at<int32_t>(0x9fb3d0)).c_str(), 10, 0x23, 5, 2, 0, 6); // g_MsgBlock_ParseCount
-    }
-    if (m.at<int32_t>(0x9e30dc) != 0 && m.at<uint32_t>(0x9fb3ec) != 0)
-        game_.not_ported("messages screen: the message's map (DDCopyBitmapAt, MessagesUI_DrawMapMarkers)");
-}
-
 void Messages::draw()
 {
     // MessagesUI_Draw (0x4d2180)

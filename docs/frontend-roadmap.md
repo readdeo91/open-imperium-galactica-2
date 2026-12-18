@@ -182,7 +182,7 @@ tick, draw, mouse and keys, and its own UI images.
 |---|---|---|---|---|
 | 1 | 3 | colony | ColonyView_ 23 K, ColonyUI_ 14 K, Colony_ 66 K, colony3d.c | building, the 3D colony scene; the core has `colony.cpp`. The ground battle is drawn here (Phase 5). |
 | 2 | 4 | research | ResearchUI_ 30 K | **done**; 3D research scene (UpdateResearch3DScene_Internal), the scrn01ki in/out animations |
-| 3 | 10 | messages | MessagesUI_ 18 K | **done** (not the videos or the map); the message list and the story conversations; needs the story text and animations (anim.c) |
+| 3 | 10 | messages | MessagesUI_ 18 K | **done** (not the videos); the message's map; the message list and the story conversations; needs the story text and animations (anim.c) |
 | 4 | 9 | info | InfoUI_ 43 K | **done**; charts; the core has `charts.cpp` and `infotext.cpp` |
 | 5 | 5 | design | DesignUI_ 33 K | **done** (not the demo mode); ship and tank designs; the core has `designs.cpp` |
 | 6 | 6 | diplomacy | DiplomacyUI_ 47 K | **done** (not the sounds, the heads' animations on the circle, the tutorial's signal, the demo mode); the empires' balls, the 66 menus, the composed sentences, offers and answers (commands 0x3e-0x40), the exchanges |
@@ -200,7 +200,8 @@ the snow's drift, the lightning), Colony_UpdateLighting's lights and sun, the ro
 Shared by several screens: the demo mode (DemoMode_ShowModel), the videos and voices on
 the messages screen. Done since: the openings' laser boxes and sparks (UI_DrawLaserBox,
 UISpark_Draw) on the research, design, help and options screens, and DrawPolygon's
-effect polygons on the info and research screens.
+effect polygons on the info and research screens; the message's map (RenderMessageUI,
+the markers).
 
 Done for each screen when it is reachable from the top bar, it looks like the
 original's in screenshots, and its actions change the game through the core.
@@ -318,7 +319,8 @@ screen needs it.
 - **No registry.** The options are defaults (`ui/options.cpp`) until a settings file
   stands in for Options_LoadFromRegistry.
 - **Debugging switches:** IG2_SHOT, IG2_INPUT (with `frame:win:<scenario>`, or
-  `frame:win:-`, a Game_Win as if that scenario had started at tick 1), IG2_CHEAT, IG2_NOTIFY, IG2_VERBOSE and IG2_MINIMIZED (the window starts minimized; shots still render).
+  `frame:win:-`, a Game_Win as if that scenario had started at tick 1, and
+  `frame:msgmap:<number>`, the messages screen's map of that number), IG2_CHEAT, IG2_NOTIFY, IG2_VERBOSE and IG2_MINIMIZED (the window starts minimized; shots still render).
 
 ## Suggested milestones
 

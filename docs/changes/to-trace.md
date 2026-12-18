@@ -782,3 +782,17 @@ screens moves the game's random numbers, in the original as in the port. The
 setup_check vectors never open these screens. A recording that opens each of them
 during a game (and then plays on) would check how many draws the opening makes, and
 in what order.
+
+## The message's map (2026-12-18): no recording
+
+No recording or save shows a story message with a map, so `ui/messages_map.cpp` was
+checked only with IG2_INPUT's `msgmap` on a free game. Open:
+- GDI's StretchBlt of mesmap.bmp onto the map's size: the port takes source pixel
+  (x * sw / W, y * sh / H). GDI's own choice of pixels (and its default BLACKONWHITE
+  mode when shrinking) may differ by a pixel row or column.
+- MessagesUI_DrawMapMarkers draws with DrawPixel → DrawDot, which takes 640x480 units,
+  at g_MessagesUI_MapX + x, which are screen pixels. Above 640x480 the blinking markers
+  land outside the map (by 1.6 at 1024x768). Ported as read; worth a look in a
+  recording of the original at 1024x768 with a campaign message that has a map.
+- The rings' cos/sin and ftol run in x87 extended precision in the original; the port
+  uses long double for the sums, double for cos and sin.

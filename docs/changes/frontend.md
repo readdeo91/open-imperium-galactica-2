@@ -1105,7 +1105,7 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - The research screen's leave makes 0x34.
 - **Draw2D::fullscreen** (UIImage_DrawFullscreen, 0x496fe0): the picture drawn at the screen's size in screen pixels, not scaled from 640×480. The captured pictures are the screen's size, so the messages and research backgrounds now line up.
 - **Debugging**: `IG2_STORYMSG=3,27` (main.cpp) puts story messages of those message index records into the loaded game, dated now. No save in run/game has story messages.
-- **Not ported** (logged): the videos (Bink: the talk, wait and end animations), the voices and sounds, the message's map (RenderMessageUI, Message_GetMapMarkers), a block's animation files (MessageAnims_GetBlockFiles), the demo mode.
+- **Not ported** (logged): the videos (Bink: the talk, wait and end animations), the voices and sounds, a block's animation files (MessageAnims_GetBlockFiles), the demo mode.
 - **Checked** on save14 with IG2_STORYMSG:
   - `m` opens the console over the starmap;
   - a row opens its message and the text is typed;
@@ -1983,3 +1983,33 @@ IG2_INPUT has a debugging action `frame:win:<scenario>`. Checked on screen: a wi
 "intruders" from slot 14 shows the name panel, and the name goes into the third place.
 The test's registry lines were removed afterwards. `setup_check` on freegame s1200:
 0 steps with differences.
+
+## The message's map (2026-12-18)
+
+New `ui/messages_map.cpp`: the star map of a message block with a `#NNNN` number.
+- RenderMessageUI (0x4d6db0), from MessageText_AddBlock, builds the picture:
+  - screen\mesmap.bmp is stretched onto a black bitmap of the map's size;
+  - the radar areas are filled: the player's fleets (and g_Story_RadarFleet) in blue
+    0x2f, the player's known planets in red 0x2f (their blue cleared), the planet's
+    range from g_Empire_RadarRangeByLevel by its radar level (+0x6e);
+  - the rings: 12 points round each planet's area and 8 round each fleet's, set to 0x78
+    where at most one area covers the pixel;
+  - the colours are added (FinalizeScreenRender, saturating);
+  - the known planets and the visible fleets are dotted in their owner's colour
+    (g_MapDot_PlanetShape 4x4, g_MapDot_FleetShape 3x3; half colour where the shape
+    has 1) at g_ColorIntensityMultiplier, all of them with the cheats. The marked ones
+    are left out.
+  - A starmap point (x, y) is at ((300 - x) * W / 600, (y + 300) * H / 600) on the
+    map (x mirrored).
+- Message_GetMapMarkers (0x63b7c6): the 55 map numbers' story planets (up to three)
+  and the one story fleet (Story_ResolveFleet 0x4da for map 0x4d9).
+- MessagesUI_DrawMap (0x4d9350): the bitmap at g_MessagesUI_MapX/Y (a BitBlt: point
+  sampled, opaque) and MessagesUI_DrawMapMarkers (0x4d7ec0): the marked planets and
+  fleets as additive dots at g_UI_Pulse300's strength (g_ColorIntensityMultiplier back
+  to 100 afterwards).
+- The port keeps the picture in the screen object and 1 in
+  g_MessageUI_BackgroundBitmap; the original also keeps its bitmap until the next map.
+
+IG2_INPUT has a debugging action `frame:msgmap:<number>`. Checked on screen on slot
+14 (free game, so no story planets to mark): the radar areas, rings and dots draw at
+(320, 326) over the messages screen.

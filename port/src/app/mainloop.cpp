@@ -4,6 +4,7 @@
 
 #include "core/commands.h"
 #include "core/endgame.h"
+#include "ui/messages.h"
 #include "core/game.h"
 #include "core/memory.h"
 #include "core/grwar.h"
@@ -240,6 +241,10 @@ bool MainLoop::pump_messages()
                 m.at<int32_t>(0x996608) = 1; // g_Scenario_StartTicks
             }
             game_win(game_, true);
+        } else if (sc.what == "msgmap") {
+            // debugging: the messages screen's map of number sc.a (decimal)
+            if (auto* ms = dynamic_cast<ui::Messages*>(screen(10)))
+                ms->debug_show_map(std::atoi(sc.a.c_str()));
         }
         else if (sc.what == "move")
             mouse_message(0x200, sc.x, sc.y);

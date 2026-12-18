@@ -6,10 +6,12 @@
 // image; the scene's objects are the port's handles.
 //
 // Not ported: the videos (Bink: the sender's talk, wait and end animations) and the
-// voices and sounds; the map of a message (RenderMessageUI, Message_GetMapMarkers);
-// the animation files of a message block (MessageAnims_GetBlockFiles).
+// voices and sounds; the animation files of a message block
+// (MessageAnims_GetBlockFiles).
 #pragma once
 
+#include "ui/bmp.h"
+#include "ui/device.h"
 #include "ui/scene.h"
 #include "ui/screen.h"
 
@@ -43,6 +45,9 @@ public:
     void draw() override;   // MessagesUI_Draw (0x4d2180)
     void leave() override;  // MessagesUI_LeaveScreen (0x4d5ee0)
     void tick() override;   // MessagesUI_Tick (0x4d9400)
+
+    // debugging (IG2_INPUT's msgmap): g_MsgBlock_MapId = map, and RenderMessageUI
+    void debug_show_map(int map);
     void key(int vk, int ch, bool down) override; // MessagesUI_HandleKey (0x4d9740)
 
     // UpdateGameLogic and Game_DrawFrame, for the closing animation's loop
@@ -81,6 +86,10 @@ private:
     int find_menu_step(int step);
     int msg_index_of(int id); // the index record of a message id (the count when none)
 
+    // the message's map (messages_map.cpp)
+    void render_map(int map);          // RenderMessageUI (0x4d6db0)
+    void draw_map_markers(int map);    // MessagesUI_DrawMapMarkers (0x4d7ec0)
+
     Game& game_;
     Scene& scene_;
     Assets& assets_;
@@ -93,6 +102,11 @@ private:
     Handle overlay_[8];
     TextureRecord* overlay_texture_ = nullptr; // g_MessagesUI_OverlayTexture: finalinter.bmp
     bool built_ = false;
+    // g_MessageUI_BackgroundBitmap's picture (kept until the next map, as the
+    // original's bitmap is) and its texture, made again when the picture changed
+    Image map_image_;
+    Texture map_texture_;
+    bool map_dirty_ = false;
 };
 
 } // namespace ig2::ui
