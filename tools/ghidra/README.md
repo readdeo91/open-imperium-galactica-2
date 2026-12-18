@@ -18,3 +18,7 @@ A function Ghidra has none at is created first:
 
 The `__ftol()` calls hide their arguments (the x87 stack): read those from the
 disassembly (`objdump -d -M intel --start-address=...`).
+
+A very large function times out at the default 120 s (Scenario_LoadFile, 79 KB of
+code). Raise the limits: `DECOMP_TIMEOUT=1500 DECOMP_PAYLOAD_MB=400`. The two that
+needed it are kept in ig2source's `decomp/headless/`.

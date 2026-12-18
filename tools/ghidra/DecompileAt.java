@@ -1,6 +1,7 @@
 // DecompileAt ADDR... : decompiles the function at each address (creating it when
 // Ghidra has none there) and prints the C to the output file named by the
-// environment variable DECOMP_OUT.
+// environment variable DECOMP_OUT. DECOMP_TIMEOUT (seconds, default 120) and
+// DECOMP_PAYLOAD_MB (default Ghidra's) raise the limits for very large functions.
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.*;
 import ghidra.program.model.address.Address;
@@ -15,6 +16,14 @@ public class DecompileAt extends GhidraScript {
         String out = System.getenv("DECOMP_OUT");
         PrintWriter w = new PrintWriter(new FileWriter(out, true));
         DecompInterface d = new DecompInterface();
+        String to = System.getenv("DECOMP_TIMEOUT");
+        int timeout = to != null ? Integer.parseInt(to) : 120;
+        String mb = System.getenv("DECOMP_PAYLOAD_MB");
+        if (mb != null) {
+            DecompileOptions o = new DecompileOptions();
+            o.setMaxPayloadMBytes(Integer.parseInt(mb));
+            d.setOptions(o);
+        }
         d.openProgram(currentProgram);
         for (String a : getScriptArgs()) {
             Address addr = toAddr(Long.parseLong(a.replace("0x", ""), 16));
@@ -28,7 +37,7 @@ public class DecompileAt extends GhidraScript {
                 w.println("// " + a + ": no function");
                 continue;
             }
-            DecompileResults r = d.decompileFunction(f, 120, monitor);
+            DecompileResults r = d.decompileFunction(f, timeout, monitor);
             w.println("// ---- " + a + " " + f.getName());
             w.println(r.decompileCompleted() ? r.getDecompiledFunction().getC() : "// failed: " + r.getErrorMessage());
         }
