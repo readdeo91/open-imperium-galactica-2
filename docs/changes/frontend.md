@@ -1793,7 +1793,7 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - Resource_LoadStrings copies without a bound: a longer name runs into the next slot.
   - The start button's CD check (PlaySpecificCDEntryVideo) is taken as passed.
 - **Not ported**:
-  - the .dsc scenarios' start (Scenario_StartSinglePlayer: Scenario_LoadFile was never decompiled), logged as not ported;
+  - the .dsc scenarios' start (Scenario_StartSinglePlayer: Scenario_LoadFile was never decompiled), logged as not ported (ported since: see "The scenario, campaign and tutorial starts");
   - the registry's high scores (the defaults are always used); the arrows' click sound.
 - **Port details**:
   - An eleventh fabscr.txt score for one scenario is dropped (the original would write past the ten).
@@ -1832,3 +1832,49 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - `options_apply_switch_table` (Options_SaveTableToRegistry) now also writes each switch's value (WriteConfigInt, "%d").
   - Not ported: UpdateMultiplayerRegistry_Internal (the network's values).
 - **Checked**: a file with `Gamma Correction=80`, `OptionsKellArnyek=0` and `Player name=Tester`: the options screen shows shadows off ("Kolónia: Árnyékok KI"). After Escape twice and the window closing, the file holds every value: the loaded ones unchanged, the rest at their defaults.
+
+## The scenario, campaign and tutorial starts (2026-12-18)
+
+- **Files**: `core/scenario.{h,cpp}`, `core/scenario_fields.inc` (new), `core/game.h`, `core/session.{h,cpp}`, `ui/main_menu.cpp`, `CMakeLists.txt`.
+- **Change**:
+  - `scenario_load_file` is Scenario_LoadFile (0x52c817, decompiled headless in ig2source a38ce30):
+    - with keep 0 the reset before the file;
+    - the lines in the original's key order, with the prefix-and-space match and the keep check (the plain keys from the generated table `scenario_fields.inc`, the others by hand);
+    - the planet, spy, research, relation, design, building and fleet records;
+    - "Error in line N: ..." in `game.scenario_load_error`;
+    - the steps after the file: the turrets, InitializeEmpireResources, the spy loop with its bug, the research clean-up, Research_UpdateUnlocks, RecalculateEmpireEconomy, the `tervredesign` refit and rename, Planets_RelocateAllBuildings (0x521070, ported) and Story_StartTimer.
+  - `scenario_start_single_player` is Scenario_StartSinglePlayer (0x4cab10):
+    - the empires (empire 17 race 2);
+    - InitializeGameSession(time, 1), then the .scn;
+    - the discovered empires are met;
+    - the fixed starmap view of the planets;
+    - speed 1, paused;
+    - items 89, 124 and 159 reset, and item 147's second prerequisite set to 7.
+  - The main menu's scenario start then runs Scenario_JoinDescription (0x4ca210) and InfoUI_AddScenarioDescription (0x4ab380):
+    - the header and the wrapped text go into the info screen's description log, with the original's count/write mismatch kept;
+    - g_Scenario_StartTicks and g_Scenario_FileName are set.
+  - `main_menu_start_campaign` is MainMenu_StartCampaign (0x4c3ef0). `initialize_campaign` is InitializeCampaign's campaign part:
+    - the story, from the config's storyline, else the registry's Fable<race>, else GetRandom;
+    - the map, from storymap, else GetRandom;
+    - `scenario\<map>.scn` with keep 1;
+    - story variables 4001..4003 and g_ScriptVar_LastLoadID;
+    - the random mirroring of the map;
+    - the required story planets;
+    - the player's starting buildings;
+    - Galaxy_NameStarSystems;
+    - the Krahen and Solarian protection flags.
+  - `tutorial_start_game` is Tutorial_StartGame (0x4cb800) with Tutorial_LoadScenario (`tutorial/scn/tutorial<n>.scn`). The tutorial menu's five rings now set g_MainMenu_StartTutorial and the number, as the original does (they did nothing before).
+- **Not ported**:
+  - Story_Start: the "story" key, the campaign's storyline, init's story;
+  - Tutorial_StartScript;
+  - the campaign intro videos;
+  - the campaign screen, so the campaign start can't be reached from the menu yet.
+- **Checked**:
+  - Headless:
+    - the twelve scenario\*.scn files start, with planet, fleet and building counts equal to the files' lines;
+    - the five tutorial maps start;
+    - the campaign starts for the three races with two seeds each (story, map, mirrored coordinates, player 1/3/5).
+  - On screen (`ig2 GAME_DIR`): Single player, Scenarios, Kémkedés, START flies off to the starmap (Shinari Köztársaság, 2333, Aurora).
+  - Not on screen: the tutorial rings. The menu's clock follows real-time ticks, so the ring positions differ between IG2_INPUT runs and a click can't be aimed.
+  - There is no recording of these starts (see to-trace).
+  - `setup_check` on freegame s1200: 0 steps with differences.

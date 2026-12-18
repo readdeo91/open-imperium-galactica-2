@@ -30,6 +30,14 @@ void debug_load_init_file(Game& game);
 void skirmish_start_game(Game& game, int race, int players, int flag, int tech, int planets, int money,
                          int difficulty, int population);
 
+// MainMenu_StartCampaign (0x4c3ef0): only while g_MainMenu_CampaignStarting is set
+// and the emblem animation (g_MainMenu_EmblemAnim) is at 100. The empires as
+// Skirmish_StartGame's (all computers, the player's empire is set by the session
+// from the race); g_Difficulty from the menu's choice (0: 1, 1: 4, 2: 2; another
+// keeps it); InitializeGameSession(g_Debug_RandomSeed or the time, 0, the race + 1,
+// g_Difficulty); paused. The intro video of empires 1, 3 and 5 is not ported.
+void main_menu_start_campaign(Game& game);
+
 // CleanupPlanetData (0x42dbf0): frees a planet's ground battle object lists (object
 // `index`, planet index + 1) and zeroes their pointers and counts.
 void cleanup_planet_data(Game& game, int index);

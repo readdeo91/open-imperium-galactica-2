@@ -3,6 +3,7 @@
 
 #include "core/game.h"
 #include "core/memory.h"
+#include "core/scenario.h"
 #include "core/session.h"
 #include "core/x87vec.h"
 #include "core/archive.h"
@@ -847,19 +848,27 @@ void MainMenu::leave()
         built_ = false;
     }
     remove_objects();
-    // the starts: the campaign, the tutorial and the .dsc scenarios are not ported;
-    // the Skirmish entry starts a free game. The list is freed on every way out.
+    // the starts: the campaign (MainMenu_StartCampaign), the tutorial's map
+    // (Tutorial_StartGame; its script is not ported), a .dsc scenario
+    // (Scenario_StartSinglePlayer, its description into the info log), the Skirmish
+    // entry a free game. The list is freed on every way out.
     if (B(kCampaignStarting))
-        game_.not_ported("MainMenu_StartCampaign");
+        main_menu_start_campaign(game_);
     else if (B(kStartTutorial)) {
         B(kStartTutorial) = 0;
         F(kZoomTarget) = 6.0f;
-        game_.not_ported("Tutorial_StartGame");
+        tutorial_start_game(game_, I(kTutorialNumber));
+        game_.not_ported("Tutorial_StartScript (the tutorial's script)");
     } else if (B(kStartScenario) && I(kListCount) > 0) {
         const Scenario& e = scenarios_[static_cast<std::size_t>(I(kSelectedScenario))];
-        if (e.skirmish == 0)
-            game_.not_ported("Scenario_StartSinglePlayer (Scenario_LoadFile is not decompiled)");
-        else
+        if (e.skirmish == 0) {
+            scenario_start_single_player(game_, e.file);
+            scenario_join_description(game_, e.desc);
+            info_add_scenario_description(game_, game_.scenario_description, 2, "", "");
+            I(0x996608) = I(0x993a14); // g_Scenario_StartTicks = g_Game_Clock
+            // strcpy(g_Scenario_FileName, the entry's name)
+            std::memcpy(m.ptr(0x996594, static_cast<uint32_t>(e.name.size() + 1)), e.name.c_str(), e.name.size() + 1);
+        } else
             skirmish_start_game(game_, I(kSkRace), I(kSkPlayers), e.skirmish, I(kSkTech),
                                 I(kSkPlanetCounts + static_cast<uint32_t>(I(kSkPlanets)) * 4),
                                 I(kSkMoneyValues + static_cast<uint32_t>(I(kSkMoney)) * 4), I(kSkDifficulty),
@@ -1396,11 +1405,17 @@ void MainMenu::ring_menus()
                 back();
         } else if (B(kTutorialMenu)) {
             for (int i = 0; i < 5; i++)
-                if (hit(i) && click)
+                if (hit(i) && click) {
                     // the tutorial: TutorialMenu cleared, the zoom out, the start
-                    // screen with g_MainMenu_StartTutorial = 1 and the tutorial's
-                    // number; not ported, the click does nothing
-                    game_.not_ported("Tutorial_StartGame");
+                    // screen, g_MainMenu_StartTutorial with the tutorial's number
+                    // (started on the way out)
+                    B(kTutorialMenu) = 0;
+                    F(kZoomTarget) = 6.0f;
+                    I(kView) = I(0x710650); // g_Startup_InitialViewMode
+                    B(kUIAnim) = 1;
+                    B(kStartTutorial) = 1;
+                    I(kTutorialNumber) = i + 1;
+                }
             if (hit(5) && click) {
                 B(kTopLevel) = 1;
                 B(kTutorialMenu) = 0;

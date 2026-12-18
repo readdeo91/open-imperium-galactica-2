@@ -135,6 +135,12 @@ struct Game {
     // The options' registry key as a file (the program sets its name; app/main.cpp)
     Registry registry;
 
+    // g_Scenario_LoadError (0xa9d4d0, a CString): Scenario_LoadFile's last error
+    std::string scenario_load_error;
+    // g_Scenario_DescriptionText (0x9d37f8, malloc'd; the image slot is marked):
+    // the started scenario's description lines joined (Scenario_JoinDescription)
+    std::string scenario_description;
+
     // Steps of the original that the port skips for now (named once each).
     std::vector<std::string> missing;
     void not_ported(const std::string& what);

@@ -728,19 +728,26 @@ death inside a group that lives on (bugs.md: the dying tank removes the next tan
 stack). A recorder probe that logs `GrWar_UpdateUnitGroup` firing at a group with no
 living member would settle it.
 
-## Scenario_LoadFile: decompiled, not ported yet (the .dsc scenarios' start)
+## The scenario, campaign and tutorial starts: ported, not checked against a recording
 
-The main menu's scenario panel lists the ten scenarios, but only the Skirmish entry
-starts. A scenario starts through `Scenario_StartSinglePlayer(entry +4, the .scn
-file)`, which loads the file with `Scenario_LoadFile` (0x52c817). The export's
-decompiler timed out on it; it is now decompiled headless (ig2source a38ce30:
-`decomp/headless/0052c817.c`, in `src/save.c`, with the writer `SaveScenarioData`).
-ig2source `docs/text/scenarios.md` lists what each key sets, the reset before the file
-and the steps after it. To port: the reader (`core/scenario.cpp`: the keys, in their
-order, with the prefix-and-space match), `Scenario_StartSinglePlayer`, and in the
-main menu `Scenario_JoinDescription`, `InfoUI_AddScenarioDescription` and the start's
-`g_Scenario_FileName` / `g_Scenario_StartTicks`. The same reader starts the campaign
-(`InitializeCampaign`: `scenario\%d.scn`) and the tutorial maps. The registry's high
-scores (`Registry_ReadNumber` "<name>crc", "<name>point%02d", "<name>name%02d") can
-now use `Game::registry`.
+`core/scenario.cpp` reads the .scn files (Scenario_LoadFile, 0x52c817) and starts the
+.dsc scenarios (Scenario_StartSinglePlayer), the campaign (MainMenu_StartCampaign,
+InitializeCampaign) and the tutorial maps (Tutorial_StartGame). They load headless:
+the twelve scenario\*.scn files (the planet, fleet and building counts match the
+files' lines), the five tutorial maps, and the campaign for all three races.
+Kémkedés starts on screen from the scenario panel. No recording starts a scenario, a
+campaign or a tutorial, so none of these starts has been compared step by step with
+the original. A recording of each (from the main menu, with `IG2REC_WAR` off) would
+settle the reader's field stores, the GetRandom order of InitializeCampaign (story
+lines 0x50c, 0x518, 0x532, 0x533) and the start's later steps.
 
+Still missing on these paths:
+- Story_Start: the "story" key in five scenarios (intruders, lightheart, neighbors,
+  protect, swarm), the campaign's main storyline, the tutorial's debug story;
+- Tutorial_StartScript (the tutorial's script engine);
+- the campaign screen in the menu (the emblems, the race intro, the difficulty
+  rings), so the campaign start is not reachable from the menu yet;
+- the campaign intro videos.
+
+The registry's high scores (`Registry_ReadNumber` "<name>crc", "<name>point%02d",
+"<name>name%02d") can now use `Game::registry`.

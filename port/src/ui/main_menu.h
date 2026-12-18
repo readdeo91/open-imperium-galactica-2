@@ -11,13 +11,14 @@
 //
 // Not ported: the intro videos and credits.bik, the fly-by sounds and the music, the
 // CD checks (taken as passed), the network (the join panel, IRC, lobby), the debug
-// game, the campaign screen (the race emblems and intros), the tutorials, the .dsc
-// scenarios' start (Scenario_LoadFile was never decompiled) and the registry's high
-// scores.
+// game, the campaign screen (the race emblems and intros), the tutorial's script
+// and the registry's high scores.
 //
 // The scenario panel (single player, Scenarios) lists the Skirmish entry and the
-// scenario\*.dsc files (ScenarioList_Build); the Skirmish entry's settings start a
-// free game through Skirmish_StartGame when the menu is left.
+// scenario\*.dsc files (ScenarioList_Build); when the menu is left, the Skirmish
+// entry's settings start a free game through Skirmish_StartGame and a scenario starts
+// through Scenario_StartSinglePlayer (core/scenario.h). The tutorial rings start the
+// tutorial's map; the campaign start runs when g_MainMenu_CampaignStarting is set.
 #pragma once
 
 #include "ui/scene.h"

@@ -246,14 +246,17 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
       `docs/main-menu.md`. Done: the scene, the rings and their menus, the idle zoom,
       the fly-off, the player's name panel, Load (into the options screen) and Exit,
       the scenario panel (the list, the descriptions, the high scores, the Skirmish
-      settings) and the Skirmish start.
-      Left: the campaign screen, the tutorials, the credits, the network rings, the
-      high score's name.
+      settings), the Skirmish and .dsc scenario starts, the tutorial rings (the
+      tutorial's map starts) and the campaign's start (MainMenu_StartCampaign).
+      Left: the campaign screen (so the campaign start can't be reached yet), the
+      credits, the network rings, the high score's name.
 - [~] **New game setup** (start.c). ig2source `docs/game-setup.md`. The core's
       `session.cpp` / `galaxy.cpp` set the game up. Done: the Skirmish game from the
-      scenario panel (Skirmish_StartGame). Left: the .dsc scenarios' start
-      (Scenario_StartSinglePlayer: Scenario_LoadFile was never decompiled) and the
-      campaign's (MainMenu_StartCampaign).
+      scenario panel (Skirmish_StartGame); the .scn reader (`core/scenario.cpp`:
+      Scenario_LoadFile) and the .dsc scenarios' start (Scenario_StartSinglePlayer,
+      the description into the info log); the campaign's set-up (MainMenu_StartCampaign,
+      InitializeCampaign); the tutorial maps (Tutorial_StartGame). Left: Story_Start
+      (the scenarios' and the campaign's story scripts).
 - [x] **Load and save screens** (save.c, Save* 102 K, Load* 16 K). The options
       screen's 24 slots: the port's save<N>.ig2save in the save folder (--save-dir, or
       by default the game's Saves folder) before the original's save<N>.sav; saving
@@ -262,8 +265,9 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
       the registry's slot data.
 - [ ] **The videos** (Mpeg 20 K): the intro and story films. They need an MPEG-1
       decoder, either a port of the original's or a library. Decide which.
-- [ ] **The tutorial** (Tutorial_ 5 K, tutorial.c). The core has
-      Tutorial_SignalEvent's click wait missing.
+- [ ] **The tutorial** (Tutorial_ 5 K, tutorial.c). The maps start
+      (Tutorial_StartGame); the script (Tutorial_StartScript "main") is not ported.
+      The core has Tutorial_SignalEvent's click wait missing.
 - [ ] **The story's presentation:** the conversations, animations and timed events.
   - It depends on the core's story scripts. UpdateStoryState lists several "not
     ported" paths (the scripts, the virus check, the research queue).

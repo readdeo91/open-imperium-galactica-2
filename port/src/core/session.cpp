@@ -1,4 +1,6 @@
 #include "core/session.h"
+
+#include "core/scenario.h"
 #include "core/trade.h"
 
 #include "core/buildings.h"
@@ -51,6 +53,51 @@ void cleanup_planet_data(Game& game, int index)
 }
 
 void session_after_designs(Game& game, int mode);
+void main_menu_start_campaign(Game& game)
+{
+    // MainMenu_StartCampaign (0x4c3ef0)
+    auto& m = game.mem;
+    if (m.at<uint8_t>(0x9d36b0) == 0 || m.at<float>(0x9d34b0) != 100.0f) // g_MainMenu_CampaignStarting, g_MainMenu_EmblemAnim
+        return;
+    m.at<int32_t>(0x990060) = 0; // g_ProgramMode
+    single_start_game(game);
+    set_game_speed(game, 1, false);
+    m.at<int32_t>(0x993ea8) = 1;    // g_ProgramMachines
+    m.at<int32_t>(0x6d2cf8) = 8;    // g_MajorEmpireCount
+    m.at<int32_t>(0x6d2cfc) = 0x12; // g_EmpireCount
+    for (int i = 1; i <= 0x12; i++) {
+        m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(i)) = 2; // a computer
+        int r = i;
+        if (i == 0xf || i == 0x11 || i == 0x12)
+            r = 1;
+        else if (i == 0x10)
+            r = 3;
+        m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(i)) = static_cast<uint8_t>(r); // g_Empire_Race
+        // strcpy(g_Empire_PlayerNames[i], g_RaceName[race]), as Skirmish_StartGame's
+        const std::string name = game.text.get(0x11, 1, r + 5);
+        std::memcpy(m.ptr(0x990c28 + static_cast<uint32_t>(i) * 0xb, static_cast<uint32_t>(name.size() + 1)),
+                    name.c_str(), name.size() + 1);
+    }
+    debug_load_init_file(game);
+    const int choice = m.at<int32_t>(0x9d197c); // g_MainMenu_DifficultyChoice
+    int32_t& diff = m.at<int32_t>(0x712668);    // g_Difficulty
+    if (choice == 0)
+        diff = 1;
+    else if (choice == 2)
+        diff = 2;
+    else if (choice == 1)
+        diff = 4;
+    uint32_t seed = m.at<uint32_t>(0x9a3034); // g_Debug_RandomSeed
+    if (seed == 0)
+        seed = game.wall_clock();
+    initialize_game_session(game, seed, 0, m.at<int32_t>(0x9d13a4) + 1, diff); // g_MainMenu_CampaignRace
+    // the render ticks from GetTickCount: the caller's (the front end's clock)
+    m.at<uint8_t>(0x999f58) = 1; // g_IsGameSimulationPaused
+    const int player = g::Player_EmpireID(m);
+    if (player == 1 || player == 3 || player == 5)
+        game.not_ported("PlayVideo: the campaign intro (intro_human / intro_politikus / intro_brutal.bik)");
+}
+
 void session_finish(Game& game, int mode);
 
 void initialize_game_session_from_seed(Game& game, uint32_t seed, int mode)
@@ -349,7 +396,7 @@ void session_after_designs(Game& game, int mode)
     reset_story_state(game.mem);
     initialize_campaign_clear(game.mem);
     if (mode == 0)
-        game.not_ported("InitializeCampaign: story pick, scenario, mirrored map (campaign)");
+        initialize_campaign(game);
     load_game_info_strings(game);
     sync_game_state(game);
     if (mode == 0 || mode == 2 || mode == 3) // (the flag set at the session's start)
