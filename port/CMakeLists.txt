@@ -29,6 +29,7 @@ add_library(ig2core
     src/core/buildings.cpp
     src/core/spies.cpp
     src/core/empires.cpp
+    src/core/endgame.cpp
     src/core/scenario.cpp
     src/core/session.cpp
     src/core/startup.cpp

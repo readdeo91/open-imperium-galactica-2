@@ -756,8 +756,20 @@ campaign on screen. No recording opens it. Two things in it need the original:
 - the galaxy's sprites draw over the emblem as it flies to the camera; whether the
   original's do is not known.
 
-The registry's high scores (`Registry_ReadNumber` "<name>crc", "<name>point%02d",
-"<name>name%02d") can now use `Game::registry`.
+## Winning, losing and the high scores (2026-12-18): no recording
+
+`core/endgame.cpp` ports Game_Win, the player's defeat (HandleEmpireDefeat's
+Net_ExitToMainScreen path), Net_ExitToMainScreen and the high scores
+(Scenario_LoadHighScores, Scenario_SaveHighScores, HighScore_Qualifies,
+HighScore_Add). The menu's name entry (field 0x99) adds the score. On screen this was
+checked with IG2_INPUT's `win` action only: no recording wins or loses a game.
+- Game_CheckVictory's two Game_Win calls and the defeat now return to the main menu
+  (view 0xf) where they used to stop the port. A recording that ends in a win would
+  check the frame on which the view changes and what the core does in between.
+- The crc is the port's reading of Checksum_XorBytesIntoRing (the bytes of the ten
+  scores and names XORed round a ring of three ints). No original registry with
+  scores has been compared, so a score the original wrote may fail the port's crc
+  and fall back to fabscr.txt.
 
 ## The openings' laser boxes: the game's rand() while a screen opens
 

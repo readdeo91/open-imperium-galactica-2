@@ -1,5 +1,6 @@
 #include "core/notify.h"
 #include "core/empires.h"
+#include "core/endgame.h"
 
 #include <cmath>
 #include <cstring>
@@ -105,14 +106,16 @@ void game_check_victory(Game& game)
             if (m.at<uint8_t>(0x9fc175 + static_cast<uint32_t>(e + player * 19) * 0x26) != 5) // not allied
                 not_allied++;
         }
-    if (others == 0 && active(player) && m.at<int32_t>(0x99c008) < 0xe)
-        throw std::logic_error("Game_CheckVictory: Game_Win is not ported");
+    if (others == 0 && active(player) && m.at<int32_t>(0x99c008) < 0xe) // g_CurrentViewMode
+        game_win(game, true);
     const bool net = m.at<uint8_t>(0x99c582) != 0;
     const int race_index = m.at<int32_t>(0x712664); // g_SelectedRaceIndex (> 0: the campaign)
     if (net || race_index < 1)
         return;
-    if (active(player) && not_allied == 0)
-        throw std::logic_error("Game_CheckVictory: Game_Win (only allies left) is not ported");
+    if (active(player) && not_allied == 0) {
+        game_win(game, true); // only allies left
+        return;               // (the last rival's check needs a rival not allied)
+    }
     if (m.at<int32_t>(0xba1460) == 0 && active(player) && others == 1 && not_allied > 0) {
         const float rival = m.at<float>(0x99c588 + static_cast<uint32_t>(last) * 4);
         const float own = m.at<float>(0x99c588 + static_cast<uint32_t>(player) * 4);
@@ -152,8 +155,8 @@ void handle_empire_defeat(Game& game, int e)
         }
     }
     m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e)) = 0; // g_EmpireActiveFlags
-    if (e == player && m.at<uint8_t>(0x99c581))
-        throw std::logic_error("HandleEmpireDefeat: the player's defeat in a network game (not ported)");
+    if (e == player && m.at<uint8_t>(0x99c581)) // g_Multiplayer_GameActiveFlag (on in a single game too)
+        game_lose(game);
     game_check_victory(game);
 }
 

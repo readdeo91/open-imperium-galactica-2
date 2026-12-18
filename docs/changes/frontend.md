@@ -1947,3 +1947,39 @@ New `ui/laserbox.cpp`, shared by the screens that open with laser boxes:
     empire's ring value (0x96668c.., in the unused panel set) is above 0.
 - `setup_check` on freegame s1200: 0 steps with differences (the boxes draw from the
   game's rand(), only while a screen opens).
+
+## Winning and losing, and the high scores (2026-12-18)
+
+New `core/endgame.cpp`:
+- Net_ExitToMainScreen (0x4e8fa0): a single game clears the session's flags
+  (g_Net_SessionOpen, g_Multiplayer_GameActiveFlag, which a single game sets too, the
+  desync, tutorial and net-wait flags). The network game's sockets are not ported.
+- Game_Win (0x522160): with a game on, the session ends, the main menu is asked for
+  (view 0xf), and a .dsc scenario's time (g_Game_Clock - g_Scenario_StartTicks)
+  that makes the high scores sets g_HighScore_Pending and g_HighScore_Time. The race's
+  win videos are logged as not ported.
+- The player's defeat (HandleEmpireDefeat): the session ends and the main menu is asked
+  for. The lose videos are logged as not ported.
+- Game_CheckVictory calls Game_Win where it used to stop the port (the last empire, and
+  only allies left).
+- The high scores in the registry file: "<scenario>point00".."09", "name00".."09" and
+  "<scenario>crc" (Checksum_XorBytesIntoRing over the scores' bytes and the names'
+  characters). Without all ten or with a wrong crc, fabscr.txt's defaults are used
+  (Scenario_LoadHighScores). Also HighScore_Qualifies and HighScore_Add.
+
+The main menu (`ui/main_menu.cpp`):
+- MainMenuUI_EnterScreen with a pending high score opens the scenario's list and the
+  name edit (field 0x99, g_HighScore_EnteredName, the player's name to start with).
+- MainMenuUI_DrawTexts draws the time (string 0xf/3/3 with the ticks / 50), the
+  caption, the name and the cursor.
+- MainMenu_ConfirmTextEdit trims the name, adds the score and reads the scenario's
+  scores again.
+- The scenario list reads its scores through Scenario_LoadHighScores (registry first).
+
+The options screen's quit to the main menu now ends the session too
+(Net_ExitToMainScreen). ClearTutorialData is logged when a tutorial runs.
+
+IG2_INPUT has a debugging action `frame:win:<scenario>`. Checked on screen: a win of
+"intruders" from slot 14 shows the name panel, and the name goes into the third place.
+The test's registry lines were removed afterwards. `setup_check` on freegame s1200:
+0 steps with differences.

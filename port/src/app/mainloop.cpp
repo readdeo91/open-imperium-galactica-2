@@ -3,6 +3,7 @@
 #include "ui/draw2d.h"
 
 #include "core/commands.h"
+#include "core/endgame.h"
 #include "core/game.h"
 #include "core/memory.h"
 #include "core/grwar.h"
@@ -230,6 +231,16 @@ bool MainLoop::pump_messages()
                 char_message(vk);
         } else if (sc.what == "char")
             char_message(static_cast<unsigned char>(sc.a[0]));
+        else if (sc.what == "win") {
+            // debugging: Game_Win(1), as if scenario sc.a ("-": none) had started at tick 1
+            Memory& m = game_.mem;
+            if (sc.a != "-") {
+                char* file = reinterpret_cast<char*>(m.ptr(0x996594, 0x1e)); // g_Scenario_FileName
+                std::snprintf(file, 0x1e, "%s", sc.a.c_str());
+                m.at<int32_t>(0x996608) = 1; // g_Scenario_StartTicks
+            }
+            game_win(game_, true);
+        }
         else if (sc.what == "move")
             mouse_message(0x200, sc.x, sc.y);
         else if (sc.what == "down" || sc.what == "up" || sc.what == "rdown" || sc.what == "rup") {

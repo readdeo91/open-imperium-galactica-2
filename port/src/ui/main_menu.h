@@ -11,8 +11,7 @@
 //
 // Not ported: the intro videos and credits.bik, the fly-by sounds and the music, the
 // CD checks (taken as passed), the network (the join panel, IRC, lobby), the debug
-// game, the campaign screen (the race emblems and intros), the tutorial's script
-// and the registry's high scores.
+// game, the campaign's race intro videos, the tutorial's script.
 //
 // The scenario panel (single player, Scenarios) lists the Skirmish entry and the
 // scenario\*.dsc files (ScenarioList_Build); when the menu is left, the Skirmish

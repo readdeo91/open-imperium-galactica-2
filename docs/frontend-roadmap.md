@@ -250,8 +250,9 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
       settings), the Skirmish and .dsc scenario starts, the tutorial rings (the
       tutorial's map starts), the campaign screen (the race emblems, the race
       intros typed out, the difficulty rings) and the campaign's start
-      (MainMenu_StartCampaign). Left: the credits, the network rings, the high
-      score's name, the race intro videos (Bink).
+      (MainMenu_StartCampaign), the high score's name after a won scenario
+      (HighScore_Add, the registry's scores). Left: the credits, the network rings,
+      the race intro videos (Bink).
 - [~] **New game setup** (start.c). ig2source `docs/game-setup.md`. The core's
       `session.cpp` / `galaxy.cpp` set the game up. Done: the Skirmish game from the
       scenario panel (Skirmish_StartGame); the .scn reader (`core/scenario.cpp`:
@@ -273,8 +274,10 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
 - [ ] **The story's presentation:** the conversations, animations and timed events.
   - It depends on the core's story scripts. UpdateStoryState lists several "not
     ported" paths (the scripts, the virus check, the research queue).
-- [ ] **Winning and losing:** Game_Win (not ported in the core), and the defeat
-      screens.
+- [x] **Winning and losing:** Game_Win and the player's defeat end the session
+      (Net_ExitToMainScreen) and go to the main menu; a won .dsc scenario's time that
+      makes the high scores asks for the name there. The win and lose videos (Bink)
+      are not played. Checked on screen with IG2_INPUT's `win` action.
 
 ## Phase 7: sound
 
@@ -314,7 +317,8 @@ screen needs it.
   centred while it is outside the window.
 - **No registry.** The options are defaults (`ui/options.cpp`) until a settings file
   stands in for Options_LoadFromRegistry.
-- **Debugging switches:** IG2_SHOT, IG2_INPUT, IG2_CHEAT, IG2_NOTIFY, IG2_VERBOSE and IG2_MINIMIZED (the window starts minimized; shots still render).
+- **Debugging switches:** IG2_SHOT, IG2_INPUT (with `frame:win:<scenario>`, or
+  `frame:win:-`, a Game_Win as if that scenario had started at tick 1), IG2_CHEAT, IG2_NOTIFY, IG2_VERBOSE and IG2_MINIMIZED (the window starts minimized; shots still render).
 
 ## Suggested milestones
 

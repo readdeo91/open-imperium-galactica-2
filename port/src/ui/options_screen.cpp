@@ -13,6 +13,7 @@
 #include "ui/uibox.h"
 #include "ui/uiprim.h"
 
+#include "core/endgame.h"
 #include "core/game.h"
 #include "core/memory.h"
 #include "core/original_save.h"
@@ -353,8 +354,13 @@ void OptionsScreen::leave()
             break;
     }
     I(kViewMode) = view;
-    if (view == 0xf)
-        game_.not_ported("OptionsUI_LeaveScreen: TutorialVoice_Delete, ClearTutorialData, Net_ExitToMainScreen");
+    if (view == 0xf) {
+        // TutorialVoice_Delete (the sound: not ported), ClearTutorialData(1) (only with
+        // a tutorial running), Net_ExitToMainScreen
+        if (B(kTutorialActive) || B(kTutorialWait))
+            game_.not_ported("OptionsUI_LeaveScreen: ClearTutorialData");
+        net_exit_to_main_screen(game_);
+    }
     else if (B(kTutorialActive) || B(kTutorialWait))
         game_.not_ported("TutorialVoice_Resume");
     B(kClosing) = 0;

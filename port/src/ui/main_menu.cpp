@@ -1,6 +1,7 @@
 // The main menu (view 15). See main_menu.h.
 #include "ui/main_menu.h"
 
+#include "core/endgame.h"
 #include "core/game.h"
 #include "core/memory.h"
 #include "core/scenario.h"
@@ -48,6 +49,7 @@ constexpr uint32_t kEditActive = 0x96e31c, kEditField = 0x99658c, kEditBuffer = 
                    kEditMaxLen = 0x990064, kEditX = 0x992ce0, kEditY = 0x992ce4, kEditFont = 0x993e64,
                    kEditColour = 0x990c18, kEditReplace = 0x9828ec;
 constexpr uint32_t kPlayerName = 0x6de420; // g_PlayerName
+constexpr uint32_t kScoreName = 0x6de484;  // g_HighScore_EnteredName ("Player")
 
 // the menu's state (g_MainMenu_*)
 constexpr uint32_t kClock = 0x9b6e04, kSceneFade = 0x9d135c, kSceneFadeStep = 0x6de580, kSceneDrawn = 0x9a331c;
@@ -538,20 +540,12 @@ void MainMenu::add_scenario_file(const std::string& path)
     for (const Scenario& o : scenarios_)
         if (strcasecmp(e.name.c_str(), o.name.c_str()) == 0)
             return;
-    // Scenario_LoadHighScores: the registry's scores are not ported (none kept), so
-    // the defaults of fabscr.txt: lines "scenario/name:score", the score kept x 50
-    if (auto bytes = game_.data.read("text\\fabscr.txt")) {
-        int k = 0;
-        for (const std::string& line : split_text_lines(*bytes)) {
-            const auto p1 = line.find('/'), p2 = line.find(':');
-            if (p1 == std::string::npos || p2 == std::string::npos || p1 == 0 || p2 == 0 || p2 < p1)
-                continue;
-            const int score = std::atoi(line.c_str() + p2 + 1);
-            if (0 < score && strcasecmp(line.substr(0, p1).c_str(), e.name.c_str()) == 0 && k < 10) {
-                e.scores[k] = score * 0x32;
-                e.score_names[k] = line.substr(p1 + 1, p2 - p1 - 1);
-                k++;
-            }
+    {
+        HighScores h; // Scenario_LoadHighScores
+        load_high_scores(game_, e.name, h);
+        for (int k = 0; k < 10; k++) {
+            e.scores[k] = h.scores[k];
+            e.score_names[k] = h.names[k];
         }
     }
     int desc = 0;
@@ -720,8 +714,26 @@ void MainMenu::enter()
     overlays_ = true;
     F(kPicFade) = 0.0f;
     F(kPicFadeTarget) = 100.0f;
-    if (I(0x99ec40) != 0) // g_HighScore_Pending
-        game_.not_ported("MainMenuUI_EnterScreen: the high score's name (MainMenu_OpenScenarioList)");
+    if (I(0x99ec40) != 0) { // g_HighScore_Pending
+        // a won scenario's time made the high scores: its list opens and the name (the
+        // player's to start with) is edited in field 0x99
+        B(kTopLevel) = 0;
+        open_scenario_list(mem_cstr(m, 0x996594, 0x1e)); // g_Scenario_FileName
+        char* name = reinterpret_cast<char*>(m.ptr(kScoreName, 0x40));
+        const std::string player = mem_cstr(m, kPlayerName, 0x32);
+        B(kEditingScoreName) = 1;
+        B(kEditActive) = 1;
+        std::memcpy(name, player.c_str(), player.size() + 1);
+        I(kEditField) = 0x99;
+        m.at<uint32_t>(kEditBuffer) = kScoreName;
+        I(kEditCursor) = static_cast<int32_t>(std::strlen(name));
+        I(kEditMaxLen) = 0x14;
+        I(kEditX) = 0x91;
+        I(kEditY) = 0xdf;
+        I(kEditFont) = 3;
+        I(kEditColour) = 2;
+        B(kEditReplace) = 0;
+    }
     B(kAnyPressed) = 0;
 }
 
@@ -1143,9 +1155,35 @@ void MainMenu::confirm_text_edit()
         m.at<uint8_t>(kEditActive) = 0;
         m.at<uint8_t>(kEditingPlayerName) = 0;
         options_save_to_registry(game_);
-    } else if (field == 0x99)
-        game_.not_ported("MainMenu_ConfirmTextEdit: HighScore_Add");
-    else
+    } else if (field == 0x99) {
+        // the high score's name, trimmed the same way; then HighScore_Add and the
+        // selected scenario's scores read again
+        char* name = reinterpret_cast<char*>(&m.at<uint8_t>(kScoreName));
+        int n = static_cast<int>(std::strlen(name));
+        while (n > 0 && name[n - 1] == ' ')
+            name[--n] = 0;
+        int s = 0;
+        while (name[s] == ' ')
+            s++;
+        if (s > 0)
+            std::memmove(name, name + s, static_cast<std::size_t>(n - s + 1));
+        m.at<int32_t>(kEditCursor) = static_cast<int32_t>(std::strlen(text_edit_buffer(game_)));
+        if (name[0] == 0)
+            return;
+        m.at<uint8_t>(kEditActive) = 0;
+        m.at<uint8_t>(kEditingScoreName) = 0;
+        high_score_add(game_, mem_cstr(m, 0x996594, 0x1e), name, m.at<int32_t>(0x99ec44)); // g_HighScore_Time
+        const int sel = m.at<int32_t>(kSelectedScenario);
+        if (sel >= 0 && sel < static_cast<int>(scenarios_.size())) {
+            Scenario& e = scenarios_[static_cast<std::size_t>(sel)];
+            HighScores h;
+            load_high_scores(game_, mem_cstr(m, 0x996594, 0x1e), h);
+            for (int k = 0; k < 10; k++) {
+                e.scores[k] = h.scores[k];
+                e.score_names[k] = h.names[k];
+            }
+        }
+    } else
         game_.not_ported("MainMenu_ConfirmTextEdit: the network");
 }
 
@@ -1815,7 +1853,8 @@ void MainMenu::draw_panels()
 void MainMenu::draw_texts()
 {
     // MainMenuUI_DrawTexts (0x4ccc30): the scenario panel (in the panel's fade, its
-    // entry's parts in the picture's), then the player's name edit (field 0x98): its
+    // entry's parts in the picture's), then the high score's name edit (field 0x99) and the player's
+    // name edit (field 0x98): its
     // caption, the name centred in its field and the blinking cursor box
     Memory& m = game_.mem;
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
@@ -1823,9 +1862,30 @@ void MainMenu::draw_texts()
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     if (B(kScenarioPanel))
         draw_scenario_texts();
+    (void)F;
+    if (m.at<uint8_t>(kEditActive) && I(kEditField) == 0x99) {
+        // the high score's name: the time ("... %d ...", g_HighScore_Time / 50), the
+        // caption, the name and the blinking cursor box
+        char buf[256];
+        std::snprintf(buf, sizeof buf, game_.text.get(0xf, 3, 3).c_str(), I(0x99ec44) / 0x32);
+        text_.draw(buf, 0xe1, 0xa1, 0x28, 3, 7, 1);
+        text_.draw(game_.text.get(0xf, 3, 2).c_str(), 0xe1, 0xbf, 0x28, 4, 7, 1);
+        const char* b = text_edit_buffer(game_);
+        const int font = I(kEditFont), x = I(kEditX), y = I(kEditY), max = I(kEditMaxLen);
+        text_.draw(b, x, y, max, font, 5, I(kEditColour));
+        if (m.at<uint8_t>(0x99c55d)) { // g_UI_Blink200
+            const int cw = I(0x6d2c7c + static_cast<uint32_t>(font) * 4), ch = I(0x6d2c90 + static_cast<uint32_t>(font) * 4);
+            const int cur = I(kEditCursor);
+            if (cur < max)
+                draw_.colored_box(static_cast<int>(static_cast<uint32_t>((max - static_cast<int>(std::strlen(b))) * cw) >> 1) +
+                                      x + cw * cur,
+                                  y, cw, ch, 1, false);
+            else
+                draw_.colored_box((max - 1) * cw + x, y, cw, ch, 1, false);
+        }
+    }
     if (!m.at<uint8_t>(kEditActive) || I(kEditField) != 0x98)
         return;
-    (void)F;
     text_.draw(game_.text.get(0xf, 3, 2).c_str(), 0x140, 0xbc, 0x28, 4, 7, 1);
     const char* b = text_edit_buffer(game_);
     const int font = I(kEditFont), x = I(kEditX), y = I(kEditY) - 9, max = I(kEditMaxLen);
