@@ -371,8 +371,12 @@ void Sim::radar_pass()
             if (!(static_cast<double>(r) * r > dist_sq(x, y, field<float>(F, 0x30), field<float>(F, 0x34))))
                 continue;
             knowledge(p1, o) = 1;
-            if ((m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198)) && m.at<int32_t>(0xbca2b8) == 1)
-                game.not_ported("the tutorial's planet name (GetStringFromID 2,4,6) and Tutorial_SignalEvent 1");
+            if ((m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198)) && m.at<int32_t>(0xbca2b8) == 1) {
+                // the tutorial's "explore a planet": the planet takes the name of string 2,4,6
+                const std::string& name = game.text.get(2, 4, 6);
+                std::memcpy(m.ptr(0x96f520 + static_cast<uint32_t>(p1) * 0x188, static_cast<uint32_t>(name.size() + 1)), name.c_str(), name.size() + 1);
+                tutorial_signal_event(game, 1);
+            }
             if (F[0x15] == player() && alert(p1)) {
                 alert(p1) = 0;
                 game.not_ported("Story_OnPlanetInRadar");

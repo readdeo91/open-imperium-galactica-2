@@ -48,6 +48,7 @@ public:
 
     // ResearchUI_GoToTech (0x4f8930)(tech): the page and item of a tech
     void go_to_tech(int tech);
+    void toggle_double_money();          // ResearchUI_ToggleDoubleMoney (0x4f79f0); the tutorial's <DOUBLEGOMB ON>
 
 private:
     // one of g_Research3DObjects (0xa121f4, 0x30 bytes each): the page's items
@@ -77,7 +78,6 @@ private:
     void turn_wheel_to_page(int page);   // ResearchUI_TurnWheelToPage (0x4f6de0)
     void update_item_lights();           // ResearchUI_UpdateItemLights (0x4f31b0)
     void toggle_research();              // ResearchUI_ToggleResearch (0x4f78b0)
-    void toggle_double_money();          // ResearchUI_ToggleDoubleMoney (0x4f79f0)
     void open_wheel_page(int page);      // the frame's pages 1..5: the wheel turned to it
     void open_page(int page);            // ResearchUI_OpenPage6..10 (0x4f7b70 ...) and the pages 11, 12
     void set_children_hidden(Handle h, bool hidden); // over the object's model's objects

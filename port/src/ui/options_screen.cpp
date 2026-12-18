@@ -1,5 +1,6 @@
 // The options screen (OptionsUI_*): entering and leaving, the save slots, the mouse,
 // the panels, the texts, the switches and the sliders.
+#include "core/tutorial.h"
 #include "ui/options_screen.h"
 
 #include "ui/assets.h"
@@ -357,8 +358,7 @@ void OptionsScreen::leave()
     if (view == 0xf) {
         // TutorialVoice_Delete (the sound: not ported), ClearTutorialData(1) (only with
         // a tutorial running), Net_ExitToMainScreen
-        if (B(kTutorialActive) || B(kTutorialWait))
-            game_.not_ported("OptionsUI_LeaveScreen: ClearTutorialData");
+        clear_tutorial_data(game_, true);
         net_exit_to_main_screen(game_);
     }
     else if (B(kTutorialActive) || B(kTutorialWait))
@@ -381,7 +381,7 @@ void OptionsScreen::leave()
         }
     }
     if (I(kViewMode) == 0xf && tutorial())
-        game_.not_ported("ClearTutorialData");
+        clear_tutorial_data(game_, true);
     set_game_paused(game_, B(kWasPaused) != 0, false);
     if (B(kPauseOnLeave))
         set_game_paused(game_, true, false);

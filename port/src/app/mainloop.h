@@ -89,6 +89,7 @@ private:
     void main_game_loop_update();
     void input_handle_keys();
     bool pop_key_event();
+    void tutorial_draw_text();
     void global_handle_input(int vk, int ch, bool down); // Global_HandleInput (0x4bd9b0)
     // Input_HandleKeys' console opening (Enter or `): in debug mode or a network game,
     // below view 13, field 1 is edited in the bar from the prefill text at `prefill`

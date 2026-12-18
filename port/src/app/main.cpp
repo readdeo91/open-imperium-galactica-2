@@ -186,6 +186,7 @@ int main(int argc, char** argv)
     ig2::ui::Colony colony(*game, scene, assets, draw, prims, text, top_bar);
     colony.set_starmap(&starmap);
     ig2::ui::Research research(*game, scene, assets, draw, prims, text, top_bar);
+    game->research_toggle_double_money = [&research] { research.toggle_double_money(); };
     research.set_starmap(&starmap);
     top_bar.go_to_tech = [&](int tech) { research.go_to_tech(tech); };
     ig2::ui::Messages messages(*game, scene, assets, draw, prims, text, top_bar);

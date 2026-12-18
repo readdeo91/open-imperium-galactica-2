@@ -1,4 +1,5 @@
 // The main menu (view 15). See main_menu.h.
+#include "core/tutorial.h"
 #include "ui/main_menu.h"
 
 #include "core/endgame.h"
@@ -868,7 +869,7 @@ void MainMenu::leave()
     }
     remove_objects();
     // the starts: the campaign (MainMenu_StartCampaign), the tutorial's map
-    // (Tutorial_StartGame; its script is not ported), a .dsc scenario
+    // (Tutorial_StartGame, then Tutorial_StartScript("main", the part)), a .dsc scenario
     // (Scenario_StartSinglePlayer, its description into the info log), the Skirmish
     // entry a free game. The list is freed on every way out.
     if (B(kCampaignStarting))
@@ -877,7 +878,7 @@ void MainMenu::leave()
         B(kStartTutorial) = 0;
         F(kZoomTarget) = 6.0f;
         tutorial_start_game(game_, I(kTutorialNumber));
-        game_.not_ported("Tutorial_StartScript (the tutorial's script)");
+        tutorial_start_script(game_, "main", I(kTutorialNumber));
     } else if (B(kStartScenario) && I(kListCount) > 0) {
         const Scenario& e = scenarios_[static_cast<std::size_t>(I(kSelectedScenario))];
         if (e.skirmish == 0) {

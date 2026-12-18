@@ -1,3 +1,4 @@
+#include "core/tutorial.h"
 #include "core/buildings.h"
 
 #include "core/game.h"
@@ -311,7 +312,7 @@ static void tutorial_signal_event(Game& game, int event)
         return;
     g::Tutorial_WaitEvent(m) = 0;
     if (g::TutorialWaitClickFlag(m)) {
-        // Starmap_ReleaseCameraKeys, Input_ClearKeyQueue, ColonyCam_ReleaseKeys: input, not ported
+        tutorial_release_input(game); // Starmap_ReleaseCameraKeys, Input_ClearKeyQueue, ColonyCam_ReleaseKeys
         g::TutorialWaitClickFlag(m) = 0;
         g::TutorialEventActive(m) = 1;
         g::Key_ShiftDown(m) = 0;

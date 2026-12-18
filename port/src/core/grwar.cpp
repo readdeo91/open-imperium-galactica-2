@@ -1546,11 +1546,8 @@ void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated
         winner = m.at<uint8_t>(rec + 0x20);
     if (!simulated)
         story_on_ground_battle_end(game, invader, planet, winner != m.at<uint8_t>(rec + 0x20));
-    if (winner == m.at<int32_t>(0x6d2c68) && m.at<int32_t>(0xbca2b8) == 0x21) { // Tutorial_SignalEvent(0x21)
-        m.at<int32_t>(0xbca2b8) = 0;
-        if (m.at<uint8_t>(0xbc8198))
-            throw std::logic_error("Tutorial_SignalEvent: the tutorial's click wait (not ported)");
-    }
+    if (winner == m.at<int32_t>(0x6d2c68))
+        tutorial_signal_event(game, 0x21);
     if (!simulated) { // the screen the battle came from comes back
         int& previous = m.at<int32_t>(0x76a46c); // g_PreviousViewMode
         if (previous == 0xb)

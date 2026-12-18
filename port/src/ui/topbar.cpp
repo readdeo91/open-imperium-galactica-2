@@ -841,7 +841,15 @@ void TopBar::draw_overlay_panels(UIPrims& prims)
     prims.add(0xa9, 4, 0x5c, 0xc, 0, 0x1e, 0x3c, 100, false);
     prims.add(0x110, 4, 0x143, 0xc, 0, 0x1e, 0x3c, 100, false);
     layer = 3;
-    // TutorialUI_DrawTextBox: the tutorial is not ported
+    // TutorialUI_DrawTextBox: the tutorial's text box (not on the options screen)
+    if (I(0x99c008) != 0xd && !m.at<uint8_t>(0xbc8048) && m.at<uint8_t>(0x71a3e1) && // g_Tutorial_SmallTextWindowOff, _ActiveFlag
+        (m.at<uint8_t>(0xbc806c) || m.at<uint8_t>(0xbc8198))) {
+        const int x = static_cast<int>(m.at<float>(0xbc8054) - 5.0f), y = static_cast<int>(m.at<float>(0xbc8050) - 5.0f);
+        int w = I(0x6d2c84) * 0x28 + 10;
+        if (w + x > 0x27f)
+            w = 0x27f - x;
+        prims.panel(x, y, w, I(0x6d2c98) * 8 + 0x22, 0, 0x36, 0x5a, 0x1e, 0, 0x5a, 0x82, 0, false);
+    }
     if (m.at<uint8_t>(0xa9d5d9)) {
         layer = 2;
         prims.panel(0x10c, 0x16, 0x146, I(0xa9dc58) * 10 + 5, 0, 10, 0, 0x3c, 0, 5, 0, 0x1e, false);

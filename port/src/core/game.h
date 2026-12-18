@@ -123,6 +123,12 @@ struct Game {
     // CreateVisualEffect of UnitGroup_UpdateSmokeAndPulse: a damaged unit's smoke on
     // the colony screen (set by the front end)
     std::function<void(const GroundSmoke&)> ground_war_smoke;
+    // ResearchUI_ToggleDoubleMoney: the tutorial's <DOUBLEGOMB ON> (set by the front end)
+    std::function<void()> research_toggle_double_money;
+    // The tutorial's script (malloc(size + 100) in the original) and its <PLAYMOUSE>
+    // recording: 0x24 bytes a frame (core/tutorial.cpp)
+    std::vector<uint8_t> tutorial_script;
+    std::vector<uint8_t> tutorial_mouse;
     std::function<uint32_t()> wall_clock = [] { return static_cast<uint32_t>(std::time(nullptr)); };
 
     // Where the game writes its saves (the half-year autosave: save24.ig2save); with

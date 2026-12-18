@@ -2,6 +2,7 @@
 
 #include "ui/draw2d.h"
 
+#include "core/tutorial.h"
 #include "core/commands.h"
 #include "core/endgame.h"
 #include "ui/messages.h"
@@ -582,13 +583,66 @@ void MainLoop::mouse_update_state()
 
 // ---- the key queue and Input_HandleKeys (0x4bdc40) ----
 
+// TutorialUI_DrawText (0x655400): the tutorial's text box's characters (the
+// highlighted ones pulse), its cursor, and the debug counter and command log
+void MainLoop::tutorial_draw_text()
+{
+    Memory& m = game_.mem;
+    if (m.at<int32_t>(kView) == 0xd)
+        return;
+    const bool playing = m.at<uint8_t>(kTutorialEvent) || m.at<uint8_t>(0xbc8198); // g_TutorialWaitClickFlag
+    const int counter = m.at<int32_t>(0x98fff0) - m.at<int32_t>(0xbc8194); // g_GameTotalTick - g_Tutorial_StartTick
+    if (!playing || m.at<uint8_t>(0xad2bb0) || m.at<uint8_t>(0x99c580)) { // capture, UI transition
+        if (m.at<uint8_t>(0xbca324)) { // g_TutorialRec_Recording
+            text_.draw("Tutorial Counter:", 0x118, 4, 0x12, 3, 4, 2);
+            text_.draw(std::to_string(counter).c_str(), 0x1a4, 4, 10, 3, 4, 0x22);
+            if (m.at<uint8_t>(0x99c55d)) // g_Blink
+                text_.draw("RECORDING", 0x118, 0x16, 0x12, 3, 4, 6);
+        }
+        return;
+    }
+    const int cw = m.at<int32_t>(0x6d2c84), ch = m.at<int32_t>(0x6d2c98); // g_CharWidth2, g_CharHeight2
+    const float bx = m.at<float>(0xbc8054), by = m.at<float>(0xbc8050);  // g_TutorialUI_BoxX/Y
+    if (!m.at<uint8_t>(0xbc8048) && m.at<uint8_t>(0x71a3e1)) { // !g_Tutorial_SmallTextWindowOff && g_Tutorial_ActiveFlag
+        for (int row = 0; row < 8; row++)
+            for (int col = 0; col < 40; col++) {
+                const uint32_t cell = 0xbc8354 + static_cast<uint32_t>(row * 0x50 + col * 2); // g_TutorialUI_ScrollBuffer
+                const char c[2] = {m.at<char>(cell), 0};
+                if (c[0] == ' ')
+                    continue;
+                int colour = m.at<uint8_t>(cell + 1);
+                const int x = static_cast<int>(static_cast<float>(cw * col) + bx);
+                const int y = static_cast<int>(static_cast<float>((ch + 3) * row) + by);
+                if (colour >= 0x40) {
+                    m.at<int32_t>(0x6ca1f0) = m.at<int32_t>(0xbc9664); // the intensity: g_TutorialUI_PulseLevel
+                    text_.draw(c, x, y, 1, 2, 4, colour - 0x40);
+                    m.at<int32_t>(0x6ca1f0) = 100;
+                } else
+                    text_.draw(c, x, y, 1, 2, 4, colour);
+            }
+        const int col = m.at<int8_t>(0xbc833c); // g_TutorialUI_ScrollPos
+        const bool on = m.at<int32_t>(0xbc8188) == 0 ? m.at<uint8_t>(0x99c55d) != 0
+                                                     : m.at<char>(0xbc8582 + static_cast<uint32_t>(col) * 2) != ' ';
+        if (on && !m.at<uint8_t>(0xbc8198) && draw2d)
+            draw2d->colored_box(static_cast<int>(static_cast<float>(col * cw) + bx),
+                                static_cast<int>(static_cast<float>(7 * (ch + 3)) + by), cw, ch, 8, false);
+    }
+    if (m.at<uint8_t>(0xbc8064)) { // g_TutorialCounter
+        text_.draw("Tutorial Counter:", 0x118, 4, 0x12, 3, 4, 2);
+        text_.draw(std::to_string(counter).c_str(), 0x1a4, 4, 10, 3, 4, 0x22);
+        text_.draw("Latest commands: ", 0x118, 0x16, 0x12, 3, 4, 2);
+        for (int k = 0, y = 0x16; y < 0x70; k++, y += 0x12)
+            text_.draw(mem_cstr(m, 0xbc8224 + static_cast<uint32_t>(k) * 0x32, 0x32).c_str(), 0x1a4, y, 0x28, 2, 4, 0x22);
+    }
+}
+
 bool MainLoop::pop_key_event()
 {
     // Input_PopKeyEvent (0x4bdae0): with no tutorial playing or recording, the next
     // queued key
     Memory& m = game_.mem;
     if (m.at<uint8_t>(kTutorialEvent) && m.at<int32_t>(kView) != 0xd)
-        return false; // the tutorial's recorded keys: no tutorial in the port
+        return tutorial_pop_key_event(game_); // the tutorial's recorded keys
     const int r = m.at<int32_t>(kQueueRead);
     if (r == m.at<int32_t>(kQueueWrite))
         return false;
@@ -880,7 +934,7 @@ void MainLoop::main_game_loop_update()
         m.at<int32_t>(0x9a30c4)++; // g_UpdateCounter (GameYield every 10th)
         m.at<int32_t>(kCurRender) += 10;
         input_handle_keys();
-        // Tutorial_RecordOrReplayInput: no tutorial
+        tutorial_record_or_replay_input(game_);
         if (m.at<int32_t>(kView) < 0xe) {
             // ResearchUI_Tick, DesignUI_Tick, HelpUI_Tick, MessagesUI_Tick,
             // DiplomacyUI_Tick, SpyUI_Tick, TradeUI_Tick, InfoUI_Tick, Starmap_Tick,
@@ -891,7 +945,8 @@ void MainLoop::main_game_loop_update()
                     s->tick();
             top_bar_.status_bar_tick();
         }
-        // Lobby_CountDownNotReadyBlink, Tutorial_Update: not ported
+        // Lobby_CountDownNotReadyBlink: not ported
+        tutorial_update(game_);
         if (!m.at<uint8_t>(0xbc8198)) // g_TutorialWaitClickFlag
             m.at<int32_t>(0xbca2b0)++; // g_Tutorial_Tick
         if (ui::Screen* s = screen(0xf))
@@ -1013,6 +1068,7 @@ void MainLoop::game_draw_frame()
         s->enter3();
         s->draw();
     }
+    tutorial_draw_text(); // TutorialUI_DrawText
     // UpdateSystemMemoryStatus_PerFrame, NetDialog_DrawText
     if (static_cast<uint32_t>(now - m.at<int32_t>(0x9a309c)) < 1000 || m.at<uint8_t>(0x99c68d)) // g_Version_ShowTime, g_DebugMode
         text_.draw("Version 1.14 NT", 10, 0x1d6, 0x3c, 2, 4, 3);
