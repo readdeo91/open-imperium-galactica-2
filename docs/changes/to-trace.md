@@ -758,3 +758,15 @@ campaign on screen. No recording opens it. Two things in it need the original:
 
 The registry's high scores (`Registry_ReadNumber` "<name>crc", "<name>point%02d",
 "<name>name%02d") can now use `Game::registry`.
+
+## The openings' laser boxes: the game's rand() while a screen opens
+
+UI_DrawLaserBox (ported 2026-12-18, `ui/laserbox.cpp`) takes up to 87 CRT `rand()`
+calls a box each frame. That is 3 for the beams' colour, then for each of the 4 points
+20 for the sparks' speeds (2 for each of the 10 sparks; fewer when fewer of the 1500
+slots are free) and 1 for the flare's size. The boxes draw while the
+research, design, help and options screens open. So a player who opens one of these
+screens moves the game's random numbers, in the original as in the port. The
+setup_check vectors never open these screens. A recording that opens each of them
+during a game (and then plays on) would check how many draws the opening makes, and
+in what order.

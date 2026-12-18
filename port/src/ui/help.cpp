@@ -5,6 +5,7 @@
 #include "ui/assets.h"
 #include "ui/draw2d.h"
 #include "ui/elements.h"
+#include "ui/laserbox.h"
 #include "ui/text.h"
 #include "ui/topbar.h"
 #include "ui/uiprim.h"
@@ -856,14 +857,18 @@ void Help::render_callback()
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
     auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
     const float p = F(kOpenProgress) / F(kOpenProgressMax);
-    I(0x8f6e78) = 0x27f;
+    // the text panel's laser box from the bottom right corner, the topics' from the
+    // top left, in 0x4c grey; the sparks from the first frame on (also once open)
+    I(0x8f6e78) = 0x27f; // g_UILaserBox_OriginX
     I(0x8f6e74) = 0x1df;
     if (p != 1.0f && p != 0.0f)
-        game_.not_ported("help screen: UI_DrawLaserBox (the opening's panel outlines)");
+        ui_laser_box(game_, draw_, assets_, I(kTextPanelX), I(kTextPanelY), I(kTextPanelW), I(kTextPanelH), 0x4c, 0x4c, 0x4c, p);
     I(0x8f6e78) = 0;
     I(0x8f6e74) = 0;
     if (p != 1.0f && p != 0.0f)
-        game_.not_ported("help screen: UISpark_Draw (the opening's sparks)");
+        ui_laser_box(game_, draw_, assets_, I(kTopicPanelX), I(kTopicPanelY), I(kTopicPanelW), I(kTopicPanelH), 0x4c, 0x4c, 0x4c, p);
+    if (p != 0.0f)
+        ui_spark_draw(game_, draw_);
     if (!B(kFullyOpen) || B(kClosing))
         return;
     const int sw = I(kScreenW), sh = I(kScreenH);

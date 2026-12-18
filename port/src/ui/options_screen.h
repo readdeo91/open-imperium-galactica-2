@@ -11,8 +11,7 @@
 // nothing without --save-dir. Loading starts the program again on the slot's file
 // (load_save): a Game cannot be swapped under the screens.
 //
-// Not ported: the opening's laser boxes and sparks (UI_DrawLaserBox, UISpark_Draw),
-// the sound (SetGlobalSoundVolume, the click), the gamma ramp, the registry (the
+// Not ported: the sound (SetGlobalSoundVolume, the click), the gamma ramp, the registry (the
 // settings last until the program ends), the load's race video
 // (PlaySpecificCDEntryVideo), the network game's and the main menu's paths
 // (MainMenu_UpdateScene, Net_ExitToMainScreen), the tutorial voice.

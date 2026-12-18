@@ -104,6 +104,7 @@ if(SDL3_FOUND)
         src/ui/starmap_mouse.cpp
         src/ui/uiprim.cpp
         src/ui/uibox.cpp
+        src/ui/laserbox.cpp
         src/ui/text.cpp
         src/ui/elements.cpp
         src/ui/topbar.cpp

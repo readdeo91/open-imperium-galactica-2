@@ -18,6 +18,7 @@ namespace ig2::ui {
 class Draw2D {
 public:
     Draw2D(Device& dev, Assets& assets, Memory& mem) : dev_(dev), assets_(assets), mem_(mem) {}
+    Device& device() { return dev_; }
 
     // DrawTiledBackground(image, sx, sy, dx, dy, w, h, _, blend, colour): the w x h
     // rectangle at (sx, sy) of UI image `image` to (dx, dy). Z off; with blend the

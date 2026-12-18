@@ -878,9 +878,26 @@ void Info::update_empire_lights()
         } else {
             set_light_colour(b.obj, b.light, colour);
         }
-        if (B(0x99c620 + static_cast<uint32_t>(e)) && 0.0f < m.at<float>(0x96668c + static_cast<uint32_t>(e - 1) * 4) &&
-            B(0x6ca1f8)) // g_InfoUI_EmpireRing_Unused, g_UIPanel_Effects
-            game_.not_ported("info screen: the empire buttons' effect polygons (DrawPolygon)");
+        // the button's effect polygons (DrawPolygon), as the diplomacy screen's, at the
+        // button's drawn place (GetObjectProperties, WorldToScreen) in 640 x 480 units;
+        // only while the empire's ring value (inside the unused panel set) is above 0
+        if (B(0x99c620 + static_cast<uint32_t>(e)) && b.obj) {
+            const float ring = m.at<float>(0x96668c + static_cast<uint32_t>(e - 1) * 4); // g_InfoUI_EmpireRing_Unused
+            const float* p = b.obj->drawn;
+            const float kk = -(scene_.focal / p[2]);
+            const float px = kk * p[0] + scene_.half_w, py = kk * p[1] + scene_.half_h;
+            const int W = scene_.dev().width(), H = scene_.dev().height();
+            const float sx = static_cast<float>(static_cast<double>(px) * 639.0 / static_cast<float>(W - 1));
+            const float sy = static_cast<float>(static_cast<double>(py) * 479.0 / static_cast<float>(H - 1));
+            // (a sin() whose result is dropped, with the effects on)
+            if (0.0f < ring && B(0x6ca1f8)) { // g_UIPanel_Effects
+                const double period = 1.0 / (static_cast<double>(e) / 8.0 + 1.0);
+                const float t = static_cast<float>(std::fmod(static_cast<double>(phase), period) * 2.0);
+                const int x = ftol(static_cast<double>(sx) - 20.0), y = ftol(static_cast<double>(sy) - 37.0);
+                prims_.draw_polygon(x, y, 0x28, 0x3c, 0, 0x36, 0x5a, 100, t, 0);
+                prims_.draw_polygon(x, y, 0x28, 0x3c, 0, 0x36, 0x5a, 100, t, 3);
+            }
+        }
     }
 }
 

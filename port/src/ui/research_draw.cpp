@@ -4,6 +4,7 @@
 #include "ui/device.h"
 #include "ui/draw2d.h"
 #include "ui/elements.h"
+#include "ui/laserbox.h"
 #include "ui/starmap.h"
 #include "ui/text.h"
 #include "ui/topbar.h"
@@ -218,10 +219,20 @@ void Research::draw_opening()
     if (m.at<uint8_t>(0xa2cb8c) || !m.at<uint8_t>(0xa2d4e4))
         return;
     const float f = m.at<float>(0xa12580) / 60.0f;
-    if (f != 1.0f && f != 0.0f && !m.at<uint8_t>(0xa2d5c5))
-        game_.not_ported("research screen: the opening's laser boxes (UI_DrawLaserBox)");
+    if (f != 1.0f && f != 0.0f && !m.at<uint8_t>(0xa2d5c5)) {
+        // the left panel's from the top left corner, the right one's from the top
+        // right, in (0, 0x70, 0xe3)
+        m.at<int32_t>(0x8f6e78) = 0; // g_UILaserBox_OriginX
+        m.at<int32_t>(0x8f6e74) = 0;
+        ui_laser_box(game_, draw_, assets_, m.at<int32_t>(0xa11fd8), static_cast<int>(m.at<float>(0xa11fe0)), m.at<int32_t>(0xa11fa8),
+                     static_cast<int>(m.at<float>(0xa11fdc)), 0, 0x70, 0xe3, f);
+        m.at<int32_t>(0x8f6e78) = 0x27f;
+        m.at<int32_t>(0x8f6e74) = 0;
+        ui_laser_box(game_, draw_, assets_, m.at<int32_t>(0xa11d54), static_cast<int>(m.at<float>(0xa11ee4)), m.at<int32_t>(0xa11f9c),
+                     static_cast<int>(m.at<float>(0xa11ee0)), 0, 0x70, 0xe3, f);
+    }
     if (m.at<float>(0xa12580) != 60.0f)
-        game_.not_ported("research screen: the opening's sparks (UISpark_Draw)");
+        ui_spark_draw(game_, draw_);
 }
 
 int Research::days_left(int tech)
@@ -854,8 +865,30 @@ void Research::draw()
     }
     if (place)
         place_items_on_ball();
-    if (B(0x6ca1f8)) // g_UIPanel_Effects
-        game_.not_ported("research screen: the panels' effect polygons (DrawPolygon, from never-set inputs)");
+    if (B(0x6ca1f8)) { // g_UIPanel_Effects
+        // the two panels' effect polygons (DrawPolygon): their clock
+        // (g_ResearchUI_PanelEffectInput_NeverSet) is never set, so t is 0; the two
+        // echoes only with their fades, which are never set either
+        const float v = 1.0f - l28;
+        const int out_a = ftol(static_cast<double>(v) * 105.0 + 150.0); // the outline's alpha (not read)
+        const int fill_a = ftol(static_cast<double>(v) * 50.0 + 205.0);
+        (void)out_a;
+        const float clock = F(0xa2d0b8);
+        const auto left = [&](float t, int kind) {
+            prims_.draw_polygon(I(0xa11fd8), ftol(F(0xa11fe0)), I(0xa11fa8), ftol(F(0xa11fdc)), 0, 0x36, 0x5a, fill_a, t,
+                                kind);
+        };
+        const auto right = [&](float t, int kind) {
+            prims_.draw_polygon(I(0xa11d54), ftol(F(0xa11ee4)), I(0xa11f9c), ftol(F(0xa11ee0)), 0, 0x36, 0x5a, fill_a, t,
+                                kind);
+        };
+        left(static_cast<float>(std::fmod(static_cast<double>(clock), 1.0)), 0);
+        right(static_cast<float>(std::fmod(static_cast<double>(clock / 2.0f), 1.0)), 0);
+        if (F(0xa2cfc0) != 0.0f) // g_ResearchUI_PanelEcho1Fade_NeverSet
+            left(1.0f - F(0xa2cfc0), I(0xa2d038));
+        if (F(0xa2cfc4) != 0.0f)
+            right(1.0f - F(0xa2cfc4), I(0xa2d03c));
+    }
     B(0xa2d4e5) = 0; // g_ResearchUI_Resumed_Unused
 }
 

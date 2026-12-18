@@ -7,6 +7,7 @@
 #include "ui/design_globals.h"
 #include "ui/draw2d.h"
 #include "ui/elements.h"
+#include "ui/laserbox.h"
 #include "ui/text.h"
 #include "ui/textedit.h"
 #include "ui/topbar.h"
@@ -530,8 +531,13 @@ void Design::update_carousel_hover()
                 I(kCursorShape) = 1;
                 if (!B(kCarouselHovering)) {
                     show_carousel_tooltip(i);
-                    // DrawBoxOutline_NoCorners(SlotListX - 3, SlotListY + 0x11 + 15i, 0x73, 0xd)
-                    game_.not_ported("design screen: DrawBoxOutline_NoCorners (the carousel item's row)");
+                    // DrawBoxOutline_NoCorners (0x498fd0)(SlotListX - 3, SlotListY + 0x11 + 15i,
+                    // 0x73, 0xd, colour 3): four DrawColoredBox, the corners left out
+                    const int bx = I(kSlotListX) - 3, by = I(kSlotListY) + 0x11 + i * 0xf;
+                    draw_.colored_box(bx + 1, by, 0x73 - 2, 1, 3, false);
+                    draw_.colored_box(bx + 1, by - 1 + 0xd, 0x73 - 2, 1, 3, false);
+                    draw_.colored_box(bx, by + 1, 1, 0xd - 2, 3, false);
+                    draw_.colored_box(bx - 1 + 0x73, by + 1, 1, 0xd - 2, 3, false);
                 }
             }
         }
@@ -1396,10 +1402,23 @@ void Design::draw_texts()
     if (B(kClosing))
         return;
     const float t = F(kOpenFrame) / 60.0f;
-    if (t != 1.0f && t != 0.0f && !B(kOpened))
-        game_.not_ported("design screen: UI_DrawLaserBox (the opening's panel outlines)");
+    if (t != 1.0f && t != 0.0f && !B(kOpened)) {
+        // the panels' laser boxes in 0x4c grey: each from its own corner of the screen,
+        // the last (the middle panel) from the top's middle
+        const auto box = [&](int ox, int oy, int x, int y, int w, int h) {
+            I(0x8f6e78) = ox; // g_UILaserBox_OriginX
+            I(0x8f6e74) = oy;
+            ui_laser_box(game_, draw_, assets_, x, y, w, h, 0x4c, 0x4c, 0x4c, t);
+        };
+        box(0, 0, I(0x830df0), ftol(F(0x830db0)), I(0x830da0), ftol(F(0x830dac)));
+        box(0x27f, 0x1df, I(0x830ec0), ftol(F(0x830ea0)), I(0x830e38), ftol(F(0x830ebc)));
+        box(0, 0x1df, I(0x830ec4), ftol(F(0x830e9c)), I(0x830e40), ftol(F(0x830eb8)));
+        box(0x27f, 0, I(0x830db4), ftol(F(0x830db0)), I(0x830da0), ftol(F(0x830dac)));
+        const int h = ftol(F(0x830db8)), w = ftol(F(0x830bd0)), y = ftol(F(0x830de8)), x = ftol(F(0x830df4));
+        box(0x140, 0, x, y, w, h);
+    }
     if (F(kOpenFrame) != 60.0f)
-        game_.not_ported("design screen: UISpark_Draw (the opening's sparks)");
+        ui_spark_draw(game_, draw_);
 }
 
 void Design::draw_menus()

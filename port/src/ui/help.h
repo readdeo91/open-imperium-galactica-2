@@ -5,8 +5,6 @@
 // the screen it came from (the capture, UI image 0x35). The original's code is
 // HelpUI_ (misc.c ≈ 56060-57900); its state is the original's globals in the game's
 // memory image.
-//
-// Not ported: the opening's laser boxes and sparks (UI_DrawLaserBox, UISpark_Draw).
 #pragma once
 
 #include "ui/scene.h"

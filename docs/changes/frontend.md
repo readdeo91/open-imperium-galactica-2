@@ -1905,3 +1905,45 @@ The main menu's campaign ring (element 0xd, id 0x2b) opens the campaign screen, 
 The race's intro video (PlaySpecificCDEntryVideo, CD entry 2, 3 or 4) is Bink and not
 ported; the port goes on as if it played. Checked on screen: the human campaign starts
 from the menu (Exterior 1, 2327, Normál). No recording covers it (see to-trace).
+
+## The openings' laser boxes and sparks (2026-12-18)
+
+New `ui/laserbox.cpp`, shared by the screens that open with laser boxes:
+- UI_DrawLaserBox (0x49bba0): the box in 640 x 480 units cut at stage t. Four points
+  run along the edges (the top one right, the right one down, the bottom one left, the
+  left one up). Each has a fading line behind it: DrawFadingHLine and DrawFadingVLine,
+  dots 2 darker each step. DrawFadingVLine turns the moving y into 640 x 480 units with
+  the width; the bug is kept.
+- The beams: 12 additive lines from the origin (g_UILaserBox_OriginX / Y), from one
+  pixel left of it and from one pixel above it. Their colour is the colour / 5 plus
+  rand() % 15 (three rand() calls), halved for the second and third sets.
+- At each point: UISpark_Spawn10 (10 sparks, two rand() each) and a flare. The flare
+  is laservago.bmp, two quads of (rand() % 10 + 15) / 1.5 and + 5 pixels, in the colour
+  and in white, drawn with DrawTexturedTriangles_Blend mode 1.
+- The box fades in below t 0.1 and out above 0.9.
+- UISpark_Draw (0x49b690): each active spark as five additive dots (DrawPixel is
+  DrawDot), the middle one in its colour, the four round it in half of it.
+- The callers, from the asm (only help's is decompiled):
+  - research: ResearchUI_DrawOpening, two boxes in (0, 0x70, 0xe3).
+  - design: DesignUI_DrawTexts' end, five boxes in 0x4c grey from the four corners and
+    the top's middle.
+  - help: HelpUI_RenderCallback, two boxes. Its sparks are drawn whenever the progress
+    is not 0, also once fully open; the earlier stub had the boxes' condition.
+  - options: OptionsUI_DrawPanels, the load, save and quit buttons (and the tutorial's
+    second button), the slot list and the main panel, each at its stage, in
+    (0x3c, 0x50, 0xfa). Its sparks are drawn every frame.
+- The MP connect screen's and the lobby's boxes belong to the network screens, which
+  are not ported.
+- DrawBoxOutline_NoCorners (0x498fd0) on the design screen: the carousel item's row
+  under the mouse, colour 3. The info screen's three calls are in the old info screen
+  (g_Debug_InfoOld), which is not ported.
+- The effect polygons (DrawPolygon, with g_UIPanel_Effects):
+  - research (end of ResearchUI_Draw): one on each side panel, kind 0, alpha
+    (1 - fade) * 50 + 205. Their clock g_ResearchUI_PanelEffectInput_NeverSet is never
+    set, so t is 0. The two echoes (kind from 0xa2d038 / 0xa2d03c, t 1 - fade) need
+    fades that are never set either.
+  - info (InfoUI_UpdateEmpireLights): the empire buttons' two polygons (kinds 0 and 3)
+    at the button's drawn place, as on the diplomacy screen. They only show while the
+    empire's ring value (0x96668c.., in the unused panel set) is above 0.
+- `setup_check` on freegame s1200: 0 steps with differences (the boxes draw from the
+  game's rand(), only while a screen opens).

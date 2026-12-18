@@ -6,8 +6,7 @@
 // state is the original's globals in the game's memory image; the scene's objects
 // are the port's handles.
 //
-// Not ported: the old info screen (g_Debug_InfoOld), the demo mode, the sounds, and
-// the empire buttons' effect polygons (DrawPolygon, from never-set inputs).
+// Not ported: the old info screen (g_Debug_InfoOld), the demo mode, the sounds.
 #pragma once
 
 #include "ui/scene.h"

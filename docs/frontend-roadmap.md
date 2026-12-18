@@ -183,13 +183,13 @@ tick, draw, mouse and keys, and its own UI images.
 | 1 | 3 | colony | ColonyView_ 23 K, ColonyUI_ 14 K, Colony_ 66 K, colony3d.c | building, the 3D colony scene; the core has `colony.cpp`. The ground battle is drawn here (Phase 5). |
 | 2 | 4 | research | ResearchUI_ 30 K | **done**; 3D research scene (UpdateResearch3DScene_Internal), the scrn01ki in/out animations |
 | 3 | 10 | messages | MessagesUI_ 18 K | **done** (not the videos or the map); the message list and the story conversations; needs the story text and animations (anim.c) |
-| 4 | 9 | info | InfoUI_ 43 K | **done** (not DrawPolygon); charts; the core has `charts.cpp` and `infotext.cpp` |
-| 5 | 5 | design | DesignUI_ 33 K | **done** (not the opening's laser boxes and sparks, the demo mode); ship and tank designs; the core has `designs.cpp` |
+| 4 | 9 | info | InfoUI_ 43 K | **done**; charts; the core has `charts.cpp` and `infotext.cpp` |
+| 5 | 5 | design | DesignUI_ 33 K | **done** (not the demo mode); ship and tank designs; the core has `designs.cpp` |
 | 6 | 6 | diplomacy | DiplomacyUI_ 47 K | **done** (not the sounds, the heads' animations on the circle, the tutorial's signal, the demo mode); the empires' balls, the 66 menus, the composed sentences, offers and answers (commands 0x3e-0x40), the exchanges |
 | 7 | 7 | spies | SpyUI_ 34 K | **done** (not the sounds, the face animations on the circle, the demo mode); the agents' carousel, the orders (commands 0x47-0x4c), the reports, hiring, the skills |
 | 8 | 8 | trade | TradeUI_ 13 K | **done** (not the sounds); the market, the preview, buying (command 0x51), the orders, the ticker |
-| 9 | 13 | options | OptionsUI_ 17 K | **done** (not the laser boxes and sparks, the sound, the gamma ramp, the registry); the switches, sliders, presets, the 24 save slots: save into --save-dir, load by starting again |
-| 10 | 1 | help | HelpUI_ 11 K | **done** (not the opening's laser boxes and sparks); HELP.DAT topics, the word wrap, tags, pictures, the scroll bar |
+| 9 | 13 | options | OptionsUI_ 17 K | **done** (not the sound, the gamma ramp, the registry); the switches, sliders, presets, the 24 save slots: save into --save-dir, load by starting again |
+| 10 | 1 | help | HelpUI_ 11 K | **done**; HELP.DAT topics, the word wrap, tags, pictures, the scroll bar |
 
 Still missing on the colony screen, apart from the ground battle: the chimneys' smoke,
 BuildingBlast_Construct's visuals (the storm model, the sinking building, the particles and the explosion lights),
@@ -197,9 +197,10 @@ g_ColonyViewData's triangles, the fog (Render_SetFogColor and the fog base's col
 the snow's drift, the lightning), Colony_UpdateLighting's lights and sun, the roads, the lakes' waves
 (UpdateColonyVisuals), the buildings' rise while built and their markers, the scaffolding and its fall, ColonyView_AddBuilding and ColonyView_RemoveBuilding.
 
-Shared by several screens: the openings' laser boxes and sparks (UI_DrawLaserBox,
-UISpark_Draw), the demo mode (DemoMode_ShowModel), DrawPolygon's effect polygons, the
-videos and voices on the messages screen.
+Shared by several screens: the demo mode (DemoMode_ShowModel), the videos and voices on
+the messages screen. Done since: the openings' laser boxes and sparks (UI_DrawLaserBox,
+UISpark_Draw) on the research, design, help and options screens, and DrawPolygon's
+effect polygons on the info and research screens.
 
 Done for each screen when it is reachable from the top bar, it looks like the
 original's in screenshots, and its actions change the game through the core.

@@ -6,6 +6,7 @@
 #include "ui/device.h"
 #include "ui/draw2d.h"
 #include "ui/elements.h"
+#include "ui/laserbox.h"
 #include "ui/options.h"
 #include "ui/text.h"
 #include "ui/topbar.h"
@@ -647,7 +648,7 @@ void OptionsScreen::draw_panels()
     // OptionsUI_DrawPanels (0x4eb820): the buttons' panels open one after the other
     // (load, save, quit, the slot list, the main panel), each with its stage of the
     // opening (g_OptionsUI_OpenAnim, 0..100); the slider tracks, the tabs, the presets.
-    // The laser boxes and the sparks of the opening are not ported.
+    // The laser boxes and the sparks of the opening (UI_DrawLaserBox, UISpark_Draw).
     Memory& m = game_.mem;
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
@@ -691,10 +692,21 @@ void OptionsScreen::draw_panels()
         if (B(kClosing))
             A = static_cast<float>(I(kCloseFade));
     };
+    // UI_DrawLaserBox of a panel at its stage A / 100 (in (0x3c, 0x50, 0xfa)) while the
+    // screen opens: the buttons' from the top right corner, the slot list's from the
+    // bottom right, the main panel's from the top left
+    const auto laser = [&](int x, int y, int w, int h) {
+        ui_laser_box(game_, draw_, assets_, x, y, w, h, 0x3c, 0x50, 0xfa,
+                     static_cast<float>(static_cast<double>(A) / 100.0));
+    };
+    I(0x8f6e78) = 0x27f; // g_UILaserBox_OriginX
+    I(0x8f6e74) = 0;
     const int sel = I(kSlotSelected);
     // load
     if (!B(kNetwork) && B(slot(sel)) && !tut && !B(kQuitPressed)) {
         A = open < 33.0f ? open * 3.0f : 100.0f;
+        if (open < 33.0f && open != 100.0f && !B(kClosing))
+            laser(0x16e, 0x3e, 0x4e, 0x21);
         closing();
         panel(0, 0, 366, 62, 78, 33);
         flash(0, 0x16e, 0x3e, 0x4e, 0x21);
@@ -702,18 +714,25 @@ void OptionsScreen::draw_panels()
     // save
     if (!tut && (!B(kNetwork) || B(kQuitPressed)) &&
         (B(kQuitPressed) || (!B(kMQC) && (!B(kInvasion) || B(kCheat)) && sel <= 0x16))) {
-        if (33.0f < open && open < 66.0f)
+        if (33.0f < open && open < 66.0f) {
             A = (open - 33.0f) * 3.0f;
-        else
+            if (open != 100.0f && !B(kClosing))
+                laser(0x1c4, 0x3e, 0x4e, 0x21);
+        } else
             A = open < 33.0f ? 0.0f : 100.0f;
         closing();
         panel(1, 1, 452, 62, 78, 33);
         flash(1, 0x1c4, 0x3e, 0x4e, 0x21);
     }
     // quit (in the tutorial, wider, with the second button under it)
-    if (66.0f < open)
+    if (66.0f < open) {
         A = (open - 66.0f) * 3.0f; // up to 102 at 100 (kept)
-    else if (open < 66.0f)
+        if (open != 100.0f && !B(kClosing)) {
+            laser(0x21d - t * 100, 0x3e, 0x4e + t * 100, 0x21);
+            if (tut)
+                laser(0x21d - t * 100, 0x66, 0x4e + t * 100, 0x21);
+        }
+    } else if (open < 66.0f)
         A = 0.0f;
     closing();
     int fb = 2;
@@ -725,9 +744,13 @@ void OptionsScreen::draw_panels()
     flash(fb, 0x21d - t * 100, 0x3e, 0x4e + t * 100, 0x21);
     int bn = fb + 1;
     // the slot list
-    if (open < 50.0f)
+    I(0x8f6e78) = 0x27f;
+    I(0x8f6e74) = 0x1df;
+    if (open < 50.0f) {
         A = open * 2.0f;
-    else
+        if (!B(kClosing) && !tut)
+            laser(0x169, 0x74, 0x109, 0x14a);
+    } else
         A = 100.0f;
     closing();
     if (!tut) {
@@ -742,9 +765,13 @@ void OptionsScreen::draw_panels()
         F(kListStage) = A;
     }
     // the main panel
-    if (50.0f < open && open < 100.0f)
+    I(0x8f6e78) = 0;
+    I(0x8f6e74) = 0;
+    if (50.0f < open && open < 100.0f) {
         A = (open - 50.0f) * 2.0f;
-    else if (open < 50.0f)
+        if (!B(kClosing))
+            laser(9, 0x3e, 0x120, 0x180);
+    } else if (open < 50.0f)
         A = 0.0f;
     else if (open == 100.0f)
         A = 100.0f;
@@ -774,7 +801,7 @@ void OptionsScreen::draw_panels()
         panel(10, bn, 155, 422, 67, 20);
         panel(11, bn, 225, 422, 67, 20);
     }
-    // UISpark_Draw: not ported
+    ui_spark_draw(game_, draw_);
     I(kLayer) = 1;
     top_bar_.draw_overlay_panels(prims_); // UI_DrawOverlayPanels
 }
