@@ -40,10 +40,11 @@ public:
 
     // the screen for a view (1..16)
     void set_screen(int view, ui::Screen* screen) { screens_[view] = screen; }
-    // WinMain's loop, from a loaded game: the game starts on view `view` with
-    // g_UI_AnimInProgress set (the "load" command line's path), until the window is
-    // closed.
-    void run(int view);
+    // WinMain's loop: the game starts on view `view` with g_UI_AnimInProgress set,
+    // until the window is closed.
+    // loaded: the command line's "load" path (a save loaded before); else the main
+    // menu's start (g_CurrentViewMode 15, nothing set up)
+    void run(int view, bool loaded = true);
 
     // debugging: IG2_SHOT=FILE.bmp:N writes frame N and ends the program
     void set_shot(const char* spec);

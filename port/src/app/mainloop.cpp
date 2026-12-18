@@ -1075,7 +1075,7 @@ void MainLoop::after_frame()
 
 // ---- WinMain's loop (InitializeApplication 0x4c17a0, from LAB_004c1f10) ----
 
-void MainLoop::run(int start_view)
+void MainLoop::run(int start_view, bool loaded)
 {
     Memory& m = game_.mem;
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
@@ -1086,22 +1086,24 @@ void MainLoop::run(int start_view)
     I(kTickCount) = tick_count();
     I(kLastRender) = (I(kTickCount) / 0x32) * 0x32;
     I(kCurRender) = I(kLastRender);
-    // the command line's "load" path: SingleStartGame, SetGameSpeed(1, 1), the save
-    // loaded (by the program before this), SetGameSpeed(1, 1), the start screen with
-    // its animation flag set
     I(0x9a30c0) = 0;   // g_InUpdateLoopFlag: 0 in a new process (a checker's save can hold its 1)
-    B(0x99c582) = 0;   // g_IsNetworkGame
-    B(0xa08c34) = 0;   // g_Multiplayer_StatusFlags
-    I(0x99c54c) = 1;   // g_Net_StepInterval
-    B(0x6d2c78) = 1;   // g_IsServer
-    B(0x99c581) = 1;   // g_Multiplayer_GameActiveFlag
-    B(0x99c583) = 1;   // g_Net_SessionOpen
-    set_game_speed(game_, 1, true);
-    B(0x999f58) = 1;   // g_IsGameSimulationPaused
-    I(kLastRender) = (I(kTickCount) / 0x32) * 0x32;
-    I(kCurRender) = I(kLastRender);
-    set_game_speed(game_, 1, true);
-    B(0x96f28c) = 0;   // g_Multiplayer_MessageQueueCount
+    if (loaded) {
+        // the command line's "load" path: SingleStartGame, SetGameSpeed(1, 1), the save
+        // loaded (by the program before this), SetGameSpeed(1, 1), the start screen with
+        // its animation flag set
+        B(0x99c582) = 0;   // g_IsNetworkGame
+        B(0xa08c34) = 0;   // g_Multiplayer_StatusFlags
+        I(0x99c54c) = 1;   // g_Net_StepInterval
+        B(0x6d2c78) = 1;   // g_IsServer
+        B(0x99c581) = 1;   // g_Multiplayer_GameActiveFlag
+        B(0x99c583) = 1;   // g_Net_SessionOpen
+        set_game_speed(game_, 1, true);
+        B(0x999f58) = 1;   // g_IsGameSimulationPaused
+        I(kLastRender) = (I(kTickCount) / 0x32) * 0x32;
+        I(kCurRender) = I(kLastRender);
+        set_game_speed(game_, 1, true);
+        B(0x96f28c) = 0;   // g_Multiplayer_MessageQueueCount
+    }
     I(kView) = start_view;
     B(kAnim) = 1;
     uint8_t u12 = 1; // uVar12's low byte: g_UI_AnimInProgress as last read

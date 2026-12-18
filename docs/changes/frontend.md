@@ -1711,3 +1711,8 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - The cursor is drawn with black keyed out, then the shape is reset to −1. The previous draw position is kept in the two unused globals, as in the original.
 - **Port detail**: the system cursor is hidden (SDL_HideCursor), as the game draws its own.
 - **Checked**: on the starmap, where the map element gives the four-arrow shape.
+
+## Starting without a save
+
+- **Files**: `app/main.cpp`, `app/mainloop.{h,cpp}`. No core file changed.
+- **Covers**: WinMain's start without "load" on the command line: `ig2 GAME_DIR` with no save opens view 15 (the main menu) on a game that is not set up yet. The SingleStartGame-like globals and the two SetGameSpeed calls of the "load" path run only when a save was loaded; g_InUpdateLoopFlag is zeroed in both cases.

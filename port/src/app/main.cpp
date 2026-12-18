@@ -1,12 +1,14 @@
-// The game program: loads a save of the original (or the port's own) and runs it
-// with the original's main loop (app/mainloop.cpp): the screen switch, the mouse and
-// key handling, a UI tick every 10 ms and a game tick every 50 ms.
+// The game program: loads a save of the original (or the port's own) and runs it,
+// or without a save starts in the main menu (view 15), with the original's main
+// loop (app/mainloop.cpp): the screen switch, the mouse and key handling, a UI
+// tick every 10 ms and a game tick every 50 ms.
 //
-//   ig2 GAME_DIR SAVE [--save-dir DIR]
+//   ig2 GAME_DIR [SAVE] [--save-dir DIR]
 //
 // GAME_DIR is the original's folder (ig2nt.exe, Data, ...). SAVE is an original save
-// (.sav) or the port's (.ig2save, convert_save). With --save-dir the half-year
-// autosave is written there; without it nothing is written.
+// (.sav) or the port's (.ig2save, convert_save); without it the main menu opens.
+// With --save-dir the half-year autosave is written there; without it nothing is
+// written.
 //
 // The keys are the original's: Space or P pauses, 1 2 3 set the speed, F1..F11 open
 // the screens (F2 the starmap), Esc the options (and back), the camera keys (arrows,
@@ -69,21 +71,28 @@ std::string lower(std::string s)
 
 int main(int argc, char** argv)
 {
-    if (argc < 3) {
-        std::fprintf(stderr, "usage: ig2 GAME_DIR SAVE [--save-dir DIR]\n");
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: ig2 GAME_DIR [SAVE] [--save-dir DIR]\n");
         return 2;
     }
     const std::filesystem::path game_dir = argv[1];
-    const std::filesystem::path save_file = argv[2];
+    std::filesystem::path save_file;
     std::filesystem::path save_dir;
-    for (int i = 3; i + 1 < argc; i++)
-        if (std::string(argv[i]) == "--save-dir")
-            save_dir = argv[i + 1];
+    for (int i = 2; i < argc; i++) {
+        if (std::string(argv[i]) == "--save-dir" && i + 1 < argc)
+            save_dir = argv[++i];
+        else if (save_file.empty())
+            save_file = argv[i];
+    }
 
     auto game = std::make_unique<ig2::Game>();
     try {
         game->open_game_dir(game_dir);
-        if (lower(save_file.extension().string()) == ".sav")
+        // without a save the program starts in the main menu (WinMain: view 15) on a
+        // game not set up yet
+        if (save_file.empty())
+            ;
+        else if (lower(save_file.extension().string()) == ".sav")
             ig2::load_original_save(*game, save_file);
         else
             ig2::load_game(*game, save_file);
@@ -271,7 +280,11 @@ int main(int argc, char** argv)
     loop.set_shot(std::getenv("IG2_SHOT"));
     loop.set_input(std::getenv("IG2_INPUT"));
     // g_Startup_InitialViewMode (the starmap unless ig2.ini's startscreen says otherwise)
-    loop.run(m.at<int32_t>(0x710650) > 0 ? m.at<int32_t>(0x710650) : 2);
+    // (WinMain: without "load" on the command line, the main menu, view 15)
+    if (save_file.empty())
+        loop.run(15, false);
+    else
+        loop.run(m.at<int32_t>(0x710650) > 0 ? m.at<int32_t>(0x710650) : 2);
     if (std::getenv("IG2_VERBOSE"))
     {
         uint8_t* f = game->fleet(m.at<int32_t>(0x990c24));
