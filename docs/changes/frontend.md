@@ -1822,3 +1822,13 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - `ig2 run/game LOAD3` opens save3.sav on the starmap.
   - A game folder whose init/config says `debugmode=1` and `startscreen=3` opens the colony screen with the version text.
   - setup_check `--state freegame/s1200`: 120,294 steps to tick 198,000, none with differences.
+
+## The options' registry as a file
+
+- **Files**: `core/startup.{h,cpp}` (`Registry`), `core/game.h`, `ui/options.{h,cpp}`, `app/main.cpp`, `app/mainloop.cpp`, `ui/colony_keys.cpp`, `ui/main_menu.cpp`, `ui/options_screen.cpp`.
+- **Change**: the original keeps its options in the registry (HKLM Software\Digital Reality\Imperium..., all string values). The port keeps them in `GAME_DIR/ig2port-registry.txt`, one `name=value` line each, with the original's value names (names match without regard to case). Each write saves the file.
+  - At start-up `options_load_from_registry` (Options_LoadFromRegistry 0x4eae40) runs after the defaults. It reads Sound Volume, Music Volume, Gamma Correction, Graphics Detail, Save slot, OptionsMelyikMod (the options tab), OptionsGfxDetail (the preset), Player name and IRC Address (strncpy 0x32). Then it reads the 16 switches by their names at +0x100 of each record (Options_LoadSwitchesFromRegistry: the switch's value and its option, with GrNoOverrun and SpNoOverrun inverted), sets g_BuildingRes_Applied and calls Options_UpdateSwitchEnabled.
+  - `options_save_to_registry` (Options_SaveToRegistry 0x4eaa30) writes the same values and then the switch table. It runs when the window closes (WM_DESTROY), on the colony screen's End key and when the main menu's player-name edit is confirmed.
+  - `options_apply_switch_table` (Options_SaveTableToRegistry) now also writes each switch's value (WriteConfigInt, "%d").
+  - Not ported: UpdateMultiplayerRegistry_Internal (the network's values).
+- **Checked**: a file with `Gamma Correction=80`, `OptionsKellArnyek=0` and `Player name=Tester`: the options screen shows shadows off ("Kolónia: Árnyékok KI"). After Escape twice and the window closing, the file holds every value: the loaded ones unchanged, the rest at their defaults.

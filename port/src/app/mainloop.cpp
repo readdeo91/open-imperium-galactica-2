@@ -252,8 +252,9 @@ void MainLoop::window_proc(const SDL_Event& e)
     Memory& m = game_.mem;
     switch (e.type) {
     case SDL_EVENT_QUIT:
-        // WM_DESTROY: Options_SaveToRegistry (the port keeps no options), the cursor
-        // freed; PostQuitMessage ends the loop (g_GameExitRequested)
+        // WM_DESTROY: Options_SaveToRegistry, the cursor freed; PostQuitMessage ends the
+        // loop (g_GameExitRequested)
+        ui::options_save_to_registry(game_);
         exit_ = true;
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:

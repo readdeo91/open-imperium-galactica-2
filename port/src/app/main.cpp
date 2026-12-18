@@ -138,6 +138,11 @@ int main(int argc, char** argv)
     // Saves folder (save<N>.ig2save; the slot list reads them before save<N>.sav)
     game->save_dir = save_dir;
     ig2::ui::options_set_defaults(*game);
+    // InitializeApplication's Options_LoadFromRegistry: the registry key is a file in the
+    // game folder
+    game->registry.file = game_dir / "ig2port-registry.txt";
+    game->registry.load();
+    ig2::ui::options_load_from_registry(*game);
     ig2::Memory& m = game->mem;
     game->screen_view = -1; // the simulation reads g_CurrentViewMode
 

@@ -132,6 +132,8 @@ struct Game {
     std::filesystem::path game_dir;
     // init/config (InitializeApplication's g_InitConfig): read by open_game_dir
     InitConfig init_config;
+    // The options' registry key as a file (the program sets its name; app/main.cpp)
+    Registry registry;
 
     // Steps of the original that the port skips for now (named once each).
     std::vector<std::string> missing;

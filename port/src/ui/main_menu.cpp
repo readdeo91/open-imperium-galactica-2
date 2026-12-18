@@ -13,6 +13,7 @@
 #include "ui/elements.h"
 #include "ui/text.h"
 #include "ui/textedit.h"
+#include "ui/options.h"
 #include "ui/topbar.h"
 #include "ui/uiprim.h"
 
@@ -1075,7 +1076,7 @@ void MainMenu::confirm_text_edit()
             return;
         m.at<uint8_t>(kEditActive) = 0;
         m.at<uint8_t>(kEditingPlayerName) = 0;
-        // Options_SaveToRegistry: not ported
+        options_save_to_registry(game_);
     } else if (field == 0x99)
         game_.not_ported("MainMenu_ConfirmTextEdit: HighScore_Add");
     else

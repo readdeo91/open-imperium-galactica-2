@@ -47,6 +47,49 @@ std::string InitConfig::get(const std::string& key, const std::string& def) cons
     return def;
 }
 
+void Registry::load()
+{
+    values.clear();
+    if (file.empty())
+        return;
+    std::ifstream in(file);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        const std::size_t eq = line.find('=');
+        if (eq != std::string::npos)
+            values.emplace_back(line.substr(0, eq), line.substr(eq + 1));
+    }
+}
+
+bool Registry::read(const std::string& name, std::string& out) const
+{
+    for (const auto& [k, v] : values)
+        if (strcasecmp(k.c_str(), name.c_str()) == 0) {
+            out = v.substr(0, 0xff); // the original's 256-byte buffer
+            return true;
+        }
+    return false;
+}
+
+void Registry::write(const std::string& name, const std::string& value)
+{
+    if (file.empty())
+        return;
+    bool found = false;
+    for (auto& [k, v] : values)
+        if (strcasecmp(k.c_str(), name.c_str()) == 0) {
+            v = value;
+            found = true;
+        }
+    if (!found)
+        values.emplace_back(name, value);
+    std::ofstream out(file, std::ios::trunc);
+    for (const auto& [k, v] : values)
+        out << k << '=' << v << '\n';
+}
+
 namespace {
 
 // String_SkipToNthNumber (0x6584e0): past the first number's start, skip n numbers

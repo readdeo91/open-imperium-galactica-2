@@ -220,7 +220,7 @@ void Colony::key(int vk, int ch, bool down)
     if (vk == 0x23 && down) {
         B(0x808e90) = B(0x808e90) == 0;
         options_read_switch_values(game_);
-        // Options_SaveToRegistry: not ported (no registry)
+        options_save_to_registry(game_);
     }
     if (!cheat)
         return;

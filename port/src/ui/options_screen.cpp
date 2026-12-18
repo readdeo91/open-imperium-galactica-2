@@ -319,8 +319,8 @@ void OptionsScreen::remove_overlay_objects()
 void OptionsScreen::leave()
 {
     // OptionsUI_LeaveScreen (0x4ede20): the panels close (the screen drawn and the game
-    // run until the fade is back at 0, seen three times); the options kept (the
-    // registry writes are not ported: Options_SaveTableToRegistry's options only)
+    // run until the fade is back at 0, seen three times); the options kept
+    // (Options_SaveTableToRegistry)
     Memory& m = game_.mem;
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
