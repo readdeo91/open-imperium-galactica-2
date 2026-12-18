@@ -127,6 +127,8 @@ struct Game {
     // Where the game writes its saves (the half-year autosave: save24.ig2save); with
     // none (the checks) no file is written.
     std::filesystem::path save_dir;
+    // The game folder (the original's working directory: Debug_LoadInitFile's init\init)
+    std::filesystem::path game_dir;
 
     // Steps of the original that the port skips for now (named once each).
     std::vector<std::string> missing;

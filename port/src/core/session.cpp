@@ -18,8 +18,11 @@
 #include "core/planets.h"
 #include "core/spies.h"
 
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 
 namespace ig2 {
@@ -468,6 +471,190 @@ void set_game_paused(Game& game, bool paused, bool force)
         return;
     else
         p = paused;
+}
+
+void initialize_game_session(Game& game, uint32_t seed, int mode, int race, int difficulty)
+{
+    // InitializeGameSession (0x4bfc00), up to InitRandomTable
+    auto& m = game.mem;
+    m.at<uint32_t>(0x9d37f8) = 0;           // g_Scenario_DescriptionText freed
+    m.at<int32_t>(0x996608) = 0;            // g_Scenario_StartTicks
+    m.at<int32_t>(0x830514) = 0;            // g_Game_CurrentTickCount
+    m.at<char>(0x996594) = 0;               // g_Scenario_FileName = "" (g_Str_Empty_9a30d8)
+    zero32(m, 0xbc968c, 5);                 // g_UI_ScreenLocked .. g_UI_ScreenLocked16
+    if (mode == 0 && race == 0) {
+        // GetConfigString("campaign"): not ported, taken as 0: the free game's
+        // defaults
+        game.not_ported("InitializeGameSession: the config's campaign");
+        m.at<int32_t>(0xb834d8) = 7;        // g_NumAIPlayers
+        mode = 3;
+        m.at<int32_t>(0x993a34) = 0;        // g_StartingPopulationLevel
+        m.at<int32_t>(0x992cc8) = 0;        // g_StartingTechLevel
+        m.at<int32_t>(0x999f68) = 0x50;     // g_ScenarioInitialNumPlanets
+        m.at<int32_t>(0x98ffc8) = 50000;    // g_StartingMoney
+    }
+    int32_t& selected = m.at<int32_t>(0x712664); // g_SelectedRaceIndex
+    selected = race;
+    if (race < 1 || race > 3)
+        selected = 1;
+    if (mode != 0)
+        selected = 0;
+    if (difficulty == 0)
+        game.not_ported("InitializeGameSession: the config's Difficulty"); // atoi of it: 0, kept
+    int32_t& diff = m.at<int32_t>(0x712668); // g_Difficulty
+    if (difficulty > 0)
+        diff = difficulty;
+    if (diff < 1 || diff > 4)
+        diff = 2;
+    m.at<int32_t>(0x9a2f04) = 0; // g_Desync_FailedEmpire
+    m.at<int32_t>(0x99ec40) = 0; // g_HighScore_Pending
+    zero32(m, 0x962084, 18);     // g_Empire_BattlesWon
+    m.at<uint8_t>(0x830538) = 0; // g_ColonyView_PrevNoSelection
+
+    // InfoUI_ClearDescriptionLog (0x4ab1d0): each line's +(-8) zeroed and its text
+    // emptied, the counts zeroed
+    for (uint32_t a = 0x96b658; a < 0x96d8b8; a += 0x2c) {
+        m.at<int32_t>(a - 8) = 0;
+        m.at<char>(a) = 0;
+    }
+    m.at<int32_t>(0x96de94) = 0; // g_InfoUI_DescriptionCount
+    m.at<int32_t>(0x966590) = 0; // g_InfoUI_DescriptionLines
+    // InfoUI_ResetChartHistory (0x4ab2e0)
+    fill32(m, 0x967150, 0x1130, static_cast<int32_t>(0xbf800000)); // -1.0f
+    m.at<int32_t>(0x96db58) = -1;
+    m.at<int32_t>(0x9620cc) = -1; // g_InfoUI_ChartSampleMonth
+    m.at<int32_t>(0x962070) = 0;
+    m.at<int32_t>(0x96dee4) = 0;
+    m.at<int32_t>(0x96b61c) = 0x135; // g_InfoUI_BudgetPointX
+    {
+        const double a = std::sqrt(2700.0) + 50.0;
+        const double b = a - std::sqrt(2700.0);
+        m.at<int32_t>(0x96b618) = ftol((std::sqrt(2700.0) + std::sqrt(2700.0)) / 5.0 + b); // g_InfoUI_BudgetPointY
+    }
+
+    if (mode == 0) {
+        // the campaign: the player's empire by race (1, 3, 5), empire 1 a computer's
+        const int ids[4] = {1, 1, 3, 5};
+        const int player = ids[selected];
+        m.at<int32_t>(0x6d2c68) = player;                // g_Player_EmpireID
+        m.at<uint8_t>(0x992d35) = 2;                     // g_EmpireControllerType_Array[1]
+        m.at<uint8_t>(0x99c68f) = static_cast<uint8_t>(selected); // g_SelectedRaceIndex_Byte
+        m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(player)) = 1;
+    }
+    initialize_game_session_from_seed(game, seed, mode);
+}
+
+void single_start_game(Game& game)
+{
+    // SingleStartGame (0x4e8d30): (the log line "SingleStartGame %d" not written)
+    auto& m = game.mem;
+    m.at<int16_t>(0xa089d6) = static_cast<int16_t>(m.at<int32_t>(0x6d2c68)); // g_Multiplayer_DataSenderID_Live
+    fill32(m, 0xa08b84, 8, 10);  // g_Multiplayer_DataCount_Array
+    m.at<int32_t>(0xa08970) = 10; // g_Net_Step
+    zero32(m, 0xa08bb0, 8);      // g_Multiplayer_ReceivedDataFlags_Array
+    zero32(m, 0xa089f0, 100);    // g_Multiplayer_DataBuffer_Circular
+    m.at<int16_t>(0xa089d4) = 0; // g_Multiplayer_DataLength
+    m.at<int32_t>(0xa08c7c) = 0; // g_Multiplayer_CurrentMessagePtr
+    m.at<uint8_t>(0x99c582) = 0; // g_IsNetworkGame
+    m.at<uint8_t>(0xa08c34) = 0; // g_Multiplayer_StatusFlags
+    m.at<int32_t>(0xa08c3c) = 0; // g_Multiplayer_JoinLockStatus
+    m.at<int32_t>(0xa08c40) = 0; // g_Multiplayer_JoinLockEnabled
+    m.at<int32_t>(0xa08c38) = 0; // g_Multiplayer_JoinClientID
+    m.at<int32_t>(0xa0897c) = 0; // g_Multiplayer_ModifyClientID
+    m.at<int32_t>(0x99c54c) = 1; // g_Net_StepInterval
+    m.at<int32_t>(0xa08980) = 1; // g_Multiplayer_HostAddress
+    m.at<uint8_t>(0x6d2c78) = 1; // g_IsServer
+    m.at<uint8_t>(0x99c581) = 1; // g_Multiplayer_GameActiveFlag
+    m.at<uint8_t>(0x99c583) = 1; // g_Net_SessionOpen
+    m.at<int32_t>(0xa08ba8) = -1; // g_Multiplayer_MaxDataID
+}
+
+void debug_load_init_file(Game& game)
+{
+    // Debug_LoadInitFile: fopen("init\\init") from the game folder; each line (500
+    // characters at most) cut of its trailing control characters and split at its
+    // first '='; an unknown name is logged (LogError, not written)
+    auto& m = game.mem;
+    std::ifstream f(game.game_dir / "init" / "init");
+    if (!f)
+        return;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.size() > 499)
+            line.resize(499);
+        // the original compares a signed char: bytes 0x80 and up are cut too
+        while (line.size() > 1 && static_cast<signed char>(line.back()) < ' ')
+            line.pop_back();
+        const auto eq = line.find('=');
+        if (eq == std::string::npos)
+            continue;
+        std::string name = line.substr(0, eq);
+        for (char& c : name)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const int v = std::atoi(line.c_str() + eq + 1);
+        if (name == "story")
+            m.at<int32_t>(0x9a3038) = v; // g_Debug_StoryStartSignal
+        else if (name == "rnd")
+            m.at<int32_t>(0x9a3034) = v; // g_Debug_RandomSeed
+        else if (name == "money")
+            m.at<int32_t>(0x6dc8c0) = v; // g_Debug_InitMoney_NeverRead
+        else if (name == "speed")
+            m.at<int32_t>(0x9a3018) = v; // g_Debug_SpeedBooster
+        else if (name == "ai")
+            m.at<int32_t>(0x9a301c) = v == 0; // g_Debug_AIDisabled
+        else if (name == "savescenario")
+            m.at<int32_t>(0x9a303c) = v; // g_Debug_SaveScenario
+        else if (name == "measure")
+            m.at<int32_t>(0x9a3040) = v; // g_Debug_Measure
+        else if (name == "scenedit")
+            m.at<int32_t>(0x9a3054) = v; // g_Debug_ScenarioEdit
+    }
+}
+
+void skirmish_start_game(Game& game, int race, int players, int flag, int tech, int planets, int money, int difficulty,
+                         int population)
+{
+    // Skirmish_StartGame (0x4cadf0)
+    auto& m = game.mem;
+    m.at<int32_t>(0x990060) = 0; // g_ProgramMode
+    single_start_game(game);
+    set_game_speed(game, 1, false);
+    m.at<int32_t>(0x993ea8) = 1;    // g_ProgramMachines
+    m.at<int32_t>(0x6d2cf8) = 8;    // g_MajorEmpireCount
+    m.at<int32_t>(0x6d2cfc) = 0x12; // g_EmpireCount
+    for (int i = 1; i <= 0x12; i++) {
+        m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(i)) = 2; // a computer
+        int r = i;
+        if (i == 0xf)
+            r = 1;
+        else if (i == 0x10)
+            r = 3;
+        else if (i == 0x11)
+            r = 1;
+        else if (i == 0x12)
+            r = 1;
+        m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(i)) = static_cast<uint8_t>(r); // g_Empire_Race
+        // strcpy(g_Empire_PlayerNames[i] (11 bytes each), g_RaceName[race]): a longer
+        // name runs into the next ones (written over by them)
+        const std::string name = game.text.get(0x11, 1, r + 5);
+        std::memcpy(m.ptr(0x990c28 + static_cast<uint32_t>(i) * 0xb, static_cast<uint32_t>(name.size() + 1)),
+                    name.c_str(), name.size() + 1);
+    }
+    m.at<int32_t>(0x6d2c68) = race; // g_Player_EmpireID
+    m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(race)) = 1;
+    debug_load_init_file(game);
+    m.at<int32_t>(0x992cc8) = tech;       // g_StartingTechLevel
+    m.at<int32_t>(0x9a3098) = flag;       // g_Skirmish_Flag_Unused
+    m.at<int32_t>(0xb834d8) = players;    // g_NumAIPlayers
+    m.at<int32_t>(0x999f68) = planets;    // g_ScenarioInitialNumPlanets
+    m.at<int32_t>(0x98ffc8) = money;      // g_StartingMoney
+    if (difficulty == 3)
+        difficulty = 4;
+    m.at<int32_t>(0x993a34) = population; // g_StartingPopulationLevel
+    m.at<int32_t>(0x712668) = difficulty; // g_Difficulty
+    initialize_game_session(game, game.wall_clock(), 3, 0, difficulty);
+    // the render ticks from GetTickCount: the caller's (the front end's clock)
+    m.at<uint8_t>(0x999f58) = 1; // g_IsGameSimulationPaused
 }
 
 void session_finish(Game& game, int mode)

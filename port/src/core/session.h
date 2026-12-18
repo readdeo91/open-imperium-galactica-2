@@ -12,6 +12,24 @@ namespace ig2 {
 // mode: 0 campaign, 2 network, 3 quick start / free game.
 void initialize_game_session_from_seed(Game& game, uint32_t seed, int mode);
 
+// InitializeGameSession (0x4bfc00)(seed, mode, race, difficulty): the whole of it. A
+// race or difficulty of 0 reads the config's "campaign" / "Difficulty" (not ported:
+// taken as 0, the free game's defaults for the race, the current difficulty kept).
+void initialize_game_session(Game& game, uint32_t seed, int mode, int race, int difficulty);
+
+// SingleStartGame (0x4e8d30): the network state of a single-player game.
+void single_start_game(Game& game);
+
+// Debug_LoadInitFile (0x4cb2f0): init\init in the game folder, lines name=value
+// (story, rnd, money, speed, ai, savescenario, measure, scenedit) into the debug
+// globals.
+void debug_load_init_file(Game& game);
+
+// Skirmish_StartGame (0x4cadf0)(race, players, flag, tech, planets, money, difficulty,
+// population): a free game for the player's race against `players` computer empires.
+void skirmish_start_game(Game& game, int race, int players, int flag, int tech, int planets, int money,
+                         int difficulty, int population);
+
 // CleanupPlanetData (0x42dbf0): frees a planet's ground battle object lists (object
 // `index`, planet index + 1) and zeroes their pointers and counts.
 void cleanup_planet_data(Game& game, int index);

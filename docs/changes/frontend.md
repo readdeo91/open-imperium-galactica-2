@@ -1716,3 +1716,16 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 
 - **Files**: `app/main.cpp`, `app/mainloop.{h,cpp}`. No core file changed.
 - **Covers**: WinMain's start without "load" on the command line: `ig2 GAME_DIR` with no save opens view 15 (the main menu) on a game that is not set up yet. The SingleStartGame-like globals and the two SetGameSpeed calls of the "load" path run only when a save was loaded; g_InUpdateLoopFlag is zeroed in both cases.
+
+## Starting a new game (the core's part)
+
+- **Files**: `core/session.{h,cpp}`, `core/game.{h,cpp}` (`Game::game_dir`, set by open_game_dir).
+- **Covers**:
+  - InitializeGameSession (0x4bfc00) as `initialize_game_session(seed, mode, race, difficulty)`: the part before InitRandomTable (the scenario's name and start ticks, the screen locks, the race and difficulty, the battle counts, InfoUI_ClearDescriptionLog and InfoUI_ResetChartHistory, the campaign's player empire), then the existing `initialize_game_session_from_seed`.
+  - SingleStartGame (0x4e8d30), Debug_LoadInitFile (0x4cb2f0, `init\init` in the game folder) and Skirmish_StartGame (0x4cadf0).
+- **The original's own behaviour, kept**:
+  - Debug_LoadInitFile trims trailing bytes below ' ' as signed chars, so bytes 0x80 and up are trimmed too.
+  - Skirmish_StartGame copies each race name into 11-byte slots; a longer name runs into the next slot (and is written over by it).
+  - Difficulty 3 becomes 4.
+- **Not ported**: the config's "campaign" and "Difficulty" (GetConfigString; taken as 0, which gives the free game's defaults and keeps the current difficulty).
+- **Checked**: a headless skirmish (player empire 1, 3 computer players, 60 planets, 50,000 money) runs 3,000 steps with nothing logged as not ported. Skirmish_StartGame takes the planet count and the money themselves, not the panel's indexes: 2 planets stops InitializeEmpires ("an empire without a planet").

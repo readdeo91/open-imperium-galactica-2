@@ -136,6 +136,7 @@ void space_battle_construct(Memory& m, uint32_t b)
 
 void Game::open_game_dir(const std::filesystem::path& dir)
 {
+    game_dir = dir;
     mem.load_exe(find_nocase(dir, "ig2nt.exe"));
     for (uint32_t k = 0; k < 200; k++)
         grbattle_construct(mem, 0x789240 + k * 0x8ec);
