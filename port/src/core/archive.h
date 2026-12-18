@@ -56,6 +56,10 @@ public:
 
     // "folder\name" or "folder/name".
     std::optional<std::vector<uint8_t>> read(const std::string& path) const;
+    // Archive_EnumReset / Archive_EnumNext (0x493dc0 / 0x493dd0)(tag): the names in
+    // every archive tagged `tag` (case ignored), front of the list (the last mounted)
+    // first, each archive's entries in its directory's order.
+    std::vector<std::string> enum_names(const std::string& tag) const;
 
     const std::string& language() const { return language_; }
 

@@ -3,6 +3,7 @@
 #include "core/economy.h"
 
 #include <algorithm>
+#include <cstring>
 #include <initializer_list>
 #include <utility>
 
@@ -157,6 +158,19 @@ void Game::open_game_dir(const std::filesystem::path& dir)
     }
     text.load_game_text(data);
     text_loaded = true;
+    // Resource_LoadStrings (0x4c2e60): strcpy of text 15/4/1..4 (the difficulty names),
+    // 15/5/1..4 (the technology levels) and 15/6/1..4 (the populations) into 20-byte
+    // slots at g_CampaignNames_Loaded 0x9a3384, g_RaceNames_Loaded 0x9d2284 and
+    // g_PopulationNames_Loaded 0x9a3320 (unbounded: a longer name runs on)
+    {
+        const uint32_t slots[3] = {0x9a3384, 0x9d2284, 0x9a3320};
+        for (int g = 0; g < 3; g++)
+            for (int i = 1; i <= 4; i++) {
+                const std::string& t = text.get(0xf, 4 + g, i);
+                std::memcpy(mem.ptr(slots[g] + static_cast<uint32_t>(i - 1) * 0x14, static_cast<uint32_t>(t.size() + 1)), t.c_str(),
+                            t.size() + 1);
+            }
+    }
     keyed.load_game_text(data);
     load_colony_terrain(*this);
     autobuild_load_lists(*this);

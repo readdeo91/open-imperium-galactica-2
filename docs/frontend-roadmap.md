@@ -237,11 +237,16 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
 
 - [~] **The main menu** (view 15, MainMenuUI_ 14 K). ig2source
       `docs/main-menu.md`. Done: the scene, the rings and their menus, the idle zoom,
-      the fly-off, the player's name panel, Load (into the options screen) and Exit.
-      Left: the scenario list and Skirmish panel (with the new-game setup), the
-      campaign screen, the tutorials, the credits, the network rings.
-- [ ] **New game setup** (start.c). ig2source `docs/game-setup.md`. The core's
-      `session.cpp` / `galaxy.cpp` set the game up.
+      the fly-off, the player's name panel, Load (into the options screen) and Exit,
+      the scenario panel (the list, the descriptions, the high scores, the Skirmish
+      settings) and the Skirmish start.
+      Left: the campaign screen, the tutorials, the credits, the network rings, the
+      high score's name.
+- [~] **New game setup** (start.c). ig2source `docs/game-setup.md`. The core's
+      `session.cpp` / `galaxy.cpp` set the game up. Done: the Skirmish game from the
+      scenario panel (Skirmish_StartGame). Left: the .dsc scenarios' start
+      (Scenario_StartSinglePlayer: Scenario_LoadFile was never decompiled) and the
+      campaign's (MainMenu_StartCampaign).
 - [ ] **Load and save screens** (save.c, Save* 102 K, Load* 16 K). The core reads and
       writes saves already.
 - [ ] **The videos** (Mpeg 20 K): the intro and story films. They need an MPEG-1

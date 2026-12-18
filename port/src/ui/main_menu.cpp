@@ -5,7 +5,10 @@
 #include "core/memory.h"
 #include "core/session.h"
 #include "core/x87vec.h"
+#include "core/archive.h"
+#include "core/text.h"
 #include "ui/assets.h"
+#include "ui/uibox.h"
 #include "ui/draw2d.h"
 #include "ui/elements.h"
 #include "ui/text.h"
@@ -14,14 +17,15 @@
 #include "ui/uiprim.h"
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <ctime>
 
 namespace ig2::ui {
 
 namespace {
-
-inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
 
 // the program's views and switches
 constexpr uint32_t kView = 0x99c008, kSetUp = 0x96e328, kUIAnim = 0x96e40c, kPending = 0x990a61;
@@ -74,6 +78,16 @@ constexpr uint32_t kFlagX = 0x9d33b0, kFlagStart = 0x9d34c8, kFlagEnd = 0x9d35f0
 constexpr uint32_t kCameraSpriteSets = 0x9d3788;
 constexpr uint32_t kMPConnectFade = 0x9d1980, kMPLobbyFade = 0x9d34b8; // g_MPConnectUI_ / g_MPLobbyUI_OpenFade
 constexpr uint32_t kPanels = 0x9d13a8; // g_MainMenuUI_Panels
+constexpr uint32_t kListCount = 0xa9d4f8, kListBuilt = 0xa9d4cc; // g_ScenarioList_Count, _Built
+constexpr uint32_t kScroll = 0x9d0eb8, kShowScores = 0x9a34c4;  // g_MainMenu_ScenarioScroll, _ShowScores
+constexpr uint32_t kSkRace = 0x9d34a0, kSkPlayers = 0x9d3434, kSkDifficulty = 0x9d0ea8, kSkPlanets = 0x9d1a78,
+                   kSkTech = 0x9a3318, kSkMoney = 0x9d0eb4, kSkPopulation = 0x9d0eb0; // g_Skirmish_*
+constexpr uint32_t kSkMoneyValues = 0x6ddd60, kSkPlanetCounts = 0x6ddd78; // {10000 .. 500000}, {20 .. 99}
+constexpr uint32_t kHoverLocked = 0xa03b6c, kBox2Snap = 0x934de8, kIntensity = 0x6ca1f0, kLanguage = 0x6d2c60;
+constexpr uint32_t kDifficultyNames = 0x9a3370, kTechNames = 0x9d2284, kPopulationNames = 0x9a3320; // 20 bytes each
+constexpr uint32_t kUIImageName = 0x6ca208; // g_UIImage_FileName, 0x118 bytes an image
+
+inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
 
 // the sprite sets (record, points, number of points): MainMenu_BuildScene
 struct SpriteSet {
@@ -463,18 +477,186 @@ void MainMenu::remove_objects()
     overlays_ = false;
 }
 
+// ---- the scenario list ----
+
+void MainMenu::free_scenario_list()
+{
+    // ScenarioList_Free (0x52c198): only a built list
+    Memory& m = game_.mem;
+    if (m.at<int32_t>(kListBuilt) == 0)
+        return;
+    m.at<int32_t>(kListBuilt) = 0;
+    scenarios_.clear();
+    m.at<int32_t>(kListCount) = 0;
+}
+
+void MainMenu::build_scenario_list()
+{
+    // ScenarioList_Build (0x52be4c): once until freed. Every archive entry tagged
+    // "scenario" whose name holds ".dsc" past its first character (the language
+    // folder's archive first: its file wins), then the Skirmish entry at the top
+    // (titled from text 19/5/1 unless the language is the fourth, Hungarian, where
+    // it keeps "Skirmish"). The original's list has room for 1000.
+    Memory& m = game_.mem;
+    if (m.at<int32_t>(kListBuilt) != 0)
+        return;
+    m.at<int32_t>(kListBuilt) = 1;
+    scenarios_.clear();
+    m.at<int32_t>(kListCount) = 0;
+    for (const std::string& n : game_.data.enum_names("scenario")) {
+        const auto pos = n.find(".dsc");
+        if (pos != std::string::npos && 0 < pos)
+            add_scenario_file("scenario\\" + n);
+    }
+    Scenario sk;
+    sk.skirmish = 1;
+    sk.title = "Skirmish";
+    if (m.at<int32_t>(kLanguage) != 4)
+        sk.title = game_.text.get(0x13, 5, 1);
+    sk.picture = "..\\scenario\\pic\\spwar\\c30068.bmp";
+    scenarios_.insert(scenarios_.begin(), sk);
+    m.at<int32_t>(kListCount) = static_cast<int32_t>(scenarios_.size());
+}
+
+void MainMenu::add_scenario_file(const std::string& path)
+{
+    // ScenarioList_AddFile (0x52b5ff)(path): the .scn file beside the .dsc, the name
+    // (the file's name without folder or extension; a name already listed is
+    // dropped), the high scores, then the .dsc's lines "key value" (';' a comment):
+    // title, pic (under ..\scenario\), desc (ten at most), difficulty, race. The entry
+    // goes in by difficulty, then title (strcmp).
+    Scenario e;
+    const auto dot = path.find('.');
+    e.file = path.substr(0, dot) + ".scn";
+    e.name = path.substr(0, dot);
+    for (auto s = e.name.find('\\'); s != std::string::npos; s = e.name.find('\\'))
+        e.name = e.name.substr(s + 1);
+    for (const Scenario& o : scenarios_)
+        if (strcasecmp(e.name.c_str(), o.name.c_str()) == 0)
+            return;
+    // Scenario_LoadHighScores: the registry's scores are not ported (none kept), so
+    // the defaults of fabscr.txt: lines "scenario/name:score", the score kept x 50
+    if (auto bytes = game_.data.read("text\\fabscr.txt")) {
+        int k = 0;
+        for (const std::string& line : split_text_lines(*bytes)) {
+            const auto p1 = line.find('/'), p2 = line.find(':');
+            if (p1 == std::string::npos || p2 == std::string::npos || p1 == 0 || p2 == 0 || p2 < p1)
+                continue;
+            const int score = std::atoi(line.c_str() + p2 + 1);
+            if (0 < score && strcasecmp(line.substr(0, p1).c_str(), e.name.c_str()) == 0 && k < 10) {
+                e.scores[k] = score * 0x32;
+                e.score_names[k] = line.substr(p1 + 1, p2 - p1 - 1);
+                k++;
+            }
+        }
+    }
+    int desc = 0;
+    if (auto bytes = game_.data.read(path))
+        for (const std::string& line : split_text_lines(*bytes)) {
+            const auto sp = line.find(' ');
+            if (sp == std::string::npos || line[0] == ';')
+                continue;
+            const std::string key = line.substr(0, sp), value = line.substr(sp + 1);
+            if (strcasecmp(key.c_str(), "title") == 0)
+                e.title = value;
+            else if (strcasecmp(key.c_str(), "pic") == 0)
+                e.picture = "..\\scenario\\" + value;
+            else if (strcasecmp(key.c_str(), "desc") == 0) {
+                if (desc < 10) // GameAssert "desc_mut<10"
+                    e.desc[desc++] = value;
+            } else if (strcasecmp(key.c_str(), "difficulty") == 0)
+                e.difficulty = std::atoi(value.c_str());
+            else if (strcasecmp(key.c_str(), "race") == 0)
+                e.race = std::atoi(value.c_str());
+        }
+    std::size_t i = 0;
+    while (i < scenarios_.size() &&
+           (scenarios_[i].difficulty < e.difficulty ||
+            (e.difficulty == scenarios_[i].difficulty && std::strcmp(e.title.c_str(), scenarios_[i].title.c_str()) > 0)))
+        i++;
+    scenarios_.insert(scenarios_.begin() + static_cast<std::ptrdiff_t>(i), std::move(e));
+    game_.mem.at<int32_t>(kListCount) = static_cast<int32_t>(scenarios_.size());
+}
+
+void MainMenu::set_scenario_picture(int i)
+{
+    // UIImage_SetName(0x3e, the entry's picture), UIImage_Unload, UIImage_Load (the
+    // port loads on first use)
+    char* entry = reinterpret_cast<char*>(game_.mem.ptr(kUIImageName + 0x3eu * 0x118, 0x100));
+    std::strncpy(entry, scenarios_[static_cast<std::size_t>(i)].picture.c_str(), 0xff);
+    assets_.unload_ui_image(0x3e);
+}
+
+void MainMenu::skirmish_defaults(int i)
+{
+    // the Skirmish entry picked: its race, three computer empires, the rest the middle
+    Memory& m = game_.mem;
+    m.at<int32_t>(kSkRace) = scenarios_[static_cast<std::size_t>(i)].race;
+    m.at<int32_t>(kSkPlayers) = 3;
+    m.at<int32_t>(kSkDifficulty) = 2;
+    m.at<int32_t>(kSkPlanets) = 2;
+    m.at<int32_t>(kSkTech) = 2;
+    m.at<int32_t>(kSkMoney) = 2;
+    m.at<int32_t>(kSkPopulation) = 2;
+}
+
+void MainMenu::open_scenario_list(const std::string& name)
+{
+    // MainMenu_OpenScenarioList (0x4ca530)(name): the panel opens on the first entry,
+    // or (a high score's scenario) on the named one with its scores. The race faces
+    // are UI images 0x41..0x48.
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    B(kScenarioPanel) = 1;
+    for (int id = 0x41; id < 0x49; id++) {
+        char* entry = reinterpret_cast<char*>(m.ptr(kUIImageName + static_cast<uint32_t>(id) * 0x118, 0x100));
+        std::snprintf(entry, 0x100, "../textures/main/fejek3/%dA.bmp", id - 0x40);
+        assets_.unload_ui_image(id);
+    }
+    F(kZoomTarget) = 6.0f;
+    F(kPanelAnim) = 0.0f;
+    const int count = I(kListCount);
+    if (name.empty()) {
+        I(kSelectedScenario) = I(kShownScenario) = I(kScroll) = 0;
+        B(kShowScores) = 0;
+        if (0 < count)
+            set_scenario_picture(0);
+    } else
+        for (int i = 0; i < count; i++)
+            if (strcasecmp(name.c_str(), scenarios_[static_cast<std::size_t>(i)].name.c_str()) == 0) {
+                int sc = i;
+                if (count < i + 0x17)
+                    sc = count - 0x17;
+                I(kScroll) = sc < 0 ? 0 : sc;
+                B(kShowScores) = 1;
+                I(kSelectedScenario) = I(kShownScenario) = i;
+                set_scenario_picture(i);
+            }
+    B(kPanelClosing) = 0;
+    B(kSingleMenu) = 0;
+    F(kPicFadeTarget) = 100.0f;
+    F(kPicFade) = 0.0f;
+    if (0 < count && 0 < scenarios_[static_cast<std::size_t>(I(kSelectedScenario))].skirmish)
+        skirmish_defaults(I(kSelectedScenario));
+}
+
 // ---- entering and leaving ----
 
 void MainMenu::enter()
 {
-    // MainMenuUI_EnterScreen (0x4ca700). The intro videos, ScenarioList_Build (the
-    // scenario list stays empty), LoadEmpireInfoText, DemoMode_StartGame, the fly-by
-    // sounds, the music and the autojoin file are not ported.
+    // MainMenuUI_EnterScreen (0x4ca700). The intro videos, LoadEmpireInfoText,
+    // DemoMode_StartGame, the fly-by sounds, the music and the autojoin file are not
+    // ported.
     Memory& m = game_.mem;
     auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     prims_.set_reset(kPanels); // UIPanelSet_Reset
+    build_scenario_list();
+    if (I(kListCount) > 0 && I(kSelectedScenario) < I(kListCount))
+        set_scenario_picture(I(kSelectedScenario));
     if (B(kDemo))
         game_.not_ported("DemoMode_StartGame");
     B(kTutorialMenu) = B(kOpenTutorialMenu) != 0;
@@ -574,7 +756,8 @@ void MainMenu::enter3()
     Memory& m = game_.mem;
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
-    if (!B(kEditingIRC) && !B(kJoinPanel))
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    if (!B(kJoinPanel) && !B(kEditingPlayerName) && !B(kEditingScoreName) && !B(kNetErrorShown) && !B(kEditingIRC))
         disable_ui_element_range(game_, 9, 0xb);
     else
         for (int n = 9; n <= 0xb; n++)
@@ -587,11 +770,21 @@ void MainMenu::enter3()
     show_ui_element(game_, 0xc);
     show_ui_element(game_, 0xd);
     disable_ui_element_range(game_, 0xe, 0x14);
-    // the Skirmish controls: the scenario list is not ported (no entries)
-    disable_ui_element_range(game_, 0x18, 0x1b);
-    disable_ui_element_range(game_, 0x1d, 0x26);
-    hide_ui_element(game_, 0x27);
-    enable_ui_element(game_, 0x1c, false);
+    // the Skirmish controls while the Skirmish entry is shown and its picture in;
+    // otherwise the scores button (0x27)
+    const int count = I(kListCount);
+    const bool full = F(kPicFade) == 100.0f;
+    if (!B(kScenarioPanel) || count < 1 || scenarios_[static_cast<std::size_t>(I(kShownScenario))].skirmish < 1 ||
+        !full) {
+        disable_ui_element_range(game_, 0x18, 0x1b);
+        disable_ui_element_range(game_, 0x1d, 0x26);
+        hide_ui_element(game_, 0x27);
+    } else {
+        hide_ui_element_range(game_, 0x18, 0x1b);
+        hide_ui_element_range(game_, 0x1d, 0x26);
+        show_ui_element(game_, 0x27);
+    }
+    enable_ui_element(game_, 0x1c, B(kScenarioPanel) && count >= 1 && full);
     if (B(kEditingScoreName))
         disable_ui_element_range(game_, 0x15, 0x27);
 }
@@ -609,9 +802,22 @@ void MainMenu::leave()
         return;
     int view = I(kView);
     if (!B(kDebugQuickJoin) && view != 0xe && view != 0x10 && view != 0xd) {
-        // the loading picture: the campaign's or the scenario's race (no campaign or
-        // scenarios: the first)
-        Scene::set_texture(Scene::sub_object(loadi1_, 0), load_textures_[0]);
+        // the loading picture (g_MainMenu_LoadTextures): the second for race 3, the
+        // third for race 5 (a scenario's race, the Skirmish race, or the campaign's
+        // 1 / 2); otherwise the first
+        int pic = 0;
+        if (!B(kCampaignStarting)) {
+            if (B(kStartScenario)) {
+                const Scenario& e = scenarios_[static_cast<std::size_t>(I(kSelectedScenario))];
+                const int race = e.skirmish == 0 ? e.race : I(kSkRace);
+                if (e.skirmish == 0 || race != 1)
+                    pic = race == 3 ? 1 : race == 5 ? 2 : 0;
+            }
+        } else if (I(kCampaignRace) == 1)
+            pic = 1;
+        else if (I(kCampaignRace) == 2)
+            pic = 2;
+        Scene::set_texture(Scene::sub_object(loadi1_, 0), load_textures_[pic]);
         B(kLeaving) = 1;
         F(kLeaveCountdown) = 100.0f;
         I(kView) = 0xf;
@@ -640,15 +846,25 @@ void MainMenu::leave()
         built_ = false;
     }
     remove_objects();
-    // the starts: the campaign, the tutorial and the scenarios are not ported
+    // the starts: the campaign, the tutorial and the .dsc scenarios are not ported;
+    // the Skirmish entry starts a free game. The list is freed on every way out.
     if (B(kCampaignStarting))
         game_.not_ported("MainMenu_StartCampaign");
     else if (B(kStartTutorial)) {
         B(kStartTutorial) = 0;
         F(kZoomTarget) = 6.0f;
         game_.not_ported("Tutorial_StartGame");
-    } else if (B(kStartScenario))
-        game_.not_ported("Scenario_StartSinglePlayer, Skirmish_StartGame");
+    } else if (B(kStartScenario) && I(kListCount) > 0) {
+        const Scenario& e = scenarios_[static_cast<std::size_t>(I(kSelectedScenario))];
+        if (e.skirmish == 0)
+            game_.not_ported("Scenario_StartSinglePlayer (Scenario_LoadFile is not decompiled)");
+        else
+            skirmish_start_game(game_, I(kSkRace), I(kSkPlayers), e.skirmish, I(kSkTech),
+                                I(kSkPlanetCounts + static_cast<uint32_t>(I(kSkPlanets)) * 4),
+                                I(kSkMoneyValues + static_cast<uint32_t>(I(kSkMoney)) * 4), I(kSkDifficulty),
+                                I(kSkPopulation));
+    }
+    free_scenario_list();
 }
 
 // ---- the mouse and the keys ----
@@ -672,7 +888,7 @@ void MainMenu::frame()
         return;
     }
     if (id == 0x20)
-        game_.not_ported("MainMenu_OpenScenarioList");
+        open_scenario_list("");
     if (id == 0x21 || id == 0x22 || id == 0x23 || id == 0x24)
         game_.not_ported("MainMenuUI_Frame: the network");
     if (id == 0x25) {
@@ -691,8 +907,101 @@ void MainMenu::frame()
     }
     if (id == 0x26 && exit_program)
         exit_program(); // exit(0)
-    // 0x27..0x29 (the join panel's servers), 0x2c..0x32 (the campaign) and the scenario
-    // panel's elements: not ported
+    // 0x27..0x29 (the join panel's servers) and 0x2c..0x32 (the campaign): not ported
+    scenario_frame();
+}
+
+void MainMenu::scenario_frame()
+{
+    // MainMenuUI_Frame's scenario panel (by element number, g_UI_HoverElement): start,
+    // back, the list, the Skirmish settings' arrows, the scroll bar and the scores
+    // button. The arrows' click sound (PlayClickSound) is not ported. An arrow or a
+    // button not pressed ends the frame handler.
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const int el = I(kHover);
+    const bool pressed = B(kAnyPressed) != 0;
+    if (el == 0x15) {
+        // start: PlaySpecificCDEntryVideo(1), the CD check, taken as passed
+        if (!pressed || I(kListCount) < 1)
+            return;
+        F(kZoomTarget) = 6.0f;
+        I(kView) = 2;
+        B(kUIAnim) = 1;
+        B(kPanelClosing) = 1;
+        B(kStartScenario) = 1;
+        F(kPicFadeTarget) = 0.0f;
+    }
+    if (el == 0x16) {
+        if (pressed) {
+            F(kPicFadeTarget) = 0.0f;
+            B(kPanelClosing) = 1;
+            I(kRingItemCount) = 3;
+        }
+        return;
+    }
+    if (el == 0x17) {
+        if (!pressed)
+            return;
+        int row = (I(kMouseY) - 0x41) / 0xf; // g_LastMouseY
+        if (row < 0)
+            row = 0;
+        else if (0x16 < row)
+            row = 0x16;
+        row += I(kScroll);
+        if (row < I(kListCount) && I(kSelectedScenario) != row) {
+            I(kSelectedScenario) = row;
+            const Scenario& e = scenarios_[static_cast<std::size_t>(row)];
+            if (0 < e.skirmish)
+                B(kShowScores) = 0;
+            if (0 < I(kListCount) && 0 < e.skirmish)
+                skirmish_defaults(row);
+            if (F(kPicFade) != 0.0f)
+                F(kPicFadeTarget) = 0.0f;
+        }
+        return;
+    }
+    // the arrows: down / up within their range
+    const auto arrow = [&](int down, int up, uint32_t value, int lo, int hi) {
+        if (el == down || el == up) {
+            if (!pressed)
+                return true;
+            int32_t& v = I(value);
+            if (el == down && lo < v)
+                v--;
+            if (el == up && v < hi)
+                v++;
+        }
+        return false;
+    };
+    if (arrow(0x18, 0x19, kSkRace, 1, 8) || arrow(0x1a, 0x1b, kSkPlayers, 1, 7))
+        return;
+    if (el == 0x1c) {
+        // the scroll bar, dragged: the mouse's row of the 364-pixel track, the list
+        // centred on it
+        if (pressed || B(kHoverLocked)) {
+            const float y = static_cast<float>(I(kMouseY));
+            int sc = ftol((y - 64.0) / 364.0 * static_cast<double>(static_cast<float>(I(kListCount))) - 11.5);
+            if (sc < 0)
+                sc = 0;
+            if (I(kListCount) < sc + 0x17)
+                sc = I(kListCount) - 0x17;
+            if (sc < 0)
+                sc = 0;
+            I(kScroll) = sc;
+            B(kHoverLocked) = 1;
+            B(kBox2Snap) = 1; // g_UIBox2_Snap
+        }
+        return;
+    }
+    if (arrow(0x1d, 0x1e, kSkDifficulty, 1, 4) || arrow(0x1f, 0x20, kSkPlanets, 0, 4) ||
+        arrow(0x21, 0x22, kSkTech, 0, 3) || arrow(0x23, 0x24, kSkMoney, 0, 5) ||
+        arrow(0x25, 0x26, kSkPopulation, 0, 3))
+        return;
+    if (el == 0x27)
+        B(kShowScores) = B(kShowScores) == 0; // no button check: toggled every frame on it
 }
 
 void MainMenu::key(int vk, int, bool down)
@@ -951,7 +1260,8 @@ void MainMenu::tick()
             pic = 0.0f;
             F(kPicFadeTarget) = 100.0f;
             I(kShownScenario) = I(kSelectedScenario);
-            // the scenario's picture (UI image 0x3e): no scenario list
+            if (0 < I(kListCount) && I(kSelectedScenario) < I(kListCount))
+                set_scenario_picture(I(kSelectedScenario));
         }
     } else if (!B(kLeaving) && !B(kPanelClosing) && pic_target <= (pic = pic + 2.0f))
         pic = 100.0f;
@@ -1319,32 +1629,124 @@ void MainMenu::update_scene()
 
 void MainMenu::draw_panels()
 {
-    // MainMenuUI_DrawPanels (0x4cebb0): only the player's name panel (the net error,
-    // join, high score, IRC and scenario panels: not ported)
+    // MainMenuUI_DrawPanels (0x4cebb0): the net error, join, player name, high score
+    // name and IRC panels, then the scenario panel: the list, its buttons, the
+    // description (and the picture's frame), the Skirmish settings' arrows and boxes
+    // (faded with the picture), the scroll bar; then on layer 1 the scenario's picture
+    // sliding in
     Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     m.at<int32_t>(0x6d1718) = 2; // g_UIPrim_Layer
-    int n = 0;
-    const auto panel = [&](float x, float y, float w, float h) {
-        const float b = m.at<float>(0x9d1510 + static_cast<uint32_t>(n) * 4);
-        prims_.set_panel(n, kPanels, x, y, w, h, false, {0, b * 54.0f, b * 90.0f, 100.0f},
-                         {0, b * 90.0f, b * 130.0f, 30.0f}, 0.005f, 0.005f);
-        n++;
+    const auto panel = [&](int i, float x, float y, float w, float h, float fa, float oa) {
+        const float b = m.at<float>(0x9d1510 + static_cast<uint32_t>(i) * 4);
+        prims_.set_panel(i, kPanels, x, y, w, h, false, {0, b * 54.0f, b * 90.0f, fa}, {0, b * 90.0f, b * 130.0f, oa},
+                         0.005f, 0.005f);
     };
-    if (m.at<uint8_t>(kNetErrorShown) || m.at<uint8_t>(kJoinPanel) || m.at<uint8_t>(kEditingScoreName) ||
-        m.at<uint8_t>(kEditingIRC) || m.at<uint8_t>(kScenarioPanel))
-        game_.not_ported("MainMenuUI_DrawPanels: the network, high score and scenario panels");
-    if (m.at<uint8_t>(kEditingPlayerName))
-        panel(111.0f, 163.0f, 420.0f, 98.0f);
+    int n = 0;
+    if (B(kNetErrorShown)) {
+        panel(0, 111.0f, 163.0f, 420.0f, 98.0f, 100.0f, 30.0f);
+        panel(1, 270.0f, 220.0f, 100.0f, 30.0f, 100.0f, 30.0f);
+        n = 2;
+    }
+    if (B(kJoinPanel))
+        panel(n++, 111.0f, 163.0f, 420.0f, 98.0f, 100.0f, 30.0f);
+    if (B(kEditingPlayerName))
+        panel(n++, 111.0f, 163.0f, 420.0f, 98.0f, 100.0f, 30.0f);
+    if (B(kEditingScoreName))
+        panel(n++, 60.0f, 134.0f, 330.0f, 130.0f, 100.0f, 30.0f);
+    if (B(kEditingIRC)) {
+        panel(n, 111.0f, 163.0f, 420.0f, 120.0f, 100.0f, 30.0f);
+        panel(n + 1, 141.0f, 233.0f, 100.0f, 30.0f, 100.0f, 30.0f);
+        panel(n + 2, 271.0f, 233.0f, 100.0f, 30.0f, 100.0f, 30.0f);
+        panel(n + 3, 401.0f, 233.0f, 100.0f, 30.0f, 100.0f, 30.0f);
+        n += 4;
+    }
+    if (B(kScenarioPanel)) {
+        // the panel's alpha falls from 255 / 255 (fill / outline) to 100 / 30 as it opens
+        float k = 1.0f - F(kPanelAnim) / 100.0f;
+        float oa = k * 225.0f + 30.0f, fa = k * 155.0f + 100.0f;
+        panel(n, 430.0f, 30.0f, 180.0f, 400.0f, fa, oa);     // the list
+        panel(n + 1, 435.0f, 35.0f, 170.0f, 21.0f, fa, oa);  // its caption
+        panel(n + 2, 435.0f, 62.0f, 170.0f, 362.0f, fa, oa); // its rows
+        panel(n + 3, 430.0f, 438.0f, 87.0f, 34.0f, fa, oa);  // start
+        panel(n + 4, 523.0f, 438.0f, 87.0f, 34.0f, fa, oa);  // back
+        panel(n + 5, 35.0f, 30.0f, 380.0f, 27.0f, fa, oa);   // the title
+        panel(n + 6, 35.0f, 340.0f, 380.0f, 130.0f, fa, oa); // the description
+        if (!B(kShowScores))
+            panel(n + 7, 39.0f, 345.0f, 70.0f, 60.0f, fa, oa); // the race's face
+        int last = n + 8;
+        if (scenarios_[static_cast<std::size_t>(I(kShownScenario))].skirmish < 1)
+            panel(last, 300.0f, 446.0f, 110.0f, 19.0f, fa, oa); // the scores button
+        else {
+            // the Skirmish settings, faded with the picture
+            k = 1.0f - (F(kPanelAnim) / 100.0f * F(kPicFade)) / 100.0f;
+            oa = k * 225.0f + 30.0f;
+            fa = k * 155.0f + 100.0f;
+            struct P {
+                float x, y, w, h;
+                uint32_t value;
+                int limit; // the arrow is drawn while the value is above (down) / below (up) it
+                bool up;
+            };
+            static constexpr P kSettings[] = {
+                {39, 408, 33, 15, kSkRace, 1, false},       {76, 408, 33, 15, kSkRace, 8, true},
+                {39, 427, 70, 15, 0, 0, false},             {39, 446, 33, 15, kSkPlayers, 1, false},
+                {76, 446, 33, 15, kSkPlayers, 7, true},     {114, 345, 70, 40, 0, 0, false},
+                {114, 410, 70, 32, 0, 0, false},            {189, 410, 70, 32, 0, 0, false},
+                {264, 410, 70, 32, 0, 0, false},            {339, 410, 70, 32, 0, 0, false},
+                {114, 446, 33, 15, kSkDifficulty, 1, false}, {151, 446, 33, 15, kSkDifficulty, 4, true},
+                {189, 446, 33, 15, kSkPlanets, 0, false},   {226, 446, 33, 15, kSkPlanets, 4, true},
+                {264, 446, 33, 15, kSkTech, 0, false},      {301, 446, 33, 15, kSkTech, 3, true},
+                {339, 446, 33, 15, kSkMoney, 0, false},     {376, 446, 33, 15, kSkMoney, 5, true},
+                {114, 390, 33, 15, kSkPopulation, 0, false}, {151, 390, 33, 15, kSkPopulation, 3, true},
+            };
+            for (int q = 0; q < 20; q++) {
+                const P& p = kSettings[q];
+                if (p.value == 0 || (p.up ? I(p.value) < p.limit : p.limit < I(p.value)))
+                    panel(n + 8 + q, p.x, p.y, p.w, p.h, fa, oa);
+            }
+            last = n + 0x1b;
+        }
+        panel(last + 1, 613.0f, 62.0f, 18.0f, 368.0f, fa, oa); // the scroll track
+        // the thumb: 23 rows of the list's height, at the scroll's place
+        const int count = I(kListCount);
+        float h = 364.0f, f = 0.0f;
+        if (count != 0) {
+            h = static_cast<float>(23.00023 / static_cast<float>(count) * 364.0);
+            if (364.0f < h)
+                h = 364.0f;
+            f = static_cast<float>((364.0f - h) *
+                                   (static_cast<float>(I(kScroll)) / (static_cast<float>(count) * 1.00001 - 23.0)));
+            if (f < 0.0f)
+                f = 0.0f;
+        }
+        k = 1.0f - F(kPanelAnim) / 100.0f;
+        panel(last + 2, 615.0f, f + 64.0f, 14.0f, h, k * 155.0f + 100.0f, k * 225.0f + 30.0f);
+    }
+    m.at<int32_t>(0x6d1718) = 1;
+    if (B(kScenarioPanel) && 0 < I(kListCount)) {
+        // the scenario's picture (sprite 3) slides in from the left with the fade
+        const float s = static_cast<float>(std::sin((1.0f - F(kPicFade) / 100.0f) * 3.1415 / 2.0) * 460.0);
+        draw_.sprite_frame(0x6de588, 3, 1, ftol(35.0f - s), 0x50);
+    }
 }
 
 void MainMenu::draw_texts()
 {
-    // MainMenuUI_DrawTexts (0x4ccc30): only the player's name edit (field 0x98): its
+    // MainMenuUI_DrawTexts (0x4ccc30): the scenario panel (in the panel's fade, its
+    // entry's parts in the picture's), then the player's name edit (field 0x98): its
     // caption, the name centred in its field and the blinking cursor box
     Memory& m = game_.mem;
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (B(kScenarioPanel))
+        draw_scenario_texts();
     if (!m.at<uint8_t>(kEditActive) || I(kEditField) != 0x98)
         return;
+    (void)F;
     text_.draw(game_.text.get(0xf, 3, 2).c_str(), 0x140, 0xbc, 0x28, 4, 7, 1);
     const char* b = text_edit_buffer(game_);
     const int font = I(kEditFont), x = I(kEditX), y = I(kEditY) - 9, max = I(kEditMaxLen);
@@ -1357,6 +1759,142 @@ void MainMenu::draw_texts()
         else
             draw_.colored_box((max - 1) * cw + x, y, cw, ch, 1, false);
     }
+}
+
+void MainMenu::draw_scenario_texts()
+{
+    // MainMenuUI_DrawTexts' scenario panel. The intensity multiplier
+    // (g_ColorIntensityMultiplier) is the panel's fade (iA) for the frame's texts and
+    // the picture's fade times it (iP) for the entry's.
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    const auto t = [&](int n) { return game_.text.get(0xf, 2, n); };
+    const auto cs = [&](uint32_t a) { return mem_cstr(m, a, 0x100); };
+    const int saved = I(kIntensity);
+    const int ia = ftol(F(kPanelAnim));
+    const int ip = ftol(F(kPicFade) * F(kPanelAnim) / 100.0f);
+    I(kIntensity) = ia;
+    const int count = I(kListCount);
+    const int hover = I(kHover);
+    int race = 1;
+    if (0 < count) {
+        const Scenario& e = scenarios_[static_cast<std::size_t>(I(kShownScenario))];
+        const float tf = static_cast<float>(static_cast<double>(ip) / 100.0);
+        race = 0 < e.skirmish ? I(kSkRace) : e.race;
+        if (!B(kShowScores)) {
+            // the race's face (the sprite table's picture of the race) grows in
+            const int wh = ftol(tf * 64.0);
+            const double d = (1.0f - tf) * 32.0;
+            draw_.tiled(I(0x6de654 + static_cast<uint32_t>(race) * 0x38), ftol(d), ftol(d), ftol(d + 42.0),
+                        ftol(d + 340.0), wh, wh, true);
+        }
+    }
+    text_.draw((t(1) + ":").c_str(), 0x1b8, 0x28, 0x1e, 3, 4, 1);
+    text_.draw(t(2).c_str(), 0x1d9, 0x1c1, 7, 3, 7, hover == 0x15 ? 2 : 1);
+    text_.draw(t(3).c_str(), 0x236, 0x1c1, 7, 3, 7, hover == 0x16 ? 2 : 1);
+    for (int i = I(kScroll); i < count && i < I(kScroll) + 0x17; i++) {
+        const Scenario& e = scenarios_[static_cast<std::size_t>(i)];
+        int colour = 0 < e.skirmish ? 0x25 : 0x22;
+        if (i == I(kSelectedScenario))
+            colour = 2;
+        text_.draw(e.title.c_str(), 0x1b9, (i - I(kScroll)) * 0xf + 0x46, static_cast<int>(e.title.size()), 2, 4,
+                   colour);
+    }
+    text_.draw((t(4) + ":").c_str(), 0x28, 0x28, 0x1e, 2, 4, 0x25);
+    char buf[256];
+    if (0 < count) {
+        const Scenario& e = scenarios_[static_cast<std::size_t>(I(kShownScenario))];
+        I(kIntensity) = ip;
+        text_.draw(e.title.c_str(), 100, 0x28, 0x1e, 2, 4, 0x22);
+        if (!B(kShowScores))
+            text_.draw(game_.text.get(0x11, 1, race + 5).c_str(), 0x2c, 0x18c, 10, 1, 5, 0x22); // g_RaceName[race]
+        if (e.skirmish < 1) {
+            I(kIntensity) = ia;
+            text_.draw(t(B(kShowScores) ? 0xe : 0xd).c_str(), 0x163, 0x1c4, 0x1e, 2, 7, hover == 0x27 ? 2 : 0x25);
+        } else {
+            // the arrows; only one of a pair lit (the earlier element wins)
+            const auto arrows = [&](int down, int up, uint32_t value, int lo, int hi, int xl, int xr, int y) {
+                if (lo < I(value))
+                    text_.draw("<-", xl, y, 5, 2, 5, hover == down ? 2 : 1);
+                if (I(value) < hi)
+                    text_.draw("->", xr, y, 5, 2, 5, hover == up && hover != down ? 2 : 1);
+            };
+            arrows(0x18, 0x19, kSkRace, 1, 8, 0x29, 0x4e, 0x19c);
+            arrows(0x1a, 0x1b, kSkPlayers, 1, 7, 0x29, 0x4e, 0x1c2);
+            arrows(0x1d, 0x1e, kSkDifficulty, 1, 4, 0x74, 0x99, 0x1c2);
+            arrows(0x1f, 0x20, kSkPlanets, 0, 4, 0xbf, 0xe4, 0x1c2);
+            arrows(0x21, 0x22, kSkTech, 0, 3, 0x10a, 0x12f, 0x1c2);
+            arrows(0x23, 0x24, kSkMoney, 0, 5, 0x155, 0x17a, 0x1c2);
+            arrows(0x25, 0x26, kSkPopulation, 0, 3, 0x74, 0x99, 0x18b);
+            std::snprintf(buf, sizeof buf, t(5).c_str(), I(kSkPlayers) + 1);
+            text_.draw(buf, 0x2c, 0x1b1, 10, 1, 5, 0x22);
+            std::snprintf(buf, sizeof buf, "%s",
+                          cs(kDifficultyNames + static_cast<uint32_t>(I(kSkDifficulty)) * 0x14).c_str());
+            text_.draw(buf, 0x77, 0x1b1, 10, 1, 5, 0x22);
+            text_.draw(t(6).c_str(), 0x77, 0x1a1, 10, 1, 5, 0x25);
+            std::snprintf(buf, sizeof buf, t(7).c_str(), I(kSkPlanetCounts + static_cast<uint32_t>(I(kSkPlanets)) * 4));
+            text_.draw(buf, 0xc2, 0x1b1, 10, 1, 5, 0x22);
+            text_.draw((t(8) + ":").c_str(), 0xc2, 0x1a1, 10, 1, 5, 0x25);
+            std::snprintf(buf, sizeof buf, t(9).c_str(),
+                          cs(kTechNames + static_cast<uint32_t>(I(kSkTech)) * 0x14).c_str());
+            text_.draw(buf, 0x10d, 0x1b1, 10, 1, 5, 0x22);
+            text_.draw((t(10) + ":").c_str(), 0x10d, 0x1a1, 10, 1, 5, 0x25);
+            std::snprintf(buf, sizeof buf, "$ %d", I(kSkMoneyValues + static_cast<uint32_t>(I(kSkMoney)) * 4));
+            text_.draw(buf, 0x158, 0x1b1, 10, 1, 5, 0x22);
+            text_.draw((t(0xb) + ":").c_str(), 0x158, 0x1a1, 10, 1, 5, 0x25);
+            std::snprintf(buf, sizeof buf, "%s",
+                          cs(kPopulationNames + static_cast<uint32_t>(I(kSkPopulation)) * 0x14).c_str());
+            text_.draw(buf, 0x77, 0x170, 10, 1, 5, 0x22);
+            text_.draw((t(0xc) + ":").c_str(), 0x77, 0x160, 10, 1, 5, 0x25);
+        }
+        I(kIntensity) = ia;
+    }
+    text_.draw((t(6) + ":").c_str(), 0xfa, 0x28, 0x1e, 2, 4, 0x25);
+    if (0 < count) {
+        const Scenario& e = scenarios_[static_cast<std::size_t>(I(kShownScenario))];
+        I(kIntensity) = ip;
+        text_.draw(cs(kDifficultyNames + static_cast<uint32_t>(e.difficulty) * 0x14).c_str(), 0x143, 0x28, 0x1e, 2, 4,
+                   0x22);
+        I(kIntensity) = ia;
+        if (!B(kShowScores) || 0 < e.skirmish) {
+            // the description's ten lines: the first five beside the face (and all of the
+            // Skirmish entry's)
+            for (int k = 0; k < 10; k++) {
+                I(kIntensity) = ip;
+                const int x = (k < 5 || 0 < e.skirmish) ? 0x48 : 0;
+                if (!e.desc[k].empty())
+                    text_.draw(e.desc[k].c_str(), x + 0x2a, 0x15a + k * 0xd, static_cast<int>(e.desc[k].size()), 2,
+                               4, 0x22);
+                I(kIntensity) = ia;
+            }
+        } else {
+            // the high scores in two columns of five
+            I(kIntensity) = ip;
+            std::snprintf(buf, sizeof buf, t(0xf).c_str(), e.title.c_str());
+            text_.draw(buf, 0x2d, 0x15a, 0x32, 3, 4, 1);
+            for (int k = 0; k < 10; k++) {
+                std::snprintf(buf, sizeof buf, "%02d.", k + 1);
+                const int x = k < 5 ? 0x2d : 0xe1;
+                const int y = (k < 5 ? k : k - 5) * 0xd + 0x19 + 0x15a;
+                text_.draw(buf, x, y, 5, 2, 4, 0x22);
+                if (e.scores[k] < 1)
+                    text_.draw(game_.text.get(0xf, 2, 0x11).c_str(), x + 0x16, y, 10, 2, 4, 1);
+                else {
+                    text_.draw(e.score_names[k].c_str(), x + 0x16, y, 0x14, 2, 4, 2);
+                    const std::string f = "%6d " + t(0x10);
+                    std::snprintf(buf, sizeof buf, f.c_str(), e.scores[k] / 0x32);
+                    text_.draw(buf, x + 0x5c, y, 0xc, 2, 4, 2);
+                }
+            }
+            I(kIntensity) = ia;
+        }
+    }
+    const int row = I(kSelectedScenario) - I(kScroll);
+    if (0 < count && -1 < row && row < 0x17)
+        draw_ui_box_type2(game_, scene_.dev(), 0x1b5, row * 0xf + 0x43, 0xa5, 0xf, 0x22);
+    I(kIntensity) = saved;
 }
 
 void MainMenu::draw_net_error()

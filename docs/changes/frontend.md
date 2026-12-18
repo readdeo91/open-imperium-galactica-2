@@ -1761,7 +1761,6 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - The scene draws with view 2 changed to 15 around the render.
 - **Not ported**:
   - the campaign screen (MainMenu_BuildCampaignScreen, the emblems, the race intro, StartCampaign), the tutorials (Tutorial_StartGame: the tutorial rings do nothing), the credits video;
-  - the scenario list and the Skirmish panel (ScenarioList_Build; the list is empty, so the Scenarios ring does nothing yet);
   - the network (the IRC, local and join rings, the net error, the join panel), the high score's name;
   - the intro videos, the sounds and music, DemoMode.
 - **Port details**:
@@ -1771,3 +1770,35 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - the scene fades in and the six rings fly in to zoom 1; after 3,000 still ticks the menu zooms out to 4;
   - the Single-player ring opens its three rings; the Multiplayer ring opens the name panel, and Escape goes back to the top level;
   - the Load ring opens the options screen over the moving menu scene, with the save list.
+
+## The scenario panel and the Skirmish start
+
+- **Files**: `ui/main_menu.{h,cpp}`; `core/archive.{h,cpp}` (`DataFiles::enum_names`); `core/game.cpp` (Resource_LoadStrings).
+- **Covers**:
+  - ScenarioList_Build (0x52be4c), ScenarioList_AddFile (0x52b5ff), ScenarioList_Free (0x52c198):
+    - every `scenario\*.dsc` in the archives (Archive_EnumReset / EnumNext: the language folder's archive first, so its file wins a name both have);
+    - the .dsc lines `title`, `pic`, `desc` (ten at most), `difficulty`, `race`; the entries in order of difficulty, then title (strcmp);
+    - the Skirmish entry at the top, titled from text 19/5/1 except in the fourth language (Hungarian), where it stays "Skirmish".
+  - Scenario_LoadHighScores' defaults: `text\fabscr.txt`, lines `scenario/name:score`, kept x 50 and shown / 50.
+  - MainMenu_OpenScenarioList (0x4ca530): the Scenarios ring (Frame 0x20) opens the panel on the first entry; the race faces are UI images 0x41..0x48.
+  - MainMenuUI_Frame's scenario elements (0x15 start, 0x16 back, 0x17 the list, 0x18..0x26 the Skirmish arrows, 0x1c the scroll bar, 0x27 the scores button) and EnterStep3's switches for them.
+  - MainMenuUI_DrawPanels' panels for the net error, join, high-score name and IRC panels and the scenario panel (with the Skirmish settings faded with the picture, the scroll bar, the picture sliding in on layer 1).
+  - MainMenuUI_DrawTexts' scenario part: the captions, the list, the title, the difficulty, the race's face and name, the description, the high scores, the Skirmish values, the selection box (DrawUIBox_Type2).
+  - MenuScreens_Update: the entry's picture (UI image 0x3e) is loaded when the picture's fade reaches 0.
+  - MainMenuUI_LeaveScreen: the loading picture by the race (3 and 5 have their own), then the Skirmish game: Skirmish_StartGame(race, players, 1, tech, the planet count, the money, difficulty, population); the list is freed on every way out.
+  - Resource_LoadStrings (0x4c2e60) at the program's start: the difficulty, technology and population names (text 15/4, 15/5, 15/6) into their 20-byte slots.
+- **The original's own behaviour, kept**:
+  - The scores button (0x27) toggles on every frame handler call while it is hovered, without a button check.
+  - The Skirmish entry's difficulty is 0, so its "difficulty" caption reads the 20 bytes before the first difficulty name.
+  - Resource_LoadStrings copies without a bound: a longer name runs into the next slot.
+  - The start button's CD check (PlaySpecificCDEntryVideo) is taken as passed.
+- **Not ported**:
+  - the .dsc scenarios' start (Scenario_StartSinglePlayer: Scenario_LoadFile was never decompiled), logged as not ported;
+  - the registry's high scores (the defaults are always used); the arrows' click sound.
+- **Port details**:
+  - An eleventh fabscr.txt score for one scenario is dropped (the original would write past the ten).
+  - The .dsc's tenth-plus `desc` line is dropped where the original asserts.
+- **Checked** (`ig2 GAME_DIR`, Hungarian data):
+  - Single player, then Scenarios ("Küldetések"): the panel with Skirmish and the ten scenarios, the Skirmish settings (4 players, Normal, 60 planets, $ 50000);
+  - picking "Kémkedés" shows its picture, the Shinari face, the description and the scores button;
+  - START on Skirmish flies off and starts the game: the starmap with $50000.

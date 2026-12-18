@@ -727,3 +727,15 @@ slot, not -slot, so groups aimed at the building keep their target), and a membe
 death inside a group that lives on (bugs.md: the dying tank removes the next tank's
 stack). A recorder probe that logs `GrWar_UpdateUnitGroup` firing at a group with no
 living member would settle it.
+
+## Scenario_LoadFile was never decompiled (the .dsc scenarios' start)
+
+The main menu's scenario panel lists the ten scenarios, but only the Skirmish entry
+starts. A scenario starts through `Scenario_StartSinglePlayer(entry +4, the .scn
+file)`, which loads the file with `Scenario_LoadFile`. Ghidra has no function
+there, so it was never decompiled. To trace: disassemble Scenario_StartSinglePlayer
+and the loader it calls, find the .scn format (Data/SCENARIO.DAT holds the .scn
+files beside the .dsc), and then port `Scenario_JoinDescription`,
+`InfoUI_AddScenarioDescription` and the start's `g_Scenario_FileName` /
+`g_Scenario_StartTicks`. The registry's high scores (`Registry_ReadNumber`
+"<name>crc", "<name>point%02d", "<name>name%02d") need a settings store too.

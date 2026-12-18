@@ -11,8 +11,13 @@
 //
 // Not ported: the intro videos and credits.bik, the fly-by sounds and the music, the
 // CD checks (taken as passed), the network (the join panel, IRC, lobby), the debug
-// game, the campaign screen (the race emblems and intros), the tutorials and the
-// scenario starts.
+// game, the campaign screen (the race emblems and intros), the tutorials, the .dsc
+// scenarios' start (Scenario_LoadFile was never decompiled) and the registry's high
+// scores.
+//
+// The scenario panel (single player, Scenarios) lists the Skirmish entry and the
+// scenario\*.dsc files (ScenarioList_Build); the Skirmish entry's settings start a
+// free game through Skirmish_StartGame when the menu is left.
 #pragma once
 
 #include "ui/scene.h"
@@ -21,6 +26,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace ig2 {
 struct Game;
@@ -74,10 +80,32 @@ private:
     void ring_element(int number, int item, int tooltip, float ws, float hs); // an element over a ring item
     bool ring_hit(int item, float ws, float hs);       // the mouse on a ring item's label
     void open_scenario_list(const std::string& name); // MainMenu_OpenScenarioList (0x4ca530)
+    void build_scenario_list();          // ScenarioList_Build (0x52be4c)
+    void add_scenario_file(const std::string& path); // ScenarioList_AddFile (0x52b5ff)
+    void free_scenario_list();           // ScenarioList_Free (0x52c198)
+    void set_scenario_picture(int i);    // UIImage_SetName(0x3e, the entry's picture), reloaded
+    void skirmish_defaults(int i);       // the Skirmish entry picked: its race, the rest 3 / 2
+    void scenario_frame();               // MainMenuUI_Frame's scenario panel part
     void draw_panels();                  // MainMenuUI_DrawPanels (0x4cebb0)
     void draw_texts();                   // MainMenuUI_DrawTexts (0x4ccc30)
+    void draw_scenario_texts();          // its scenario panel part
     void draw_net_error();               // MainMenuUI_DrawNetError (0x4d0050)
     void remove_objects();
+
+    // a g_ScenarioList entry (0x9c bytes): +0 title, +4 the .scn file, +8 the picture,
+    // +0xc ten description lines, +0x34 difficulty, +0x38 race, +0x3c the file's name,
+    // +0x40 ten high scores, +0x68 their names, +0x90 the Skirmish mark (+0x94 1, +0x98
+    // 7: unused here)
+    struct Scenario {
+        std::string title, file, picture;
+        std::string desc[10];
+        int difficulty = 0, race = 1;
+        std::string name;
+        int scores[10] = {};
+        std::string score_names[10];
+        int skirmish = 0;
+    };
+    std::vector<Scenario> scenarios_; // g_ScenarioList (its count also at 0xa9d4f8)
 
     Game& game_;
     Scene& scene_;

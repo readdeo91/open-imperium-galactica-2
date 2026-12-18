@@ -181,4 +181,15 @@ std::optional<std::vector<uint8_t>> DataFiles::read(const std::string& given) co
     return std::nullopt;
 }
 
+std::vector<std::string> DataFiles::enum_names(const std::string& tag) const
+{
+    std::vector<std::string> out;
+    const std::string t = lower_ascii(tag);
+    for (auto it = mounted_.rbegin(); it != mounted_.rend(); ++it)
+        if (lower_ascii(it->tag()) == t)
+            for (std::string& n : it->names())
+                out.push_back(std::move(n));
+    return out;
+}
+
 } // namespace ig2
