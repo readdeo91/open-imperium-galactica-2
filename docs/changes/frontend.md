@@ -1802,3 +1802,9 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - Single player, then Scenarios ("Küldetések"): the panel with Skirmish and the ten scenarios, the Skirmish settings (4 players, Normal, 60 planets, $ 50000);
   - picking "Kémkedés" shows its picture, the Shinari face, the description and the scores button;
   - START on Skirmish flies off and starts the game: the starmap with $50000.
+
+## Saving without --save-dir
+
+- **Files**: `app/main.cpp`, `ui/options_screen.cpp`.
+- **Change**: the save folder defaults to the game's Saves folder (`GAME_DIR/Saves`), so the options screen saves without `--save-dir` (it was logged as not ported). The port's save<N>.ig2save sits beside the original's save<N>.sav and the slot list reads it first.
+- **Checked**: from save1.sav, Escape, slot 16, Save, the name "pt", Enter: `Saves/save16.ig2save` written and the slot listed as "pt 2327 3 12". The main menu's Load ring, slot 1, Load starts the program again on save1.sav (the starmap, $500000).

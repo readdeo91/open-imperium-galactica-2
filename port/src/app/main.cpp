@@ -73,7 +73,7 @@ std::string lower(std::string s)
 int main(int argc, char** argv)
 {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: ig2 GAME_DIR [SAVE] [--save-dir DIR]\n");
+        std::fprintf(stderr, "usage: ig2 GAME_DIR [SAVE] [--save-dir DIR] (DIR: GAME_DIR/Saves by default)\n");
         return 2;
     }
     const std::filesystem::path game_dir = argv[1];
@@ -101,6 +101,10 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "ig2: %s\n", e.what());
         return 1;
     }
+    // without --save-dir the port's saves go beside the original's, into the game's
+    // Saves folder (save<N>.ig2save; the slot list reads them before save<N>.sav)
+    if (save_dir.empty())
+        save_dir = game_dir / "Saves";
     game->save_dir = save_dir;
     ig2::ui::options_set_defaults(*game);
     ig2::Memory& m = game->mem;

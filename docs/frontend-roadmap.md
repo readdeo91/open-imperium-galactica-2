@@ -247,8 +247,12 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
       scenario panel (Skirmish_StartGame). Left: the .dsc scenarios' start
       (Scenario_StartSinglePlayer: Scenario_LoadFile was never decompiled) and the
       campaign's (MainMenu_StartCampaign).
-- [ ] **Load and save screens** (save.c, Save* 102 K, Load* 16 K). The core reads and
-      writes saves already.
+- [x] **Load and save screens** (save.c, Save* 102 K, Load* 16 K). The options
+      screen's 24 slots: the port's save<N>.ig2save in the save folder (--save-dir, or
+      by default the game's Saves folder) before the original's save<N>.sav; saving
+      writes the port's format; loading starts the program again on the file (also
+      from the main menu's Load ring). Not ported: writing the original's .sav format,
+      the registry's slot data.
 - [ ] **The videos** (Mpeg 20 K): the intro and story films. They need an MPEG-1
       decoder, either a port of the original's or a library. Decide which.
 - [ ] **The tutorial** (Tutorial_ 5 K, tutorial.c). The core has

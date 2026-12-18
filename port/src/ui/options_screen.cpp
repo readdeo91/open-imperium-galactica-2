@@ -79,7 +79,7 @@ bool OptionsScreen::tutorial() const
 void OptionsScreen::read_slot_headers()
 {
     // Save_ReadSlotHeader (0x52a606) for slots 1..24: whether the slot's file is there,
-    // its name, date, player and race. The port's save<N>.ig2save in --save-dir is read
+    // its name, date, player and race. The port's save<N>.ig2save in the save folder is read
     // before the original's Saves\save<N>.sav.
     Memory& m = game_.mem;
     for (int i = 1; i <= 24; i++) {
@@ -120,10 +120,10 @@ void OptionsScreen::read_slot_headers()
 
 void OptionsScreen::save_slot(int i, const std::string& name)
 {
-    // ProcessGameSaveLoad(slot, name, 2): the port writes its own format, and only
-    // into --save-dir
+    // ProcessGameSaveLoad(slot, name, 2): the port writes its own format into the
+    // save folder (--save-dir, or the game's Saves folder)
     if (game_.save_dir.empty()) {
-        game_.not_ported("ProcessGameSaveLoad: saving without --save-dir");
+        game_.not_ported("ProcessGameSaveLoad: saving without a save folder");
         return;
     }
     try {
