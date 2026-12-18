@@ -1808,3 +1808,17 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - **Files**: `app/main.cpp`, `ui/options_screen.cpp`.
 - **Change**: the save folder defaults to the game's Saves folder (`GAME_DIR/Saves`), so the options screen saves without `--save-dir` (it was logged as not ported). The port's save<N>.ig2save sits beside the original's save<N>.sav and the slot list reads it first.
 - **Checked**: from save1.sav, Escape, slot 16, Save, the name "pt", Enter: `Saves/save16.ig2save` written and the slot listed as "pt 2327 3 12". The main menu's Load ring, slot 1, Load starts the program again on save1.sav (the starmap, $500000).
+
+## Program start: ig2.ini, init/config and the switches
+
+- **Files**: `core/startup.{h,cpp}` (new), `core/game.{h,cpp}`, `app/main.cpp`, `port/CMakeLists.txt`.
+- **Change**: InitializeApplication's start-up files.
+  - `read_ig2_ini` is Global_Init_Step1: each value is read from its fixed column up to the `\r`, into g_Config_DisplayDriver, ScreenWidth/Height/BPP (String_SkipToNthNumber), SoundDevice, SamplingRateText/SamplingRate and AnimQuality (`H` sets g_Config_AnimQualityHigh). A rate other than 44100, 22050 or 11025 throws (the original's corrupted-config error). Without ig2.ini the program prints the original's message and stops (the original offers setup.exe). The values are only stored: the port's window, sound and videos do not read them.
+  - `Game::open_game_dir` reads `init/config` (ParseConfigFile, at most 30 entries) into `Game::init_config` and sets startscreen, debugmode (the debug block 0x9a2ff8..+0x70 cleared after it), nolog (default 1), singlelog and loglevel. `lang` picks g_Language and the language folder: "none" (the default) searches for text.dat as before, and an unknown name leaves 7, as the original's loop does.
+  - `app/main.cpp` takes the original's switches: `load<N>` loads slot N, the port's save<N>.ig2save first and then Saves/save<N>.sav (the last switch counts; N < 1 is ignored), and `demomode` sets g_DemoMode.
+  - Not ported: the single-copy window check and `profile` (a change to the developers' /program/ig2).
+- **Original difference**: the original copies the ig2.ini values without a limit. The port stops at each 100-byte array's end.
+- **Checked**:
+  - `ig2 run/game LOAD3` opens save3.sav on the starmap.
+  - A game folder whose init/config says `debugmode=1` and `startscreen=3` opens the colony screen with the version text.
+  - setup_check `--state freegame/s1200`: 120,294 steps to tick 198,000, none with differences.

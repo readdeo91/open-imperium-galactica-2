@@ -3,6 +3,7 @@
 #include "core/economy.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <utility>
@@ -145,15 +146,35 @@ void Game::open_game_dir(const std::filesystem::path& dir)
         planet_init_construct(mem, 0x76cb80 + k * 0xc0);
     for (uint32_t k = 0; k < 10; k++)
         space_battle_construct(mem, 0xa9e6c8 + k * 0x2dec);
-    data.mount_game(dir);
-    // InitializeApplication's g_Language: the language folder's place in "none", ENG,
-    // FRA, GER, HUN, ITA, SPA; 1 when no language folder has a text.dat
+    // InitializeApplication (0x4c1700): init/config (ParseConfigFile), then its values
+    init_config = {};
+    init_config.load(find_nocase(find_nocase(dir, "init"), "config"));
+    mem.at<int32_t>(0x710650) = // g_Startup_InitialViewMode (default: as it is)
+        std::atoi(init_config.get("startscreen", std::to_string(mem.at<int32_t>(0x710650))).c_str());
+    mem.at<uint8_t>(0x99c68d) = static_cast<uint8_t>(std::atoi(init_config.get("debugmode", "0").c_str())); // g_DebugMode
+    std::memset(mem.ptr(0x9a2ff8, 0x70), 0, 0x70); // the debug switches from g_Debug_ShowFleetStrength
+    mem.at<int32_t>(0x9a3044) = std::atoi(init_config.get("nolog", "1").c_str());     // g_Debug_NoLog
+    mem.at<int32_t>(0x9a304c) = std::atoi(init_config.get("singlelog", "0").c_str()); // g_Debug_SingleLog
+    mem.at<int32_t>(0x9a3050) = std::atoi(init_config.get("loglevel", "3").c_str());  // g_Debug_LogLevel
+    // g_Language: lang's place in "none", ENG, FRA, GER, HUN, ITA, SPA (without regard
+    // to case); "none" (the default) takes the first language folder with a text.dat,
+    // 1 when none has one. A lang not in the table leaves 7 (the loop's end: the
+    // original's Data_MountAllPatches then reads past its table; the port mounts the
+    // named folder, which is not there)
     {
-        int lang = 1;
-        const char* names[] = {"ENG", "FRA", "GER", "HUN", "ITA", "SPA"};
-        for (int i = 0; i < 6; i++)
-            if (lower_ascii(data.language()) == lower_ascii(names[i]))
-                lang = i + 1;
+        const char* names[] = {"none", "ENG", "FRA", "GER", "HUN", "ITA", "SPA"};
+        const std::string want = init_config.get("lang", "None");
+        int lang = 0;
+        while (lang < 7 && lower_ascii(names[lang]) != lower_ascii(want))
+            lang++;
+        if (lang == 0) {
+            data.mount_game(dir);
+            lang = 1;
+            for (int i = 1; i < 7; i++)
+                if (lower_ascii(data.language()) == lower_ascii(names[i]))
+                    lang = i;
+        } else
+            data.mount_game(dir, lang < 7 ? names[lang] : want);
         mem.at<int32_t>(0x6d2c60) = lang;
     }
     text.load_game_text(data);

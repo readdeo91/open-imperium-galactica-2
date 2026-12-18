@@ -103,8 +103,12 @@ original's does.
 - [x] **Tooltips.** The element tooltip text and its timing.
 - [ ] **The rest of the frame:** the cheat profiler grid (Debug_DrawProfilerGrid,
       cheat mode only). The version text and the three blink flags are done.
-- [ ] **Program start (InitializeApplication, 5 KB):** ig2.ini, the language (the core
-      already sets g_Language), and Options_LoadFromRegistry as a settings file.
+- [~] **Program start (InitializeApplication, 5 KB):** done: ig2.ini (Global_Init_Step1:
+      the five values at their columns into g_Config_*, the sampling-rate check; missing:
+      the program stops), init/config (startscreen, debugmode, nolog, singlelog,
+      loglevel, lang: g_Language and the language folder), the `load<N>` and `demomode`
+      switches (core/startup.cpp, app/main.cpp). Left: Options_LoadFromRegistry as a
+      settings file; the single-copy check and `profile` are not ported.
 
 Done when the app can move between the starmap and an empty placeholder for any
 other view and back, through the original's switch.

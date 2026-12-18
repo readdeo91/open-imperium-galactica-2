@@ -9,6 +9,7 @@
 #include "core/grwar.h"
 #include "core/memory.h"
 #include "core/random.h"
+#include "core/startup.h"
 #include "core/text.h"
 
 #include <filesystem>
@@ -129,6 +130,8 @@ struct Game {
     std::filesystem::path save_dir;
     // The game folder (the original's working directory: Debug_LoadInitFile's init\init)
     std::filesystem::path game_dir;
+    // init/config (InitializeApplication's g_InitConfig): read by open_game_dir
+    InitConfig init_config;
 
     // Steps of the original that the port skips for now (named once each).
     std::vector<std::string> missing;

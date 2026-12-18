@@ -30,6 +30,7 @@ add_library(ig2core
     src/core/spies.cpp
     src/core/empires.cpp
     src/core/session.cpp
+    src/core/startup.cpp
     src/core/campaign.cpp
     src/core/designs.cpp
     src/core/research.cpp

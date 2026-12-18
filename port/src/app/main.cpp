@@ -3,12 +3,13 @@
 // loop (app/mainloop.cpp): the screen switch, the mouse and key handling, a UI
 // tick every 10 ms and a game tick every 50 ms.
 //
-//   ig2 GAME_DIR [SAVE] [--save-dir DIR]
+//   ig2 GAME_DIR [SAVE | loadN] [demomode] [--save-dir DIR]
 //
-// GAME_DIR is the original's folder (ig2nt.exe, Data, ...). SAVE is an original save
-// (.sav) or the port's (.ig2save, convert_save); without it the main menu opens.
-// With --save-dir the half-year autosave is written there; without it nothing is
-// written.
+// GAME_DIR is the original's folder (ig2nt.exe, ig2.ini, Data, ...). SAVE is an
+// original save (.sav) or the port's (.ig2save, convert_save); loadN is the
+// original's switch, slot N of the save folder; without either the main menu opens.
+// The saves (the options screen's and the half-year autosave) go to --save-dir, by
+// default GAME_DIR/Saves.
 //
 // The keys are the original's: Space or P pauses, 1 2 3 set the speed, F1..F11 open
 // the screens (F2 the starmap), Esc the options (and back), the camera keys (arrows,
@@ -19,6 +20,7 @@
 #include "core/memory.h"
 #include "core/original_save.h"
 #include "core/save.h"
+#include "core/startup.h"
 #include "ui/assets.h"
 #include "ui/device.h"
 #include "ui/draw2d.h"
@@ -73,22 +75,53 @@ std::string lower(std::string s)
 int main(int argc, char** argv)
 {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: ig2 GAME_DIR [SAVE] [--save-dir DIR] (DIR: GAME_DIR/Saves by default)\n");
+        std::fprintf(stderr, "usage: ig2 GAME_DIR [SAVE | loadN] [demomode] [--save-dir DIR] (DIR: GAME_DIR/Saves by default)\n");
         return 2;
     }
     const std::filesystem::path game_dir = argv[1];
     std::filesystem::path save_file;
     std::filesystem::path save_dir;
+    // WinMain's switches (without regard to case): "load<N>" (strnicmp of 4, atoi of
+    // the rest; the last one counts, a slot under 1 is ignored), "demomode" (IsStringInTableCI:
+    // g_DemoMode). "profile" (a change to the developers' /program/ig2) is not ported.
+    int load_slot = -1;
+    bool demo_mode = false;
     for (int i = 2; i < argc; i++) {
-        if (std::string(argv[i]) == "--save-dir" && i + 1 < argc)
+        const std::string a = argv[i];
+        if (a == "--save-dir" && i + 1 < argc)
             save_dir = argv[++i];
+        else if (lower(a.substr(0, 4)) == "load" && !std::filesystem::exists(a))
+            load_slot = std::atoi(a.c_str() + 4);
+        else if (lower(a) == "demomode")
+            demo_mode = true;
         else if (save_file.empty())
-            save_file = argv[i];
+            save_file = a;
+    }
+    if (save_dir.empty())
+        save_dir = game_dir / "Saves";
+    if (save_file.empty() && load_slot >= 1) {
+        // ProcessGameSaveLoad(N): saves/save<N>.sav; the port's own save of the slot
+        // (save<N>.ig2save, the options screen's) first
+        const std::filesystem::path own = save_dir / ("save" + std::to_string(load_slot) + ".ig2save");
+        save_file = std::filesystem::exists(own) ? own : game_dir / "Saves" / ("save" + std::to_string(load_slot) + ".sav");
+    }
+    // InitializeApplication: without ig2.ini the original offers setup.exe (not here)
+    std::filesystem::path ini = game_dir / "ig2.ini";
+    if (std::filesystem::is_directory(game_dir))
+        for (const auto& e : std::filesystem::directory_iterator(game_dir))
+            if (lower(e.path().filename().string()) == "ig2.ini")
+                ini = e.path();
+    if (!std::filesystem::exists(ini)) {
+        std::fprintf(stderr, "ig2: IG2.INI is missing! You haven't run SETUP yet!\n");
+        return 1;
     }
 
     auto game = std::make_unique<ig2::Game>();
     try {
         game->open_game_dir(game_dir);
+        ig2::read_ig2_ini(game->mem, ini); // Global_Init_Step1
+        if (demo_mode)
+            game->mem.at<uint8_t>(0x99c68e) = 1; // g_DemoMode
         // without a save the program starts in the main menu (WinMain: view 15) on a
         // game not set up yet
         if (save_file.empty())
@@ -103,8 +136,6 @@ int main(int argc, char** argv)
     }
     // without --save-dir the port's saves go beside the original's, into the game's
     // Saves folder (save<N>.ig2save; the slot list reads them before save<N>.sav)
-    if (save_dir.empty())
-        save_dir = game_dir / "Saves";
     game->save_dir = save_dir;
     ig2::ui::options_set_defaults(*game);
     ig2::Memory& m = game->mem;
