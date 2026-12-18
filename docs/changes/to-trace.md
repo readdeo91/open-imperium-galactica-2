@@ -745,9 +745,16 @@ Still missing on these paths:
 - Story_Start: the "story" key in five scenarios (intruders, lightheart, neighbors,
   protect, swarm), the campaign's main storyline, the tutorial's debug story;
 - Tutorial_StartScript (the tutorial's script engine);
-- the campaign screen in the menu (the emblems, the race intro, the difficulty
-  rings), so the campaign start is not reachable from the menu yet;
 - the campaign intro videos.
+
+The campaign screen in the menu is ported too (2026-12-18) and starts the human
+campaign on screen. No recording opens it. Two things in it need the original:
+- the races not chosen take, while a race moves in, the z of the race placed before
+  them; before the chosen race that is a stack word whose low three bytes are 0xffffff
+  (the hover light's colour) and whose top byte is never set. The port takes 0 (z about
+  2.3e-38), so those emblems sit at z 0 until the chosen one is placed;
+- the galaxy's sprites draw over the emblem as it flies to the camera; whether the
+  original's do is not known.
 
 The registry's high scores (`Registry_ReadNumber` "<name>crc", "<name>point%02d",
 "<name>name%02d") can now use `Game::registry`.

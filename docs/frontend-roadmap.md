@@ -247,9 +247,10 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
       the fly-off, the player's name panel, Load (into the options screen) and Exit,
       the scenario panel (the list, the descriptions, the high scores, the Skirmish
       settings), the Skirmish and .dsc scenario starts, the tutorial rings (the
-      tutorial's map starts) and the campaign's start (MainMenu_StartCampaign).
-      Left: the campaign screen (so the campaign start can't be reached yet), the
-      credits, the network rings, the high score's name.
+      tutorial's map starts), the campaign screen (the race emblems, the race
+      intros typed out, the difficulty rings) and the campaign's start
+      (MainMenu_StartCampaign). Left: the credits, the network rings, the high
+      score's name, the race intro videos (Bink).
 - [~] **New game setup** (start.c). ig2source `docs/game-setup.md`. The core's
       `session.cpp` / `galaxy.cpp` set the game up. Done: the Skirmish game from the
       scenario panel (Skirmish_StartGame); the .scn reader (`core/scenario.cpp`:

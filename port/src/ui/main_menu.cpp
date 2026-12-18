@@ -401,7 +401,7 @@ void MainMenu::build_scene()
     assets_.vector_folder = "vector\\main\\";
     F(kZoom) = 10.0f;
     F(kZoomTarget) = 1.0f;
-    // MainMenu_BuildCampaignScreen: not ported (the campaign screen)
+    build_campaign_screen();
     I(kHoverRace) = -1;
     F(kOpenFrame) = 0.0f;
     B(kCampaignOpened) = 0;
@@ -412,9 +412,11 @@ void MainMenu::build_scene()
     B(kRaceChosen) = 0;
     B(kBackToRaces) = 0;
     B(kCampaignStarting) = 0;
-    // the background and its sub-objects 3..8 shown, MainMenu_ResetEmblems: the
-    // campaign screen's (not ported)
+    Scene::set_hidden(background_, false);
+    for (int i = 3; i < 9; i++)
+        Scene::set_hidden(Scene::sub_object(background_, i), false);
     I(kDifficultyChoice) = 0;
+    reset_emblems();
     create_ring_items();
     const auto textures = [&](const char* const* files, int n, TextureRecord** out) {
         for (int i = 0; i < n; i++)
@@ -659,6 +661,7 @@ void MainMenu::enter()
     build_scenario_list();
     if (I(kListCount) > 0 && I(kSelectedScenario) < I(kListCount))
         set_scenario_picture(I(kSelectedScenario));
+    load_empire_info_text();
     if (B(kDemo))
         game_.not_ported("DemoMode_StartGame");
     B(kTutorialMenu) = B(kOpenTutorialMenu) != 0;
@@ -845,6 +848,10 @@ void MainMenu::leave()
         Scene::remove_light(scene_.world_object(), light2_);
         for (int i = 0; i < 8; i++)
             Scene::remove_light(flags_[i], flag_lights_[i]);
+        if (m.at<uint8_t>(0x9d1975)) { // g_MainMenu_CampaignLightOn
+            Scene::remove_light(background_, campaign_light_);
+            m.at<uint8_t>(0x9d1975) = 0;
+        }
         built_ = false;
     }
     remove_objects();
@@ -887,8 +894,27 @@ void MainMenu::frame()
     auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
     auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
     const int id = I(kHoverID);
-    if (id == 0x2b)
-        game_.not_ported("MainMenuUI_Frame: the campaign screen");
+    if (id == 0x2b) {
+        // the campaign screen opens
+        F(kZoomTarget) = 6.0f;
+        B(kCampaignScreen) = 1;
+        I(kHoverRace) = -1;
+        F(kOpenFrame) = 0.0f;
+        B(kCampaignOpened) = 0;
+        F(kEmblemAnim) = 0.0f;
+        F(kEmblemAnimTarget) = 100.0f;
+        F(kEmblemCircleAngle) = 2.5f;
+        I(kCampaignRace) = -1;
+        B(kRaceChosen) = 0;
+        B(kBackToRaces) = 0;
+        B(kCampaignStarting) = 0;
+        Scene::set_hidden(background_, false);
+        for (int i = 3; i < 9; i++)
+            Scene::set_hidden(Scene::sub_object(background_, i), false);
+        I(kDifficultyChoice) = 0;
+        reset_emblems();
+        B(0x9d1975) = 0; // g_MainMenu_CampaignLightOn: the light stays, not removed on leaving (kept)
+    }
     if (id == 0x1f)
         game_.not_ported("MainMenu_StartDebugGame");
     if (id == 0x2a) {
@@ -917,7 +943,27 @@ void MainMenu::frame()
     }
     if (id == 0x26 && exit_program)
         exit_program(); // exit(0)
-    // 0x27..0x29 (the join panel's servers) and 0x2c..0x32 (the campaign): not ported
+    // 0x27..0x29 (the join panel's servers): not ported
+    if (id == 0x2b)
+        B(kJoinPanel) = 0; // and Multiplayer_CloseInfoSocket(1): no socket in the port
+    if (0x2b < id && id < 0x2f && B(kAnyPressed)) {
+        // a race picked: the difficulty rings
+        I(kCampaignRace) = id - 0x2c;
+        B(kRaceChosen) = 1;
+        F(kEmblemAnimTarget) = 0.0f;
+        I(kRingItemCount) = 3;
+        F(kZoomTarget) = 1.3f;
+    }
+    if (0x2e < id && id < 0x33 && B(kAnyPressed)) {
+        // a difficulty picked: the race's intro video (CD entry 2, 3 or 4; Bink, not
+        // ported: taken as played), then the campaign starts
+        game_.not_ported("PlaySpecificCDEntryVideo: the campaign race's intro");
+        B(kCampaignStarting) = 1;
+        I(kDifficultyChoice) = id - 0x2f;
+        B(kRaceChosen) = 0;
+        F(kZoomTarget) = 5.0f;
+        F(kEmblemAnimTarget) = 100.0f;
+    }
     scenario_frame();
 }
 
@@ -1045,8 +1091,19 @@ void MainMenu::go_back()
             B(kTopLevel) = 1;
             B(kSingleMenu) = B(kMultiMenu) = B(kTutorialMenu) = 0;
         }
-    } else
-        game_.not_ported("MainMenu_GoBack: the campaign screen");
+    } else if (!B(kCampaignClosing) && !B(kBackToRaces) && B(kCampaignOpened) && !B(kCampaignStarting) &&
+               F(kEmblemAnim) == F(kEmblemAnimTarget)) {
+        if (B(kRaceChosen)) {
+            B(kRaceChosen) = 0;
+            B(kBackToRaces) = 1;
+            F(kZoomTarget) = 6.0f;
+            F(kEmblemAnimTarget) = 100.0f;
+        } else {
+            F(kEmblemAnimTarget) = 0.0f;
+            F(kZoomTarget) = 5.0f;
+            B(kCampaignClosing) = 1;
+        }
+    }
 }
 
 void MainMenu::cancel_text_edit()
@@ -1130,7 +1187,9 @@ void MainMenu::tick()
                 F(kZoomTarget) = 1.0f;
             }
         }
-        // the campaign screen's emblems and the MPConnect / MPLobby fades: not ported
+        if (B(kCampaignScreen))
+            campaign_tick();
+        // the MPConnect / MPLobby fades: not ported
         F(kClock) = F(kClock) + 0.1f;
         I(kFlagRestartTicks)++;
         I(kMeteorRespawnTicks)++;
@@ -1423,7 +1482,11 @@ void MainMenu::ring_menus()
             }
         }
     } else if (F(kZoom) <= 1.333f && B(kSingleMenu) && B(kCampaignScreen)) {
-        // the campaign screen's difficulty rings (0x11..0x13): not ported
+        // the campaign screen's difficulty rings
+        ring_element(0x11, 0, 0x1f, ws, hs);
+        ring_element(0x12, 1, 0x20, ws, hs);
+        ring_element(0x13, 2, 0x21, ws, hs);
+        show_ui_element(game_, 0x14); // ShowUIElement: off
     }
 }
 
@@ -1617,7 +1680,7 @@ void MainMenu::update_scene()
             for (int i = 0; i < n; i++)
                 Scene::set_texture(Scene::sub_object(labels_[i], 0), I(kHoverItem) == i ? sel[i] : normal[i]);
     }
-    // MainMenu_UpdateRaceEmblems: the campaign screen (not ported)
+    update_race_emblems();
     if (I(kView) == 0xf && B(kLeaving) && F(kLeaveCountdown) < 50.0f) {
         const float t = F(kLeaveCountdown) / 50.0f;
         Scene::set_hidden(loadi1_, false);
@@ -1634,7 +1697,7 @@ void MainMenu::update_scene()
         I(kView) = 0xf;
     scene_.render(false);
     I(kView) = view;
-    // MainMenu_DrawRaceIntro: the campaign screen (not ported)
+    draw_race_intro();
     if (B(kCampaignStarting) && F(kEmblemAnim) == 100.0f && !B(kLeaving)) {
         B(kUIAnim) = 1;
         I(kView) = I(kInitialView);
@@ -1916,6 +1979,451 @@ void MainMenu::draw_scenario_texts()
 void MainMenu::draw_net_error()
 {
     // MainMenuUI_DrawNetError (0x4d0050): the network (not ported)
+}
+
+
+// ---- the campaign screen ----
+
+namespace {
+
+constexpr uint32_t kEmblemHome = 0x9d19e8;      // g_MainMenu_EmblemHome: 9 x (x, y, z, -), 0x10 apart
+constexpr uint32_t kEmblemHomesSaved = 0x9d378c;
+constexpr uint32_t kEmblemLift = 0x9d22f8, kEmblemLiftTarget = 0x9d368c;
+constexpr uint32_t kEmblemPlace = 0x6de550;     // g_MainMenu_EmblemPlace (X, Y, Z): 3 x 0x10, data
+constexpr uint32_t kCampaignLightOn = 0x9d1975, kIntroTypeTicks = 0x9d37fc;
+constexpr uint32_t kFontW4 = 0x6d2c8c, kFontH4 = 0x6d2ca0;
+constexpr int kHomeSubs[9] = {2, 9, 10, 0, 0xb, 0xc, 1, 0xd, 0xe}; // the races' emblem sub-objects, 3 each
+
+} // namespace
+
+void MainMenu::load_empire_info_text()
+{
+    // LoadEmpireInfoText (0x4ca330): text\fajinfo.txt; for "Empire 01" .. "03" the text
+    // between the first two quotes after it goes to g_EmpireInfoText + k * 1000 (no
+    // terminator written: the memory's own zeros end it). A name not found leaves the
+    // search at the previous entry's place.
+    Memory& m = game_.mem;
+    const auto bytes = game_.data.read("text\\fajinfo.txt");
+    if (!bytes)
+        return;
+    const std::vector<uint8_t>& b = *bytes;
+    const int size = static_cast<int>(b.size());
+    int prev = size;
+    for (int k = 0; k < 3; k++) {
+        char name[16];
+        std::snprintf(name, sizeof name, "Empire %02d", k + 1);
+        const int n = static_cast<int>(std::strlen(name));
+        int at = prev;
+        for (int i = 0; i < size - n; i++)
+            if (std::memcmp(b.data() + i, name, static_cast<std::size_t>(n)) == 0) {
+                at = i;
+                break;
+            }
+        // the first quote from there (none: the name's place); the text after it up to
+        // the next quote
+        int q = at;
+        for (int i = at; i < size - 1; i++)
+            if (b[static_cast<std::size_t>(i)] == '"') {
+                q = i;
+                break;
+            }
+        int r = q + 1;
+        uint32_t out = kEmpireInfoText + static_cast<uint32_t>(k) * 1000;
+        while (r < size && b[static_cast<std::size_t>(r)] != '"')
+            m.at<uint8_t>(out++) = b[static_cast<std::size_t>(r++)];
+        prev = q + 1;
+    }
+}
+
+void MainMenu::save_emblem_homes()
+{
+    // MainMenu_SaveEmblemHomes (0x4c2f60): once a run, the emblems' places (x 1024)
+    Memory& m = game_.mem;
+    if (m.at<uint8_t>(kEmblemHomesSaved))
+        return;
+    m.at<uint8_t>(kEmblemHomesSaved) = 1;
+    for (int k = 0; k < 9; k++) {
+        const Handle h = Scene::sub_object(background_, kHomeSubs[k]);
+        float* home = &m.at<float>(kEmblemHome + static_cast<uint32_t>(k) * 0x10);
+        for (int c = 0; c < 3; c++)
+            home[c] = h ? h->pos[c] * 1024.0f : 0.0f;
+    }
+}
+
+void MainMenu::reset_emblems()
+{
+    // MainMenu_ResetEmblems (0x4c30e0): the emblems home, opaque, unrotated
+    Memory& m = game_.mem;
+    for (int k = 0; k < 9; k++) {
+        const Handle h = Scene::sub_object(background_, kHomeSubs[k]);
+        const float* home = &m.at<float>(kEmblemHome + static_cast<uint32_t>(k) * 0x10);
+        Scene::set_position(h, home[0], home[1], home[2]);
+        Scene::set_transparency(h, 0.0f);
+        Scene::set_rotation(h, 0, 0, 0);
+    }
+}
+
+void MainMenu::build_campaign_screen()
+{
+    // MainMenu_BuildCampaignScreen (0x4c4880): kezdo_ (0.61) under the world at z -800,
+    // in view space, flag 2 forced off, a directional light 0xdcc8c8 along -z; the three
+    // races' emblems (sub-objects 2, 0, 1) each with an ambient 0x646464 light and flag
+    // 0x40000 forced on; hidden; the emblems' homes saved
+    Memory& m = game_.mem;
+    assets_.texture_folder = "textures\\main\\";
+    assets_.vector_folder = "vector\\main\\";
+    background_ = scene_.create_scaled(scene_.load_model("kezdo_.xvb"), scene_.world_model(), 0.61f);
+    Scene::set_position(background_, 0, 0, -800.0f);
+    Scene::set_world(background_, false);
+    Scene::force_off(background_, 2);
+    const float dir[3] = {0, 0, -1000.0f};
+    campaign_light_ = Scene::add_light(background_, 1, 0xdcc8c8, dir);
+    m.at<uint8_t>(kCampaignLightOn) = 1;
+    Scene::set_hidden(background_, true);
+    const int subs[3] = {2, 0, 1};
+    for (int i = 0; i < 3; i++) {
+        const Handle h = Scene::sub_object(background_, subs[i]);
+        emblem_lights_[i] = Scene::add_light(h, 0, 0x646464, nullptr);
+        Scene::force_on(h, 0x40000);
+    }
+    Scene::set_hidden(background_, true);
+    save_emblem_homes();
+}
+
+void MainMenu::place_emblem(int race, float x, float y, float z, float transparency, float out[3])
+{
+    // MainMenu_PlaceEmblem (0x4c3620): a race's three emblem parts at (x, y + lift, z),
+    // the first 100 nearer; see-through `transparency`, hidden from 0.99999 up; race 0's
+    // with flag 4 forced off. `out`: the last part's place as last drawn
+    // (GetObjectProperties); another race leaves it as it was.
+    Memory& m = game_.mem;
+    if (race < 0 || race > 2)
+        return;
+    const float lift = m.at<float>(kEmblemLift);
+    Handle h;
+    for (int k = 0; k < 3; k++) {
+        h = Scene::sub_object(background_, kHomeSubs[race * 3 + k]);
+        if (race == 0)
+            Scene::force_off(h, 4);
+        Scene::set_position(h, x, lift + y, k == 0 ? z + 100.0f : z);
+        Scene::set_transparency(h, transparency);
+        Scene::set_hidden(h, !(static_cast<double>(transparency) <= 0.99999));
+    }
+    for (int c = 0; c < 3; c++)
+        out[c] = h ? h->drawn[c] : 0.0f;
+}
+
+void MainMenu::update_race_emblems()
+{
+    // MainMenu_UpdateRaceEmblems (0x4c40e0), in the menu: the race elements (0xe..0x10)
+    // off; the background shown on the campaign screen (the hovered race's light white,
+    // the others 0x646464). While it opens the background plays its opening frames;
+    // opened, the rings (3..8) are hidden, the emblems' rings turn and the emblems move:
+    // the race chosen (or going back to the races) to the circle's middle and the
+    // others out; the campaign starting, the race toward the camera; closing, back
+    // home; else from their places to the circle, where each gets its element.
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (I(kView) != 0xf)
+        return;
+    disable_ui_element_range(game_, 0xe, 0x10);
+    if (!background_)
+        return;
+    if (!B(kCampaignScreen)) {
+        Scene::set_hidden(background_, true);
+        return;
+    }
+    Scene::set_hidden(background_, false);
+    const int subs[3] = {2, 0, 1};
+    for (int i = 0; i < 3; i++)
+        Scene::set_light_colour(Scene::sub_object(background_, subs[i]), emblem_lights_[i],
+                                i == I(kHoverRace) ? 0xffffffu : 0x646464u);
+    if (!B(kCampaignOpened)) {
+        Scene::set_anim_frame(background_, F(kOpenFrame));
+        return;
+    }
+    Scene::force_off(background_, 2);
+    for (int i = 3; i < 9; i++)
+        Scene::set_hidden(Scene::sub_object(background_, i), true);
+    const float turn = 0.02f;
+    Scene::add_rotation(Scene::sub_object(background_, 9), 0, 0, turn);
+    Scene::add_rotation(Scene::sub_object(background_, 10), 0, 0, -turn);
+    Scene::add_rotation(Scene::sub_object(background_, 0xb), 0, 0, turn);
+    Scene::add_rotation(Scene::sub_object(background_, 0xc), 0, 0, -turn);
+    Scene::add_rotation(Scene::sub_object(background_, 0xd), 0, 0, -turn);
+    Scene::add_rotation(Scene::sub_object(background_, 0xe), 0, 0, turn);
+    const auto place = [&](int i, int c) { return m.at<float>(kEmblemPlace + static_cast<uint32_t>(i) * 0x10 + c * 4); };
+    const auto angle = [&](int i) {
+        return static_cast<double>(F(kEmblemCircleAngle)) + static_cast<double>(i) / 3.0 * 6.283;
+    };
+    float drawn[3];
+    if (B(kRaceChosen) || B(kBackToRaces)) {
+        // The races not chosen take the z of the race placed before them; before the
+        // chosen one that is the stack's colour word 0x??ffffff (its top byte not set:
+        // the port takes 0)
+        uint32_t garbage = 0x00ffffffu;
+        float z;
+        std::memcpy(&z, &garbage, 4);
+        for (int i = 0; i < 3; i++) {
+            const float a = static_cast<float>(static_cast<double>(F(kEmblemAnim)) / 100.0);
+            const float oma = 1.0f - a;
+            if (i == I(kCampaignRace)) {
+                const float x = static_cast<float>(std::sin(angle(i)) * a * 230.0);
+                const float y = static_cast<float>(std::cos(angle(i)) * a * 230.0);
+                z = static_cast<float>((std::sin(static_cast<double>(oma) * 3.1415) * 800.0 + 700.0) * oma +
+                                       static_cast<double>(a) * place(i, 2));
+                place_emblem(i, x, y, z, 0.001f, drawn);
+            } else {
+                const float sn = static_cast<float>(std::sin(angle(i)) * 230.0);
+                const float cs = static_cast<float>(std::cos(angle(i)) * 230.0);
+                const float k = static_cast<float>(static_cast<double>(oma) * 5.0 + a);
+                place_emblem(i, k * sn, k * cs, z, oma, drawn);
+            }
+        }
+        return;
+    }
+    if (B(kCampaignStarting)) {
+        const float a = static_cast<float>(static_cast<double>(F(kEmblemAnim)) / 100.0);
+        const float oma = 1.0f - a;
+        const float z = static_cast<float>(static_cast<double>(oma) * 700.0 + static_cast<double>(a) * 1400.0);
+        place_emblem(I(kCampaignRace), 0, 0, z, a, drawn);
+        return;
+    }
+    if (B(kCampaignClosing)) {
+        for (int i = 0; i < 3; i++) {
+            const float a = static_cast<float>(static_cast<double>(F(kEmblemAnim)) / 100.0);
+            const float oma = 1.0f - a;
+            const float sn = static_cast<float>(std::sin(angle(i)) * 230.0);
+            const float cs = static_cast<float>(std::cos(angle(i)) * 230.0);
+            const float x = static_cast<float>(static_cast<double>(oma) * sn * 1.5 + static_cast<double>(a) * sn);
+            const float y = static_cast<float>(static_cast<double>(oma) * cs * 1.5 + static_cast<double>(a) * cs);
+            const float z = static_cast<float>((std::sin(static_cast<double>(oma) * 3.1415) * 800.0 + 900.0) * oma +
+                                               static_cast<double>(a) * place(i, 2));
+            place_emblem(i, x, y, z, oma, drawn);
+        }
+        return;
+    }
+    for (int i = 0; i < 3; i++) {
+        const float a = static_cast<float>(static_cast<double>(F(kEmblemAnim)) / 100.0);
+        const float oma = 1.0f - a;
+        const float x = static_cast<float>(static_cast<double>(oma) * place(i, 0) + std::sin(angle(i)) * 230.0 * a);
+        const float y = static_cast<float>(static_cast<double>(oma) * place(i, 1) + std::cos(angle(i)) * a * 230.0);
+        place_emblem(i, x, y, place(i, 2), 0.001f, drawn);
+        // WorldToScreen of the place drawn, to 640 x 480: the race's 160 x 160 element
+        const float f = scene_.focal / drawn[2];
+        float sx = -f * drawn[0] + scene_.half_w;
+        float sy = -f * drawn[1] + scene_.half_h;
+        if (0.999 < static_cast<double>(a)) {
+            sx = static_cast<float>(static_cast<double>(sx) * 639.0 / static_cast<float>(I(kScreenW) - 1));
+            sy = static_cast<float>(static_cast<double>(sy) * 479.0 / static_cast<float>(I(kScreenH) - 1));
+            create_ui_element(game_, i + 0xe, 0, ftol(static_cast<double>(sx) - 80.0),
+                              ftol(static_cast<double>(sy) - 80.0), 0xa0, 0xa0, game_.text.get(0xf, 1, 0x17).c_str(), 0,
+                              1);
+            hide_ui_element(game_, i + 0xe); // HideUIElement: on
+        }
+    }
+}
+
+void MainMenu::type_race_intro()
+{
+    // MainMenu_TypeRaceIntro (0x4d0260): the glow of the typed characters fades to 0.5;
+    // every second tick (not while closing) one character of the queue is typed into
+    // the last of the five 50-cell lines: '\r' starts a new line, a word that does not
+    // fit starts one too, spaces at a line's start are dropped; a full line scrolls the
+    // lines up.
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto cell = [&](int line, int j) { return kIntroText + static_cast<uint32_t>(line * 50 + j) * 8; };
+    auto Q = [&](int i) -> char& { return m.at<char>(kIntroQueue + static_cast<uint32_t>(i)); };
+    const auto scroll = [&] {
+        for (int line = 0; line < 4; line++)
+            for (int j = 0; j < 50; j++) {
+                m.at<uint32_t>(cell(line, j)) = m.at<uint32_t>(cell(line + 1, j));
+                m.at<uint32_t>(cell(line, j) + 4) = m.at<uint32_t>(cell(line + 1, j) + 4);
+            }
+        for (int j = 0; j < 50; j++) {
+            m.at<char>(cell(4, j)) = ' ';
+            m.at<uint32_t>(cell(4, j) + 4) = 0;
+        }
+    };
+    const auto shift = [&](int n) {
+        for (int k = 0; k < n; k++)
+            Q(k) = Q(k + 1);
+    };
+    if (!m.at<uint8_t>(kCampaignClosing))
+        I(kIntroTypeTicks)++;
+    for (int line = 0; line < 5; line++)
+        for (int j = 0; j < 50; j++) {
+            float& g = m.at<float>(cell(line, j) + 4);
+            if (m.at<char>(cell(line, j)) != ' ' && 0.5 < static_cast<double>(g))
+                g = static_cast<float>(static_cast<double>(g) - 0.05);
+        }
+    if (I(kIntroTypeTicks) <= 1)
+        return;
+    I(kIntroTypeTicks) = 0;
+    char c = Q(0);
+    int cur = I(kIntroCursor);
+    int len = I(kIntroQueueLen);
+    bool skip = false;
+    while (c == '\r') {
+        if (len < 1) {
+            skip = true;
+            break;
+        }
+        shift(len - 1);
+        c = Q(0);
+        len--;
+        cur = 0;
+        I(kIntroCursor) = 0;
+        I(kIntroQueueLen) = len;
+        scroll();
+    }
+    if (!skip && 0 < len) {
+        // the word's length: '#' pairs (colour codes) not counted
+        int count = 0;
+        for (int i = 0; c != ' ' && c != '\r' && i < len; i++) {
+            c = Q(i + 1);
+            if (c != '#' && (Q(i) != '#' || Q(i + 2) != '#'))
+                count++;
+        }
+        char c9 = Q(0);
+        if (50 - cur < count) {
+            cur = 0;
+            I(kIntroCursor) = 0;
+            scroll();
+        }
+        int n = len;
+        while (c9 == ' ' && (n--, cur == 0)) {
+            if (len < 1)
+                return;
+            shift(n);
+            c9 = Q(0);
+            len--;
+            I(kIntroQueueLen) = len;
+        }
+        if (0 < len) {
+            I(kIntroQueueLen) = len - 1;
+            m.at<char>(cell(4, cur)) = c9;
+            m.at<float>(cell(4, cur) + 4) = 1.0f;
+            shift(I(kIntroQueueLen));
+            cur++;
+            I(kIntroCursor) = cur;
+        }
+    }
+    if (cur == 50) {
+        I(kIntroCursor) = 0;
+        scroll();
+    }
+}
+
+void MainMenu::draw_race_intro()
+{
+    // MainMenu_DrawRaceIntro (0x4c3a30): the hovered race's intro, five lines of font 4
+    // each centred on its last character, rising as the last line fills; each character
+    // in its glow (times the emblems' animation while closing or once a race is
+    // chosen); then, while typing (or blinking when done), the cursor box after the
+    // last character typed, unless that was a space
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    if (!B(kCampaignScreen) || I(kHoverRace) == -1 || B(kCampaignStarting))
+        return;
+    const int h = I(kFontH4), w = I(kFontW4);
+    const int y0 = ftol(410.0 - static_cast<double>(static_cast<float>(I(kIntroCursor))) / 50.0 *
+                                   static_cast<double>(static_cast<float>(h + 2)));
+    const int x0 = (0x280 - w * 50) / 2;
+    int centre = 0;
+    for (int line = 0; line < 5; line++) {
+        const uint32_t row = kIntroText + static_cast<uint32_t>(line) * 400;
+        int last = 0;
+        for (int j = 0; j < 50; j++)
+            if (m.at<char>(row + static_cast<uint32_t>(j) * 8) != ' ')
+                last = j;
+        centre = ((49 - last) * w) / 2;
+        for (int j = 0; j < 50; j++) {
+            const uint32_t c = row + static_cast<uint32_t>(j) * 8;
+            if (m.at<char>(c) == ' ')
+                continue;
+            I(kIntensity) = ftol(static_cast<double>(m.at<float>(c + 4)) * 100.0);
+            if (B(kCampaignClosing) || B(kRaceChosen))
+                I(kIntensity) = ftol(static_cast<double>(F(kEmblemAnim)) / 100.0 * static_cast<double>(I(kIntensity)));
+            const char ch[2] = {m.at<char>(c), 0};
+            text_.draw(ch, w * j + centre + x0, (h + 2) * line + y0, 1, 4, 4, 2);
+            I(kIntensity) = 100;
+        }
+    }
+    const int cur = I(kIntroCursor);
+    if (I(kIntroQueueLen) == 0) {
+        if (!B(0x99c55d)) // g_UI_Blink200
+            return;
+    } else if (m.at<char>(0x9d20c0 + static_cast<uint32_t>(cur) * 8) == ' ')
+        return;
+    if (B(kCampaignClosing) || B(kRaceChosen))
+        return;
+    draw_.colored_box(w * cur + centre + x0, y0 + h * 4 + 8, w / 2, h, 2, false); // DrawColoredBox_Thunk
+}
+
+void MainMenu::campaign_tick()
+{
+    // MenuScreens_Update's campaign screen: the hovered race's emblem lifts (and its
+    // intro types); opened, the circle turns and the emblems' animation runs to its
+    // target (closing: the screen ends; opening: back to the races, or the race
+    // forgotten unless the campaign starts); the background's opening frames to 90
+    Memory& m = game_.mem;
+    auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+    F(kEmblemLiftTarget) = 0.0f;
+    if (I(kHoverRace) != -1) {
+        type_race_intro();
+        if (!B(kRaceChosen))
+            F(kEmblemLiftTarget) = -50.0f;
+    }
+    float& lift = F(kEmblemLift);
+    const float target = F(kEmblemLiftTarget);
+    if (target <= lift) {
+        if (target < lift && (lift = static_cast<float>(static_cast<double>(lift) - 0.3)) < target)
+            lift = target;
+    } else {
+        lift = static_cast<float>(static_cast<double>(lift) + 0.3);
+        if (target < lift)
+            lift = target;
+    }
+    bool skip = false;
+    if (B(kCampaignOpened)) {
+        F(kEmblemCircleAngle) = static_cast<float>(static_cast<double>(F(kEmblemCircleAngle)) + 0.001);
+        float& a = F(kEmblemAnim);
+        if (F(kEmblemAnimTarget) < a && (a = static_cast<float>(static_cast<double>(a) - 0.6)) <= F(kEmblemAnimTarget)) {
+            a = F(kEmblemAnimTarget);
+            if (!B(kCampaignClosing))
+                skip = true;
+            else {
+                B(kCampaignScreen) = 0;
+                B(kCampaignClosing) = 0;
+                reset_emblems();
+                I(kRingItemCount) = 3;
+                F(kZoomTarget) = 1.0f;
+            }
+        }
+        if (!skip && a < F(kEmblemAnimTarget) &&
+            F(kEmblemAnimTarget) <= (a = static_cast<float>(static_cast<double>(a) + 1.0))) {
+            a = F(kEmblemAnimTarget);
+            if (B(kBackToRaces)) {
+                B(kBackToRaces) = 0;
+                I(kRingItemCount) = 3;
+            }
+            if (!B(kCampaignStarting))
+                I(kCampaignRace) = -1;
+        }
+    }
+    float& open = F(kOpenFrame);
+    if (open < 90.0f && 90.0 <= (open = static_cast<float>(static_cast<double>(open) + 0.3))) {
+        open = 90.0f;
+        B(kCampaignOpened) = 1;
+    }
 }
 
 } // namespace ig2::ui

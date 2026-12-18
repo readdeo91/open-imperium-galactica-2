@@ -1878,3 +1878,30 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - Not on screen: the tutorial rings. The menu's clock follows real-time ticks, so the ring positions differ between IG2_INPUT runs and a click can't be aimed.
   - There is no recording of these starts (see to-trace).
   - `setup_check` on freegame s1200: 0 steps with differences.
+
+## The campaign screen (2026-12-18)
+
+The main menu's campaign ring (element 0xd, id 0x2b) opens the campaign screen, in
+`ui/main_menu.cpp`:
+- MainMenu_BuildCampaignScreen (kezdo_.xvb at 0.61, its directional light, the three
+  emblem lights), MainMenu_SaveEmblemHomes and MainMenu_ResetEmblems;
+- MainMenu_PlaceEmblem and MainMenu_UpdateRaceEmblems: the background's opening
+  frames, then the emblems from their places to the turning circle, each with its
+  160 x 160 element (0xe..0x10). A race picked moves to the middle and the others
+  out; the campaign starting, it flies to the camera; closing, all go home;
+- LoadEmpireInfoText (text\fajinfo.txt, "Empire 01".."03"), MainMenu_TypeRaceIntro
+  and MainMenu_DrawRaceIntro: the hovered race's intro typed into five lines of
+  font 4, with the cursor box;
+- MenuScreens_Update's campaign part: the hovered emblem's lift, the circle's turn,
+  the animation's ends (the screen closes, back to the races, the race forgotten);
+- MainMenuUI_Frame: the ring opens the screen; a race (0x2c..0x2e) brings the
+  difficulty rings (UpdateScene's elements 0x11..0x13); a difficulty (0x2f..0x31)
+  starts the campaign (MainMenu_StartCampaign once the emblem has arrived);
+- MainMenu_GoBack: back from the difficulties to the races, or the screen closes;
+- leaving the menu removes the campaign light while g_MainMenu_CampaignLightOn is
+  set (the ring clears it, so after the screen is opened the light is not removed:
+  kept).
+
+The race's intro video (PlaySpecificCDEntryVideo, CD entry 2, 3 or 4) is Bink and not
+ported; the port goes on as if it played. Checked on screen: the human campaign starts
+from the menu (Exterior 1, 2327, Normál). No recording covers it (see to-trace).

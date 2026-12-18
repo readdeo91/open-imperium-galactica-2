@@ -92,6 +92,15 @@ private:
     void draw_scenario_texts();          // its scenario panel part
     void draw_net_error();               // MainMenuUI_DrawNetError (0x4d0050)
     void remove_objects();
+    void load_empire_info_text();        // LoadEmpireInfoText (0x4ca330)
+    void build_campaign_screen();        // MainMenu_BuildCampaignScreen (0x4c4880)
+    void save_emblem_homes();            // MainMenu_SaveEmblemHomes (0x4c2f60)
+    void reset_emblems();                // MainMenu_ResetEmblems (0x4c30e0)
+    void place_emblem(int race, float x, float y, float z, float transparency, float out[3]); // MainMenu_PlaceEmblem (0x4c3620)
+    void update_race_emblems();          // MainMenu_UpdateRaceEmblems (0x4c40e0)
+    void type_race_intro();              // MainMenu_TypeRaceIntro (0x4d0260)
+    void draw_race_intro();              // MainMenu_DrawRaceIntro (0x4c3a30)
+    void campaign_tick();                // MenuScreens_Update's campaign screen part
 
     // a g_ScenarioList entry (0x9c bytes): +0 title, +4 the .scn file, +8 the picture,
     // +0xc ten description lines, +0x34 difficulty, +0x38 race, +0x3c the file's name,
@@ -125,7 +134,9 @@ private:
     int flag_lights_[8] = {};
     Handle rings_[10], labels_[10]; // g_MainMenu_RingItems: the korke1 ring and its szrke label
     Handle korke_[8];     // g_MainMenu_KorkeRings (the lobby's; hidden here)
-    Handle background_;   // g_MainMenuUI_BackgroundObj (the campaign screen's: not ported)
+    Handle background_;   // g_MainMenuUI_BackgroundObj: the campaign screen's kezdo_ model
+    int emblem_lights_[3] = {-1, -1, -1}; // g_MainMenu_EmblemLight .. 2 (on sub-objects 2, 0, 1)
+    int campaign_light_ = -1;             // g_MainMenu_CampaignLight (on the background)
     int light1_ = -1, light2_ = -1; // g_MainMenu_Light, g_MainMenu_Light2
     Handle overlay_[5];   // the status icons, layer 1, layer 2, the status texts, layer 3
     Handle panels_object_, texts_object_, net_error_object_;
