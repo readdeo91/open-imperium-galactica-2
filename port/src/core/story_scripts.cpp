@@ -28,6 +28,11 @@ namespace ig2 {
 
 namespace {
 
+// a story check (LogCheckError and a CStdString thrown): the script's catch ends the story
+struct StoryCheckFailed : std::logic_error {
+    using std::logic_error::logic_error;
+};
+
 [[noreturn]] void not_ported(int story, const char* what)
 {
     throw std::logic_error("story " + std::to_string(story) + ": " + what + " (not ported)");
@@ -391,14 +396,14 @@ void script_22(Game& game)
     if (story_just_started(game, 0)) {
         const int n = story_get_var(m, 500);
         if (story_resolve_fleet(game, -player(m), 1) == 0)
-            throw std::logic_error("story 22: the player has no fleet (check failed, st_begin.cpp 0x8d3)");
+            throw StoryCheckFailed("story 22: the player has no fleet (check failed, st_begin.cpp 0x8d3)");
         if (n == 0)
-            throw std::logic_error("story 22: no planets (check failed, st_begin.cpp 0x8d4)");
+            throw StoryCheckFailed("story 22: no planets (check failed, st_begin.cpp 0x8d4)");
         int best = 0, best_dist = 1000000, best_k = 0;
         for (int k = 0; k < n; k++) {
             const int p = story_resolve_planet(game, k + 500, 0);
             if (p == 0)
-                throw std::logic_error("story 22: no planet (check failed, st_begin.cpp 0x8d8)");
+                throw StoryCheckFailed("story 22: no planet (check failed, st_begin.cpp 0x8d8)");
             const int d = planet_distance_to_empire(m, p, -1);
             if (m.at<int16_t>(0x96f5f8 + static_cast<uint32_t>(player(m)) * 2 + static_cast<uint32_t>(p) * 0x188) == 0 &&
                 d < best_dist) {
@@ -408,7 +413,7 @@ void script_22(Game& game)
             }
         }
         if (best == 0)
-            throw std::logic_error("story 22: no unseen planet (check failed, st_begin.cpp 0x8e1)");
+            throw StoryCheckFailed("story 22: no unseen planet (check failed, st_begin.cpp 0x8e1)");
         story_add_planet_id(m, best, 0xdd);
         story_new_message(game, krahen ? 0x2405 : 0xdd, 0);
         story_set_message_param(game, 1, game.keyed.get(0x1d, best_k + 1));
@@ -467,7 +472,7 @@ void story_remove_planet_id(Game& game, int id)
     while (i <= g::Story_PlanetIDMapCount(m) && m.at<int32_t>(g::kStory_PlanetIDMap + static_cast<uint32_t>(i) * 8) != id)
         i++;
     if (i > g::Story_PlanetIDMapCount(m))
-        throw std::logic_error("Story_RemovePlanetID: id " + std::to_string(id) + " not found (check failed)");
+        throw StoryCheckFailed("Story_RemovePlanetID: id " + std::to_string(id) + " not found (check failed)");
     m.at<uint8_t>(g::kStory_PlanetIDMap + static_cast<uint32_t>(i) * 8 + 4) = 0;
     m.at<int32_t>(g::kStory_PlanetIDMap + static_cast<uint32_t>(i) * 8) = 0;
 }
@@ -980,6 +985,41 @@ void script_820(Game& game)
     }
 }
 
+// A story battle pulls in the player's fleets within 10 (Distance2D_Rounded 0x641ec0
+// from the story fleet's ftol'd place) by AddFleetToSpaceWar (0x5dc45c, up to 4 in
+// g_SpaceBattle_FleetTable) and sets the battle's story flags (no retreat for some).
+// The loop runs to g_FleetUnitCount over g_Fleets (the original's bug, reading past the
+// array into other heap blocks): the port takes those as not the player's.
+void story_pull_player_fleets(Game& game, int f, bool no_retreat)
+{
+    auto& m = game.mem;
+    const auto ff = [&](int i, uint32_t off) {
+        float v;
+        std::memcpy(&v, game.fleet(i) + off, 4);
+        return v;
+    };
+    const int fx = static_cast<int>(ff(f, 0x30)), fy = static_cast<int>(ff(f, 0x34));
+    for (int i = 1; i <= m.at<int32_t>(0x990004); i++) { // g_FleetUnitCount
+        if (static_cast<std::size_t>(i) >= game.fleets.size() || game.fleet(i)[0x15] != player(m))
+            continue;
+        const int dx = static_cast<int>(static_cast<double>(static_cast<float>(fx)) - ff(i, 0x30));
+        const int dy = static_cast<int>(static_cast<double>(static_cast<float>(fy)) - ff(i, 0x34));
+        const float d = static_cast<float>(std::sqrt(static_cast<double>(static_cast<float>(dx * dx) + static_cast<float>(dy * dy))));
+        if (static_cast<int>(d) >= 10)
+            continue;
+        if (int& n = m.at<int32_t>(0x98fd58); n < 4) { // g_SpaceBattle_FleetCount
+            n++;
+            m.at<int16_t>(0x982968 + static_cast<uint32_t>(n) * 6) = static_cast<int16_t>(i);
+            m.at<uint8_t>(0x982968 + static_cast<uint32_t>(n) * 6 + 2) = 1;
+        }
+        m.at<int32_t>(0xba42fc) = 1; // g_StoryBattle_FleetAdded_Unused
+        m.at<int32_t>(0xba1420) = 1; // g_StoryBattle_NoWarDeclaration
+        m.at<int32_t>(0xba142c) = 1; // g_StoryBattle_NoEnemyTactics
+        if (no_retreat)
+            m.at<int32_t>(0xba1430) = 1; // g_StoryBattle_NoPlayerRetreat
+    }
+}
+
 // StoryScript_821 (0x625f08), story 0x335, the pirates' ransom (st_elem.cpp): a pirate
 // base (planet id 0x2008, owner 10) sends raiders (fleet 0x200a) after the player's
 // trader (fleet 0x200f) as it goes from one of the player's planets to another; a
@@ -1106,31 +1146,8 @@ void script_821(Game& game)
     if (story_battle_started_with(game, 0x200a) && story_battle_started_with(game, 0x200f)) {
         const int f = story_resolve_fleet(game, 0x200f, 0);
         if (f == 0)
-            throw std::logic_error("story 821: no trader (check failed, st_elem.cpp 0xba6)");
-        const int fx = static_cast<int>(fleet_f(f, 0x30)), fy = static_cast<int>(fleet_f(f, 0x34));
-        // (the original's bug: fleets up to g_FleetUnitCount, past g_Fleets' end into
-        // other heap blocks; the port takes those as not the player's)
-        for (int i = 1; i <= m.at<int32_t>(0x990004); i++) { // g_FleetUnitCount
-            if (static_cast<std::size_t>(i) >= game.fleets.size() || game.fleet(i)[0x15] != player(m))
-                continue;
-            // Distance2D_Rounded (0x641ec0): ftol'd differences, the float root
-            const int dx = static_cast<int>(static_cast<double>(static_cast<float>(fx)) - fleet_f(i, 0x30));
-            const int dy = static_cast<int>(static_cast<double>(static_cast<float>(fy)) - fleet_f(i, 0x34));
-            const float d = static_cast<float>(
-                std::sqrt(static_cast<double>(static_cast<float>(dx * dx) + static_cast<float>(dy * dy))));
-            if (static_cast<int>(d) < 10) {
-                // AddFleetToSpaceWar (0x5dc45c): up to 4 fleets in g_SpaceBattle_FleetTable
-                if (int& n = m.at<int32_t>(0x98fd58); n < 4) { // g_SpaceBattle_FleetCount
-                    n++;
-                    m.at<int16_t>(0x982968 + static_cast<uint32_t>(n) * 6) = static_cast<int16_t>(i);
-                    m.at<uint8_t>(0x982968 + static_cast<uint32_t>(n) * 6 + 2) = 1;
-                }
-                m.at<int32_t>(0xba42fc) = 1; // g_StoryBattle_FleetAdded_Unused
-                m.at<int32_t>(0xba1420) = 1; // g_StoryBattle_NoWarDeclaration
-                m.at<int32_t>(0xba142c) = 1; // g_StoryBattle_NoEnemyTactics
-                m.at<int32_t>(0xba1430) = 1; // g_StoryBattle_NoPlayerRetreat
-            }
-        }
+            throw StoryCheckFailed("story 821: no trader (check failed, st_elem.cpp 0xba6)");
+        story_pull_player_fleets(game, f, true);
     }
     bool lost = false;
     if (battle_side_of_story(m, 0x200f) != 0) { // Story_SpaceBattleEnded_StoryFleet
@@ -1206,7 +1223,7 @@ int story_reveal_nearest_hidden_planet(Game& game)
         best_d = dx * dx + dy * dy;
     }
     if (best == 0)
-        throw std::logic_error("Story_RevealNearestHiddenPlanet: none (check failed, story.cpp 0x794)");
+        throw StoryCheckFailed("Story_RevealNearestHiddenPlanet: none (check failed, story.cpp 0x794)");
     story_unhide_planet(game, -best);
     return best;
 }
@@ -1511,7 +1528,7 @@ void script_23(Game& game)
     if (trig(m, kTrigDaily) && story_get_var(m, 0xe8) != 0) {
         const int f = story_resolve_fleet(game, 0xe7, 0);
         if (f == 0)
-            throw std::logic_error("story 23: no fleet 0xe7 (check failed, st_begin.cpp 0x91e)");
+            throw StoryCheckFailed("story 23: no fleet 0xe7 (check failed, st_begin.cpp 0x91e)");
         const auto fpos = [&](int k, uint32_t off) { float v; std::memcpy(&v, game.fleet(k) + off, 4); return static_cast<double>(v); };
         int planet = 0, fleet = 0, pd = 1000000, fd = 1000000;
         const int pl = player(m);
@@ -1528,7 +1545,7 @@ void script_23(Game& game)
             }
         }
         if (planet == 0)
-            throw std::logic_error("story 23: the player has no planet (check failed bbest)");
+            throw StoryCheckFailed("story 23: the player has no planet (check failed bbest)");
         for (int k = 1; k <= m.at<int32_t>(0x993a58); k++) {
             if (game.fleet(k)[0x15] != pl)
                 continue;
@@ -1551,7 +1568,7 @@ void script_23(Game& game)
     if (timer_expired(m, 0xe7)) {
         const int f = story_resolve_fleet(game, 0xe7, 0);
         if (f == 0)
-            throw std::logic_error("story 23: no fleet 0xe7 (check failed, st_begin.cpp 0x962)");
+            throw StoryCheckFailed("story 23: no fleet 0xe7 (check failed, st_begin.cpp 0x962)");
         const int home = story_resolve_planet(game, -player(m), 0);
         const int e = story_new_fleet(game, game.keyed.get(5, 0xe8), 9, 0xe8, 0.0f, 2, home);
         story_add_ships(game, 0xe8, 3, 3);
@@ -1567,7 +1584,7 @@ void script_23(Game& game)
         }
         const int f = story_resolve_fleet(game, 0xe7, 0);
         if (f == 0)
-            throw std::logic_error("story 23: no fleet 0xe7 (check failed, st_begin.cpp 0x976)");
+            throw StoryCheckFailed("story 23: no fleet 0xe7 (check failed, st_begin.cpp 0x976)");
         std::memset(game.fleet(f) + 0x3c, 0, 4);
         const std::string name = game.keyed.get(5, 0xe7);
         std::memcpy(game.fleet(f), name.c_str(), name.size() + 1); // strcpy
@@ -1728,7 +1745,7 @@ void script_179(Game& game)
     if (done) { // the mercenaries leave: their ships go to empire 10 and sail off
         const int f = story_take_story_units(game, 0xb3, 10);
         if (f == 0)
-            throw std::logic_error("story 179: no mercenary ships (check failed, st_rnd.cpp 0x1529)");
+            throw StoryCheckFailed("story 179: no mercenary ships (check failed, st_rnd.cpp 0x1529)");
         const std::string name = game.keyed.get(5, 0x6ff);
         std::memcpy(game.fleet(f), name.c_str(), name.size() + 1); // strcpy
         if (const int from = m.at<int32_t>(0xba1384); from != 0 && // g_StoryActiveScriptID
@@ -1737,6 +1754,94 @@ void script_179(Game& game)
             std::strcpy(reinterpret_cast<char*>(game.fleet(from)), &m.at<char>(0x982d30)); // g_DefaultFleetName
         }
         story_fleet_leave(game, -f);
+    }
+}
+
+// 102 (0x5eb014), story 0x66, an escort (st_rnd.cpp): only under 15 planets of the
+// player (a check). Empire e's planet (0x3fe) and one of the player's (0x3fd); message
+// 0x3fd (e's race). Agreed: 60 days on an escorted ship of e (fleet 0x3fd, owner 9,
+// not targetable) comes near planet 0x3fd and goes there; arrived, it sets off for
+// 0x3fe and (rand(5, 1..100) < 60) in 4 days e's attackers (fleet 0x3fe, owner 10)
+// come after it (message 0x405); arrived at 0x3fe: 10,000 and e's goodwill (+8). The
+// battle pulls in the player's fleets within 10; the ship lost: e's anger (-14),
+// message 0x402. Refused or expired: the story ends (expired: -2 with e).
+void script_102(Game& game)
+{
+    auto& m = game.mem;
+    const auto answered = [&](int v) {
+        return trig(m, kTrigMessageAnswered) && m.at<int32_t>(0xba24bc) == 0x3fd && m.at<int32_t>(0xb835f0) == v;
+    };
+    const bool expired = trig(m, kTrigMessageExpired) && m.at<int32_t>(0xba24bc) == 0x3fd;
+    if (story_just_started(game, 0)) {
+        if (m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(player(m)) * 4) >= 0xf) // g_EmpirePlanetCount
+            throw StoryCheckFailed("story 102: 15 planets or more (check failed, st_rnd.cpp 0x124)");
+        const int e = story_pick_empire(game, 0, 0, 0);
+        story_add_planet_id(m, story_resolve_planet(game, -player(m), 0), 0x3fd);
+        const int q = story_resolve_planet(game, -e, 0);
+        story_add_planet_id(m, q, 0x3fe);
+        if (q == 0)
+            throw StoryCheckFailed("story 102: no planet of the empire (check failed, st_rnd.cpp 0x129)");
+        story_new_message(game, 0x3fd, 0x14);
+        story_set_message_param(game, 1, m.at<uint32_t>(0x9939c8 + static_cast<uint32_t>(e) * 4)); // g_Empire_RaceNames_Array
+    }
+    if (answered(2))
+        story_start_timer(game, 0x405, 0x3c);
+    if (timer_expired(m, 0x405)) {
+        const int p = story_resolve_planet(game, 0x3fd, 0);
+        story_new_fleet(game, game.keyed.get(5, 0x3fd), 9, 0x3fd, std::bit_cast<float>(0x3d23d70au), 1,
+                        static_cast<int32_t>((static_cast<uint32_t>(p) & 0xffff) << 16));
+        story_fleet_flags(game, 0x3fd, true, false);
+        story_fleet_go_to_planet(game, 0x3fd, 0x3fd);
+    }
+    if (answered(3) || expired)
+        story_win_mission(game, 0, true);
+    if (story_fleet_arrived_at_planet(game, 0x3fd, 0)) {
+        if (m.at<int32_t>(0xb986c8) == story_resolve_planet(game, 0x3fd, 0)) { // g_StoryTrig_ArrivedTarget
+            story_fleet_go_to_planet(game, 0x3fd, 0x3fe);
+            story_resolve_planet(game, 0x3fe, 0); // (Mission_Log)
+            if (game.rng.draw(5, 1, 100) < 0x3c) // (line 0x151)
+                story_start_timer(game, 0x3fd, 4);
+            story_new_message(game, 0x405, 0);
+            story_fleet_flags(game, 0x3fd, false, true);
+        } else if (m.at<int32_t>(0xb986c8) == story_resolve_planet(game, 0x3fe, 0)) {
+            story_delete_fleet(game, 0x3fd);
+            story_delete_fleet(game, 0x3fe);
+            story_new_message(game, 0x3fe, 0);
+            player_money(game, 10000.0); // (line 0xe01)
+            story_set_diplomatic_state(game, player(m), 9, 8);
+            story_win_mission(game, 0, true);
+        }
+    }
+    if (timer_expired(m, 0x3fd)) { // the attackers
+        story_new_fleet(game, game.keyed.get(5, 0x3fe), 10, 0x3fe, std::bit_cast<float>(0x3d75c28fu),
+                        -story_resolve_planet(game, 0x3fe, 0), 0); // (around e's planet)
+        story_add_ships(game, 0x3fe, 3, 4);
+        story_add_ships(game, 0x3fe, 2, 0x10);
+        story_fleet_to_fleet(game, 0x3fe, 0x3fd);
+    }
+    if (story_battle_started_with(game, 0x3fd) && story_battle_started_with(game, 0x3fe)) {
+        const int f = story_resolve_fleet(game, 0x3fd, 0);
+        if (f == 0)
+            throw StoryCheckFailed("story 102: no escorted ship (check failed, st_rnd.cpp 0x172)");
+        story_pull_player_fleets(game, f, false);
+    }
+    if (battle_side_of_story(m, 0x3fd) != 0) { // Story_SpaceBattleEnded_StoryFleet
+        if (story_resolve_fleet(game, 0x3fd, 1) != 0) {
+            story_fleet_go_to_planet(game, 0x3fd, 0x3fe);
+        } else {
+            story_set_diplomatic_state(game, player(m), 9, -14);
+            story_new_message(game, 0x402, 0);
+            story_fleet_leave(game, 0x3fe);
+            story_win_mission(game, 0, true);
+        }
+    }
+    if (story_fleet_arrived_at_planet(game, 0x3fe, 0)) { // the attackers home
+        story_delete_fleet(game, 0x3fe);
+        story_win_mission(game, 0, true);
+    }
+    if (expired) {
+        story_set_diplomatic_state(game, player(m), 9, -2);
+        story_win_mission(game, 0, true);
     }
 }
 
@@ -1832,7 +1937,7 @@ void script_181(Game& game)
     if (done) { // the ships go back to the empire that sent them and sail off
         const int f = story_take_story_units(game, 0xb5, story_get_var(m, 0x713));
         if (f == 0)
-            throw std::logic_error("story 181: no mercenary ships (check failed, st_rnd.cpp 0x1619)");
+            throw StoryCheckFailed("story 181: no mercenary ships (check failed, st_rnd.cpp 0x1619)");
         const std::string name = game.keyed.get(5, 0x713);
         std::memcpy(game.fleet(f), name.c_str(), name.size() + 1); // strcpy
         if (const int from = m.at<int32_t>(0xba1384); from != 0 && // g_StoryActiveScriptID
@@ -2107,7 +2212,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {134, script_134}, {150, script_150}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {806, script_806}, {820, script_820}, {821, script_821}, {854, script_854},
+    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {102, script_102}, {118, script_118}, {134, script_134}, {150, script_150}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {806, script_806}, {820, script_820}, {821, script_821}, {854, script_854},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 
@@ -2127,13 +2232,23 @@ void story_run_scripts(Game& game)
                 throw std::logic_error("UpdateStoryState: story " + std::to_string(id) +
                                        " is running (its script is not ported)");
         }
+    // A script's failed check (LogCheckError, then a CStdString thrown) lands in the
+    // script's own catch: Story_WinMission(0, 1) for the current story, then the next
+    // script.
+    const auto run = [&](const auto& e) {
+        try {
+            e.run(game);
+        } catch (const StoryCheckFailed&) {
+            story_win_mission(game, 0, true);
+        }
+    };
     if (m.at<uint8_t>(0x99c582) == 0) // not a network game
         for (const auto& e : kModules)
             if (story_is_running(game, e.id, true))
-                e.run(game);
+                run(e);
     for (const auto& e : kOwn)
         if (story_is_running(game, e.id, true))
-            e.run(game);
+            run(e);
 }
 
 } // namespace ig2

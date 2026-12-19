@@ -396,7 +396,10 @@ void Sim::radar_pass()
                 knowledge(p1, who) = 1;
                 if (who == player() && alert(p1)) {
                     alert(p1) = 0;
-                    game.not_ported("Story_OnPlanetInRadar");
+                    // Story_OnPlanetInRadar (0x5dd6da): g_StoryTrig_RadarPlanet, g_StoryTrig_PlanetInRadar
+                    m.at<int32_t>(0xb835e8) = p1;
+                    m.at<uint8_t>(0xba24b3) = 1;
+                    update_story_state(game, true);
                 }
                 if (who > 0 && owner(p1) > 0)
                     discover(who, owner(p1));
@@ -421,7 +424,10 @@ void Sim::radar_pass()
             }
             if (F[0x15] == player() && alert(p1)) {
                 alert(p1) = 0;
-                game.not_ported("Story_OnPlanetInRadar");
+                // Story_OnPlanetInRadar (0x5dd6da): g_StoryTrig_RadarPlanet, g_StoryTrig_PlanetInRadar
+                m.at<int32_t>(0xb835e8) = p1;
+                m.at<uint8_t>(0xba24b3) = 1;
+                update_story_state(game, true);
             }
             if (F[0x15] > 0 && owner(p1) > 0)
                 discover(F[0x15], owner(p1));

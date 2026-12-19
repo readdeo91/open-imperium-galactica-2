@@ -229,9 +229,14 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
 - **Slot 12** (from its tick-1200 snapshot, with `IG2_UNITS`): every step matches
-  to tick 64,329 (2026-12-19), where story 181's check throws (the
-  original's catch ends the story; not modelled yet). Story_OnPlanetInRadar (tick
-  58,476) and GrWar_DamageTarget's PlayRaceSpeech (59,705) are still stubs there.
+  to tick 71,518 (2026-12-19), where story 816 starts (not ported).
+  GrWar_DamageTarget's PlayRaceSpeech (tick 59,705) is still a stub there.
+  - a script's failed check (LogCheckError, then a CStdString thrown with the mission
+    id) lands in the script's own catch funclet: Story_WinMission(0, 1), then the next
+    script (StoryCheckFailed in story_run_scripts); story 181 at tick 64,329.
+  - Story_OnPlanetInRadar (0x5dd6da): the radar trigger and UpdateStoryState(1).
+  - story 102, an escort (0x5eb014); its battle pulls in the player's fleets as 821's
+    does, without NoPlayerRetreat (story_pull_player_fleets).
   - the virus: UpdateStoryState's daily check (0x641338), Planet_TryInfectWithVirus
     (0x524540, stream 8 inline), Planet_CureVirus (0x524210), the hospitals' info tag
     0x65 (Planet_UpdateProblems) and Planet_ChangeOwner's cure.
