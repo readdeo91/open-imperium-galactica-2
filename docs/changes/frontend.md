@@ -2226,12 +2226,12 @@ screen on save14 (IG2_CHEAT, key 0).
   - `setup_check` calls Story_OnMessageViewed when +5 goes to 1.
   - The checker also replays message answers: `tools/ig2rec.py` writes the
     answer lists, and `setup_check` calls Story_OnMessageAnswered for each answer
-    added.
+    added. The story's draws on the screen wait for the answers, which make them.
   - `IG2_WATCH_INT=addr,...` prints the named ints as they change.
   - `IG2_FLEETDIFF=1` lists both sides' fleet slots (owner, name) at a snapshot
     whose fleet records differ.
 - **Checkers:**
   - slot12 s1200, from a tick-vectors file regenerated with the landing clicks and
-    message reads: every step matches to tick 28,065, with story 23 ported. Before
-    the answers were replayed, the fleet slots parted at tick 27,600.
+    message reads and answers: every step matches to tick 28,790, where story 22
+    starts.
   - freegame s1200: 120294 steps, 0 with differences.

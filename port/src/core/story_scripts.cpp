@@ -10,6 +10,7 @@
 #include "core/colonies.h"
 #include "core/designs.h"
 #include "core/notify.h"
+#include "core/ai_daily.h"
 #include <cmath>
 #include <bit>
 #include "core/fleets.h"
@@ -483,13 +484,17 @@ void script_118(Game& game)
     int32_t a = story_get_var(m, 0x49d);
     int32_t b = story_get_var(m, 0x49e);
     story_set_var(m, 0x49d, ++a);
-    if (a == 5) {
-        not_ported(118, "Story_NewMessage(0x4a7)");
+    if (a == 5) { // the fifth win: only the message
+        story_new_message(game, 0x4a7, 0);
+        return;
     }
     if (game.rng.draw(5, 1, 3) != 1) // (line 0x401)
         return;
     story_set_var(m, 0x49e, ++b);
-    not_ported(118, "Story_NewMessage(0x49d), SetEventParameter and the money");
+    story_new_message(game, 0x49d, 0);
+    const int reward = game.rng.draw(5, 3, 5) * 2000; // (line 0x406)
+    story_set_event_param(game, 1, reward);
+    player_money(game, static_cast<double>(reward)); // (line 0xe01)
 }
 
 // g_StoryTrig_MessageAnswered for message id with the answer
@@ -586,8 +591,19 @@ void script_179(Game& game)
             story_win_mission(game, 0, true);
         }
     }
-    if (done)
-        not_ported(179, "the end: GetStoryValue (the ships go to empire 10), SuccessMissionObjective");
+    if (done) { // the mercenaries leave: their ships go to empire 10 and sail off
+        const int f = story_take_story_units(game, 0xb3, 10);
+        if (f == 0)
+            throw std::logic_error("story 179: no mercenary ships (check failed, st_rnd.cpp 0x1529)");
+        const std::string name = game.keyed.get(5, 0x6ff);
+        std::memcpy(game.fleet(f), name.c_str(), name.size() + 1); // strcpy
+        if (const int from = m.at<int32_t>(0xba1384); from != 0 && // g_StoryActiveScriptID
+            std::strcmp(reinterpret_cast<const char*>(game.fleet(from)), name.c_str()) == 0) {
+            game.fleet(from)[0x53] &= 0xf7;
+            std::strcpy(reinterpret_cast<char*>(game.fleet(from)), &m.at<char>(0x982d30)); // g_DefaultFleetName
+        }
+        story_fleet_leave(game, -f);
+    }
 }
 
 // 181 (0x5fdc08), story 0xb5: the same kind of offer as 179 (message 0x713, item at
@@ -613,15 +629,35 @@ void script_181(Game& game)
             story_start_timer(game, 0x71b, 0x23a);
         }
     }
-    if (answered(m, 0x713, 2) || answered(m, 0x713, 5))
-        not_ported(181, "the fleet bought (Story_NewFleet, Fleet_SetOrder)");
+    if (answered(m, 0x713, 2) || answered(m, 0x713, 5)) { // bought
+        const int f = story_new_fleet(game, game.keyed.get(5, 0x713), player(m), 0x713, 0.0f, 1, 0);
+        story_release_fleet(game, 0x713); // TriggerStoryEvent
+        fleet_set_order(game, f, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(m.at<int32_t>(0xba2488))), 0); // g_StoryNewFleet_Planet
+        player_money(game, -static_cast<double>(kPrice)); // (line 0xe01)
+        story_start_timer(game, 0x713, 0x168);
+        story_start_timer(game, 0x715, 100);
+        story_set_var(m, 0x71b, 1);
+    }
     if (answered(m, 0x713, 4) || answered(m, 0x713, 6) || expired(m, 0x713))
         story_win_mission(game, 0, true);
     // Story_SpaceBattleEnded_StoryFleet(0): any space battle's end
-    if ((trig(m, kTrigSpaceBattleEnded) || trig(m, kTrigDaily)) && story_get_var(m, 0x71b) != 0)
-        not_ported(181, "Story_FindDesignInFleets");
-    if (timer_expired(m, 0x713))
-        not_ported(181, "Story_FindDesignInFleets (the yearly payment)");
+    if ((trig(m, kTrigSpaceBattleEnded) || trig(m, kTrigDaily)) && story_get_var(m, 0x71b) != 0 &&
+        story_find_design_in_fleets(game, player(m), 0x713) == 0) { // its ships all lost
+        story_remove_messages(game, 0x714); // MarkPlanetAsExplored
+        story_remove_messages(game, 0x716);
+        story_win_mission(game, 0, true);
+    }
+    if (timer_expired(m, 0x713)) { // the yearly pay
+        if (story_find_design_in_fleets(game, player(m), 0x713) == 0) {
+            story_win_mission(game, 0, true);
+        } else {
+            if (story_get_var(m, 0x71a) == 0)
+                story_new_message(game, 0x714, 0x3c);
+            else
+                player_money(game, -static_cast<double>(kPrice));
+            story_start_timer(game, 0x713, 0x168);
+        }
+    }
     if (answered(m, 0x714, 2) || answered(m, 0x714, 4)) {
         if (answered(m, 0x714, 4))
             story_set_var(m, 0x71a, 1);
@@ -633,24 +669,45 @@ void script_181(Game& game)
         story_timer_stop(game, 0x713);
         story_win_mission(game, 0, true);
     }
-    if (expired(m, 0x714))
-        not_ported(181, "Story_NewMessage(0x715)");
+    if (expired(m, 0x714)) { // not paid: they leave
+        story_new_message(game, 0x715, 0);
+        story_timer_stop(game, 0x713);
+        done = true;
+        story_win_mission(game, 0, true);
+    }
+    // (timer 0x715 is tested and nothing done)
     if (answered(m, 0x716, 2) || expired(m, 0x716))
-        not_ported(181, "SetDiplomaticState");
+        story_set_diplomatic_state(game, player(m), story_get_var(m, 0x713), -10);
     if (answered(m, 0x716, 3)) {
         done = true;
         story_win_mission(game, 0, true);
     }
-    if (trig(m, kTrigSpaceBattleStarted) && story_get_var(m, 0x71b) != 0)
-        not_ported(181, "Story_FindDesignInFleets (a space battle)");
+    if (trig(m, kTrigSpaceBattleStarted) && story_get_var(m, 0x71b) != 0) {
+        const int f = story_find_design_in_fleets(game, player(m), 0x713);
+        if (f != 0 && (m.at<int16_t>(0x98296e) == f || m.at<int16_t>(0x982974) == f)) { // g_SpaceBattle_Fleet1, 2
+            m.at<int32_t>(0xba1414) += 0x12; // g_StoryBonus_SpaceHitBattle
+            m.at<int32_t>(0xba1428) += 0x14; // g_StoryBonus_SpaceDefenseBattle
+        }
+    }
     if (story_is_special_event(game, 0x19, 0, 0, 0)) {
         if (special_design_story(game) / 10 == 0xb5) {
             done = true;
             story_win_mission(game, 0, true);
         }
     }
-    if (done)
-        not_ported(181, "GetStoryValue, SuccessMissionObjective");
+    if (done) { // the ships go back to the empire that sent them and sail off
+        const int f = story_take_story_units(game, 0xb5, story_get_var(m, 0x713));
+        if (f == 0)
+            throw std::logic_error("story 181: no mercenary ships (check failed, st_rnd.cpp 0x1619)");
+        const std::string name = game.keyed.get(5, 0x713);
+        std::memcpy(game.fleet(f), name.c_str(), name.size() + 1); // strcpy
+        if (const int from = m.at<int32_t>(0xba1384); from != 0 && // g_StoryActiveScriptID
+            std::strcmp(reinterpret_cast<const char*>(game.fleet(from)), name.c_str()) == 0) {
+            game.fleet(from)[0x53] &= 0xf7;
+            std::strcpy(reinterpret_cast<char*>(game.fleet(from)), &m.at<char>(0x982d30)); // g_DefaultFleetName
+        }
+        story_fleet_leave(game, -f);
+    }
 }
 
 // 199 (0x603dd4): special event 0x18 for the player: a video (not the first race);
@@ -674,30 +731,107 @@ void script_199(Game& game)
 void script_242(Game& game)
 {
     auto& m = game.mem;
+    // g_Mercenary_*: 9 records of 0x1c: id, hull level, attack, defense, accuracy (%),
+    // wage (thousands a year), the firepower wanted
+    const auto merc = [&](int i, int k) { return m.at<int32_t>(0x712568 + static_cast<uint32_t>(i) * 0x1c + static_cast<uint32_t>(k) * 4); };
+    enum { kId, kHull, kAttack, kDefense, kAccuracy, kWage, kFirepower };
+    const int pl = player(m);
+    const auto researched = [&](int item) { return m.at<uint8_t>(0x982d7d + static_cast<uint32_t>(pl) + static_cast<uint32_t>(item) * 0x114) == 5; };
     if (story_just_started(game, 0))
         story_start_timer(game, 0x975, game.rng.draw(5, 1800, 2880)); // (line 0x1b8a)
-    if (timer_expired(m, 0x975))
-        not_ported(242, "the design offer (Story_PlayerFleetFirepower, RandomPick_Offer, Story_NewMessage)");
-    if (answered(m, 0x975, 2))
-        not_ported(242, "the design bought");
-    if (trig(m, kTrigTimer)) { // any timer: a bought design's yearly payment
+    if (timer_expired(m, 0x975)) {
+        // one design picked from those the player can use (RandomPick_Offer, stream 5:
+        // the k-th fitting one replaces the pick when rand(1, k) is 1)
+        int pick = -1;
+        const int firepower = story_player_firepower(game) / 3;
+        int seen = 0;
+        for (int i = 0; i < 9; i++) {
+            const int hull = merc(i, kHull);
+            if (story_get_var(m, merc(i, kId)) == 0 && (hull < 3 || researched(hull + 3)) &&
+                (hull > 4 || !researched(hull + 7)) && merc(i, kFirepower) < firepower) {
+                seen++;
+                if (game.rng.draw(5, 1, seen) <= 1)
+                    pick = i;
+            }
+        }
+        if (pick >= 0) {
+            story_set_var(m, 0x975, story_get_var(m, 0x975) + 1); // ResetStoryValue
+            story_set_var(m, 0x976, pick);
+            story_set_var(m, merc(pick, kId), 1);
+            story_new_message(game, 0x975, 0x78);
+            const int d = story_get_or_add_race_design(game, pl, merc(pick, kId), 3);
+            const uint8_t* rec = unit_design(game, pl, d);
+            story_set_message_param(game, 1, std::string(reinterpret_cast<const char*>(rec)));
+            int32_t hull_item;
+            std::memcpy(&hull_item, rec + 0x48, 4);
+            story_set_message_param(game, 2, "1 " + item_name(game, hull_item));
+            story_set_event_param(game, 3, merc(pick, kWage));
+            std::string bonus;
+            const int kinds[3][2] = {{kAttack, 0x975}, {kDefense, 0x976}, {kAccuracy, 0x977}};
+            for (const auto& [k, text] : kinds) {
+                if (merc(pick, k) == 0)
+                    continue;
+                if (!bonus.empty())
+                    bonus += ", ";
+                bonus += game.keyed.get(5, text) + ": +" + std::to_string(merc(pick, k)) + "%";
+            }
+            story_set_message_param(game, 4, bonus);
+        }
+        if (story_get_var(m, 0x975) < 4)
+            story_start_timer(game, 0x975, game.rng.draw(5, 0x9d8, 0xe10)); // (line 0x1bb8)
+    }
+    if (answered(m, 0x975, 2)) { // bought: one ship of it comes to the player's planet
+        const int i = story_get_var(m, 0x976);
+        player_money(game, static_cast<double>(merc(i, kWage) * -1000)); // (line 0xe01)
+        const int d = story_get_or_add_race_design(game, pl, merc(i, kId), 3);
+        const int f = story_new_fleet(game, std::string(reinterpret_cast<const char*>(unit_design(game, pl, d))), pl, 0,
+                                      0.0f, 1, 0);
+        fleet_add_one_unit(game, f, story_get_or_add_race_design(game, pl, merc(i, kId), 3));
+        fleet_set_order(game, f, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(m.at<int32_t>(0xba2488))), 0); // g_StoryNewFleet_Planet
+        story_start_timer(game, merc(i, kId), 0x168);
+    }
+    if (trig(m, kTrigTimer)) { // a bought design's yearly pay, while the player has it
         const int32_t id = m.at<int32_t>(0xb97a40);
         int k = -1;
         for (int i = 0; i < 9; i++)
-            if (m.at<int32_t>(0x712568 + static_cast<uint32_t>(i) * 0x1c) == id && story_get_var(m, id) == 1)
+            if (merc(i, kId) == id && story_get_var(m, id) == 1)
                 k = i;
-        if (k >= 0)
-            not_ported(242, "Story_FindDesignInFleets (a design's payment)");
+        if (k >= 0) {
+            if (story_find_design_in_fleets(game, pl, id) == 0) {
+                story_set_var(m, id, 2);
+            } else {
+                player_money(game, static_cast<double>(merc(k, kWage) * -1000));
+                story_start_timer(game, id, 0x168);
+            }
+        }
     }
     if (trig(m, kTrigSpaceBattleStarted))
         for (int i = 0; i < 9; i++)
-            if (story_get_var(m, m.at<int32_t>(0x712568 + static_cast<uint32_t>(i) * 0x1c)) == 1)
-                not_ported(242, "Story_FindDesignInFleets (a space battle)");
-    if (story_is_special_event(game, 0x19, 0, 0, 0)) {
+            if (story_get_var(m, merc(i, kId)) == 1) {
+                const int f = story_find_design_in_fleets(game, pl, merc(i, kId));
+                if (f != 0 && (m.at<int16_t>(0x98296e) == f || m.at<int16_t>(0x982974) == f)) { // g_SpaceBattle_Fleet1, 2
+                    m.at<int32_t>(0xba141c) += merc(i, kAttack);   // g_StoryBonus_SpaceDamageBattle
+                    m.at<int32_t>(0xba1428) += merc(i, kDefense);  // g_StoryBonus_SpaceDefenseBattle
+                    m.at<int32_t>(0xba1414) += merc(i, kAccuracy); // g_StoryBonus_SpaceHitBattle
+                }
+            }
+    if (story_is_special_event(game, 0x19, 0, 0, 0)) { // a ship of one lost: the others of it go too
         const int32_t v = special_design_story(game);
+        int k = -1;
         for (int i = 0; i < 9; i++)
-            if (m.at<int32_t>(0x712568 + static_cast<uint32_t>(i) * 0x1c) == v)
-                not_ported(242, "Story_GetOrAddRaceDesign, Fleet_RemoveUnit (a design destroyed)");
+            if (merc(i, kId) == v)
+                k = i;
+        if (k >= 0) {
+            const int d = story_get_or_add_race_design(game, pl, v, 3);
+            for (int u = 1; u <= m.at<int32_t>(0x990004); u++) { // g_FleetUnitCount
+                int16_t fleet, ud;
+                std::memcpy(&fleet, game.fleet_unit(u), 2);
+                std::memcpy(&ud, game.fleet_unit(u) + 2, 2);
+                if (ud == d && game.fleet(fleet)[0x15] == pl)
+                    fleet_remove_unit(game, u);
+            }
+            story_set_var(m, v, 2);
+        }
     }
 }
 

@@ -165,6 +165,12 @@ int story_player_firepower(Game& game);
 // empire's units of the design (design > 40: a story id, the design from 40 on whose
 // +0x80 it is); 0 for none.
 int story_find_design_in_fleets(Game& game, int empire, int design);
+// GetStoryValue (0x5db705)(story, empire): every ship and tank of a design of the
+// story (design +0x80 / 10) not already the empire's moves to one new fleet of the
+// empire (Story_NewFleet mode -1, then put where the first one's fleet is), as the
+// empire's design for it (Story_GetOrAddRaceDesign, else 3). The last fleet a ship
+// came from is g_StoryActiveScriptID. Returns the new fleet, 0 for none.
+int story_take_story_units(Game& game, int story, int empire);
 // TriggerStoryEvent (0x5d776f): the story fleet's story id (+0x16) cleared.
 void story_release_fleet(Game& game, int id);
 // StoryTimer_DaysLeft (0x5d8c8e): (ticks left + 49) / 50, 0 (and lookup failed) for no

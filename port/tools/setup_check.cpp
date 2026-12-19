@@ -268,6 +268,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     std::optional<uint32_t> redeploy_from;
     // story message answers seen in W lines: (record, its answer count before them)
     std::vector<std::pair<int, int32_t>> answers_pending;
+    std::vector<RecDraw> story_draws; // the story code's draws between ticks
     while (std::fgets(line, sizeof line, f)) {
         if (g_ticks_from) {
             if (line[0] == 'T' && std::atoi(line + 2) == g_ticks_from) {
@@ -278,7 +279,40 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             }
             continue;
         }
-        if (line[0] != 'W' && !answers_pending.empty()) {
+        if (line[0] != 'W' && line[0] != 'D' && !story_draws.empty() && answers_pending.empty()) {
+            // no answer: the draws were the screen's own story calls; stepped as recorded,
+            // unless the port has made them already (a message read)
+            for (const RecDraw& d : story_draws) {
+                if (game.rng.state(d.stream) == d.state)
+                    game.rng.step_stream(d.stream);
+            }
+            story_draws.clear();
+        }
+        if (line[0] != 'W' && line[0] != 'D' && !answers_pending.empty()) {
+            // the streams as before the held draws
+            std::vector<std::pair<int, uint32_t>> after;
+            for (const RecDraw& d : story_draws) {
+                bool first = true;
+                for (const auto& a : after)
+                    first = first && a.first != d.stream;
+                if (first && game.rng.state(d.stream) != d.state) {
+                    std::printf("tick after %d steps: a story draw (caller %x, line %d) finds stream %d at %08x, the port has %08x\n",
+                                sim, d.caller, d.line, d.stream, d.state, game.rng.state(d.stream));
+                    if (!keep)
+                        return 1;
+                    game.rng.set_state(d.stream, d.state);
+                }
+                uint32_t st = d.state;
+                st = ig2::RandomTable::step(st);
+                bool found = false;
+                for (auto& a : after)
+                    if (a.first == d.stream) {
+                        a.second = st;
+                        found = true;
+                    }
+                if (!found)
+                    after.push_back({d.stream, st});
+            }
             // MessagesUI_ChooseAnswer: Story_OnMessageAnswered(the message, the answer) for
             // each answer added
             const auto list = std::move(answers_pending);
@@ -296,6 +330,15 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     }
                 }
             }
+            for (const auto& [stream, st] : after)
+                if (game.rng.state(stream) != st) {
+                    std::printf("tick after %d steps: the answers leave stream %d at %08x, the original's %08x (%zu story draws)\n",
+                                sim, stream, game.rng.state(stream), st, story_draws.size());
+                    if (!keep)
+                        return 1;
+                    game.rng.set_state(stream, st);
+                }
+            story_draws.clear();
         }
         if (line[0] == 'P') {
             // a machine's commands for the next commands step: type:2 empire:2 (size:2 data)* 0:2, ...
@@ -510,6 +553,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             d.caller = static_cast<uint32_t>(caller);
             if (d.phase == 2 || d.phase == 3) { // the simulation step's and the commands step's: the port makes them
                 pending.push_back(d);
+            } else if (d.phase == 0 && d.caller >= 0x5d0000 && d.caller < 0x650000) {
+                // the story code's draws on a screen (a message answered): held until the
+                // answers have run (below), the port makes them then
+                story_draws.push_back(d);
             } else {
                 // a landing pod back in orbit rolls its next drop height (GetRandom(0,
                 // 0, 499) in GrWar_UpdateGroupArrival): the port's frames take it at the W line

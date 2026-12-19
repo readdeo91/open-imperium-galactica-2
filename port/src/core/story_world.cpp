@@ -13,6 +13,7 @@
 #include "core/starmap_sim.h"
 #include "core/notify.h"
 #include "core/trade.h"
+#include "core/ai_daily.h"
 
 #include <bit>
 #include <cmath>
@@ -872,6 +873,47 @@ void story_give_rivals_fleets(Game& game, int count)
         const int16_t want = m.at<int16_t>(0x9fbbd6 + static_cast<uint32_t>(e) * 0x32); // g_AI_DesignTarget_Primary[e][13]
         story_add_ships(game, -fleet, want < 1 ? 4 : want, count);
     }
+}
+
+int story_take_story_units(Game& game, int story, int empire)
+{
+    auto& m = game.mem;
+    const auto design_story = [&](int owner_fleet, int design) {
+        int32_t v;
+        std::memcpy(&v, unit_design(game, game.fleet(owner_fleet)[0x15], design) + 0x80, 4);
+        return v;
+    };
+    int fleet = 0;
+    const auto new_fleet_at = [&](int from) {
+        if (fleet != 0)
+            return;
+        fleet = story_new_fleet(game, "", empire, 0, 0.0f, -1, 0);
+        std::memcpy(game.fleet(fleet) + 0x30, game.fleet(from) + 0x30, 8);
+    };
+    for (int i = 1; i <= m.at<int32_t>(0x990004); i++) { // g_FleetUnitCount
+        int16_t owner, design;
+        std::memcpy(&owner, game.fleet_unit(i), 2);
+        std::memcpy(&design, game.fleet_unit(i) + 2, 2);
+        if (design == 0x7fff || design_story(owner, design) / 10 != story || game.fleet(owner)[0x15] == empire)
+            continue;
+        const int32_t id = design_story(owner, design);
+        m.at<int32_t>(0xba1384) = owner; // g_StoryActiveScriptID
+        new_fleet_at(owner);
+        fleet_remove_unit(game, i);
+        fleet_add_one_unit(game, fleet, story_get_or_add_race_design(game, empire, id, 3));
+    }
+    for (int k = 1; k <= m.at<int32_t>(0x96df60); k++) { // g_TankStackCount
+        const uint32_t t = 0x999fa0 + static_cast<uint32_t>(k) * 8; // g_TankStacks_Owner, _Design, _Count
+        const int16_t owner = m.at<int16_t>(t), design = m.at<int16_t>(t + 2);
+        if (design == 0x7fff || owner < 1 || design_story(owner, design) / 10 != story || game.fleet(owner)[0x15] == empire)
+            continue;
+        const int32_t id = design_story(owner, design);
+        const int32_t n = m.at<int32_t>(t + 4);
+        new_fleet_at(owner);
+        tanks_delete(game, owner, design, n);
+        add_unit_to_fleet(game, fleet, story_get_or_add_race_design(game, empire, id, 3), n);
+    }
+    return fleet;
 }
 
 } // namespace ig2

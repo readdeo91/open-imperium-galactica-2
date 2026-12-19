@@ -228,25 +228,31 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
     StoryTimer_DaysLeft.
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
-- **Slot 12** (from its tick-1200 snapshot): every step matches to tick 28,065
-  (2026-12-19). These run before that:
+- **Slot 12** (from its tick-1200 snapshot): every step matches to tick 28,790
+  (2026-12-19), where story 22 starts. These run before that:
   - story 6 to its end, and story 10's colony goal;
   - 401's Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10;
   - story 23 (0x5e859e), from tick 22,708: a pirate fleet 0xe7 runs from the
-    player's planets and fleets, and an escort 0xe8 comes for it.
-  At the tick-27,600 snapshot the fleet slots differ. The original's player bought
-  story 179's mercenary fleet (message 0x6ff, answer 2; "Eris Lucan"). That answer
-  was not in the tick vectors, so the port's later fleets took other slots.
+    player's planets and fleets, and an escort 0xe8 comes for it;
+  - story 179's mercenary fleet, bought at tick 26,650 (message 0x6ff, answer 2;
+    "Eris Lucan"), placed by Story_NewFleet mode 1 after four tries.
 - **Answering a story message is a screen action too.** MessagesUI_ChooseAnswer
   calls Story_OnMessageAnswered, then appends the answer to the record's list
   (g_StoryMsg_AnswerCount 0x9f3d28 + i * 0x54, the answers from +4).
   - `tick-vectors` now writes those lists.
   - The checker calls Story_OnMessageAnswered for each answer added, before the
-    next line that is not a W line.
+    next line that is not a W or D line.
+  - The story's draws on the screen (phase-0 D lines from callers 0x5d0000..
+    0x650000) are held until then. The port then makes them, and the checker
+    compares each stream with the state after the recorded draws. With no answer,
+    they are stepped as recorded, unless the port has made them already (a read).
   - Story 179's branches are ported: the fleet bought, refused (another empire
     gets it), the yearly pay (Story_FindDesignInFleets) and its battle bonus.
-  - Still not ported: its end, GetStoryValue (0x5db705), which moves the
-    mercenary ships and tanks to empire 10 through Story_GetOrAddRaceDesign.
+  - Story 179's and 181's ends (GetStoryValue 0x5db705: the mercenary ships and
+    tanks go to empire 10 or the empire that sent them), all of 181 and 242 (the
+    mercenary designs: a weighted random pick, RandomPick_Offer, the offer's texts,
+    the pay, the battle bonuses), and 118's rewards are ported. None of these has
+    run in a recording yet.
 - **Reading a story message is a screen action, not a command.** The messages screen
   sets the record's done and viewed bytes (+4, +5) and calls Story_OnMessageViewed,
   which runs the stories. `tick-vectors` now writes those bytes as W lines (the
