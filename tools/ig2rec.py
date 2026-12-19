@@ -859,6 +859,11 @@ CHECKER_SCREEN_RANGES += [(0xa9e6c8 + b * 0x2dec + 0x2de8, 0xa9e6c8 + b * 0x2dec
 # story 10's message 0x65 read at tick 13,307 sets story var 0x66, so the daily pass
 # picks a building, FindBuildingByType); the checker calls it when +5 goes to 1.
 CHECKER_SCREEN_RANGES += [(0x9dd46c + i * 0x88, 0x9dd46e + i * 0x88, "story message %d read" % i) for i in range(100)]
+# An answer picked on the messages screen (MessagesUI_ChooseAnswer, 0x4d6c5b) calls
+# Story_OnMessageAnswered and then appends the answer to the record's list
+# (g_StoryMsg_AnswerCount 0x9f3d28 + i * 0x54, the answers from +4); the checker calls
+# it when a count goes up (slot12: story 179's mercenary fleet bought).
+CHECKER_SCREEN_RANGES += [(0x9f3d28 + i * 0x54, 0x9f3d28 + (i + 1) * 0x54, "story message %d answers" % i) for i in range(100)]
 CHECKER_SCREEN_RANGES += [(0x96f4f0, 0x96f4f1, "transfer window open"), (0x99bee8, 0x99bef0, "transfer window fleets"),
                           (0x96e3bc, 0x96e3bd, "transfer window with a planet")]
 

@@ -228,10 +228,25 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
     StoryTimer_DaysLeft.
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
-- **Slot 12** (from its tick-1200 snapshot): every step matches to tick 22,708 (2026-12-19). There story 23
-  starts (a pirate fleet 0xe7 and the escort 0xe8, Begin module 0x5e859e).
-  Before that, these run: story 6 to its end, story 10's colony goal, 401's
-  Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10.
+- **Slot 12** (from its tick-1200 snapshot): every step matches to tick 28,065
+  (2026-12-19). These run before that:
+  - story 6 to its end, and story 10's colony goal;
+  - 401's Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10;
+  - story 23 (0x5e859e), from tick 22,708: a pirate fleet 0xe7 runs from the
+    player's planets and fleets, and an escort 0xe8 comes for it.
+  At the tick-27,600 snapshot the fleet slots differ. The original's player bought
+  story 179's mercenary fleet (message 0x6ff, answer 2; "Eris Lucan"). That answer
+  was not in the tick vectors, so the port's later fleets took other slots.
+- **Answering a story message is a screen action too.** MessagesUI_ChooseAnswer
+  calls Story_OnMessageAnswered, then appends the answer to the record's list
+  (g_StoryMsg_AnswerCount 0x9f3d28 + i * 0x54, the answers from +4).
+  - `tick-vectors` now writes those lists.
+  - The checker calls Story_OnMessageAnswered for each answer added, before the
+    next line that is not a W line.
+  - Story 179's branches are ported: the fleet bought, refused (another empire
+    gets it), the yearly pay (Story_FindDesignInFleets) and its battle bonus.
+  - Still not ported: its end, GetStoryValue (0x5db705), which moves the
+    mercenary ships and tanks to empire 10 through Story_GetOrAddRaceDesign.
 - **Reading a story message is a screen action, not a command.** The messages screen
   sets the record's done and viewed bytes (+4, +5) and calls Story_OnMessageViewed,
   which runs the stories. `tick-vectors` now writes those bytes as W lines (the

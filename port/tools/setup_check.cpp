@@ -266,6 +266,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     // picked in a battle's formation phase redeploys the player's ships): the W line of
     // the pick comes after those draws, and the port's redeploy makes them again
     std::optional<uint32_t> redeploy_from;
+    // story message answers seen in W lines: (record, its answer count before them)
+    std::vector<std::pair<int, int32_t>> answers_pending;
     while (std::fgets(line, sizeof line, f)) {
         if (g_ticks_from) {
             if (line[0] == 'T' && std::atoi(line + 2) == g_ticks_from) {
@@ -275,6 +277,25 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 stepped = true;
             }
             continue;
+        }
+        if (line[0] != 'W' && !answers_pending.empty()) {
+            // MessagesUI_ChooseAnswer: Story_OnMessageAnswered(the message, the answer) for
+            // each answer added
+            const auto list = std::move(answers_pending);
+            answers_pending.clear();
+            for (const auto& [i, before] : list) {
+                const uint32_t rec = 0x9f3d28 + static_cast<uint32_t>(i) * 0x54;
+                for (int32_t k = before; k < m.at<int32_t>(rec) && k < 20; k++) {
+                    try {
+                        ig2::story_on_message_answered(game, m.at<int32_t>(0x9dd468 + static_cast<uint32_t>(i) * 0x88),
+                                                       m.at<int32_t>(rec + 4 + static_cast<uint32_t>(k) * 4));
+                    } catch (const std::exception& e) {
+                        std::printf("tick %d (after %d steps): %s\n", last_tick, sim, e.what());
+                        if (!keep)
+                            return 1;
+                    }
+                }
+            }
         }
         if (line[0] == 'P') {
             // a machine's commands for the next commands step: type:2 empire:2 (size:2 data)* 0:2, ...
@@ -420,6 +441,14 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             const bool story_msg = from >= 0x9dd46c && from < 0x9dd46c + 100 * 0x88 && (from - 0x9dd46c) % 0x88 < 2;
             const uint32_t story_rec = story_msg ? 0x9dd468 + (from - 0x9dd46c) / 0x88 * 0x88 : 0;
             const uint8_t was_viewed = story_msg ? m.at<uint8_t>(story_rec + 5) : 1;
+            // an answer picked: the record's answer count (g_StoryMsg_AnswerCount, 0x54
+            // each) goes up; the answers follow it, and may come in a later W line of the
+            // same gap, so the call waits for the next line that is not a W line
+            if (from >= 0x9f3d28 && from < 0x9f3d28 + 100 * 0x54 && (from - 0x9f3d28) % 0x54 == 0) {
+                const int i = static_cast<int>((from - 0x9f3d28) / 0x54);
+                if (std::none_of(answers_pending.begin(), answers_pending.end(), [&](const auto& a) { return a.first == i; }))
+                    answers_pending.push_back({i, m.at<int32_t>(from)});
+            }
             for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2, at++) {
                 unsigned v = 0;
                 std::sscanf(q, "%2x", &v);
@@ -926,6 +955,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                                                   [](uint8_t c) { return c != 0; });
                     if (have ? std::memcmp(game.fleet(static_cast<int>(slot)), &fw[o + 4], 0x80) != 0 : used) {
                         fleets_bad++;
+                        if (std::getenv("IG2_FLEETDIFF") && !have)
+                            std::printf("  fleet %u: the port has no such fleet (owner %u, story %u, name %.20s)\n", slot,
+                                        fw[o + 4 + 0x15], fw[o + 4 + 0x16] | fw[o + 4 + 0x17] << 8,
+                                        reinterpret_cast<const char*>(&fw[o + 4]));
                         if (std::getenv("IG2_FLEETDIFF") && have)
                             for (int b = 0; b < 0x80; b += 4) {
                                 uint32_t x = 0, y = 0;
@@ -938,6 +971,17 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 }
                 if (fleets_bad)
                     std::printf("snapshot at tick %d: %d fleet records differ\n", tick, fleets_bad);
+                if (fleets_bad && std::getenv("IG2_FLEETDIFF")) { // both lists: slot owner name (port | original)
+                    for (std::size_t o = 0; o + 0x84 <= fw.size(); o += 0x84) {
+                        uint32_t slot = 0;
+                        std::memcpy(&slot, &fw[o], 4);
+                        const bool have = slot < game.fleets.size() && static_cast<int>(slot) <= m.at<int32_t>(0x993a58);
+                        const uint8_t* p = have ? game.fleet(static_cast<int>(slot)) : nullptr;
+                        std::printf("  list %3u: %3d %-14.14s | %3u %-14.14s\n", slot, p ? p[0x15] : -1,
+                                    p ? reinterpret_cast<const char*>(p) : "", fw[o + 4 + 0x15],
+                                    reinterpret_cast<const char*>(&fw[o + 4]));
+                    }
+                }
             }
             // IG2_DUMP_AT=t1,t2,...: only those snapshots are written (a long run's dumps fill the disk)
             const char* dump_at = std::getenv("IG2_DUMP_AT");
