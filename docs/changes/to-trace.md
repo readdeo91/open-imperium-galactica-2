@@ -229,8 +229,25 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
 - **Slot 12** (from its tick-1200 snapshot, with `IG2_UNITS`): every step matches
-  to tick 71,518 (2026-12-19), where story 816 starts (not ported).
-  GrWar_DamageTarget's PlayRaceSpeech (tick 59,705) is still a stub there.
+  to tick 73,251 (2026-12-19), 10 ticks into the last battle of the recording
+  (which then stays on the battle screen to its end, tick 199,000, about 1,200
+  steps more). GrWar_DamageTarget's PlayRaceSpeech (tick 59,705) is still a stub.
+  - **open, tick 73,251**: the player's one ship (class 4, design 44, group 1: template
+    row 16, radius 0.0025) against 12 pirate ships (design 3) and their 60 wings. In
+    the original wing 59 closes in (Fighter_AI_Update's -100..100 draws, 0x57f72c)
+    one frame after the port has it at 30.10 and at 29.50 from its target, against a
+    reach of 22.56 (0.0025 * 1024 + 20). Every draw before matches, the 17 fire draws
+    (dist < 35) included, so the distances are likely the same and the original's
+    reach is 29.50..30.10 (a radius of 0.0093..0.0099, in no template row), or its
+    target is elsewhere (its ship moved). Fighter_AI_Update, Fighter_Steer,
+    Fighter_PickNearestShip, FighterGroup_Update and Vector3Distance were compared
+    with the disassembly and agree; the recording has no battle objects to compare.
+    The player's ship stays at its formation cell (0, -27) in the port.
+  - story 816 (0x625170), a pirate planet from fleet.txt, and story 403 (0x63d61a), its
+    four guards (patrol on 8 points 60 around it every 30 days, a weighted chase of a
+    player fleet within 50, a lost guard back every 150 days).
+  - setup_check: a fleet snapshot the recorder wrote several times (slot12's 73,200:
+    105 copies while the tick stood in the battle) is read up to its first copy only.
   - a script's failed check (LogCheckError, then a CStdString thrown with the mission
     id) lands in the script's own catch funclet: Story_WinMission(0, 1), then the next
     script (StoryCheckFailed in story_run_scripts); story 181 at tick 64,329.

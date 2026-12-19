@@ -1133,7 +1133,15 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             if (std::ifstream ff(std::string(path) + ".fleets" + std::to_string(tick), std::ios::binary); ff) {
                 const std::vector<uint8_t> fw((std::istreambuf_iterator<char>(ff)), {});
                 int fleets_bad = 0;
-                for (std::size_t o = 0; o + 0x84 <= fw.size(); o += 0x84) {
+                // (a snapshot the recorder wrote more than once, while the tick stood still
+                // in a battle, holds several copies: only the first counts)
+                std::size_t fw_end = fw.size();
+                for (std::size_t o = 0x84; o + 0x84 <= fw.size(); o += 0x84)
+                    if (uint32_t slot = 0; std::memcpy(&slot, &fw[o], 4), slot == 0) {
+                        fw_end = o;
+                        break;
+                    }
+                for (std::size_t o = 0; o + 0x84 <= fw_end; o += 0x84) {
                     uint32_t slot = 0;
                     std::memcpy(&slot, &fw[o], 4);
                     const bool have = slot < game.fleets.size() && static_cast<int>(slot) <= m.at<int32_t>(0x993a58);
@@ -1159,7 +1167,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 if (fleets_bad)
                     std::printf("snapshot at tick %d: %d fleet records differ\n", tick, fleets_bad);
                 if (fleets_bad && std::getenv("IG2_FLEETDIFF")) { // both lists: slot owner name (port | original)
-                    for (std::size_t o = 0; o + 0x84 <= fw.size(); o += 0x84) {
+                    for (std::size_t o = 0; o + 0x84 <= fw_end; o += 0x84) {
                         uint32_t slot = 0;
                         std::memcpy(&slot, &fw[o], 4);
                         const bool have = slot < game.fleets.size() && static_cast<int>(slot) <= m.at<int32_t>(0x993a58);
