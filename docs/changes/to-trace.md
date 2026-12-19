@@ -229,8 +229,11 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
 - **Slot 12** (from its tick-1200 snapshot, with `IG2_UNITS`): every step matches
-  to tick 49,303 (2026-12-19), where the spy screen draws stream 0 again
-  with no 0x4a command near. These run before that:
+  to tick 50,036 (2026-12-19), where story 820 starts (not ported).
+  - the slot12 recording logs no screen-phase draws but stream 12's: the spy screen's
+    EstimateSpyEvadeChance (1000 trials, 3000 stream-0 steps with one counter-spy) at
+    ticks 49,303, 49,424, 49,549, 68,047, 68,165 and 68,272 is taken over by the checker
+    (stream 0 that many generator steps on, view 7, no stream-0 draw in the step). These run before that:
   - story 6 to its end, and story 10's colony goal;
   - 401's Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10;
   - story 23 (0x5e859e), from tick 22,708: a pirate fleet 0xe7 runs from the

@@ -1016,6 +1016,23 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 break;
             }
             game.rng.set_state(12, streams[12]); // the scenery stream (above)
+            // the spy screen's own stream-0 draws, which the slot12 recording does not log
+            // (screen-phase draws other than stream 12's): EstimateSpyEvadeChance's 1000
+            // trials for an order being set up (3000 steps with one counter-spy) and the
+            // caught spy's report (above). Taken over when the original's state is that
+            // many generator steps on from the port's and the step drew none of it.
+            if (view == 7 && game.rng.state(0) != streams[0] &&
+                std::none_of(pending.begin(), pending.end(), [](const RecDraw& d) { return d.stream == 0; })) {
+                uint32_t v = game.rng.state(0);
+                int n = 1;
+                for (; n <= 100000; n++)
+                    if ((v = ig2::RandomTable::step(v)) == streams[0])
+                        break;
+                if (n <= 100000) {
+                    std::printf("tick %d: the spy screen's %d draws on stream 0 (not recorded)\n", tick, n);
+                    game.rng.set_state(0, streams[0]);
+                }
+            }
             for (int s2 = 0; ok && s2 < ig2::RandomTable::kStreams; s2++)
                 if (game.rng.state(s2) != streams[s2]) {
                     ok = false;
