@@ -229,8 +229,7 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
 - **Slot 12** (from its tick-1200 snapshot, with `IG2_UNITS`): every step matches
-  to tick 44,015 (2026-12-19), where the regenerating tick-vectors file ended
-  at the time. These run before that:
+  to tick 47,053 (2026-12-19), where story 134 starts. These run before that:
   - story 6 to its end, and story 10's colony goal;
   - 401's Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10;
   - story 23 (0x5e859e), from tick 22,708: a pirate fleet 0xe7 runs from the
@@ -265,6 +264,16 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
     (0x5d8c4c), Story_RemovePlanetID (0x5d8bd7), Story_PickByDifficulty (0x642760),
     Planet_AdjustMoralePenalty (0x5d9817), and Story_WinMission's end action 8
     (the locks off; SetStoryLocks adds an action 8 again, which stays).
+  - story 821, the pirates and the player's trader (0x625f08), ported ahead (from
+    tick ~50,987): Story_FleetArrivedAtPlanet (0x642420), ActivateMission (0x5d8676:
+    Fleet_SetOrder 1 to a planet), Story_SpaceBattleStarted_StoryFleet (0x642250),
+    Story_SetFleetNotTargetable / Story_SetFleetStoryMark (+0x53 bits 1 and 0),
+    Distance2D_Rounded (0x641ec0) and AddFleetToSpaceWar (0x5dc45c).
+  - tick 44,015: the spy screen's ProcessSpyUIAction draws GetRandom(0, 1, loyalty + 3)
+    (and GetRandom(0, 1, 2) for fates 5 and 6) before it sends the player's 0x4a for a
+    caught spy; the recording has no draw for it (stream 0 one step on in a paused
+    tick), and the command's P line follows that tick's T line. setup_check looks ahead
+    from each T line for such a P line and draws.
 - **The colony screen places the ground groups it shows** (InitializeColony3DScene,
   UpdateGroundWarObjects): +0x1dc is the height under the scene's terrain, not
   the simulation's (90 where the simulation has -8.99 on planet 66), and shots

@@ -319,6 +319,51 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     // story message answers seen in W lines: (record, its answer count before them)
     std::vector<std::pair<int, int32_t>> answers_pending;
     std::vector<RecDraw> story_draws; // the story code's draws between ticks
+    // the spy screen's draws before it sends the player's 0x4a (fate, empire, slot) for
+    // a caught spy (ProcessSpyUIAction, spy.cpp 0x30b and 0x310; the recording has no
+    // draw for them): turned (2) or interrogated (3) after GetRandom(0, 1, loyalty + 3)
+    // < 6 of a spy who is no double agent; else a second draw made it 5 or 6. The
+    // command's P line follows the T line of the tick whose frames drew, so the T line
+    // looks ahead for it.
+    const auto spy_screen_draws = [&](const char* pline) {
+        int step = 0, sender = 0, pos = 0;
+        std::sscanf(pline, "P %d %d %n", &step, &sender, &pos);
+        std::vector<uint8_t> d;
+        for (const char* q = pline + pos; q[0] && q[1] && q[0] != '\n'; q += 2) {
+            unsigned v = 0;
+            std::sscanf(q, "%2x", &v);
+            d.push_back(static_cast<uint8_t>(v));
+        }
+        const auto u16 = [&](std::size_t at) { return static_cast<int>(d[at] | d[at + 1] << 8); };
+        for (std::size_t at = 0; at + 4 <= d.size();) {
+            const int type = u16(at), from = u16(at + 2);
+            at += 4;
+            if (type == 0)
+                break;
+            std::vector<int32_t> args;
+            while (at + 2 <= d.size()) {
+                const int size = u16(at);
+                at += 2;
+                if (size == 0)
+                    break;
+                int32_t v = 0;
+                if (size == 4 && at + 4 <= d.size())
+                    std::memcpy(&v, &d[at], 4);
+                args.push_back(v);
+                at += static_cast<std::size_t>(size);
+            }
+            if (type == 0x4a && from == m.at<int32_t>(0x6d2c68) && args.size() == 3 && args[0] >= 2 &&
+                args[0] != 4) { // g_Player_EmpireID
+                const uint32_t r = 0x993f30 + static_cast<uint32_t>(args[2] + args[1] * 13) * 0x4c; // g_Spy_State
+                auto* was = game.rng.log;
+                game.rng.log = nullptr;
+                game.rng.draw(0, 1, m.at<uint8_t>(r + 0x34) + 3); // g_Spy_Loyalty
+                if (args[0] >= 5)
+                    game.rng.draw(0, 1, 2);
+                game.rng.log = was;
+            }
+        }
+    };
     while (std::fgets(line, sizeof line, f)) {
         if (g_ticks_from) {
             if (line[0] == 'T' && std::atoi(line + 2) == g_ticks_from) {
@@ -675,6 +720,14 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int tick = 0, clock = 0, day = 0, view = 0, speed = 0, paused = 0, sim_ticks = 0;
             int pos = 0;
             std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);
+            {
+                const long here = std::ftell(f);
+                char ahead[sizeof line];
+                while (std::fgets(ahead, sizeof ahead, f) && ahead[0] != 'T')
+                    if (ahead[0] == 'P')
+                        spy_screen_draws(ahead);
+                std::fseek(f, here, SEEK_SET);
+            }
             last_tick = tick;
             // IG2_WATCH_INT=addr,...: each change of those 32-bit ints, with the tick
             if (const char* wi = std::getenv("IG2_WATCH_INT")) {

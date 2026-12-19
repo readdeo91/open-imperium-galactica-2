@@ -714,6 +714,240 @@ void script_170(Game& game)
     }
 }
 
+// ActivateMission (0x5d8676)(fleet id (<1: -fleet), planet id): Fleet_SetOrder 1, mode 1
+// to the planet (SetMissionState's order 1 form)
+bool story_fleet_go_to_planet(Game& game, int fleet_id, int planet_id)
+{
+    auto& m = game.mem;
+    const int fleet = fleet_id < 1 ? -fleet_id : story_resolve_fleet(game, fleet_id, 0);
+    const int planet = story_resolve_planet(game, planet_id, 0);
+    if (fleet < 1 || planet < 1) {
+        m.at<int32_t>(0xba24c0) = 1; // g_Story_LookupFailed
+        return false;
+    }
+    fleet_set_order(game, fleet, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(planet)), 0);
+    m.at<int32_t>(0xba24c0) = 0;
+    return true;
+}
+
+// Story_FleetArrivedAtPlanet (0x642420)(story fleet id (0: any), planet id (0: any)):
+// a fleet's move order 1 ended this step
+bool story_fleet_arrived_at_planet(Game& game, int fleet_id, int planet_id)
+{
+    auto& m = game.mem;
+    if (!trig(m, 0xba24a8) || m.at<int32_t>(0xb84fb0) != 1) // g_StoryTrig_FleetArrived, move mode
+        return false;
+    if (fleet_id != 0 && m.at<int32_t>(0xba4250) != fleet_id) // g_StoryTrig_ArrivedFleetStoryID
+        return false;
+    return planet_id == 0 || story_resolve_planet(game, planet_id, 0) == m.at<int32_t>(0xb986c8); // g_StoryTrig_ArrivedTarget
+}
+
+// Story_SpaceBattleStarted_StoryFleet (0x642250)(id): a space battle started this step
+// with a fleet of story id `id` as one of its two fleets (0: any battle)
+bool story_battle_started_with(Game& game, int id)
+{
+    const auto& m = game.mem;
+    if (!trig(m, kTrigSpaceBattleStarted))
+        return false;
+    if (id == 0)
+        return true;
+    const auto sid = [&](uint32_t a) {
+        int16_t v;
+        std::memcpy(&v, game.fleet(m.at<int16_t>(a)) + 0x16, 2);
+        return static_cast<int>(v);
+    };
+    return sid(0x98296e) == id || sid(0x982974) == id; // g_SpaceBattle_Fleet1, 2
+}
+
+// Story_SetFleetNotTargetable (0x5d8446)(id, flag) and Story_SetFleetStoryMark (0x5d823f)
+// (id): fleet +0x53 bit 1 = flag, bit 0 set
+void story_fleet_flags(Game& game, int id, bool not_targetable, bool mark)
+{
+    const int f = story_resolve_fleet(game, id, 0);
+    if (f >= 1) {
+        uint8_t& b = game.fleet(f)[0x53];
+        b = mark ? (b | 1) : static_cast<uint8_t>((b & 0xfd) | (not_targetable ? 2 : 0));
+    }
+    game.mem.at<int32_t>(0xba24c0) = f < 1; // g_Story_LookupFailed
+}
+
+// StoryScript_821 (0x625f08), story 0x335, the pirates' ransom (st_elem.cpp): a pirate
+// base (planet id 0x2008, owner 10) sends raiders (fleet 0x200a) after the player's
+// trader (fleet 0x200f) as it goes from one of the player's planets to another; a
+// battle with them pulls the player's fleets within 10 into it; the trader lost costs
+// a ransom of 20,000 + rand(5, 2, 10) * 1000 and a new trader after 90 days; the base
+// taken ends it.
+void script_821(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_is_running(game, 0x335, true))
+        return;
+    const auto fleet_i16 = [&](int f, uint32_t off) {
+        int16_t v;
+        std::memcpy(&v, game.fleet(f) + off, 2);
+        return static_cast<int>(v);
+    };
+    const auto fleet_f = [&](int f, uint32_t off) {
+        float v;
+        std::memcpy(&v, game.fleet(f) + off, 4);
+        return v;
+    };
+    const auto set_story_id = [&](int f, int16_t id) { std::memcpy(game.fleet(f) + 0x16, &id, 2); };
+    const auto go = [&](int q) { // Fleet_SetOrder(trader, 1, 1, planet)
+        const int f = story_resolve_fleet(game, 0x200f, 0);
+        fleet_set_order(game, f, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(q)), 0);
+    };
+    const auto planets = [&] { return m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(player(m)) * 4); }; // g_EmpirePlanetCount
+    const auto owner = [&](int p) { return m.at<uint8_t>(g::kPlanetRecords + 0x20 + static_cast<uint32_t>(p) * 0x188); };
+    int from = 0;
+    if (story_just_started(game, 0)) {
+        story_start_timer(game, 0x201b, 10);
+        story_set_var(m, 0x2009, 0);
+        story_set_var(m, 0x2013, 0);
+        story_set_var(m, 0x201b, 1);
+        story_set_var(m, 0x201a, 0);
+    }
+    if (timer_expired(m, 0x201b)) { // a new trader
+        if (planets() > 1) {
+            const int t = game.rng.draw(5, 0x96, 200); // (line 0xb18)
+            story_start_timer(game, 0x2008, t);
+            const int p = story_resolve_planet(game, -player(m), 0);
+            story_new_fleet(game, game.keyed.get(5, 0x200e), 9, 0x200f, 0.06f, 2, p);
+            story_add_ships(game, 0x200f, 8, 1);
+            story_fleet_flags(game, 0x200f, true, false);
+            story_fleet_flags(game, 0x200f, false, true);
+            from = p;
+            story_set_var(m, 0x201b, 0);
+        } else {
+            story_start_timer(game, 0x201b, 10);
+        }
+    }
+    if (story_fleet_arrived_at_planet(game, 0x200f, 0)) {
+        if (story_get_var(m, 0x201a) != 0) {
+            story_delete_fleet(game, 0x200f);
+            story_win_mission(game, 0, true);
+        } else {
+            from = m.at<int32_t>(0xb986c8); // g_StoryTrig_ArrivedTarget
+        }
+    }
+    if (from != 0 && planets() > 1) { // the trader's next planet
+        int n = 100, q = 0;
+        while (--n != 0) {
+            q = story_resolve_planet(game, -player(m), 0);
+            if (q != from)
+                break;
+        }
+        if (n == 0) {
+            story_set_var(m, 0x2019, 0);
+        } else {
+            go(q);
+            story_set_var(m, 0x2019, q);
+        }
+    }
+    if (trig(m, kTrigDaily)) {
+        if (story_resolve_fleet(game, 0x200f, 1) == 0 && story_get_var(m, 0x201b) == 0) {
+            if (story_get_var(m, 0x201a) != 0) {
+                story_win_mission(game, 0, true);
+            } else {
+                story_start_timer(game, 0x201b, 0x5a);
+                story_set_var(m, 0x201b, 1);
+            }
+        } else if (story_fleet_idle(game, 0x200f)) {
+            if (story_get_var(m, 0x2019) == 0 && planets() > 1)
+                story_set_var(m, 0x2019, story_resolve_planet(game, -player(m), 0));
+            if (const int q = story_get_var(m, 0x2019); q != 0)
+                go(q);
+        } else if (const int f = story_resolve_fleet(game, 0x200f, 0);
+                   fleet_i16(f, 0x42) == 1 && fleet_i16(f, 0x40) == 1 &&
+                   owner(static_cast<int>(fleet_f(f, 0x44))) != player(m)) { // its planet was lost
+            const int q = story_resolve_planet(game, -player(m), 0);
+            go(q);
+            story_set_var(m, 0x2019, q);
+        }
+        if (owner(story_resolve_planet(game, 0x2008, 0)) != 10) { // the base taken
+            if (story_get_var(m, 0x201a) == 0)
+                story_fleet_leave(game, 0x200a);
+            story_set_var(m, 0x201a, 1);
+        }
+        if (story_fleet_idle(game, 0x200a)) {
+            if (story_resolve_fleet(game, 0x200f, 1) == 0)
+                set_story_id(story_resolve_fleet(game, 0x200a, 0), 0x200b);
+            else
+                story_fleet_to_fleet(game, 0x200a, 0x200f);
+        }
+        if (story_fleet_idle(game, 0x200b)) { // the raiders back home
+            if (owner(story_resolve_planet(game, 0x2008, 0)) == 10)
+                story_fleet_go_to_planet(game, 0x200b, 0x2008);
+            else
+                story_delete_fleet(game, 0x200b);
+        }
+    }
+    if (story_fleet_arrived_at_planet(game, 0x200b, 0x2008))
+        story_delete_fleet(game, 0x200b);
+    if (timer_expired(m, 0x2008) && story_get_var(m, 0x2009) < 3) { // raiders
+        if (owner(story_resolve_planet(game, 0x2008, 0)) == 10) {
+            story_new_fleet(game, game.keyed.get(5, 0x200a), 10, 0x200a, 0.08f, 2, story_resolve_planet(game, 0x2008, 0));
+            story_add_ships(game, 0x200a, 3, story_get_var(m, 0x2013) * 4 + 3);
+            story_set_var(m, 0x2013, 0);
+            story_add_ships(game, 0x200a, 2, 0x14);
+            story_fleet_to_fleet(game, 0x200a, 0x200f);
+        }
+        story_set_var(m, 0x2009, story_get_var(m, 0x2009) + 1); // ResetStoryValue
+    }
+    if (story_battle_started_with(game, 0x200a) && story_battle_started_with(game, 0x200f)) {
+        const int f = story_resolve_fleet(game, 0x200f, 0);
+        if (f == 0)
+            throw std::logic_error("story 821: no trader (check failed, st_elem.cpp 0xba6)");
+        const int fx = static_cast<int>(fleet_f(f, 0x30)), fy = static_cast<int>(fleet_f(f, 0x34));
+        for (int i = 1; i <= m.at<int32_t>(0x990004); i++) { // g_FleetUnitCount
+            if (game.fleet(i)[0x15] != player(m))
+                continue;
+            // Distance2D_Rounded (0x641ec0): ftol'd differences, the float root
+            const int dx = static_cast<int>(static_cast<double>(static_cast<float>(fx)) - fleet_f(i, 0x30));
+            const int dy = static_cast<int>(static_cast<double>(static_cast<float>(fy)) - fleet_f(i, 0x34));
+            const float d = static_cast<float>(
+                std::sqrt(static_cast<double>(static_cast<float>(dx * dx) + static_cast<float>(dy * dy))));
+            if (static_cast<int>(d) < 10) {
+                // AddFleetToSpaceWar (0x5dc45c): up to 4 fleets in g_SpaceBattle_FleetTable
+                if (int& n = m.at<int32_t>(0x98fd58); n < 4) { // g_SpaceBattle_FleetCount
+                    n++;
+                    m.at<int16_t>(0x982968 + static_cast<uint32_t>(n) * 6) = static_cast<int16_t>(i);
+                    m.at<uint8_t>(0x982968 + static_cast<uint32_t>(n) * 6 + 2) = 1;
+                }
+                m.at<int32_t>(0xba42fc) = 1; // g_StoryBattle_FleetAdded_Unused
+                m.at<int32_t>(0xba1420) = 1; // g_StoryBattle_NoWarDeclaration
+                m.at<int32_t>(0xba142c) = 1; // g_StoryBattle_NoEnemyTactics
+                m.at<int32_t>(0xba1430) = 1; // g_StoryBattle_NoPlayerRetreat
+            }
+        }
+    }
+    bool lost = false;
+    if (battle_side_of_story(m, 0x200f) != 0) { // Story_SpaceBattleEnded_StoryFleet
+        if (story_resolve_fleet(game, 0x200f, 0) == 0) {
+            lost = true;
+        } else { // the trader won: the raiders go home
+            if (const int g = story_resolve_fleet(game, 0x200a, 1); g != 0) {
+                set_story_id(g, 0x200b);
+                story_fleet_go_to_planet(game, 0x200b, 0x2008);
+            }
+            story_start_timer(game, 0x2008, 0x78);
+            if (story_get_var(m, 0x2018) == 0) {
+                story_new_message(game, 0x200a, 0);
+                story_set_var(m, 0x2018, 1);
+            }
+        }
+    }
+    if (lost) { // the ransom
+        story_new_message(game, 0x2009, 0);
+        const int r = game.rng.draw(5, 2, 10) * 1000 + 20000; // (line 0xbef)
+        story_set_event_param(game, 1, r);
+        story_start_timer(game, 0x201b, 0x5a);
+        story_set_var(m, 0x201b, 1);
+        story_set_var(m, 0x2013, story_get_var(m, 0x2013) + 1); // ResetStoryValue
+        player_money(game, static_cast<double>(-r)); // (line 0xe01)
+    }
+}
+
 void script_501(Game& game)
 {
     for (int k = 0; k < 7; k++)
@@ -1583,7 +1817,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {806, script_806}, {854, script_854},
+    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {806, script_806}, {821, script_821}, {854, script_854},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 
