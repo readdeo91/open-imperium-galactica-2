@@ -229,8 +229,12 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
 - **Slot 12** (from its tick-1200 snapshot, with `IG2_UNITS`): every step matches
-  to tick 54,578 (2026-12-19), where UpdateStoryState's virus check runs
-  (not ported).
+  to tick 64,329 (2026-12-19), where story 181's check throws (the
+  original's catch ends the story; not modelled yet). Story_OnPlanetInRadar (tick
+  58,476) and GrWar_DamageTarget's PlayRaceSpeech (59,705) are still stubs there.
+  - the virus: UpdateStoryState's daily check (0x641338), Planet_TryInfectWithVirus
+    (0x524540, stream 8 inline), Planet_CureVirus (0x524210), the hospitals' info tag
+    0x65 (Planet_UpdateProblems) and Planet_ChangeOwner's cure.
   - story 820, the pirate base (0x625a5a), with Story_TagPlanet (0x5d8f66),
     Story_SetPlanetRadarAlert (0x5d9021), FindPositionForNewPlanet (0x5d68ef),
     FindNearestPlayerObject (0x5d672a) and Story_GroundBattleEnded_At (0x642360).

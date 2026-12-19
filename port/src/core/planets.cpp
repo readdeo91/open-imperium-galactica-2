@@ -366,7 +366,11 @@ void planet_change_owner(Game& game, int planet, int owner)
                 k = 0;
         }
     if (!m.at<uint8_t>(0x99c582) && owner != player && m.at<int16_t>(rec + 0xb8) >= 1) // g_Planet_VirusTime
-        throw std::logic_error("Planet_ChangeOwner: curing a virus (info tag 100, Planet_CureVirus) is not ported yet");
+    {
+        planet_remove_info_tag(game, planet, 100, false);
+        m.at<int16_t>(rec + 0xb8) = 0;
+        planet_cure_virus(game, planet);
+    }
     if (planet == m.at<int32_t>(0x982960) && game.refresh_current_planet_ui)
         game.refresh_current_planet_ui();
 }

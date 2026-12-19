@@ -842,6 +842,39 @@ void planet_remove_info_tag(Game& game, int planet, int tag, bool quiet)
         blink--;
 }
 
+void planet_cure_virus(Game& game, int planet)
+{
+    auto& m = game.mem;
+    planet_remove_info_tag(game, planet, 100, true); // (only when there)
+    if (m.at<int32_t>(0xba13c8) == 0)                // g_StoryManager_HasVirus
+        throw std::logic_error("Planet_CureVirus: StoryAdat_VanVirus (assert, routines.cpp 0xe0b)");
+    const uint32_t rec = 0x96f520 + static_cast<uint32_t>(planet) * 0x188;
+    const uint8_t owner = m.at<uint8_t>(rec + 0x20);
+    const int fleets = m.at<int32_t>(0x993a58); // g_FleetCount
+    for (int f = 1; f <= fleets; f++) {
+        uint8_t* F = game.fleet(f);
+        if (F[0x15] != owner || !(F[0x52] & 4))
+            continue;
+        float fx, fy;
+        std::memcpy(&fx, F + 0x30, 4);
+        std::memcpy(&fy, F + 0x34, 4);
+        const int dx = static_cast<int>(fx - m.at<float>(rec + 0x18));
+        const int dy = static_cast<int>(fy - m.at<float>(rec + 0x1c));
+        if (dy * dy + dx * dx < 100)
+            F[0x52] &= 0xfb;
+    }
+    const int maxp = m.at<int32_t>(0x6d2cf4);
+    for (int p = 1; p <= maxp; p++)
+        if (m.at<int16_t>(0x96f5d8 + static_cast<uint32_t>(p) * 0x188) > 0) // g_Planet_VirusTime
+            return;
+    for (int f = 1; f <= fleets; f++)
+        if (game.fleet(f)[0x52] & 4)
+            return;
+    m.at<int32_t>(0xba13c8) = 0;
+    for (int p = 1; p <= maxp; p++)
+        planet_remove_info_tag(game, p, 0x65, false);
+}
+
 void story_remove_message(Game& game, int id)
 {
     auto& m = game.mem;

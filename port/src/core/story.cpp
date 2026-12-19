@@ -4,6 +4,7 @@
 #include "core/globals.h"
 #include "core/research.h"
 #include "core/colonies.h"
+#include "core/ai_daily.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -372,8 +373,22 @@ void update_story_state(Game& game, bool again)
     m.at<int32_t>(0xba14cc) = 0; // g_Story_KeepMissionID_AlwaysZero
     story_run_scripts(game);
     // UpdateStoryState_Tail (0x641338)
-    if (m.at<int32_t>(0xba13c8) != 0 && m.at<uint8_t>(0xba24b8)) // g_StoryManager_HasVirus, daily
-        throw std::logic_error("UpdateStoryState: the story virus check (not ported)");
+    // the virus over (no planet's g_Planet_VirusTime > 0, no fleet but a dead one (owner
+    // 0xff) with flag +0x52 bit 2): g_StoryManager_HasVirus off, info tag 0x65 off
+    if (m.at<int32_t>(0xba13c8) != 0 && m.at<uint8_t>(0xba24b8)) { // g_StoryManager_HasVirus, daily
+        const int maxp = m.at<int32_t>(0x6d2cf4);
+        bool active = false;
+        for (int p = 1; p <= maxp && !active; p++)
+            active = m.at<int16_t>(0x96f5d8 + static_cast<uint32_t>(p) * 0x188) > 0;
+        for (int f = 1; f <= m.at<int32_t>(0x993a58) && !active; f++) // g_FleetCount
+            active = game.fleet(f)[0x15] != 0xff && (game.fleet(f)[0x52] >> 2 & 1);
+        if (!active) {
+            m.at<int32_t>(0xba13c8) = 0;
+            for (int p = 1; p <= maxp; p++)
+                if (planet_has_info_tag(game, p, 0x65))
+                    planet_remove_info_tag(game, p, 0x65, false);
+        }
+    }
     story_check_auto_fleet(game);
     for (uint32_t a = 0xba24a8; a <= 0xba24b8; a++) // the trigger flags
         m.at<uint8_t>(a) = 0;

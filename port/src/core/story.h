@@ -203,6 +203,10 @@ void game_info_remove(Game& game, int id);
 // Planet_RemoveInfoTag (0x524a80)(planet, tag, quiet): the tag's slot cleared, a
 // blinking tag's count taken back.
 void planet_remove_info_tag(Game& game, int planet, int tag, bool quiet);
+// Planet_CureVirus (0x524210): info tag 100 off; the owner's virus-carrying fleets
+// within 10 of it cured (+0x52 bit 2); with no planet's virus days left and no fleet
+// carrying it, g_StoryManager_HasVirus off and every planet's info tag 0x65 off.
+void planet_cure_virus(Game& game, int planet);
 // Story_RemoveMessage (0x4d5d00): the last story message with the id (searched from
 // the record past the last) is removed unless done.
 void story_remove_message(Game& game, int id);

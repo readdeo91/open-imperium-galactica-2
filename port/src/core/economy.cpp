@@ -459,8 +459,12 @@ void recalculate_empire_economy(Game& game, bool full, int only)
             int16_t& virus = m.at<int16_t>(R + 0xb8);
             if (virus == 0) {
                 val[4] = problem_of(m, 4, pop, beds);
-                if (m.at<int32_t>(0xba13c8) != 0) // g_StoryManager_HasVirus
-                    game.not_ported(beds / 2 > pop ? "Planet_AddInfoTag" : "Planet_RemoveInfoTag");
+                if (m.at<int32_t>(0xba13c8) != 0) { // g_StoryManager_HasVirus: tag 0x65, too few beds
+                    if (beds / 2 > pop)
+                        planet_add_info_tag(game, p, 0x65, false);
+                    else
+                        planet_remove_info_tag(game, p, 0x65, true);
+                }
             } else {
                 const int half = beds / 2;
                 val[4] = problem_of(m, 4, pop, half);
@@ -471,9 +475,9 @@ void recalculate_empire_economy(Game& game, bool full, int only)
                 const int cut = whole + (frac > static_cast<float>(r) ? 1 : 0);
                 virus = static_cast<int16_t>(virus - cut);
                 if (virus <= 0) {
-                    game.not_ported("Planet_RemoveInfoTag");
+                    planet_remove_info_tag(game, p, 100, false);
                     virus = 0;
-                    game.not_ported("Planet_CureVirus");
+                    planet_cure_virus(game, p);
                 }
             }
             // Families held hostage (g_Empire_HostageKind -> g_Morale_CapturedFamilyTable).

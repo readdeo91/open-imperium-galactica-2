@@ -4,6 +4,7 @@
 
 #include "core/ai_daily.h"
 #include "core/battles.h"
+#include "core/buildings.h"
 
 #include "core/colony.h"
 #include "core/designs.h"
@@ -23,6 +24,47 @@
 #include <cstring>
 
 namespace ig2 {
+
+// Planet_TryInfectWithVirus (routines.cpp, 0x524540): only a planet of the player; one
+// with fewer people than (finished hospitals (type 6) + 1) * 2,500 is immune ("Immunis"
+// under cheat mode). Otherwise stream 8 (inline) rolls 0..99 against
+// (hospitals + 1) * 250,000 / people * 2 - 100: under it, no infection. Infected: the
+// virus days rise to rand(8, 200..300) at least, info tag 100, g_StoryManager_HasVirus;
+// a first infection triggers special event 0xe.
+bool planet_try_infect_with_virus(Game& game, int p)
+{
+    auto& m = game.mem;
+    const uint32_t rec = 0x96f520 + static_cast<uint32_t>(p) * 0x188;
+    const int16_t days_before = m.at<int16_t>(rec + 0xb8); // g_Planet_VirusTime
+    if (m.at<uint8_t>(rec + 0x20) != m.at<int32_t>(0x6d2c68))
+        return false;
+    int hospitals = 0;
+    const int used = m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4); // g_Planet_BuildingSlotsUsed
+    for (int k = 1; k <= used; k++) {
+        const BuildingRecord& r = game.buildings.at(static_cast<std::size_t>(p)).at(static_cast<std::size_t>(k));
+        if (r.type() == 6 && r.get<int16_t>(8) == 0)
+            hospitals++;
+    }
+    const int people = m.at<int32_t>(rec + 0x28); // g_Planet_Population
+    if (people < (hospitals * 25 + 25) * 100)
+        return false; // (the "Immunis" notice under cheat mode)
+    const int chance = (hospitals * 25 + 25) * 10000 / people * 2 - 100;
+    if (game.rng.draw(8, 0, 99) < chance) // (routines.cpp 0xe3a)
+        return false;
+    const int days = game.rng.draw(8, 200, 300); // (0xe3c)
+    if (m.at<int16_t>(rec + 0xb8) < days)
+        m.at<int16_t>(rec + 0xb8) = static_cast<int16_t>(days);
+    bool has = false;
+    for (int k = 1; k <= 5; k++)
+        if (m.at<int16_t>(rec + 0x168 + static_cast<uint32_t>(k) * 2) == 100)
+            has = true;
+    if (!has)
+        planet_add_info_tag(game, p, 100, true);
+    m.at<int32_t>(0xba13c8) = 1; // g_StoryManager_HasVirus
+    if (days_before == 0)
+        story_trigger_special(game, 0xe, p);
+    return true;
+}
 
 namespace {
 
@@ -909,8 +951,8 @@ bool Sim::move_fleet(int f)
             if (order == 1 && kind == 1) {
                 const int p = static_cast<int>(field<float>(F, 0x44));
                 if (flags & 4) {
-                    if (owner(p) == fo || (owner(p) > 0 && fo == 9))
-                        game.not_ported("Planet_TryInfectWithVirus");
+                    if ((owner(p) == fo || (owner(p) > 0 && fo == 9)) && !planet_try_infect_with_virus(game, p))
+                        field<uint8_t>(F, 0x52) = flags & 0xfb;
                 } else if (m.at<int16_t>(planet(p) + 0x98) > 0) // g_Planet_VirusTime
                     field<uint8_t>(F, 0x52) = flags | 4;
                 int pick = -1, best = -1;
