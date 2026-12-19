@@ -824,3 +824,17 @@ dgo's __ftol of the float at +0x44 for kinds 1 and 2. Open:
 - dlakossag and dgenciv draw the C runtime's rand(). That stream is not one the
   checker compares.
 
+
+## The fleet icons and the profiler grid (2026-12-19): read in the asm
+
+- Starmap_DrawFleetIcons: Sprite_DrawFrameClippedBlend's third argument is x. The asm
+  passes ftol(sx - 14) there, and ftol(sy - 10) as y; the port had the two swapped. The
+  icon frames are 30 x 22, so the asm's offsets centre them. Not compared with the
+  original's screen.
+- The fleet names, the cheat's line and the +0x52 & 0x84 mark are unchecked: no
+  recording has them.
+- Debug_DrawProfilerGrid: nothing in the exe adds to g_Debug_ProfilerCounters, so the
+  grid is always 1..80 with a 100 at 1.
+- Starmap_UpdateWormholeEffects calls the C runtime's rand() for each glow, every 5th
+  tick. It is not ported; it waits for the effect list and the campaign (wormholes come
+  only from story 239).
