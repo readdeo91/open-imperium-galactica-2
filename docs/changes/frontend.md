@@ -2216,6 +2216,16 @@ screen on save14 (IG2_CHEAT, key 0).
 - **Viewed messages:** Story_OnMessageViewed keeps its list in `Game::story_lists`,
   like the others. Before, it read the heap marker of a loaded save as a pointer.
 - **Save format:** 4. The end queue and the research-done queue are kept.
+- **World helpers:** the story's planet, fleet, message and objective helpers are
+  in `core/story_world.cpp`, ported from the asm. Stories 6 and 10, the rest of 179
+  and 181's timers, Story_GiveRivalsFleets and the end actions 2, 4, 6 and 10 now
+  run.
+- **Message reads:** the checker now replays story message reads.
+  - `tools/ig2rec.py` writes each record's done and viewed bytes (+4, +5) as screen
+    writes.
+  - `setup_check` calls Story_OnMessageViewed when +5 goes to 1.
+  - `IG2_WATCH_INT=addr,...` prints the named ints as they change.
 - **Checkers:**
-  - slot12 s1200: every step matches to tick 3,345, where story 6 starts.
+  - slot12 s1200, from a tick-vectors file regenerated with the landing clicks and
+    message reads: every step matches to tick 22,708, where story 23 starts.
   - freegame s1200: 120294 steps, 0 with differences.

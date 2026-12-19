@@ -198,23 +198,47 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
     queue, the pending starts and the research-done queue, each worked off with a pass
     of its own.
   - The helpers Story_Start, Story_IsRunning, Story_JustStarted, Story_WinMission (end
-    actions 0, 1, 9, 0xd, 0xe, 0xf), Story_AddEndAction, the timers, Story_GetVar,
+    actions 0, 1, 2, 4, 6, 9, 10, 0xd, 0xe, 0xf), Story_AddEndAction, the timers, Story_GetVar,
     Story_IsSpecialEvent and Story_GetValue.
   - The mission, pending, end-queue and history lists live in `Game::story_lists`.
     The image keeps their counts and heap markers.
 - **The scripts** are translated one by one (`core/story_scripts.cpp`). These are the
-  stories running in the story save (slot 11/12, the Solarian campaign start):
+  stories that run in the story save (slot 11/12, the Solarian campaign start) up to
+  where the checker gets:
   - 400 and 401: the campaign's own stories.
-  - 118, 179 (0xb3), 181 (0xb5), 199 and 242 (0xf2).
+  - 6: a planet turns rebel. 10: grow a new colony in time. 118, 179 (0xb3),
+    181 (0xb5), 199 and 242 (0xf2).
   - Each branch whose helper is missing throws "story N: ... (not ported)". Missing
-    helpers include Story_NewMessage, Story_NewFleet, Story_FindDesignInFleets,
-    Story_PlayerFleetFirepower, RandomPick_Offer, Story_GiveRivalsFleets,
-    SetDiplomaticState, PlayVideo, GetStoryValue and SuccessMissionObjective.
+    helpers include RandomPick_Offer, PlayVideo, TriggerStoryEvent, the story-fleet
+    arrivals (g_StoryTrig_FleetArrived) and GetMissionCounter.
   - A running story with no script stops the game.
-- **Slot 12 from its tick-1200 snapshot** now runs to tick 3,345 with every step
-  matching. There, 401's timer starts story 6 (Begin module, 0x5e264a). Its start
-  needs Story_ResolvePlanet, 0x5db612, Story_PlaceStartingBuildings, 0x5d43ad,
-  Story_NewFleet, 0x5d84b7, Story_NewMessage and Story_SetMessageParam.
+- **The world helpers** are in `core/story_world.cpp` (2026-12-19, read in the asm):
+  - Planets: Story_ResolvePlanet, the starting buildings and tanks, owner changes,
+    Story_UnhidePlanet, Planet_AddInfoTag, FindBuildingByType.
+  - Fleets: Story_ResolveFleet, Story_NewFleet (every placement mode: < 0, 1 with
+    FindNearestPlayerObject, 2, 3, 4), CreateFleet, the fleet.txt fill, adding ships
+    and units, the orders (to a planet, to a fleet, idle), FailStoryEvent and
+    SuccessMissionObjective (the fleet sails off).
+  - Messages and objectives: Story_NewMessage, Story_SetMessageParam,
+    SetEventParameter, SetObjectDiscovered, UpdateMissionObjective,
+    HighlightMissionObjective, FailMissionObjective (with GameInfo_AddActive and
+    GameInfo_Remove).
+  - Others: SetEventStatus (an empire picked), SetDiplomaticState,
+    Story_FindNearestEmpirePlanet, Story_PlayerFleetFirepower,
+    StoryTimer_DaysLeft.
+  - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
+    (Ghidra's names had them swapped).
+- **Slot 12** (from its tick-1200 snapshot): every step matches to tick 22,708 (2026-12-19). There story 23
+  starts (a pirate fleet 0xe7 and the escort 0xe8, Begin module 0x5e859e).
+  Before that, these run: story 6 to its end, story 10's colony goal, 401's
+  Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10.
+- **Reading a story message is a screen action, not a command.** The messages screen
+  sets the record's done and viewed bytes (+4, +5) and calls Story_OnMessageViewed,
+  which runs the stories. `tick-vectors` now writes those bytes as W lines (the
+  checker's screen ranges), and the checker calls Story_OnMessageViewed when +5 goes
+  to 1. In slot 12, story 6's message is read at tick 3,651 and story 10's (0x65) at
+  13,307. The second sets story var 0x66, so story 10's daily pass picks a building
+  (FindBuildingByType, stream 5), first at tick 18,785.
 - **Later in that recording** these stories draw too: 23, 854, and the spy checks
   (StoryCheckSpyCaught). Story 242's design offer draws at tick 30,729.
 - `Story_TickTimers` forgets an earthquake 10,000 ms of wall clock

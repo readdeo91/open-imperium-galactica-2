@@ -853,6 +853,12 @@ CHECKER_SCREEN_RANGES += [(0xa9e6c8 + b * 0x2dec + 0x2de8, 0xa9e6c8 + b * 0x2dec
 # screen closes it, Transfer_Close deletes an empty side of the player's at once (no
 # command); the checker runs that when the flag goes to 0 (freegame: the split at
 # 174,266 left an empty fleet the original deleted).
+# A story message read on the messages screen (MessagesUI, no command): its record's
+# done and viewed bytes (+4, +5 of g_StoryMsg_ID's 0x88-byte records, 100 of them) go
+# to 1, and the screen calls Story_OnMessageViewed, which runs the stories (slot12:
+# story 10's message 0x65 read at tick 13,307 sets story var 0x66, so the daily pass
+# picks a building, FindBuildingByType); the checker calls it when +5 goes to 1.
+CHECKER_SCREEN_RANGES += [(0x9dd46c + i * 0x88, 0x9dd46e + i * 0x88, "story message %d read" % i) for i in range(100)]
 CHECKER_SCREEN_RANGES += [(0x96f4f0, 0x96f4f1, "transfer window open"), (0x99bee8, 0x99bef0, "transfer window fleets"),
                           (0x96e3bc, 0x96e3bd, "transfer window with a planet")]
 

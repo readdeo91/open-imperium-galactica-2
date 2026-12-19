@@ -176,6 +176,20 @@ void story_win_mission(Game& game, int32_t id, bool history)
         case 1: // a planet's blinking taken off
             m.at<uint8_t>(0x96f5da + static_cast<uint32_t>(data) * 0x188) -= 1; // g_Planet_BlinkCount
             break;
+        case 2: // a planet's info tag -id taken off (data: planet << 16 | id)
+            planet_remove_info_tag(game, static_cast<int>(static_cast<uint32_t>(data) >> 16),
+                                   -static_cast<int>(static_cast<uint16_t>(data)), false);
+            break;
+        case 4: // an objective's info line
+            game_info_remove(game, data);
+            break;
+        case 6: // a planet's info tag (data: planet << 16 | tag)
+            planet_remove_info_tag(game, static_cast<int>(static_cast<uint32_t>(data) >> 16),
+                                   static_cast<int16_t>(data), false);
+            break;
+        case 10: // a story message
+            story_remove_message(game, data);
+            break;
         case 9:
             if (data > 0 && data <= m.at<int32_t>(0x6d2cf4)) // g_MaxPlanets_Global
                 m.at<uint8_t>(0x96f58e + static_cast<uint32_t>(data) * 0x188) = 0; // g_Planet_RadarLevel
@@ -254,7 +268,7 @@ int story_timer_find(const Memory& m, int32_t id)
     return i > m.at<int32_t>(0xba248c) ? 0 : i;
 }
 
-int story_timer_days_left(Memory& m, int32_t id)
+int story_timer_days_left_(Memory& m, int32_t id)
 {
     const int i = story_timer_find(m, id);
     m.at<uint32_t>(0xba24c0) = i < 1 ? 1u : 0u; // g_Story_LookupFailed
@@ -274,7 +288,7 @@ int story_timer_find_or_add(Memory& m, int32_t id)
 void story_start_timer(Game& game, int32_t id, int32_t days)
 {
     auto& m = game.mem;
-    story_timer_days_left(m, id); // (Mission_Log "Coutner started", or LogCheckError when it runs)
+    story_timer_days_left_(m, id); // (Mission_Log "Coutner started", or LogCheckError when it runs)
     const int i = story_timer_find_or_add(m, id);
     if (i >= 1) {
         m.at<int32_t>(0xba0a14 + static_cast<uint32_t>(i) * 8) = days * 0x32; // g_StoryTimer_TicksLeft
@@ -324,6 +338,11 @@ int32_t story_get_value(Game& game, int32_t id)
     return static_cast<int32_t>(static_cast<double>(v) * static_cast<double>(kScale[m.at<int32_t>(0x712668)]));
 }
 
+void story_end_queue_push(Game& game, int32_t id, int32_t value)
+{
+    push_pair(game, game.story_lists.end_queue, id, value, 0xb83ad0, 0xb83ac8, 0xb83acc);
+}
+
 void update_story_state(Game& game, bool again)
 {
     auto& m = game.mem;
@@ -331,15 +350,13 @@ void update_story_state(Game& game, bool again)
         return;
     m.at<int32_t>(0xba43ac)++;     // g_StartingStoryID
     m.at<uint8_t>(0xba3404) = 0;   // g_Story_UpdateAgain_Unused
-    if (m.at<int32_t>(0xba437c) != 0) // g_AutoFleetObjectiveID: LogCheckError, CheckAndResetAutoFleetObjective
-        throw std::logic_error("UpdateStoryState: an automatic fleet objective (SetMissionObjectiveValue, not ported)");
+    story_check_auto_fleet(game); // g_AutoFleetObjectiveID left by a script: one ship of design 3
     m.at<int32_t>(0xba14cc) = 0; // g_Story_KeepMissionID_AlwaysZero
     story_run_scripts(game);
     // UpdateStoryState_Tail (0x641338)
     if (m.at<int32_t>(0xba13c8) != 0 && m.at<uint8_t>(0xba24b8)) // g_StoryManager_HasVirus, daily
         throw std::logic_error("UpdateStoryState: the story virus check (not ported)");
-    if (m.at<int32_t>(0xba437c) != 0) // CheckAndResetAutoFleetObjective
-        throw std::logic_error("UpdateStoryState: an automatic fleet objective (SetMissionObjectiveValue, not ported)");
+    story_check_auto_fleet(game);
     for (uint32_t a = 0xba24a8; a <= 0xba24b8; a++) // the trigger flags
         m.at<uint8_t>(a) = 0;
     // "just started" lasts one pass
@@ -466,6 +483,11 @@ void story_on_message_viewed(Game& game, int message)
     m.at<uint8_t>(0xba24b1) = 1; // g_StoryTrig_MessageViewed
     push_pair(game, viewed, message, 0, 0xb83608, 0xb83600, 0xb83604); // g_StoryMsg_Viewed*
     update_story_state(game, true);
+}
+
+int story_timer_days_left(Game& game, int32_t id)
+{
+    return story_timer_days_left_(game.mem, id);
 }
 
 } // namespace ig2

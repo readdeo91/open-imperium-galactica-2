@@ -2,6 +2,9 @@
 // it lives in the game's memory image (core/globals.h).
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include "core/game_fwd.h"
 #include "core/memory.h"
 
@@ -80,6 +83,123 @@ void story_timer_stop(Game& game, int32_t id);
 int32_t story_get_var(Memory& m, int32_t id);
 bool story_is_special_event(Game& game, int32_t type, int32_t d1, int32_t d2, int32_t d3);
 int32_t story_get_value(Game& game, int32_t id);
+// SendMissionSignal_Story (0x641bd0) on the end queue: (id, value) appended.
+void story_end_queue_push(Game& game, int32_t id, int32_t value);
+
+// The helpers that change the world (core/story_world.cpp):
+// - Story_ResolveFleet (0x5d5765)(id, mode): id > 0 the live fleet with that story id
+//   (+0x16); id < 0 a random fleet of empire -id (stream 5, line 0x713); 0 the player's.
+//   0 when none;
+// - SetMissionObjectiveValue (0x5d84b7)(fleet id, design, n): n ships (AddUnitToFleet
+//   for design kind 2 or +0x36 set, else one by one); nothing for the fleet
+//   g_Story_FleetFilledFromTxt names; clears g_AutoFleetObjectiveID;
+// - SetStoryEventValue (0x5d85b5): the same with AddUnitToFleet only;
+// - CheckAndResetAutoFleetObjective (0x5d65e9): a story fleet no script filled gets
+//   one ship of design 3;
+// - Story_NewFleet (0x5d77a1)(name, owner, story, speed, mode, data): mode 2 at planet
+//   data (0: a random one of the owner's), mode 4 at fleet data; then CreateFleet
+//   (0x5d7d82: a speed up to 1.0 times 100) and Story_FillFleetFromFleetTxt (0x5d41d6:
+//   the fleet.txt rows of the story at the difficulty and Story_GetFleetLevel). The
+//   random placements (stream 5, at an angle 1..360 by cos/sin of a * 3.141592 / 180):
+//   mode < 0 around planet -mode at data (20) * 0.7..1.5; mode 1 around planet
+//   data >> 16 (the player's after 99 tries) at its radar radius + (data & 0xffff,
+//   20) * 0.7..1.5, drawn again (1000 tries) while inside the player's radar; mode 3
+//   350 from (0, 0) at an angle 0..359;
+// - GetStoryEventStatus (0x5d861a): the fleet is idle (order 0);
+// - SetMissionState (0x5d87fc) / LinkStoryEvents (0x5d8872): Fleet_SetOrder 2 to a
+//   planet / a fleet; FailStoryEvent (0x5d7f2b): Fleet_Delete;
+// - Story_SetPlanetOwner (0x5db612)(planet, owner, race; -1 the owner's): Planet_Colonize
+//   for a free planet, else Planet_ChangeOwner and the race;
+// - Story_FillPlanetFromFleetTxt (0x5d43ad): the fleet.txt rows with id -story as the
+//   planet's tanks (always the second level's count);
+// - Story_PlaceStartingBuildings (0x5d4567): the story buildings, built; population
+//   3000 + their workers + GetRandom(5, -200, 1300);
+// - Story_NewMessage (0x4d4320)(id, days): the next story message (at most 100),
+//   params "#=#", expiry days * 50 ticks (0: none); an automatic one requests the
+//   messages screen;
+// - Story_SetMessageParam (0x4d28e0)(k, text): param k of the newest message.
+// - Story_FindNearestEmpirePlanet (0x5d72ea)(x, y): the planet of an empire 1..8 other
+//   than the player's nearest to (x, y) (ftol'd differences, the first of equals; in
+//   g_NearestEmpirePlanetID); returns its owner (0: none).
+int story_find_nearest_empire_planet(Game& game, int x, int y);
+// SetDiplomaticState (0x5d95f1)(a, b, change): g_DiplomacyMatrix_ScriptAdjust[b][a] +=
+// change * 100.
+void story_set_diplomatic_state(Game& game, int a, int b, int change);
+// SuccessMissionObjective (0x5d7f80): the story fleet sails off, once (+0x18 bit 2;
+// again when idle): stream 5 draws a step of 300 on one axis and -300..300 on the
+// other (which: a third draw), each signed away from the middle of the player's
+// known planets (the fleet within 50 counts as before it); Fleet_SetOrder 1, mode 0
+// to that point. A missing fleet sets g_Story_LookupFailed.
+bool story_fleet_leave(Game& game, int id);
+int story_resolve_fleet(Game& game, int id, int mode);
+void story_add_ships(Game& game, int id, int design, int count);
+void story_add_units(Game& game, int id, int design, int count);
+void story_check_auto_fleet(Game& game);
+int story_new_fleet(Game& game, const std::string& name, int owner, int story, float speed, int mode, int data);
+// Story_GiveRivalsFleets (0x5d88e8)(count): every other active empire gets a fleet
+// at one of its planets the player knows of (Story_ResolvePlanet(-e, 1)) with
+// `count` of its design g_AI_DesignTarget_Primary[e][13] (4 when none).
+void story_give_rivals_fleets(Game& game, int count);
+// FindNearestPlayerObject (0x5d672a)(x, y, what): whether (x, y) is inside the radar
+// of one of the player's known planets (what & 1; the planet's owner's range at its
+// radar level, after Radar_UpdateEmpireRanges) or a fleet's (& 2, its +0x7c).
+bool story_near_player(Game& game, int x, int y, int what);
+bool story_fleet_idle(Game& game, int id);
+bool story_fleet_to_planet(Game& game, int fleet_id, int planet_id);
+bool story_fleet_to_fleet(Game& game, int fleet_id, int target_id);
+bool story_delete_fleet(Game& game, int id);
+void story_set_planet_owner(Game& game, int planet, int owner, int race);
+void story_fill_planet_from_txt(Game& game, int id);
+void story_place_starting_buildings(Game& game, int id);
+void story_new_message(Game& game, int id, int days);
+void story_set_message_param(Game& game, int k, uint32_t text);
+void story_set_message_param(Game& game, int k, const std::string& text);
+// SetEventStatus (0x5da813)(a, b, c): a random empire 1..8 (stream 5) other than a, b,
+// c and the player, active, and met by the player if one is within 10 steps of
+// (e & 7) + 1; else any active one; none: the check throws.
+int story_pick_empire(Game& game, int a, int b, int c);
+// Story_PlayerFleetFirepower (0x5e1a0e): the sum of +0x2c of the designs of the
+// player's fleet units.
+int story_player_firepower(Game& game);
+// Story_FindDesignInFleets (0x5d89a8)(empire, design): the fleet of the first of the
+// empire's units of the design (design > 40: a story id, the design from 40 on whose
+// +0x80 it is); 0 for none.
+int story_find_design_in_fleets(Game& game, int empire, int design);
+// TriggerStoryEvent (0x5d776f): the story fleet's story id (+0x16) cleared.
+void story_release_fleet(Game& game, int id);
+// StoryTimer_DaysLeft (0x5d8c8e): (ticks left + 49) / 50, 0 (and lookup failed) for no
+// timer.
+int story_timer_days_left(Game& game, int32_t id);
+// SetEventParameter (0x4d2940)(k, value): param k of the newest message = _itoa(value).
+void story_set_event_param(Game& game, int k, int value);
+// UpdateMissionObjective (0x5d762e)(id, args.., value, story): the info line id shown
+// (GameInfo_AddActive: gameinfo.txt's text formatted with the args; once), and an end
+// action 4 for the story (story -1: id / 10; 0: none) once.
+void story_update_objective(Game& game, int id, const std::vector<std::string>& args, int value, int story = -1);
+// HighlightMissionObjective (0x5d76e7): clears the end actions 4 of id, removes the line.
+void story_highlight_objective(Game& game, int id);
+// Story_UnhidePlanet (0x5d8ed7): every empire's knowledge of the planet < 0 becomes 0.
+void story_unhide_planet(Game& game, int id);
+// Planet_AddInfoTag (0x524940)(planet, tag, again): into the first free of the 5 tag
+// slots (not twice unless again); a blinking tag counts in g_Planet_BlinkCount.
+void planet_add_info_tag(Game& game, int planet, int tag, bool again);
+// FailMissionObjective (0x5d8cf1)(id, story): the story planet shown to the player
+// (unhidden, its owner met, known), tagged -id (id > 0), an end action 2.
+void story_fail_objective(Game& game, int id, int story = -1);
+// FindBuildingByType (0x5d63c5)(planet, type): a random built building's slot (type 0:
+// any; planet 0: every planet, but the slot only), stream 5 draws 0..n for the n-th.
+int story_find_building(Game& game, int planet, int type);
+// GameInfo_Remove (0x524ff0): the info line of gameinfo.txt id taken off.
+void game_info_remove(Game& game, int id);
+// Planet_RemoveInfoTag (0x524a80)(planet, tag, quiet): the tag's slot cleared, a
+// blinking tag's count taken back.
+void planet_remove_info_tag(Game& game, int planet, int tag, bool quiet);
+// Story_RemoveMessage (0x4d5d00): the last story message with the id (searched from
+// the record past the last) is removed unless done.
+void story_remove_message(Game& game, int id);
+// SetObjectDiscovered (0x4d5c30): removes the first story message with the id (the
+// loop's index is left at the end after one).
+void story_remove_messages(Game& game, int id);
 
 // Story_TriggerSpecialEvent (0x5dd7b7)(type, data 1..7): sets g_StoryTrig_Special,
 // g_StorySpecial_Type and the seven data words, then runs a pass. The call sites

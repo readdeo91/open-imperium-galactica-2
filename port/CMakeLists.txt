@@ -22,6 +22,7 @@ add_library(ig2core
     src/core/text.cpp
     src/core/story.cpp
     src/core/story_scripts.cpp
+    src/core/story_world.cpp
     src/core/memory.cpp
     src/core/game.cpp
     src/core/textparser.cpp

@@ -9,6 +9,7 @@
 // the port made as many random draws as the original (the next recorded draw finds
 // its stream in the port's state), then compares the globals the step wrote with
 // the snapshot.
+#include "core/story.h"
 #include "core/fleets.h"
 #include "core/galaxy.h"
 #include "core/original_save.h"
@@ -414,10 +415,24 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             // the player's empty side, on the heap
             if (from == 0x96f4f0 && line[pos] == '0' && line[pos + 1] == '0' && m.at<uint8_t>(from))
                 ig2::transfer_close(game);
+            // a story message read on the messages screen: its +5 (viewed) goes to 1
+            // (tick-vectors writes +4..+5 of the 100 records)
+            const bool story_msg = from >= 0x9dd46c && from < 0x9dd46c + 100 * 0x88 && (from - 0x9dd46c) % 0x88 < 2;
+            const uint32_t story_rec = story_msg ? 0x9dd468 + (from - 0x9dd46c) / 0x88 * 0x88 : 0;
+            const uint8_t was_viewed = story_msg ? m.at<uint8_t>(story_rec + 5) : 1;
             for (const char* q = line + pos; q[0] && q[1] && q[0] != '\n'; q += 2, at++) {
                 unsigned v = 0;
                 std::sscanf(q, "%2x", &v);
                 m.at<uint8_t>(at) = static_cast<uint8_t>(v);
+            }
+            if (story_msg && !was_viewed && m.at<uint8_t>(story_rec + 5)) {
+                try {
+                    ig2::story_on_message_viewed(game, m.at<int32_t>(story_rec)); // Story_OnMessageViewed
+                } catch (const std::exception& e) {
+                    std::printf("tick %d (after %d steps): %s\n", last_tick, sim, e.what());
+                    if (!keep)
+                        return 1;
+                }
             }
             // the formation the player picked (battle +0x2dd8): the battle screen's tick
             // (SpaceBattleUI_Tick, 0x581a40) applies it in the same frame
@@ -524,6 +539,20 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int pos = 0;
             std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);
             last_tick = tick;
+            // IG2_WATCH_INT=addr,...: each change of those 32-bit ints, with the tick
+            if (const char* wi = std::getenv("IG2_WATCH_INT")) {
+                static std::map<uint32_t, int32_t> seen;
+                for (const char* q = wi; *q;) {
+                    char* e = nullptr;
+                    const uint32_t a = static_cast<uint32_t>(std::strtoul(q, &e, 16));
+                    const int32_t v = m.at<int32_t>(a);
+                    if (auto it = seen.find(a); it == seen.end() || it->second != v) {
+                        std::printf("  watch %x tick %d: %d\n", a, tick, v);
+                        seen[a] = v;
+                    }
+                    q = *e ? e + 1 : e;
+                }
+            }
             // IG2_WATCH_DOUBLE=addr,...: each change of those doubles, with the tick
             if (const char* wd = std::getenv("IG2_WATCH_DOUBLE")) {
                 static std::map<uint32_t, double> seen;
