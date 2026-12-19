@@ -278,6 +278,8 @@ void save_game(const Game& game, const std::filesystem::path& file, const std::s
     pairs(game.story_lists.history);
     pairs(game.story_lists.pending);
     pairs(game.story_lists.viewed);
+    pairs(game.story_lists.end_queue);
+    pairs(game.story_lists.special);
     w.strings(game.missing);
     w.finish(file);
 }
@@ -374,6 +376,8 @@ void load_game(Game& game, const std::filesystem::path& file)
     pairs(game.story_lists.history);
     pairs(game.story_lists.pending);
     pairs(game.story_lists.viewed);
+    pairs(game.story_lists.end_queue);
+    pairs(game.story_lists.special);
     game.missing = r.strings();
 }
 

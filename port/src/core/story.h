@@ -45,9 +45,41 @@ namespace ig2 {
 // starts with "is story N running"), and UpdateStoryState_Tail clears the 17 story
 // trigger flags (g_StoryTrig_*, 0xba24a8..0xba24b8) and, with `again`, works off the
 // end queue, the pending starts and the research queue, each with a pass of its own.
-// Only the pass with no story running and those queues empty is ported (no
-// recording has a story yet); anything else throws.
+// The scripts of the stories in the story save are ported (core/story_scripts.cpp);
+// a running story without a script, and any helper not ported yet, throws.
 void update_story_state(Game& game, bool again);
+
+// The scripts of the pass in their order (core/story_scripts.cpp).
+void story_run_scripts(Game& game);
+
+// The story engine's helpers the scripts call. The mission lists are
+// Game::story_lists (by id & 0xff); the image keeps their counts and heap markers.
+// - Story_IsRunning (0x641e30)(id, set): with set the id becomes g_CurrentMissionID;
+// - Story_JustStarted (0x6424f0)(id, 0: the current one): its flag (set for the pass
+//   after it joined);
+// - Story_Start (0x5d5473)(id, now): an id already running only becomes current;
+//   otherwise into the pending list (now: straight into the running ones, flag 1);
+// - Story_WinMission (0x5d4886)(id, history): its end actions run, it leaves the
+//   running ones, joins the end queue (value 1) and, with history, the history (the
+//   game clock) once;
+// - Story_AddEndAction (0x5d47b9)(type, data, story): the first free entry;
+// - Story_StartTimer (0x5d90f9)(id, days): days * 50 ticks; StoryTimer_Stop
+//   (0x5d9192): -1 (both add the timer when missing, while under 300);
+// - Story_GetVar (0x5d94dd): 0 when missing; both set g_Story_LookupFailed;
+// - Story_IsSpecialEvent (0x642480)(type, data 1..3: 0 for any);
+// - Story_GetValue (0x5d3cfe)(id): the campaign value scaled by difficulty (10 when
+//   missing).
+bool story_is_running(Game& game, int32_t id, bool set_current);
+bool story_just_started(Game& game, int32_t id);
+bool story_start(Game& game, int32_t id, bool now);
+void story_win_mission(Game& game, int32_t id, bool history);
+void story_add_end_action(Game& game, int32_t type, int32_t data, int32_t story);
+bool story_in_history(const Game& game, int32_t id);
+void story_start_timer(Game& game, int32_t id, int32_t days);
+void story_timer_stop(Game& game, int32_t id);
+int32_t story_get_var(Memory& m, int32_t id);
+bool story_is_special_event(Game& game, int32_t type, int32_t d1, int32_t d2, int32_t d3);
+int32_t story_get_value(Game& game, int32_t id);
 
 // Story_TriggerSpecialEvent (0x5dd7b7)(type, data 1..7): sets g_StoryTrig_Special,
 // g_StorySpecial_Type and the seven data words, then runs a pass. The call sites

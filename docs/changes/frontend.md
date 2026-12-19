@@ -2204,3 +2204,18 @@ screen on save14 (IG2_CHEAT, key 0).
 - **Ground groups' waypoint lists** are kept, and the port's save format is now 3.
 - **The self-destruct** runs to its end (DestroyColonyBuildings).
 - **Checker:** freegame s1200, 120294 steps, 0 with differences.
+
+
+## The story engine (2026-12-19)
+
+- **Story pass:** UpdateStoryState's pass, its tail and the story helpers are ported
+  (`core/story.cpp`).
+- **Scripts:** the seven stories running in the story save (118, 179, 181, 199, 242,
+  400, 401) are translated (`core/story_scripts.cpp`). Their branches that need
+  helpers not ported yet throw. See [to-trace.md](to-trace.md) 19.
+- **Viewed messages:** Story_OnMessageViewed keeps its list in `Game::story_lists`,
+  like the others. Before, it read the heap marker of a loaded save as a pointer.
+- **Save format:** 4. The end queue and the research-done queue are kept.
+- **Checkers:**
+  - slot12 s1200: every step matches to tick 3,345, where story 6 starts.
+  - freegame s1200: 120294 steps, 0 with differences.

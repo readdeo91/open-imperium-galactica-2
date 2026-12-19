@@ -192,11 +192,31 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 
 ### 19. The story scripts
 
-- No recording has started a story yet (demo-mode games run none: the mission table,
-  the end and start queues and the story messages stay empty in all six). The port
-  runs the story pass only in that state (`update_story_state`), where it clears the
-  trigger flags; a running story throws. The scripts themselves (0x5dd000–0x642000)
-  are not ported. A campaign recording is needed before porting them.
+- **The engine is ported** (2026-12-19, `core/story.cpp`, read in the asm):
+  - UpdateStoryState's pass: the module order, then its own scripts.
+  - UpdateStoryState_Tail: the trigger flags; "just started" lasting one pass; the end
+    queue, the pending starts and the research-done queue, each worked off with a pass
+    of its own.
+  - The helpers Story_Start, Story_IsRunning, Story_JustStarted, Story_WinMission (end
+    actions 0, 1, 9, 0xd, 0xe, 0xf), Story_AddEndAction, the timers, Story_GetVar,
+    Story_IsSpecialEvent and Story_GetValue.
+  - The mission, pending, end-queue and history lists live in `Game::story_lists`.
+    The image keeps their counts and heap markers.
+- **The scripts** are translated one by one (`core/story_scripts.cpp`). These are the
+  stories running in the story save (slot 11/12, the Solarian campaign start):
+  - 400 and 401: the campaign's own stories.
+  - 118, 179 (0xb3), 181 (0xb5), 199 and 242 (0xf2).
+  - Each branch whose helper is missing throws "story N: ... (not ported)". Missing
+    helpers include Story_NewMessage, Story_NewFleet, Story_FindDesignInFleets,
+    Story_PlayerFleetFirepower, RandomPick_Offer, Story_GiveRivalsFleets,
+    SetDiplomaticState, PlayVideo, GetStoryValue and SuccessMissionObjective.
+  - A running story with no script stops the game.
+- **Slot 12 from its tick-1200 snapshot** now runs to tick 3,345 with every step
+  matching. There, 401's timer starts story 6 (Begin module, 0x5e264a). Its start
+  needs Story_ResolvePlanet, 0x5db612, Story_PlaceStartingBuildings, 0x5d43ad,
+  Story_NewFleet, 0x5d84b7, Story_NewMessage and Story_SetMessageParam.
+- **Later in that recording** these stories draw too: 23, 854, and the spy checks
+  (StoryCheckSpyCaught). Story 242's design offer draws at tick 30,729.
 - `Story_TickTimers` forgets an earthquake 10,000 ms of wall clock
   (`g_CurrentTickCount`) after it began, which a recording cannot replay exactly; it
   throws for now.
@@ -275,8 +295,8 @@ Still open:
 - The slot 12 play (2026-12-12, 76,151 ticks from a load of the Solarian campaign
   start) was replayed with `IG2REC_STATE=1` and snapshots every 1,200 ticks
   (`recordings/slot12-state.bin`); the replay matches the original in every tick. From
-  its tick-1200 snapshot the checker runs to tick 1,302, where the story scripts run
-  (19); the first command it meets is type 29.
+  its tick-1200 snapshot the checker runs to tick 3,345, where story 6 starts (19);
+  the first command it meets is type 29.
 - A played skirmish (free game, no story) was recorded with `IG2REC_STATE=1`:
   `recordings/freegame-state.bin`, 198,640 ticks, 3.8 GB, 2,650 command blocks of 34
   types, 168 snapshots with state, many played ground battles. The command types in

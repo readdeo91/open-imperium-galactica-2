@@ -75,6 +75,255 @@ void initialize_campaign_clear(Memory& m)
 
 namespace ig2 {
 
+namespace {
+
+using Pairs = std::vector<std::pair<int32_t, int32_t>>;
+
+// a heap list's count and its two pointer slots (markers: non-null while it has entries)
+void sync_list(Game& game, const Pairs& list, uint32_t count, uint32_t ids, uint32_t values)
+{
+    game.mem.at<int32_t>(count) = static_cast<int32_t>(list.size());
+    game.heap_pointer(ids, !list.empty());
+    game.heap_pointer(values, !list.empty());
+}
+
+void sync_missions(Game& game, int32_t id)
+{
+    const uint32_t slot = static_cast<uint32_t>(id) & 0xff;
+    sync_list(game, game.story_lists.missions[slot], 0xba27f8 + slot * 0xc, 0xba27f0 + slot * 0xc,
+              0xba27f4 + slot * 0xc); // g_MissionCounts, g_MissionLookupTable, g_MissionDataPtrs
+}
+
+// (id, value) at the end of a list, as the original's "grow by one" copies do it
+void push_pair(Game& game, Pairs& list, int32_t id, int32_t value, uint32_t count, uint32_t ids, uint32_t values)
+{
+    list.emplace_back(id, value);
+    sync_list(game, list, count, ids, values);
+}
+
+// the entry at k removed (the later ones move down); the arrays are freed when empty
+void erase_pair(Game& game, Pairs& list, std::size_t k, uint32_t count, uint32_t ids, uint32_t values)
+{
+    list.erase(list.begin() + static_cast<std::ptrdiff_t>(k));
+    sync_list(game, list, count, ids, values);
+}
+
+int find_mission(const Game& game, int32_t id)
+{
+    const auto& list = game.story_lists.missions[static_cast<uint32_t>(id) & 0xff];
+    for (std::size_t k = 0; k < list.size(); k++)
+        if (list[k].first == id)
+            return static_cast<int>(k);
+    return -1;
+}
+
+} // namespace
+
+bool story_is_running(Game& game, int32_t id, bool set_current)
+{
+    if (find_mission(game, id) < 0)
+        return false;
+    if (set_current)
+        game.mem.at<int32_t>(0xb835fc) = id; // g_CurrentMissionID
+    return true;
+}
+
+bool story_just_started(Game& game, int32_t id)
+{
+    if (id == 0)
+        id = game.mem.at<int32_t>(0xb835fc);
+    const int k = find_mission(game, id);
+    const int32_t flag = k < 0 ? 0 : game.story_lists.missions[static_cast<uint32_t>(id) & 0xff][static_cast<std::size_t>(k)].second;
+    // (Mission_Log "Story %d started" when set)
+    return (flag & 0xff) != 0;
+}
+
+bool story_start(Game& game, int32_t id, bool now)
+{
+    if (id == 0)
+        return false;
+    if (find_mission(game, id) >= 0) {
+        game.mem.at<int32_t>(0xb835fc) = id;
+        return false;
+    }
+    // (Mission_Log "Story start: %d")
+    if (!now) {
+        push_pair(game, game.story_lists.pending, id, 0, 0xb84fa0, 0xb84f98, 0xb84f9c); // g_StoryPending_*
+    } else {
+        game.story_lists.missions[static_cast<uint32_t>(id) & 0xff].emplace_back(id, 1);
+        sync_missions(game, id);
+    }
+    return true;
+}
+
+void story_win_mission(Game& game, int32_t id, bool history)
+{
+    auto& m = game.mem;
+    if (id == 0)
+        id = m.at<int32_t>(0xb835fc);
+    // (GameLog "WIN %d")
+    if (find_mission(game, id) >= 0)
+        m.at<int32_t>(0xb835fc) = id;
+    // else LogError(5, "Story name mismatch (active: %s) ...") with the running ids
+    for (int i = 0; i < m.at<int32_t>(0xba4374); i++) { // g_StoryEndAction_Count
+        const uint32_t e = 0xba3414 + static_cast<uint32_t>(i) * 0xc; // type, data, story id
+        if (m.at<int32_t>(e + 8) != id)
+            continue;
+        const int32_t data = m.at<int32_t>(e + 4);
+        switch (m.at<int32_t>(e)) {
+        case 0:
+            break;
+        case 1: // a planet's blinking taken off
+            m.at<uint8_t>(0x96f5da + static_cast<uint32_t>(data) * 0x188) -= 1; // g_Planet_BlinkCount
+            break;
+        case 9:
+            if (data > 0 && data <= m.at<int32_t>(0x6d2cf4)) // g_MaxPlanets_Global
+                m.at<uint8_t>(0x96f58e + static_cast<uint32_t>(data) * 0x188) = 0; // g_Planet_RadarLevel
+            break;
+        case 0xd:
+            if (m.at<int32_t>(0xba1468 + static_cast<uint32_t>(data) * 4) > 0) // g_Story_AvoidPlayerTargetCount
+                m.at<int32_t>(0xba1468 + static_cast<uint32_t>(data) * 4) -= 1;
+            break;
+        case 0xe:
+            m.at<int32_t>(0xba13c0) = 0; // g_Story_RadarFleet
+            break;
+        case 0xf:
+            m.at<int32_t>(0xba13bc) = 0; // g_Story_LabShareEmpire
+            break;
+        default:
+            throw std::logic_error("Story_WinMission: end action " + std::to_string(m.at<int32_t>(e)) +
+                                   " (not ported)");
+        }
+        m.at<int32_t>(e) = 0;
+        m.at<int32_t>(e + 4) = 0;
+        m.at<int32_t>(e + 8) = 0;
+    }
+    while (m.at<int32_t>(0xba4374) != 0 && m.at<int32_t>(0xba3408 + static_cast<uint32_t>(m.at<int32_t>(0xba4374)) * 0xc) == 0)
+        m.at<int32_t>(0xba4374) -= 1;
+    auto& list = game.story_lists.missions[static_cast<uint32_t>(id) & 0xff];
+    std::size_t k = 0;
+    while (k < list.size() && list[k].first != id && list[k].first != -id)
+        k++;
+    if (k < list.size()) {
+        list.erase(list.begin() + static_cast<std::ptrdiff_t>(k));
+        sync_missions(game, id);
+    }
+    push_pair(game, game.story_lists.end_queue, id, 1, 0xb83ad0, 0xb83ac8, 0xb83acc); // g_StoryEndQueue_*
+    if (history) {
+        auto& h = game.story_lists.history;
+        bool seen = false;
+        for (const auto& [hid, v] : h)
+            seen = seen || hid == id;
+        if (!seen)
+            push_pair(game, h, id, m.at<int32_t>(0x993a14), 0xba4268, 0xba4260, 0xba4264); // the clock
+    }
+}
+
+void story_add_end_action(Game& game, int32_t type, int32_t data, int32_t story)
+{
+    auto& m = game.mem;
+    int32_t& count = m.at<int32_t>(0xba4374); // g_StoryEndAction_Count
+    if (count > 0x12a)
+        return; // LogError(5, ...)
+    int i = 0;
+    while (i < count && m.at<int32_t>(0xba3414 + static_cast<uint32_t>(i) * 0xc) != 0)
+        i++;
+    if (i >= count)
+        count++;
+    const uint32_t e = 0xba3414 + static_cast<uint32_t>(i) * 0xc;
+    m.at<int32_t>(e) = type;
+    m.at<int32_t>(e + 4) = data;
+    m.at<int32_t>(e + 8) = story;
+}
+
+bool story_in_history(const Game& game, int32_t id)
+{
+    for (const auto& [hid, v] : game.story_lists.history)
+        if (hid == id)
+            return true;
+    return false;
+}
+
+namespace {
+
+int story_timer_find(const Memory& m, int32_t id)
+{
+    int i = 1;
+    while (i <= m.at<int32_t>(0xba248c) && m.at<int32_t>(0xba0a10 + static_cast<uint32_t>(i) * 8) != id)
+        i++;
+    return i > m.at<int32_t>(0xba248c) ? 0 : i;
+}
+
+int story_timer_days_left(Memory& m, int32_t id)
+{
+    const int i = story_timer_find(m, id);
+    m.at<uint32_t>(0xba24c0) = i < 1 ? 1u : 0u; // g_Story_LookupFailed
+    return i < 1 ? 0 : (m.at<int32_t>(0xba0a14 + static_cast<uint32_t>(i) * 8) + 0x31) / 0x32;
+}
+
+int story_timer_find_or_add(Memory& m, int32_t id)
+{
+    int i = story_timer_find(m, id);
+    if (i == 0 && m.at<int32_t>(0xba248c) < 300)
+        i = ++m.at<int32_t>(0xba248c);
+    return i;
+}
+
+} // namespace
+
+void story_start_timer(Game& game, int32_t id, int32_t days)
+{
+    auto& m = game.mem;
+    story_timer_days_left(m, id); // (Mission_Log "Coutner started", or LogCheckError when it runs)
+    const int i = story_timer_find_or_add(m, id);
+    if (i >= 1) {
+        m.at<int32_t>(0xba0a14 + static_cast<uint32_t>(i) * 8) = days * 0x32; // g_StoryTimer_TicksLeft
+        m.at<int32_t>(0xba0a10 + static_cast<uint32_t>(i) * 8) = id;
+    }
+    m.at<uint32_t>(0xba24c0) = i < 1 ? 1u : 0u;
+}
+
+void story_timer_stop(Game& game, int32_t id)
+{
+    auto& m = game.mem;
+    const int i = story_timer_find_or_add(m, id);
+    if (i >= 1)
+        m.at<int32_t>(0xba0a14 + static_cast<uint32_t>(i) * 8) = -1;
+    m.at<uint32_t>(0xba24c0) = i < 1 ? 1u : 0u;
+}
+
+int32_t story_get_var(Memory& m, int32_t id)
+{
+    int i = 1;
+    while (i <= m.at<int32_t>(0xba249c) && m.at<int32_t>(0xba14d0 + static_cast<uint32_t>(i) * 8) != id) // g_StoryVar_Count, _ID
+        i++;
+    if (i > m.at<int32_t>(0xba249c))
+        i = 0;
+    m.at<uint32_t>(0xba24c0) = i < 1 ? 1 : 0; // g_Story_LookupFailed
+    return i < 1 ? 0 : m.at<int32_t>(0xba14d4 + static_cast<uint32_t>(i) * 8); // g_StoryVar_Value
+}
+
+bool story_is_special_event(Game& game, int32_t type, int32_t d1, int32_t d2, int32_t d3)
+{
+    const auto& m = game.mem;
+    return m.at<uint8_t>(0xba24b6) && type == m.at<int32_t>(0xba33f8) && (d1 == 0 || m.at<int32_t>(0xba4234) == d1) &&
+           (d2 == 0 || m.at<int32_t>(0xba4238) == d2) && (d3 == 0 || m.at<int32_t>(0xba422c) == d3);
+}
+
+int32_t story_get_value(Game& game, int32_t id)
+{
+    const auto& m = game.mem;
+    int i = 0;
+    while (i < m.at<int32_t>(0xba42d4) && m.at<int32_t>(0xba24c8 + static_cast<uint32_t>(i) * 8) != id) // g_Campaign_Values*
+        i++;
+    if (i >= m.at<int32_t>(0xba42d4))
+        return 10; // LogCheckError "Value not found: %d"
+    // by g_Difficulty: 0, 2.0, 1.3, 1.3, 1.0 (floats on the stack)
+    static constexpr float kScale[5] = {0.0f, 2.0f, 1.3f, 1.3f, 1.0f};
+    const float v = static_cast<float>(m.at<int32_t>(0xba24cc + static_cast<uint32_t>(i) * 8));
+    return static_cast<int32_t>(static_cast<double>(v) * static_cast<double>(kScale[m.at<int32_t>(0x712668)]));
+}
+
 void update_story_state(Game& game, bool again)
 {
     auto& m = game.mem;
@@ -82,19 +331,55 @@ void update_story_state(Game& game, bool again)
         return;
     m.at<int32_t>(0xba43ac)++;     // g_StartingStoryID
     m.at<uint8_t>(0xba3404) = 0;   // g_Story_UpdateAgain_Unused
-    if (m.at<int32_t>(0xba437c) != 0) // g_AutoFleetObjectiveID
-        throw std::logic_error("UpdateStoryState: an automatic fleet objective (not ported)");
+    if (m.at<int32_t>(0xba437c) != 0) // g_AutoFleetObjectiveID: LogCheckError, CheckAndResetAutoFleetObjective
+        throw std::logic_error("UpdateStoryState: an automatic fleet objective (SetMissionObjectiveValue, not ported)");
     m.at<int32_t>(0xba14cc) = 0; // g_Story_KeepMissionID_AlwaysZero
-    for (uint32_t i = 0; i < 0x100; i++)
-        if (m.at<int32_t>(0xba27f8 + i * 0xc) != 0) // g_MissionCounts
-            throw std::logic_error("UpdateStoryState: a story is running (the story scripts are not ported)");
+    story_run_scripts(game);
     // UpdateStoryState_Tail (0x641338)
     if (m.at<int32_t>(0xba13c8) != 0 && m.at<uint8_t>(0xba24b8)) // g_StoryManager_HasVirus, daily
         throw std::logic_error("UpdateStoryState: the story virus check (not ported)");
+    if (m.at<int32_t>(0xba437c) != 0) // CheckAndResetAutoFleetObjective
+        throw std::logic_error("UpdateStoryState: an automatic fleet objective (SetMissionObjectiveValue, not ported)");
     for (uint32_t a = 0xba24a8; a <= 0xba24b8; a++) // the trigger flags
         m.at<uint8_t>(a) = 0;
-    if (again && (m.at<int32_t>(0xb83ad0) != 0 || m.at<int32_t>(0xb84fa0) != 0 || m.at<int32_t>(0xba14c8) != 0))
-        throw std::logic_error("UpdateStoryState: the story end, start or research queue (not ported)");
+    // "just started" lasts one pass
+    for (auto& list : game.story_lists.missions)
+        for (auto& [id, flag] : list)
+            if (flag != 0 && id != m.at<int32_t>(0xba14cc))
+                flag = 0;
+    auto& lists = game.story_lists;
+    // the stories won during the pass: each its own pass with g_StoryTrig_MissionEnded
+    while (again && !lists.end_queue.empty()) {
+        const auto [id, value] = lists.end_queue.front();
+        m.at<uint8_t>(0xba24b4) = 1;  // g_StoryTrig_MissionEnded
+        m.at<int32_t>(0xba4254) = id; // g_StoryTrig_EndedMissionID
+        m.at<int32_t>(0xb84fa8) = value;
+        std::size_t k = 0;
+        while (k < lists.end_queue.size() && lists.end_queue[k].first != id && lists.end_queue[k].first != -id)
+            k++;
+        if (k < lists.end_queue.size())
+            erase_pair(game, lists.end_queue, k, 0xb83ad0, 0xb83ac8, 0xb83acc);
+        // (Mission_Log)
+        update_story_state(game, false);
+    }
+    if (m.at<uint8_t>(0xba3404))
+        update_story_state(game, true);
+    // the stories started during the pass join the running ones, "just started"
+    while (again && !lists.pending.empty()) {
+        const int32_t id = lists.pending.front().first;
+        lists.missions[static_cast<uint32_t>(id) & 0xff].emplace_back(id, 1);
+        sync_missions(game, id);
+        erase_pair(game, lists.pending, 0, 0xb84fa0, 0xb84f98, 0xb84f9c);
+        update_story_state(game, false);
+    }
+    while (again && !lists.special.empty()) {
+        const auto [type, data] = lists.special.front();
+        erase_pair(game, lists.special, 0, 0xba14c8, 0xba14c0, 0xba14c4);
+        m.at<uint8_t>(0xba24b6) = 1;     // g_StoryTrig_Special
+        m.at<int32_t>(0xba33f8) = type;  // g_StorySpecial_Type
+        m.at<int32_t>(0xba4234) = data;  // _Data1
+        update_story_state(game, false);
+    }
     m.at<int32_t>(0xba42b0) = 0; // g_Story_DebugStep
     m.at<int32_t>(0xba43ac)--;
     m.at<int32_t>(0xba42b4) = 0;
@@ -172,35 +457,14 @@ void story_on_message_step(Game& game, int message, int step)
 void story_on_message_viewed(Game& game, int message)
 {
     auto& m = game.mem;
-    const uint32_t ids = m.at<uint32_t>(0xb83600);    // g_StoryMsg_ViewedIDs
-    const uint32_t values = m.at<uint32_t>(0xb83604); // g_StoryMsg_ViewedValues
-    const int32_t count = m.at<int32_t>(0xb83608);    // g_StoryMsg_ViewedCount
-    if (ids != 0) {
-        int i = 0;
-        while (i < count && m.at<int32_t>(ids + static_cast<uint32_t>(i) * 4) != message)
-            i++;
-        if (i < count)
+    auto& viewed = game.story_lists.viewed;
+    for (const auto& [id, v] : viewed)
+        if (id == message)
             return; // Mission_Log "Megnezes failed (double): %d"
-    }
     // (Mission_Log "Megnezes: %d")
     m.at<int32_t>(0xba24bc) = message;
     m.at<uint8_t>(0xba24b1) = 1; // g_StoryTrig_MessageViewed
-    const uint32_t size = static_cast<uint32_t>(count) * 4 + 4;
-    const uint32_t new_ids = m.alloc(size), new_values = m.alloc(size);
-    for (int i = 0; i < count; i++) {
-        const uint32_t k = static_cast<uint32_t>(i) * 4;
-        m.at<int32_t>(new_ids + k) = m.at<int32_t>(ids + k);
-        m.at<int32_t>(new_values + k) = m.at<int32_t>(values + k);
-    }
-    m.at<int32_t>(new_values + static_cast<uint32_t>(count) * 4) = 0;
-    m.at<int32_t>(new_ids + static_cast<uint32_t>(count) * 4) = message;
-    m.at<int32_t>(0xb83608) = count + 1;
-    if (ids != 0)
-        m.free(ids);
-    if (values != 0)
-        m.free(values);
-    m.at<uint32_t>(0xb83600) = new_ids;
-    m.at<uint32_t>(0xb83604) = new_values;
+    push_pair(game, viewed, message, 0, 0xb83608, 0xb83600, 0xb83604); // g_StoryMsg_Viewed*
     update_story_state(game, true);
 }
 

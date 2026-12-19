@@ -7,6 +7,7 @@
 #include "core/globals.h"
 #include "core/grwar.h"
 #include "core/session.h"
+#include "core/story.h"
 
 #include <zlib.h>
 
@@ -391,19 +392,6 @@ void read_story_pairs(Game& game, Blocks& b, std::vector<std::pair<int32_t, int3
         game.heap_pointer(ids_addr, true);
         game.heap_pointer(values_addr, true);
     }
-}
-
-// Story_GetVar (thiscall): the story variable's value, 0 when there is none
-// (g_Story_LookupFailed then 1).
-int32_t story_get_var(Memory& m, int32_t id)
-{
-    int i = 1;
-    while (i <= m.at<int32_t>(0xba249c) && m.at<int32_t>(0xba14d0 + static_cast<uint32_t>(i) * 8) != id) // g_StoryVar_Count, _ID
-        i++;
-    if (i > m.at<int32_t>(0xba249c))
-        i = 0;
-    m.at<uint32_t>(0xba24c0) = i < 1 ? 1 : 0; // g_Story_LookupFailed
-    return i < 1 ? 0 : m.at<int32_t>(0xba14d4 + static_cast<uint32_t>(i) * 8); // g_StoryVar_Value
 }
 
 // ProcessSaveData (0x526f1b) in mode 1 (a file: g_Save_NetSnapshot is 0).

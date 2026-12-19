@@ -95,14 +95,17 @@ struct Game {
     // g_FleetWaypoints (0xc bytes each, count g_FleetWaypointCount): heap, kept for
     // the original's saves (the port's fleets do not use them yet).
     std::vector<std::array<uint8_t, 0xc>> fleet_waypoints;
-    // The story engine's heap lists, (id, value) pairs. Only the original's saves fill
-    // them: the port runs no story script yet.
+    // The story engine's heap lists, (id, value) pairs. The image holds their counts
+    // and, in the pointer slots, Game::heap_pointer markers (core/story.cpp keeps them).
     struct StoryLists {
         // g_MissionLookupTable / g_MissionDataPtrs (count g_MissionCounts), by mission id & 0xff
         std::array<std::vector<std::pair<int32_t, int32_t>>, 256> missions;
         std::vector<std::pair<int32_t, int32_t>> history; // g_StoryHistoryIDs / Values
         std::vector<std::pair<int32_t, int32_t>> pending; // g_StoryPending_IDs / Flags
         std::vector<std::pair<int32_t, int32_t>> viewed;  // g_StoryMsg_ViewedIDs / Values
+        // not in the original's saves (empty between passes):
+        std::vector<std::pair<int32_t, int32_t>> end_queue; // g_StoryEndQueue_IDs / Values
+        std::vector<std::pair<int32_t, int32_t>> special;   // g_Story_DoneResearchQueue_Empire / _Item
     };
     StoryLists story_lists;
     // time(0) for the original's srand(time(0)) calls (a check sets it to the
