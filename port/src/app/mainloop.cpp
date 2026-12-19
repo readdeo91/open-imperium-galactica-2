@@ -1112,7 +1112,30 @@ void MainLoop::game_draw_frame()
                       m.at<int32_t>(0x9a3068) - kOffset[shape], 0x14, 0x14, true, 0xffffffff); // DrawTiledBackground
     }
     shape = -1;
-    // the cheat profiler grid: not ported
+    // Debug_DrawProfilerGrid (0x657ef0), in cheat mode with g_Debug_Measure: four
+    // columns 50 apart of 20 rows (y 0x14..0x190) over g_Debug_ProfilerCounters
+    // (0x99006c): the number 1..80 (2 characters, right-aligned) and, when above 0, the
+    // counter's per mille of counter 0 rounded to tenths of it ((c * 1000 / c0 + 5) /
+    // 10, 4 characters at x + 0x14), font 2, colour 3. Counter 0 becomes 1 when it is 0.
+    // Over 4000 in counter 0, all 100 are halved. Nothing in the exe counts into them
+    // (the profiling was compiled out), so the grid shows 1..80 and a 100 at 1.
+    if (m.at<uint8_t>(0x99c68c) && m.at<int32_t>(0x9a3040)) {
+        int32_t& c0 = m.at<int32_t>(0x99006c);
+        for (int col = 0; col < 4; col++)
+            for (int row = 0; row < 20; row++) {
+                if (c0 == 0)
+                    c0 = 1;
+                const int c = m.at<int32_t>(0x99006c + static_cast<uint32_t>(col * 20 + row) * 4);
+                const int v = (c * 1000 / c0 + 5) / 10;
+                const int x = col * 50, y = 0x14 + row * 0x14;
+                text_.draw(std::to_string(row + 1 + col * 20).c_str(), x, y, 2, 2, 2, 3); // DrawInt
+                if (v > 0)
+                    text_.draw(std::to_string(v).c_str(), x + 0x14, y, 4, 2, 2, 3);
+            }
+        if (c0 > 4000)
+            for (uint32_t i = 0; i < 100; i++)
+                m.at<int32_t>(0x99006c + i * 4) /= 2;
+    }
 
     // IG2_INPUT's shots
     for (const Scripted& sc : script_)

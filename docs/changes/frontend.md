@@ -2157,3 +2157,11 @@ port yet.
 Checked on screen on save12 (IG2_CHEAT): "1 4", "s680 m560", the mission and history
 lines and four timers, in colours 2, 6, 3, 7 and 3.
 
+## The cheat profiler grid (2026-12-19)
+
+`app/mainloop.cpp`: Debug_DrawProfilerGrid 0x657ef0, after the mouse cursor, in cheat
+mode with g_Debug_Measure (the 0 key). It draws four columns of 20 over
+g_Debug_ProfilerCounters. Nothing in the exe counts into them, so the grid is the
+numbers 1..80 and a "100" at 1 (counter 0, set to 1 by the draw itself). Checked on
+screen on save14 (IG2_CHEAT, key 0).
+

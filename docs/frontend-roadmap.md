@@ -101,8 +101,9 @@ original's does.
 - [x] **The mouse cursor.** MOUSE.BMP, with the shape and animation rules in
       ig2source `docs/rendering.md`.
 - [x] **Tooltips.** The element tooltip text and its timing.
-- [ ] **The rest of the frame:** the cheat profiler grid (Debug_DrawProfilerGrid,
-      cheat mode only). The version text and the three blink flags are done.
+- [x] **The rest of the frame:** the cheat profiler grid (Debug_DrawProfilerGrid,
+      cheat mode only; done 2026-12-19). The version text and the three blink flags
+      are done.
 - [x] **Program start (InitializeApplication, 5 KB):** ig2.ini (Global_Init_Step1:
       the five values at their columns into g_Config_*, the sampling-rate check; missing:
       the program stops), init/config (startscreen, debugmode, nolog, singlelog,
