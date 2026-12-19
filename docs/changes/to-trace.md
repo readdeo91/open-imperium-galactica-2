@@ -229,7 +229,17 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
 - **Slot 12** (from its tick-1200 snapshot, with `IG2_UNITS`): every step matches
-  to tick 50,036 (2026-12-19), where story 820 starts (not ported).
+  to tick 54,578 (2026-12-19), where UpdateStoryState's virus check runs
+  (not ported).
+  - story 820, the pirate base (0x625a5a), with Story_TagPlanet (0x5d8f66),
+    Story_SetPlanetRadarAlert (0x5d9021), FindPositionForNewPlanet (0x5d68ef),
+    FindNearestPlayerObject (0x5d672a) and Story_GroundBattleEnded_At (0x642360).
+  - story 821's AddFleetToSpaceWar loop runs to g_FleetUnitCount over g_Fleets: past
+    the array (an original out-of-bounds heap read); the port takes those as not the
+    player's.
+  - SpaceBattle_LeaveView's story draws are logged as screen-frame draws (phase 1, view
+    11) before the step; the port makes them at the step: the checker holds them.
+  - story 150, a virus (0x5f5d2f), with Planet_InfectWithVirus (0x5244f0).
   - the slot12 recording logs no screen-phase draws but stream 12's: the spy screen's
     EstimateSpyEvadeChance (1000 trials, 3000 stream-0 steps with one counter-spy) at
     ticks 49,303, 49,424, 49,549, 68,047, 68,165 and 68,272 is taken over by the checker

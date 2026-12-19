@@ -2235,8 +2235,8 @@ screen on save14 (IG2_CHEAT, key 0).
 - **Checkers:**
   - slot12 s1200, from a tick-vectors file regenerated with the landing clicks and
     message reads and answers, and `IG2_UNITS` (the colony screen's group
-    heights, `ig2rec.py unit-heights`): every step matches to tick 50,036, where
-    story 820 starts (stories 22, 134, 170, 501, 680, 806, 821 and 854, the
+    heights, `ig2rec.py unit-heights`): every step matches to tick 54,578, the
+    story virus check (stories 150, 820, stories 22, 134, 170, 501, 680, 806, 821 and 854, the
     spy screen's draw for a caught spy, story 22's arrival target, SetSpecialEmpireStatus,
     StoryCheckSpyCaught, CountAvailableMissions and Research_SetStatus ported).
   - freegame s1200: 120294 steps, 0 with differences.

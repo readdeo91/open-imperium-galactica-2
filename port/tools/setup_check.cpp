@@ -656,6 +656,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 spy_ui_drawn = true;
             if (d.phase == 2 || d.phase == 3) { // the simulation step's and the commands step's: the port makes them
                 pending.push_back(d);
+            } else if (d.phase == 1 && game.screen_view == 0xb && d.caller >= 0x5d0000 && d.caller < 0x650000) {
+                // the story code's draws as the battle screen closes (SpaceBattle_LeaveView
+                // runs UpdateStoryState): the port leaves the view at the step (below)
+                pending.push_back(d);
             } else if (d.phase == 0 && d.caller >= 0x5d0000 && d.caller < 0x650000) {
                 // the story code's draws on a screen (a message answered): held until the
                 // answers have run (below), the port makes them then

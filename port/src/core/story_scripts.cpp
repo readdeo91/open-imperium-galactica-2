@@ -17,6 +17,7 @@
 #include <cmath>
 #include <bit>
 #include "core/fleets.h"
+#include "core/starmap_sim.h"
 
 #include <cstring>
 
@@ -648,6 +649,38 @@ void script_806(Game& game)
     }
 }
 
+// Planet_InfectWithVirus (0x5244f0): info tag 100 (unless one of slots 1..5 has it),
+// g_StoryManager_HasVirus set
+void planet_infect_with_virus(Game& game, int p)
+{
+    auto& m = game.mem;
+    bool has = false;
+    for (int k = 1; k <= 5; k++)
+        if (m.at<int16_t>(0x96f688 + static_cast<uint32_t>(p) * 0x188 + static_cast<uint32_t>(k) * 2) == 100) // g_Planet_InfoTags
+            has = true;
+    if (!has)
+        planet_add_info_tag(game, p, 100, true);
+    m.at<int32_t>(0xba13c8) = 1; // g_StoryManager_HasVirus
+}
+
+// StoryScript_150 (0x5f5d2f), story 0x96, a virus: a random planet of the player
+// (planet id 0x5dd) gets 50 more days of the virus and is infected; message 0x5dd with
+// its name; won at once.
+void script_150(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_is_running(game, 0x96, true) || !story_just_started(game, 0))
+        return;
+    story_new_message(game, 0x5dd, 0);
+    const int p = story_resolve_planet(game, -player(m), 0);
+    story_add_planet_id(m, p, 0x5dd);
+    m.at<int16_t>(0x96f5d8 + static_cast<uint32_t>(p) * 0x188) += 0x32; // g_Planet_VirusTime
+    planet_infect_with_virus(game, p);
+    story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+    planet_add_info_tag(game, p, 100, false);
+    story_win_mission(game, 0, true);
+}
+
 void script_170(Game& game)
 {
     auto& m = game.mem;
@@ -769,6 +802,182 @@ void story_fleet_flags(Game& game, int id, bool not_targetable, bool mark)
         b = mark ? (b | 1) : static_cast<uint8_t>((b & 0xfd) | (not_targetable ? 2 : 0));
     }
     game.mem.at<int32_t>(0xba24c0) = f < 1; // g_Story_LookupFailed
+}
+
+// Story_TagPlanet (0x5d8f66)(id (<1: -planet), tag, story (-1: the current)): the tag
+// on the planet and an end action 6 (planet << 16 | tag) for the story.
+void story_tag_planet(Game& game, int id, int tag, int story)
+{
+    auto& m = game.mem;
+    const int p = id < 1 ? -id : story_resolve_planet(game, id, 0);
+    if (story == -1)
+        story = m.at<int32_t>(0xb835fc); // g_CurrentMissionID
+    m.at<int32_t>(0xba24c0) = p < 1; // g_Story_LookupFailed
+    if (p < 1)
+        return;
+    planet_add_info_tag(game, p, tag, true);
+    if (story != 0)
+        story_add_end_action(game, 6, static_cast<int32_t>((static_cast<uint32_t>(tag) & 0xffff) | static_cast<uint32_t>(p) << 16), story);
+}
+
+// Story_SetPlanetRadarAlert (0x5d9021)(id, on): g_Planet_StoryRadarAlert
+void story_set_planet_radar_alert(Game& game, int id, bool on)
+{
+    auto& m = game.mem;
+    const int p = story_resolve_planet(game, id, 0);
+    m.at<int32_t>(0xba24c0) = p < 1; // g_Story_LookupFailed
+    if (p >= 1)
+        m.at<uint8_t>(0x96f5db + static_cast<uint32_t>(p) * 0x188) = on;
+}
+
+float planet_x(const Memory& m, int p) { return m.at<float>(0x96f538 + static_cast<uint32_t>(p) * 0x188); }
+float planet_y(const Memory& m, int p) { return m.at<float>(0x96f53c + static_cast<uint32_t>(p) * 0x188); }
+// g_Empire_RadarRangeByLevel of the planet's owner and radar level
+float planet_radar_range(const Memory& m, int p)
+{
+    const uint32_t r = static_cast<uint32_t>(p) * 0x188;
+    return m.at<float>(0x96f290 + static_cast<uint32_t>(m.at<uint8_t>(0x96f540 + r)) * 32 +
+                       static_cast<uint32_t>(m.at<uint8_t>(0x96f58e + r)) * 4);
+}
+
+// FindNearestPlayerObject (0x5d672a)(x, y, what): whether the point is inside the radar
+// of one of the player's known planets (what & 1) or fleets (what & 2)
+bool find_nearest_player_object(Game& game, int x, int y, int what)
+{
+    auto& m = game.mem;
+    radar_update_empire_ranges(game);
+    const int pl = player(m);
+    const auto inside = [](float dx, float dy, float r) {
+        return static_cast<long double>(r) * r > static_cast<long double>(dx) * dx + static_cast<long double>(dy) * dy;
+    };
+    if (what & 1)
+        for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) {
+            const uint32_t r = static_cast<uint32_t>(p) * 0x188;
+            if (m.at<uint8_t>(0x96f540 + r) != pl || m.at<int16_t>(0x96f5f8 + r + static_cast<uint32_t>(pl) * 2) < 0)
+                continue;
+            if (inside(planet_x(m, p) - static_cast<float>(x), planet_y(m, p) - static_cast<float>(y), planet_radar_range(m, p)))
+                return true;
+        }
+    if (what & 2)
+        for (int f = 1; f <= m.at<int32_t>(0x993a58); f++) { // g_FleetCount
+            const uint8_t* fl = game.fleet(f);
+            if (fl[0x15] != pl)
+                continue;
+            float fx, fy, fr;
+            std::memcpy(&fx, fl + 0x30, 4);
+            std::memcpy(&fy, fl + 0x34, 4);
+            std::memcpy(&fr, fl + 0x7c, 4);
+            if (inside(fx - static_cast<float>(x), fy - static_cast<float>(y), fr))
+                return true;
+        }
+    return false;
+}
+
+// FindPositionForNewPlanet (0x5d68ef)(planet, distance (0: 40)): up to 1000 tries of a
+// point at rand(5, radar + 0.7d, radar + 1.5d) from a random planet of the player (its
+// radar range), at a random angle (stream 5, 1..360); taken when no planet is within 20
+// and no radar of the player's sees it. The planet moves there.
+bool story_find_position_for_new_planet(Game& game, int planet, int dist)
+{
+    auto& m = game.mem;
+    if (dist == 0)
+        dist = 40;
+    int tries = 1000;
+    float x = 0, y = 0;
+    for (;;) {
+        tries--;
+        const int home = story_resolve_planet(game, -player(m), 0);
+        if (home == 0)
+            return false;
+        const double range = planet_radar_range(m, home);
+        const int hi = static_cast<int>(range + static_cast<double>(dist) * 1.5);
+        const int lo = static_cast<int>(range + static_cast<double>(dist) * 0.7);
+        const int r = game.rng.draw(5, lo, hi);
+        const int a = game.rng.draw(5, 1, 360);
+        x = static_cast<float>(std::cos(static_cast<double>(a) * 3.141592 / 180.0) * static_cast<double>(r) + planet_x(m, home));
+        y = static_cast<float>(std::sin(static_cast<double>(a) * 3.141592 / 180.0) * static_cast<double>(r) + planet_y(m, home));
+        bool clear = true;
+        for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) {
+            const int dx = static_cast<int>(x - planet_x(m, p));
+            const int dy = static_cast<int>(y - planet_y(m, p));
+            if (dx * dx + dy * dy < 400)
+                clear = false;
+        }
+        if (tries == 0)
+            break;
+        if (!clear)
+            continue;
+        if (!find_nearest_player_object(game, static_cast<int>(x), static_cast<int>(y), 3))
+            break;
+    }
+    if (tries < 1)
+        return false; // (Mission_Log)
+    m.at<float>(0x96f538 + static_cast<uint32_t>(planet) * 0x188) = x;
+    m.at<float>(0x96f53c + static_cast<uint32_t>(planet) * 0x188) = y;
+    return true;
+}
+
+// Story_GroundBattleEnded_At (0x642360)(fleet story id (0: any), planet id (0: any))
+bool story_ground_battle_ended_at(Game& game, int fleet_id, int planet_id)
+{
+    auto& m = game.mem;
+    if (!trig(m, 0xba24ac) || (fleet_id != 0 && m.at<int32_t>(0xba4228) != fleet_id)) // g_ScriptEventSubID
+        return false;
+    return planet_id == 0 || m.at<int32_t>(0xb84f90) == story_resolve_planet(game, planet_id, 0); // g_StoryTrig_GroundPlanet
+}
+
+// StoryScript_820 (0x625a5a), story 0x334, the pirate base (st_elem.cpp): planet id
+// 0x2008 becomes a pirate planet (owner 10); with the player at two planets or more the
+// pirates' story (0x335, script_821) starts and the base is tagged; the message read,
+// the base is shown (moved out of the player's radar, alerting it) and its raiders
+// (fleet 0x2009) set out; seen by radar or 420 days on, a message with the base's name
+// (once); taken from the pirates: a reward of 233,984 (0x39210) and the story won.
+void script_820(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_is_running(game, 0x334, true))
+        return;
+    if (story_just_started(game, 0)) {
+        const int p = story_resolve_planet(game, 0x2008, 1);
+        if (p == 0)
+            throw std::logic_error("story 820: no planet 0x2008 (assert, st_elem.cpp 0xaa5)");
+        story_set_planet_owner(game, p, 10, -1);
+        story_fill_planet_from_txt(game, 0x2008);
+        story_place_starting_buildings(game, 0x2008);
+        story_start_timer(game, 0x2009, 1);
+    }
+    if (timer_expired(m, 0x2009)) {
+        if (m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(player(m)) * 4) < 2) { // g_EmpirePlanetCount
+            story_start_timer(game, 0x2009, 10);
+        } else {
+            story_new_message(game, 0x200e, 0);
+            story_start(game, 0x335, false);
+            story_tag_planet(game, 0x2008, -0x2008, -1);
+            story_set_var(m, 0x2011, 0);
+        }
+    }
+    if (trig(m, 0xba24b1) && m.at<int32_t>(0xba24bc) == 0x200e) { // the message read
+        story_unhide_planet(game, 0x2008);
+        story_set_planet_radar_alert(game, 0x2008, true);
+        const int p = story_resolve_planet(game, 0x2008, 0);
+        story_find_position_for_new_planet(game, p, 50);
+        story_new_fleet(game, game.keyed.get(5, 0x2009), 10, 0x2009, std::bit_cast<float>(0x3d75c28fu), 2, p);
+        story_start_timer(game, 0x2011, 420);
+    }
+    const bool seen = trig(m, 0xba24b3) && m.at<int32_t>(0xb835e8) == story_resolve_planet(game, 0x2008, 0); // g_StoryTrig_RadarPlanet
+    if ((seen || timer_expired(m, 0x2011)) && story_get_var(m, 0x2011) == 0) {
+        story_new_message(game, 0x200b, 0);
+        story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(story_resolve_planet(game, 0x2008, 0)) * 0x188);
+        story_fail_objective(game, 0x2008, -1);
+        story_set_var(m, 0x2011, 1);
+    }
+    if (story_ground_battle_ended_at(game, 0, 0x2008) &&
+        m.at<uint8_t>(0x96f540 + static_cast<uint32_t>(story_resolve_planet(game, 0x2008, 0)) * 0x188) != 10) {
+        story_new_message(game, 0x200d, 0);
+        story_set_event_param(game, 1, 0x39210);
+        player_money(game, 233984.0); // 0x39210
+        story_win_mission(game, 0, true);
+    }
 }
 
 // StoryScript_821 (0x625f08), story 0x335, the pirates' ransom (st_elem.cpp): a pirate
@@ -899,8 +1108,10 @@ void script_821(Game& game)
         if (f == 0)
             throw std::logic_error("story 821: no trader (check failed, st_elem.cpp 0xba6)");
         const int fx = static_cast<int>(fleet_f(f, 0x30)), fy = static_cast<int>(fleet_f(f, 0x34));
+        // (the original's bug: fleets up to g_FleetUnitCount, past g_Fleets' end into
+        // other heap blocks; the port takes those as not the player's)
         for (int i = 1; i <= m.at<int32_t>(0x990004); i++) { // g_FleetUnitCount
-            if (game.fleet(i)[0x15] != player(m))
+            if (static_cast<std::size_t>(i) >= game.fleets.size() || game.fleet(i)[0x15] != player(m))
                 continue;
             // Distance2D_Rounded (0x641ec0): ftol'd differences, the float root
             const int dx = static_cast<int>(static_cast<double>(static_cast<float>(fx)) - fleet_f(i, 0x30));
@@ -1896,7 +2107,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {134, script_134}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {806, script_806}, {821, script_821}, {854, script_854},
+    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {134, script_134}, {150, script_150}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {806, script_806}, {820, script_820}, {821, script_821}, {854, script_854},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 
