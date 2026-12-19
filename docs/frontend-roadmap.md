@@ -269,9 +269,14 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
       the registry's slot data.
 - [ ] **The videos** (Mpeg 20 K): the intro and story films. They need an MPEG-1
       decoder, either a port of the original's or a library. Decide which.
-- [ ] **The tutorial** (Tutorial_ 5 K, tutorial.c). The maps start
-      (Tutorial_StartGame); the script (Tutorial_StartScript "main") is not ported.
-      The core has Tutorial_SignalEvent's click wait missing.
+- [x] **The tutorial** (Tutorial_ 5 K, tutorial.c): `core/tutorial.cpp`. The maps
+      start (Tutorial_StartGame), the script plays (Tutorial_StartScript "main", every
+      tag of ParseTutorialScript), Tutorial_Update, the count events, the recorded
+      mouse and keys, the text box (TutorialUI_DrawTextBox, TutorialUI_DrawText) and
+      Tutorial_SignalEvent's release. Left: the speech (Speech_PlayFile,
+      TutorialVoice_*), LOADSAVEGAME, QUIT, SEND MESSAGE, IRRITATEME, KURVAANYAD
+      (ColonyUI_OpenInfoPanel), the recorder (TutorialRec_*), the music's ducking.
+      The demo mode can't run: its demo.tut is in no archive.
 - [ ] **The story's presentation:** the conversations, animations and timed events.
   - It depends on the core's story scripts. UpdateStoryState lists several "not
     ported" paths (the scripts, the virus check, the research queue).

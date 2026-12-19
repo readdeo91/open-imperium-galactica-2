@@ -4,6 +4,7 @@
 // are marked; the port has no sound yet.
 #include "ui/starmap.h"
 
+#include "core/ai_daily.h"
 #include "core/designs.h"
 #include "core/fleets.h"
 #include "core/game.h"
@@ -697,16 +698,36 @@ void Starmap::later_commands(int cmd)
     if (cmd == 0x10) {
         if (B(0x99c582))
             return;
-        // the virus fleet sent to a planet with an owner, picked at random
-        // (Random_WeightedPick: not ported)
-        game_.not_ported("Starmap command 0x10 (Random_WeightedPick)");
+        // PlayClickSound; the virus fleet sent to a planet with an owner, picked at
+        // random (Random_WeightedPick(0, 1) over the owned planets; none: no order)
+        game_.pick.reset();
+        int target = 0;
+        for (int p = 1; p <= I(0x6d2cf4); p++)
+            if (B(0x96f540 + static_cast<uint32_t>(p) * 0x188) != 0 && game_.pick.pick(game_.rng, 0, 1)) // g_Planet_OwnerID
+                target = p;
+        if (target > 0) {
+            const float t = static_cast<float>(target);
+            uint32_t bits;
+            std::memcpy(&bits, &t, 4);
+            fleet_set_order(game_, I(0x990c24), 1, 1, bits, 0);
+        }
     }
-    if (cmd == 0x11 && !B(0x99c582)) {
-        // the fleet's unit of design 0x1c used: Story_TriggerSpecialEvent(0x11, fleet)
-        // and the unit removed (not ported)
-        game_.not_ported("Starmap command 0x11 (Story_TriggerSpecialEvent)");
+    if (cmd == 0x11) {
+        // the fleet's first unit of design 0x1c used: PlayClickSound,
+        // Story_TriggerSpecialEvent(0x11, fleet) and the unit removed
+        if (!B(0x99c582))
+            for (int u = 1; u <= I(0x990004); u++) { // g_FleetUnitCount
+                int16_t fleet, design;
+                std::memcpy(&fleet, game_.fleet_unit(u), 2);
+                std::memcpy(&design, game_.fleet_unit(u) + 2, 2);
+                if (fleet == I(0x990c24) && design == 0x1c) {
+                    story_trigger_special(game_, 0x11, I(0x990c24));
+                    fleet_remove_unit(game_, u);
+                    break;
+                }
+            }
     } else if (cmd == 0x12)
-        game_.not_ported("Starmap command 0x12 (Story_TriggerSpecialEvent)");
+        story_trigger_special(game_, 0x12, I(0x982960)); // g_CurrentPlanetID
 }
 
 // The planet's position on its orbit at the simulation time: the offset

@@ -2013,3 +2013,57 @@ New `ui/messages_map.cpp`: the star map of a message block with a `#NNNN` number
 IG2_INPUT has a debugging action `frame:msgmap:<number>`. Checked on screen on slot
 14 (free game, so no story planets to mark): the radar areas, rings and dots draw at
 (320, 326) over the messages screen.
+
+## The tutorial's script (2026-12-19)
+
+New `core/tutorial.{h,cpp}` (Ig2\tutorial.cpp; ig2source misc.c and tutorial.c):
+- Tutorial_StartScript (0x64fb00): ClearTutorialData, `tutorial/main/script/<name>.tut`
+  into `Game::tutorial_script` (the original's malloc(size + 100): 100 zero bytes after
+  the end), the state's start values (the box at 398, 220; typing speed 15 / step 100).
+  The main menu's tutorial rings call it with ("main", the part).
+- ClearTutorialData (0x64fa20): the locks, the overrun switches and the AI switch
+  restored; also from the options screen's quit.
+- ParseTutorialScript (0x64fec0): every tag (AT, END, RETURNTOMAINMENU, SEEKCHAPTER,
+  TYPE, COUNT, the DISABLE/ENABLE locks, the centring and finding commands, the
+  waits, WAITFOREVENT's 43 events, the fleets given, ADD DESTROYERS TO TRADE with
+  AddMarketItem, ...), each with its echo into g_LatestTutorialCommands.
+- Tutorial_Update (0x6554f0): the pulse, the 15 s wait, the box's glide, the script
+  run until a wait holds, the typing ('#C<n>#' colour, '#V...#' highlight, the word
+  wrap at 40).
+- Tutorial_CheckCountEvents, Tutorial_CountPlayerTanks, UI_ShowNotice.
+- Tutorial_RecordOrReplayInput's replay and Input_PopKeyEvent's tutorial branch
+  (TutorialRec_LoadMouse's 0x24-byte frames); SetCursorPos is left out.
+- TutorialUI_DrawTextBox (the top bar's layer 3 panel) and TutorialUI_DrawText (after
+  the screen's draw in GameDrawFrame): the characters, the pulsing highlight through
+  the intensity 0x6ca1f0, the cursor box, the counter and command log.
+- Tutorial_SignalEvent now releases the camera keys, the key queue and the colony
+  camera's keys (Starmap_ReleaseCameraKeys, Input_ClearKeyQueue,
+  ColonyCam_ReleaseKeys); the ground war's win (event 0x21) no longer throws; the
+  radar's tutorial planet name (string 2,4,6, then event 1).
+- `<DOUBLEGOMB ON>` calls the research screen's ResearchUI_ToggleDoubleMoney through
+  `Game::research_toggle_double_money`.
+- IG2_INPUT's `frame:tutorial:<part>` starts a tutorial part as its ring would (the
+  rings move with real time, so a click can't be aimed).
+- Not ported (logged): the speech (PLAYWAV's Speech_PlayFile; with no speech
+  TutorialVoice_Exists is false), LOADSAVEGAME, QUIT, SEND MESSAGE, IRRITATEME,
+  KURVAANYAD, the recorder, the music's duck target. The original's endless loops (a
+  '#' code other than C or V in a TYPE text; a line break inside a quoted name of
+  WAITFOREVENT, FIND FLEET, FIND PLANET, SHOW PLANET, TEXTURE) are logged and stopped.
+- `setup_check` on freegame s1200: 0 steps with differences.
+- **Checked on screen:** IG2_INPUT `300:tutorial:1`: the menu zooms out (about 7,000
+  frames minimized), tutorial1.scn's starmap, the box at 395, 220 typing chapter 1's
+  first text at the speech's pace. The game folder has only the HUN data, so the
+  script is the Hungarian one (as the original would load); font 2 has no glyph for
+  'Ü' (a box).
+- The demo mode (DemoMode_StartGame) plays tutorial/main/script/demo.tut, which
+  neither script archive holds: it stays not ported.
+
+## The starmap's story commands (2026-12-19)
+
+`ui/starmap_mouse.cpp`, Starmap_ExecuteCommand's last three:
+- 0x10 (single player): the selected fleet is sent (Fleet_SetOrder 1, 1) to a planet
+  with an owner picked by Random_WeightedPick(0, 1) (stream 0) over the planets.
+- 0x11 (single player): the selected fleet's first unit of design 0x1c fires
+  Story_TriggerSpecialEvent(0x11, fleet) and is removed.
+- 0x12: Story_TriggerSpecialEvent(0x12, the current planet).
+Not on screen: only story fleets offer the commands.

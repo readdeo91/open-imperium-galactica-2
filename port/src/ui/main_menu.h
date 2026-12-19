@@ -43,6 +43,8 @@ struct TextureRecord;
 
 class MainMenu : public Screen {
 public:
+    // debugging (IG2_INPUT's tutorial action): as the tutorial menu's ring n (1..5) clicked
+    void debug_start_tutorial(int n);
     MainMenu(Game& game, Scene& scene, Assets& assets, Draw2D& draw, UIPrims& prims, Text& text, TopBar& top_bar)
         : game_(game), scene_(scene), assets_(assets), draw_(draw), prims_(prims), text_(text), top_bar_(top_bar)
     {

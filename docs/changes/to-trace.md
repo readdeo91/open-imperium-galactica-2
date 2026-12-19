@@ -796,3 +796,22 @@ checked only with IG2_INPUT's `msgmap` on a free game. Open:
   recording of the original at 1024x768 with a campaign message that has a map.
 - The rings' cos/sin and ftol run in x87 extended precision in the original; the port
   uses long double for the sums, double for cos and sin.
+
+## The tutorial (2026-12-19): no recording
+
+No recording plays a tutorial, so `core/tutorial.cpp` was checked only on screen
+(IG2_INPUT `tutorial:1`). Open:
+- The original's quirks kept: Tutorial_CountPlayerTanks counts every planet's ground
+  tanks whoever owns them; GIVE KILLER/KOLONIZALO FLEET pick the player's last planet
+  but never the galaxy's last one; TIME reads its second number twice (v * 61);
+  PLAYWAV leaves g_Option_SoundVolume at 60; TYPE stores the character after a CR LF
+  even when it is the closing '"'; DISABLE TRADERS gives the traders story id 0x29a;
+  the echoes of DISABLE ALL BUILDINGS ("ENABLE BUILDINGS") and DISABLE NEW SPIES
+  ("MAKE AN EMPIRE IRRITATING ME"); GAMESPEED's force argument is a leftover register
+  (the port passes false); "research laser 2.0" sets 0x9840e5 + player to 3.
+- The speech sets the typing speed (text length / file size * 8000): the port reads
+  the mfx file's size on disk while not playing it.
+- Starting with no planet of the player, GIVE ... FLEET reads an uninitialised planet
+  number in the original; the port takes 0.
+- A ground slot used with no object (after an original save's load) is skipped by the
+  tank count; the original reads its stale pointer.

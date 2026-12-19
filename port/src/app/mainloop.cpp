@@ -5,6 +5,7 @@
 #include "core/tutorial.h"
 #include "core/commands.h"
 #include "core/endgame.h"
+#include "ui/main_menu.h"
 #include "ui/messages.h"
 #include "core/game.h"
 #include "core/memory.h"
@@ -247,7 +248,11 @@ bool MainLoop::pump_messages()
             if (auto* ms = dynamic_cast<ui::Messages*>(screen(10)))
                 ms->debug_show_map(std::atoi(sc.a.c_str()));
         }
-        else if (sc.what == "move")
+        else if (sc.what == "tutorial") {
+            // debugging: the tutorial menu's part sc.a (1..5) started
+            if (auto* mm = dynamic_cast<ui::MainMenu*>(screen(0xf)))
+                mm->debug_start_tutorial(std::atoi(sc.a.c_str()));
+        } else if (sc.what == "move")
             mouse_message(0x200, sc.x, sc.y);
         else if (sc.what == "down" || sc.what == "up" || sc.what == "rdown" || sc.what == "rup") {
             mouse_message(0x200, sc.x, sc.y);

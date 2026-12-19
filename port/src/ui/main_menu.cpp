@@ -1503,17 +1503,8 @@ void MainMenu::ring_menus()
                 back();
         } else if (B(kTutorialMenu)) {
             for (int i = 0; i < 5; i++)
-                if (hit(i) && click) {
-                    // the tutorial: TutorialMenu cleared, the zoom out, the start
-                    // screen, g_MainMenu_StartTutorial with the tutorial's number
-                    // (started on the way out)
-                    B(kTutorialMenu) = 0;
-                    F(kZoomTarget) = 6.0f;
-                    I(kView) = I(0x710650); // g_Startup_InitialViewMode
-                    B(kUIAnim) = 1;
-                    B(kStartTutorial) = 1;
-                    I(kTutorialNumber) = i + 1;
-                }
+                if (hit(i) && click)
+                    debug_start_tutorial(i + 1);
             if (hit(5) && click) {
                 B(kTopLevel) = 1;
                 B(kTutorialMenu) = 0;
@@ -2485,6 +2476,23 @@ void MainMenu::campaign_tick()
         open = 90.0f;
         B(kCampaignOpened) = 1;
     }
+}
+
+} // namespace ig2::ui
+
+namespace ig2::ui {
+
+void MainMenu::debug_start_tutorial(int n)
+{
+    Memory& m = game_.mem;
+    // the tutorial: TutorialMenu cleared, the zoom out, the start screen,
+    // g_MainMenu_StartTutorial with the tutorial's number (started on the way out)
+    m.at<uint8_t>(kTutorialMenu) = 0;
+    m.at<float>(kZoomTarget) = 6.0f;
+    m.at<int32_t>(kView) = m.at<int32_t>(0x710650); // g_Startup_InitialViewMode
+    m.at<uint8_t>(kUIAnim) = 1;
+    m.at<uint8_t>(kStartTutorial) = 1;
+    m.at<int32_t>(kTutorialNumber) = n;
 }
 
 } // namespace ig2::ui
