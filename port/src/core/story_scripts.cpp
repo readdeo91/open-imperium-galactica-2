@@ -447,6 +447,80 @@ void story_set_special_empire_status(Game& game)
 
 // 501 (0x1f5, in StoryModule_Line), the campaign's news: messages 0x2166 .. 0x216c on
 // timers 0x1393 .. 0x1399 (story 680 starts some of them)
+// 170 (0x5f8403's last part), a technology offered: the player may buy one research
+// it may take (CountAvailableMissions) for half its cost (message 0x6a5; Kra'hen
+// 0x125d), or 140 days later for at most that, all the money there is (0x6a6 /
+// 0x125e). The ids 0x125d/0x125e are read back as 0x6a5/0x6a6 first, so their own
+// answers never match.
+bool answered(const Memory& m, int32_t id, int32_t answer);
+bool expired(const Memory& m, int32_t id);
+
+void script_170(Game& game)
+{
+    auto& m = game.mem;
+    const bool other = race(m) != 3;
+    const int first = other ? 0x6a5 : 0x125d, second = other ? 0x6a6 : 0x125e;
+    int32_t& msg = m.at<int32_t>(0xba24bc); // g_StoryTrig_MessageID
+    if (msg == 0x125d)
+        msg = 0x6a5;
+    if (msg == 0x125e)
+        msg = 0x6a6;
+    const auto name = [](int item) { return 0x982d38 + static_cast<uint32_t>(item) * 0x114; }; // g_Item_Name
+    const auto status = [&](int item) {
+        return m.at<uint8_t>(0x982d7d + static_cast<uint32_t>(item) * 0x114 + static_cast<uint32_t>(player(m)));
+    };
+    if (story_just_started(game, 0)) {
+        const int item = count_available_missions(game, -1, 0);
+        if (item == 0) {
+            story_win_mission(game, 0, true);
+        } else {
+            story_set_var(m, 0x6a5, item);
+            const int cost = m.at<int32_t>(0x982d6c + static_cast<uint32_t>(item) * 0x114) / 2; // g_Item_ResearchCost
+            story_set_var(m, 0x6a6, cost);
+            story_new_message(game, first, 0x32);
+            story_set_var(m, 0x6ad, 1);
+            story_set_message_param(game, 1, name(item));
+            story_set_event_param(game, 2, cost);
+        }
+    }
+    if (trig(m, kTrigDaily) && status(story_get_var(m, 0x6a5)) == 5) {
+        if (story_get_var(m, 0x6ad) == 1)
+            story_remove_messages(game, first);
+        else if (story_get_var(m, 0x6ad) == 2)
+            story_remove_messages(game, other ? 0x6a6 : 0x125e);
+    }
+    if (answered(m, 0x6a5, 2) || answered(m, 0x6a6, 2) || answered(m, 0x125d, 2) || answered(m, 0x125e, 2)) {
+        player_money(game, static_cast<double>(-story_get_var(m, 0x6a6))); // (line 0xe01)
+        research_set_status(game, story_get_var(m, 0x6a5), 5, player(m));
+        story_win_mission(game, 0, true);
+    }
+    if (answered(m, 0x6a5, 3) || answered(m, 0x125d, 3)) {
+        story_start_timer(game, 0x6a5, 0x8c);
+        story_set_var(m, 0x6ad, 0);
+    }
+    if (expired(m, 0x6a5) || answered(m, 0x6a6, 4) || expired(m, 0x6a6) || expired(m, 0x125d) ||
+        answered(m, 0x125e, 4) || expired(m, 0x125e))
+        story_win_mission(game, 0, true);
+    if (timer_expired(m, 0x6a5)) {
+        const int item = story_get_var(m, 0x6a5);
+        if (status(item) < 5) {
+            story_new_message(game, second, 0x32);
+            story_set_var(m, 0x6ad, 2);
+            story_set_message_param(game, 1, name(item));
+            story_set_event_param(game, 2, story_get_var(m, 0x6a6));
+        } else {
+            story_win_mission(game, 0, true);
+        }
+    }
+    if (answered(m, 0x6a6, 2) || answered(m, 0x125e, 2)) {
+        int pay = static_cast<int>(get_empire_money(game, player(m), 0));
+        if (story_get_var(m, 0x6a6) < pay)
+            pay = story_get_var(m, 0x6a6);
+        player_money(game, static_cast<double>(-pay)); // (line 0xe01)
+        story_win_mission(game, 0, true);
+    }
+}
+
 void script_501(Game& game)
 {
     for (int k = 0; k < 7; k++)
@@ -1316,7 +1390,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {854, script_854},
+    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {854, script_854},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 

@@ -210,6 +210,16 @@ void story_remove_messages(Game& game, int id);
 // Story_TriggerSpecialEvent (0x5dd7b7)(type, data 1..7): sets g_StoryTrig_Special,
 // g_StorySpecial_Type and the seven data words, then runs a pass. The call sites
 // push 0 for the data they do not use.
+// CountAvailableMissions (0x5da12f)(empire (-1: the player), category (0: any)): of
+// the 11 categories, each with an item (the first of its 16) whose research the
+// empire may take (status 1..3) and whose prerequisites are done, one by a reservoir
+// draw (stream 5, 0..n); 0 for none.
+int count_available_missions(Game& game, int empire, int category);
+// Research_SetStatus (0x5da3c6)(item, status, empire (<0: the player)): a research
+// left (from 4) clears the empire's active one, 4 makes it active; 5 queues (empire,
+// item) for the story pass, fills the progress (the points times the race's factor,
+// truncated) and completes it; others are stored. The unlocks follow.
+void research_set_status(Game& game, int item, int status, int empire);
 void story_trigger_special(Game& game, int type, int32_t d1 = 0, int32_t d2 = 0, int32_t d3 = 0, int32_t d4 = 0,
                            int32_t d5 = 0, int32_t d6 = 0, int32_t d7 = 0);
 

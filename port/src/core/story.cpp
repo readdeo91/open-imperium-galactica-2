@@ -2,6 +2,7 @@
 
 #include "core/game.h"
 #include "core/globals.h"
+#include "core/research.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -400,6 +401,63 @@ void update_story_state(Game& game, bool again)
     m.at<int32_t>(0xba42b0) = 0; // g_Story_DebugStep
     m.at<int32_t>(0xba43ac)--;
     m.at<int32_t>(0xba42b4) = 0;
+}
+
+int count_available_missions(Game& game, int empire, int category)
+{
+    auto& m = game.mem;
+    const int pl = m.at<int32_t>(0x6d2c68); // g_Player_EmpireID
+    if (empire == -1)
+        empire = pl;
+    const auto status = [&](int item) {
+        return m.at<uint8_t>(0x982d7d + static_cast<uint32_t>(item) * 0x114 + static_cast<uint32_t>(empire));
+    };
+    int n = 0, pick = 0;
+    for (int cat = 0; cat <= 10; cat++) {
+        int k = 1;
+        for (; k < 0x11; k++) {
+            const int i = cat * 0x10 + k;
+            const uint32_t it = 0x982d38 + static_cast<uint32_t>(i) * 0x114;
+            const uint8_t s = status(i);
+            bool ok = s != 0 && s <= 3;
+            for (uint32_t q = 0; ok && q < 3; q++) {
+                const uint8_t pre = m.at<uint8_t>(it + 0x2d + q); // g_Item_Prerequisite1..3
+                ok = pre == 0 || status(pre) == 5;
+            }
+            if (ok)
+                break;
+        }
+        if (k < 0x11 && (category == 0 || cat == category)) {
+            const int r = game.rng.draw(5, 0, n++); // (line 0xf25)
+            if (r == 0)
+                pick = cat * 0x10 + k;
+        }
+    }
+    return pick;
+}
+
+void research_set_status(Game& game, int item, int status, int empire)
+{
+    auto& m = game.mem;
+    if (empire < 0)
+        empire = m.at<int32_t>(0x6d2c68);
+    const uint32_t st = 0x982d7d + static_cast<uint32_t>(item) * 0x114 + static_cast<uint32_t>(empire);
+    const uint32_t active = 0x9930d0 + static_cast<uint32_t>(empire) * 4; // g_EmpireActiveResearchID
+    if (status != 4 && m.at<uint8_t>(st) == 4)
+        m.at<int32_t>(active) = 0;
+    if (status == 4)
+        m.at<int32_t>(active) = item;
+    if (status == 5) {
+        push_pair(game, game.story_lists.special, empire, item, 0xba14c8, 0xba14c0, 0xba14c4);
+        const float points = static_cast<float>(m.at<int32_t>(0x982d70 + static_cast<uint32_t>(item) * 0x114));
+        const float mult = m.at<float>(0x6bd09c + static_cast<uint32_t>(m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(empire))) * 4);
+        m.at<int32_t>(0x982d90 + static_cast<uint32_t>(item) * 0x114 + static_cast<uint32_t>(empire) * 4) =
+            static_cast<int32_t>(static_cast<double>(points) * static_cast<double>(mult)); // g_ResearchProgressArray
+        complete_research(game, empire, item);
+    } else {
+        m.at<uint8_t>(st) = static_cast<uint8_t>(status);
+    }
+    research_update_unlocks(game);
 }
 
 void story_trigger_special(Game& game, int type, int32_t d1, int32_t d2, int32_t d3, int32_t d4, int32_t d5,

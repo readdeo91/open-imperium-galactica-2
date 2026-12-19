@@ -229,7 +229,7 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
 - **Slot 12** (from its tick-1200 snapshot, with `IG2_UNITS`): every step matches
-  to tick 40,728 (2026-12-19), where story 170 starts. These run before that:
+  to tick 41,819 (2026-12-19), where story 806 starts. These run before that:
   - story 6 to its end, and story 10's colony goal;
   - 401's Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10;
   - story 23 (0x5e859e), from tick 22,708: a pirate fleet 0xe7 runs from the
@@ -252,6 +252,10 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - StoryCheckSpyCaught (0x5dcc1a) in GrWar_UpdateUnitGroup: a player group not
     busy attacks the nearest enemy (3 in 100), or a building (1 in 100, nearest
     by cell, a reservoir draw within 6 cells), else 5 in 100 clear 0x900.
+  - story 170, a technology offered (from tick 40,728): CountAvailableMissions
+    (0x5da12f, a reservoir draw over the categories with an item open) picks it,
+    half its cost now (0x6a5) or at most that later (0x6a6); buying calls
+    Research_SetStatus (0x5da3c6) with 5. Its answers have not come up here yet.
 - **The colony screen places the ground groups it shows** (InitializeColony3DScene,
   UpdateGroundWarObjects): +0x1dc is the height under the scene's terrain, not
   the simulation's (90 where the simulation has -8.99 on planet 66), and shots
