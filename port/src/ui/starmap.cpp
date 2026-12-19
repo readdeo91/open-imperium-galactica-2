@@ -2397,11 +2397,20 @@ bool Starmap::map_to_screen(float x, float y, float& sx, float& sy) const
 // Starmap_DrawFleetIcons (0x5a43b0): each fleet the player sees (an owner, the
 // player's sight +0x19, not hidden +0x18 bit 0, or always shown +0x53 bit 0, the
 // seer, the cheat; not +0x53 bit 2) in front of the camera: sprite 5 of the starmap's
-// table (STAR_PL.BMP), frame (step % 48) x 17 + owner at (x - 10, y - 14), where the
+// table (STAR_PL.BMP), frame (step % 48) x 17 + owner at (x - 14, y - 10), where the
 // step is AnimClock / 5 % 48 + 5 for each fleet before it. A +0x53 bit 6 fleet: frame
 // (step % 48 + 1) x 17; a +0x52 bit 5 fleet: sprite 7, frame (step % 48) x 16 + owner
-// at (x - 5, y - 7). Not yet: the fleet names (+0x53 bit 3), the cheat's numbers and
-// the +0x52 bits 2, 7 mark.
+// at (x - 7, y - 5). None of them when g_Starmap_ZoomedInHide. Then, unless the screen
+// is in a transition (g_UI_TransitionActive without g_Starmap_DrawingForCapture) or
+// zoomed-in hide: a +0x53 bit 3 fleet's name (in a network game only the player's,
+// or with the cheat) at (x + 1, y + 10) in colour 0 and (x + 1, y + 9) in colour 15 +
+// owner, font 1, 20 characters; with the cheat, the current fleet in fleet view gets
+// "f/+0x16:" (or "(f)" when +0x16 < 1) and either " order kind tx ty" (+0x40, +0x42,
+// +0x44, +0x48) or, with g_Debug_ShowFleetStrength, " !+0x60! t:dist" (the distance
+// to the target, the axes' ftol squared and summed as floats), at (x + 1, y + 16) in
+// colour 0 and (x, y + 15) in colour 15 + owner, 30 characters. On the starmap
+// (g_CurrentViewMode 2) a +0x52 bit 2 or 7 fleet gets sprite 6's frame
+// (g_GameTick / 200) % 4 + 1 at (x - 15, y - 13).
 void Starmap::draw_fleet_icons()
 {
     Memory& m = game_.mem;
@@ -2425,14 +2434,45 @@ void Starmap::draw_fleet_icons()
         const float y = (field<float>(F, 0x34) - m.at<float>(0xb47ce8)) * scale;
         if (!map_to_screen(x, y, sx, sy))
             continue;
-        if (m.at<uint8_t>(0xb8226c)) // g_Starmap_ZoomedInHide
-            continue;
-        if (F[0x53] & 0x40)
-            draw_.sprite_frame(kStarmapSpriteTable, 5, (step % 48 + 1) * 17, ftol(sx - 10.0f), ftol(sy - 14.0f));
-        else if ((F[0x52] & 0x20) == 0)
-            draw_.sprite_frame(kStarmapSpriteTable, 5, (step % 48) * 17 + owner, ftol(sx - 10.0f), ftol(sy - 14.0f));
-        else
-            draw_.sprite_frame(kStarmapSpriteTable, 7, (step % 48) * 16 + owner, ftol(sx - 5.0f), ftol(sy - 7.0f));
+        const bool hide = m.at<uint8_t>(0xb8226c) != 0; // g_Starmap_ZoomedInHide
+        if (!hide) {
+            if (F[0x53] & 0x40)
+                draw_.sprite_frame(kStarmapSpriteTable, 5, (step % 48 + 1) * 17, ftol(sx - 14.0f), ftol(sy - 10.0f));
+            else if ((F[0x52] & 0x20) == 0)
+                draw_.sprite_frame(kStarmapSpriteTable, 5, (step % 48) * 17 + owner, ftol(sx - 14.0f), ftol(sy - 10.0f));
+            else
+                draw_.sprite_frame(kStarmapSpriteTable, 7, (step % 48) * 16 + owner, ftol(sx - 7.0f), ftol(sy - 5.0f));
+        }
+        // g_UI_TransitionActive, g_Starmap_DrawingForCapture
+        if ((!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0)) && !hide) {
+            if ((F[0x53] & 8) && (!m.at<uint8_t>(0x99c582) || owner == player || cheat)) {
+                const std::string name(reinterpret_cast<const char*>(F), strnlen(reinterpret_cast<const char*>(F), 0x14));
+                const int x = ftol(sx + 1.0f);
+                text_.draw(name.c_str(), x, ftol(sy + 10.0f), 0x14, 1, 0xf, 0);
+                text_.draw(name.c_str(), x, ftol(sy + 9.0f), 0x14, 1, 0xf, owner + 0xf);
+            }
+            if (f == m.at<int32_t>(0x990c24) && m.at<int32_t>(0x999f5c) == 2 && cheat) {
+                char buf[128];
+                const int16_t ships = field<int16_t>(F, 0x16);
+                int n = ships > 0 ? std::snprintf(buf, sizeof buf, "%d/%d:", f, ships) : std::snprintf(buf, sizeof buf, "(%d)", f);
+                const int dx = ftol(field<float>(F, 0x30) - field<float>(F, 0x44));
+                const int dy = ftol(field<float>(F, 0x34) - field<float>(F, 0x48));
+                const float dist = static_cast<float>(
+                    std::sqrt(static_cast<double>(static_cast<float>(dy * dy) + static_cast<float>(dx * dx))));
+                if (m.at<int32_t>(0x9a2ff8)) // g_Debug_ShowFleetStrength
+                    std::snprintf(buf + n, sizeof buf - static_cast<std::size_t>(n), " !%d! t:%.2f", field<int32_t>(F, 0x60),
+                                  static_cast<double>(dist));
+                else
+                    std::snprintf(buf + n, sizeof buf - static_cast<std::size_t>(n), " %d %d %.2f %.2f", field<int16_t>(F, 0x40),
+                                  field<int16_t>(F, 0x42), static_cast<double>(field<float>(F, 0x44)),
+                                  static_cast<double>(field<float>(F, 0x48)));
+                text_.draw(buf, ftol(sx + 1.0f), ftol(sy + 16.0f), 0x1e, 1, 0xf, 0);
+                text_.draw(buf, ftol(sx), ftol(sy + 15.0f), 0x1e, 1, 0xf, owner + 0xf);
+            }
+        }
+        if (m.at<int32_t>(0x99c008) == 2 && (F[0x52] & 0x84)) // g_CurrentViewMode
+            draw_.sprite_frame(kStarmapSpriteTable, 6, (m.at<int32_t>(0x99c550) / 200) % 4 + 1, ftol(sx - 15.0f),
+                               ftol(sy - 13.0f));
     }
 }
 
@@ -2442,7 +2482,7 @@ void Starmap::draw_fleet_icons()
 // the fleet paths (0x5a4000), then into UI layer 1: in the planet close-up past its
 // zoom, the big panel and the owner's build rows; the panel at the bottom left (panel
 // 1 after the close-up's, else 0); the dark box behind the camera pad; the fleet order
-// message. Not yet: the cheat's texts. g_Starmap_MenuIconsShown is set when the menu
+// message; in cheat mode, the cheat's texts (cheat_texts). g_Starmap_MenuIconsShown is set when the menu
 // is open, its animation done and a button held.
 // Starmap_ProductionCallback (0x5bd930): the build panel's frame, and the boxes of
 // the popups.
@@ -2772,7 +2812,6 @@ void Starmap::planet_callback()
     draw_minimap();
     fleet_panel_texts();
     tank_info_texts();
-    // (FleetPanel_DrawGroups, TankInfo_DrawList: not yet)
 }
 
 void Starmap::production_callback()
@@ -4078,9 +4117,11 @@ void Starmap::draw_arrow_2d(const float a[2], const float b[2], uint32_t colour,
     scene_.dev().draw(rs, arrow_head_ && arrow_head_->loaded ? &arrow_head_->tex : nullptr, head, 3);
 }
 
-// Starmap_Tick (0x5c7120) on the starmap (g_CurrentViewMode 2): the clocks. Not yet:
-// the drifting clouds, the wormholes, the speech bubbles, the panels, the build
-// panel's close, InitGameVariables after a glide.
+// Starmap_Tick (0x5c7120) on the starmap (g_CurrentViewMode 2): the drifting clouds,
+// the clocks, the panels, the build panel's close, InitGameVariables after a glide.
+// Not ported: the wormholes' effects (Starmap_UpdateWormholeEffects: the effect
+// list's emitters, swirls and glows; wormholes come only from the Kra'hen story 239)
+// and the speech bubbles' sound.
 void Starmap::tick()
 {
     // Starmap_Tick (0x5c7120)
@@ -5327,9 +5368,4 @@ int Starmap::pick_object_at(float x, float y, float scale, int current, int* kin
     return 0;
 }
 
-// Starmap_HandleMouse (0x5af320): a click on the map picks with the current fleet (in
-// fleet view) or minus the current planet; a pick sets g_Starmap_CurrentViewMode to
-// its kind and g_CurrentPlanetID or g_Starmap_CurrentFleet. Not yet: the build panel's
-// own-planet pick, the menu that opens there, the race's speech,
-// Starmap_RefreshProductionPreview.
 } // namespace ig2::ui

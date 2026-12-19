@@ -895,7 +895,7 @@ void Starmap::close_up_exit(int hover)
 //   else the fleet panel or the transfer shut, and let go (or 0xf)
 //   opens the fleet panel with the camera gliding to the fleet (zoom 590), a
 //   right-click splits an own fleet (command 0x14, once a step).
-// Held on it otherwise, the hover is locked. (The rest, from LAB_005b2c3a: not yet.)
+// Held on it otherwise, the hover is locked. The rest, from LAB_005b2c3a, follows.
 void Starmap::starmap_panels()
 {
     Memory& m = game_.mem;
@@ -1059,7 +1059,8 @@ void Starmap::starmap_panels()
             B(0xa03b6c) = 1;
     }
     // LAB_005b2c3a: element 9 shuts the build panel (unless the tutorial keeps it);
-    // then the fleet panel's rows and buttons (0x43..0x57: not yet)
+    // then the fleet panel's rows and buttons (0x43..0x57: fleet_rows_mouse,
+    // tank_info_rows_mouse, transfer_rows_mouse)
     const int hover = I(0x990394);
     if ((B(0x9965bc) || (B(0xb821d8) && B(0x70b730))) && hover == 9) {
         if (!B(0xbca345)) { // g_Tutorial_ExitButtonDisabled

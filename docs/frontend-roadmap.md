@@ -119,26 +119,32 @@ other view and back, through the original's switch.
 
 ## Phase 2: a playable starmap
 
-- [ ] **Starmap_HandleMouse** 0x5af320 (20 KB, the biggest single piece):
+- [x] **Starmap_HandleMouse** 0x5af320 (20 KB, the biggest single piece; done in
+      `ui/starmap_mouse.cpp`, with the fleet panel's, tank info's and transfer's rows):
   - selecting, the radial menu, and orders (move, attack, waypoints, redirect);
   - zoom with the pad buttons;
   - the minimap clicks.
 
   It replaces the stand-in `Starmap::click`. The orders go through the core's
   Fleet_SetOrder and the commands queue.
-- [ ] **Starmap_HandleInput** 0x5b7c50 (3 KB): the rest of the starmap's keys.
-- [ ] **The fleet panel** (Starmap_FleetCallback 0x5bee60, 5 KB, and set 0xb80158's
+- [x] **Starmap_HandleInput** 0x5b7c50 (3 KB): the rest of the starmap's keys
+      (`Starmap::key`).
+- [x] **The fleet panel** (Starmap_FleetCallback 0x5bee60, 5 KB, and set 0xb80158's
       update). **The planet panel** (Starmap_PlanetCallback 0x5c0100, 3 KB).
   - Done: the transfer panel; the fleet panel's groups, models, texts and rows; the
     tank info's models, list and rows; the unit and stack menus
     (commands 0x34 and 0x35).
   - Also done: the selected row's box (DrawUIBox_Type2 0x49dcf0, with UIBox_Tick).
   - Also done: the notice board and the game info lines (2026-12-19).
+  - Also done (2026-12-19): the fleet icons' names (+0x53 bit 3), the cheat's line
+    under the current fleet, and the +0x52 bits 2, 7 mark (sprite 6). The icons were
+    drawn at (x - 10, y - 14) and (x - 5, y - 7); the asm has (x - 14, y - 10) and
+    (x - 7, y - 5). Fixed.
 - [x] **The minimap** (Starmap_DrawMinimap 0x5c1210, 2.6 KB).
 - [x] **Selection markers** (sprite sets 3 and 6), and
       Starmap_RefreshProductionPreview with the production model (gyartas.xvb,
       keyframed, and Starmap_UpdateProductionPanel's preview models).
-- [ ] **The remaining visuals:**
+- [x] **The remaining visuals** (what is left is blocked or belongs to another phase):
   - ~~radar range rings~~ (done: Radar_BuildOutline, the outline sprites and the ring
     models);
   - ~~wormhole sprites (set 7, Starmap_SyncWormholeSprites)~~ (done). The wormhole

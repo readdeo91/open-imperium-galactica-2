@@ -2165,3 +2165,27 @@ g_Debug_ProfilerCounters. Nothing in the exe counts into them, so the grid is th
 numbers 1..80 and a "100" at 1 (counter 0, set to 1 by the draw itself). Checked on
 screen on save14 (IG2_CHEAT, key 0).
 
+## The fleet icons' names, cheat line and mark (2026-12-19)
+
+`ui/starmap.cpp` `draw_fleet_icons` (Starmap_DrawFleetIcons 0x5a43b0), from the asm:
+- **The icon's place was swapped.** Sprite_DrawFrameClippedBlend's third argument is
+  x, and the asm pushes ftol(sx - 14) there and ftol(sy - 10) as y. The +0x52 bit 5
+  icon gets (sx - 7, sy - 5). The port had (x - 10, y - 14) and (x - 5, y - 7).
+- **The names:** a +0x53 bit 3 fleet's name (only the player's in a network game,
+  unless the cheat is on) at (sx + 1, sy + 10) in colour 0, then at (sx + 1, sy + 9) in
+  colour 15 + owner. Font 1, flags 0xf, 20 characters.
+- **The cheat's line:** for the current fleet in fleet view, "f/ships:" (or "(f)") and
+  then " order kind tx ty", or with g_Debug_ShowFleetStrength " !+0x60! t:dist". It is
+  drawn at (sx + 1, sy + 16) in colour 0 and at (sx, sy + 15) in colour 15 + owner,
+  30 characters.
+- **When:** the names and the cheat's line are skipped during a screen transition
+  (unless capturing) and when zoomed-in hide is on.
+- **The mark:** on the starmap, a +0x52 & 0x84 fleet gets sprite 6, frame
+  (g_GameTick / 200) % 4 + 1, at (sx - 15, sy - 13). The mark is drawn even when
+  zoomed-in hide is on.
+- **Checked on screen** (save14, IG2_CHEAT): the names showed (Conqueror, Kra'hen
+  flotta, ...), and so did "(30) 1 0 -9.14 115.68" under the current fleet.
+- **Not ported:** Starmap_UpdateWormholeEffects. Wormholes come only from story 239,
+  and the effect list is not in the port. The stale "not yet" comments in the starmap
+  were cleaned up.
+
