@@ -25,6 +25,7 @@ add_library(ig2core
     src/core/game.cpp
     src/core/textparser.cpp
     src/core/tutorial.cpp
+    src/core/console.cpp
     src/core/colony.cpp
     src/core/planets.cpp
     src/core/buildings.cpp

@@ -815,3 +815,12 @@ No recording plays a tutorial, so `core/tutorial.cpp` was checked only on screen
   number in the original; the port takes 0.
 - A ground slot used with no object (after an original save's load) is skipped by the
   tank count; the original reads its stale pointer.
+
+## The cheat console (2026-12-19): no recording
+
+No recording types a console command, so `core/console.cpp` is unchecked against the
+original. Read in the asm: r's CompleteResearch(player, item) for items 192..1, and
+dgo's __ftol of the float at +0x44 for kinds 1 and 2. Open:
+- dlakossag and dgenciv draw the C runtime's rand(). That stream is not one the
+  checker compares.
+

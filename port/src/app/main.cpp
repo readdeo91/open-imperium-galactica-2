@@ -43,6 +43,7 @@
 #include "ui/options_screen.h"
 #include "ui/info.h"
 #include "ui/research.h"
+#include "ui/screen.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -187,6 +188,7 @@ int main(int argc, char** argv)
     colony.set_starmap(&starmap);
     ig2::ui::Research research(*game, scene, assets, draw, prims, text, top_bar);
     game->research_toggle_double_money = [&research] { research.toggle_double_money(); };
+    game->refresh_current_planet_ui = [g = game.get()] { ig2::ui::refresh_current_planet_ui(*g); };
     research.set_starmap(&starmap);
     top_bar.go_to_tech = [&](int tech) { research.go_to_tech(tech); };
     ig2::ui::Messages messages(*game, scene, assets, draw, prims, text, top_bar);

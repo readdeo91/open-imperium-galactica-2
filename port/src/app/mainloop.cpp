@@ -2,6 +2,7 @@
 
 #include "ui/draw2d.h"
 
+#include "core/console.h"
 #include "core/tutorial.h"
 #include "core/commands.h"
 #include "core/endgame.h"
@@ -781,7 +782,7 @@ void MainLoop::input_handle_keys()
                 if (field == 1) {
                     m.at<uint8_t>(kTextEditActive) = 0;
                     if (m.at<uint8_t>(0x9a2f24) != 0) // g_Console_Line
-                        game_.not_ported("Console_ProcessCommand");
+                        console_process_command(game_, mem_cstr(m, 0x9a2f24, 0x100));
                 } else {
                     if (view == 0xd && options_save_named)
                         options_save_named(); // OptionsUI_SaveNamedGame

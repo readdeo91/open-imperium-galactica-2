@@ -125,6 +125,9 @@ struct Game {
     std::function<void(const GroundSmoke&)> ground_war_smoke;
     // ResearchUI_ToggleDoubleMoney: the tutorial's <DOUBLEGOMB ON> (set by the front end)
     std::function<void()> research_toggle_double_money;
+    // RefreshCurrentPlanetUI (0x55a5e0): every screen's drop-down list closed (set by
+    // the front end; Planet_ChangeOwner calls it for the current planet)
+    std::function<void()> refresh_current_planet_ui;
     // The tutorial's script (malloc(size + 100) in the original) and its <PLAYMOUSE>
     // recording: 0x24 bytes a frame (core/tutorial.cpp)
     std::vector<uint8_t> tutorial_script;

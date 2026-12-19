@@ -132,6 +132,7 @@ other view and back, through the original's switch.
     tank info's models, list and rows; the unit and stack menus
     (commands 0x34 and 0x35).
   - Also done: the selected row's box (DrawUIBox_Type2 0x49dcf0, with UIBox_Tick).
+  - Also done: the notice board and the game info lines (2026-12-19).
 - [x] **The minimap** (Starmap_DrawMinimap 0x5c1210, 2.6 KB).
 - [x] **Selection markers** (sprite sets 3 and 6), and
       Starmap_RefreshProductionPreview with the production model (gyartas.xvb,
@@ -166,8 +167,10 @@ invasions run (simulated), time passed.
   screen in Phase 4.
 - [x] **Text editing in the bar.** The g_TextEdit_* fields with field 1, and the
       cursor box (DrawColoredBox_Thunk). Done: the console line opens with Enter or `
-      in debug mode (IG2_DEBUG) or a network game; Console_ProcessCommand is not
-      ported (debug commands).
+      in debug mode (IG2_DEBUG) or a network game. Console_ProcessCommand is in
+      `core/console.cpp` (2026-12-19); the commands that need the story scripts, the
+      editors, the memory manager, the tutorial recorder or the network go to
+      not_ported.
 - [x] **UI_DrawOverlayPanels** 0x55a0f0: the panels drawn over every screen
       (tooltip, drop-down boxes, the tutorial text box). Done and called from the
       starmap; each later screen calls it from its draw. The tutorial text box waits
@@ -307,8 +310,11 @@ Only if a network game is wanted at all.
 These are the core's own gaps that block screens. Each is ported in the core when its
 screen needs it.
 
-- Planet_ChangeOwner (economy.cpp throws), including curing a virus.
-- Game_Win and Story_Start 0x195 (Game_CheckVictory).
+- Planet_ChangeOwner's virus cure (Planet_CureVirus, info tag 100): planets.cpp
+  throws. Its front-end parts are in: the build panel shut, the colony's placement
+  and lists, RefreshCurrentPlanetUI (2026-12-19).
+- Story_Start 0x195 in Game_CheckVictory (the last rival): empires.cpp throws. It
+  waits for the story engine. Game_Win is done.
 - The story scripts (StoryScript_story_01/02 and others), StoryMsg_RemoveExpired,
   Story_TickTimers' earthquake end, and the story mission lookup tables.
 - Ground units in ClearAllPlanetCombatStates, and UpdateGlobalCombatStatus' ground

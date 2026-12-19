@@ -14,6 +14,7 @@
 #include "core/starmap_sim.h"
 #include "core/story.h"
 #include "core/trade.h"
+#include "core/tutorial.h"
 
 #include <algorithm>
 #include <cmath>
@@ -3148,6 +3149,60 @@ void Starmap::selection_info(int x, int y, int flags)
     done();
 }
 
+// Starmap_FleetCallback (0x5bee60) from 0x5bf68f: the notice board (UI_ShowNotice's
+// lines) and the game info lines.
+// - Outside a network game the board scrolls: when g_CurrentTickCount is more than 100
+//   past g_Notice_ScrollTime, one pixel up (g_Notice_ScrollPixels), and at 10 an empty
+//   notice in colour 3 moves the lines up (UI_ShowNotice resets the pixels); the time
+//   is set to now then, and when it is ahead of now.
+// - The info lines (g_GameInfo_Active) at (0x14, 0x28 + 10 i), length 0x50, font 2,
+//   flags 4, in their value as the colour.
+// - The 8 lines under them from y (n + 5) * 10 less the pixels, length 100, font 2,
+//   flags 0xc (clipped to a viewport from that y down), in g_Notice_Colours; the top
+//   line fades with g_ColorIntensityMultiplier (9 - pixels) * 10.
+void Starmap::notice_board()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    if (!m.at<uint8_t>(0xa08c34)) { // g_Multiplayer_StatusFlags
+        const int now = I(0x99c550), t = I(0xb82208);
+        bool set = false;
+        if (now > t + 100) {
+            if (++I(0xb8220c) >= 10)
+                ui_show_notice(game_, "", 3);
+            set = true;
+        } else if (now < t)
+            set = true;
+        if (set)
+            I(0xb82208) = I(0x99c550);
+    }
+    int n = 0;
+    for (const auto& e : game_.game_info_active) {
+        text_.draw(e.text.c_str(), 0x14, 0x28 + n * 10, 0x50, 2, 4, e.value);
+        n++;
+    }
+    n += 5;
+    const int w = scene_.dev().width(), h = scene_.dev().height();
+    const int right = (w * 0x27f - 0x27f) / 0x27f, top = ((h - 1) * n * 10) / 0x1df, bottom = (h * 0x1df - 0x1df) / 0x1df;
+    I(0x993a30) = 0; // g_Viewport_Left, Top, Right, Bottom, Width, Height
+    I(0x993a60) = top;
+    I(0x993a2c) = right;
+    I(0x993a5c) = bottom;
+    I(0x993f2c) = right + 1;
+    I(0x993f10) = bottom - top + 1;
+    for (int i = 0; i < 8; i++) {
+        if (i == 0)
+            I(0x6ca1f0) = (9 - I(0xb8220c)) * 10; // g_ColorIntensityMultiplier
+        text_.draw(game_.notice_lines[static_cast<std::size_t>(i)].c_str(), 0x14, (n + i) * 10 - I(0xb8220c), 100, 2, 0xc,
+                   I(0xb768b8 + static_cast<uint32_t>(i) * 4));
+        I(0x6ca1f0) = 100;
+    }
+    I(0x993a60) = 0;
+    I(0x993a5c) = bottom;
+    I(0x993f2c) = right + 1;
+    I(0x993f10) = bottom + 1;
+}
+
 // Starmap_FleetCallback's build panel part (from 0x5bf8c2): the planet's name at the
 // top (font 3 for 12 characters or fewer, else 2); for the ship (left) and tank
 // (right) lines: the capacity (or text 2/4/2 when there is none), the title (2/4/3),
@@ -3427,7 +3482,7 @@ void Starmap::fleet_callback()
     if (m.at<uint8_t>(0x96e31c) && m.at<int32_t>(0x99658c) / 10 == 2) // a planet's or fleet's name edited
         draw_text_edit(game_, draw_, text_);
     transfer_texts();
-    // (the fleet panel's texts, the multiplayer and game info lines: not yet)
+    notice_board();
     if ((!m.at<uint8_t>(0x99c580) || m.at<uint8_t>(0xad2bb0)) && m.at<uint8_t>(0x9965bc))
         build_panel_texts();
     if (m.at<uint8_t>(0xb47540) && 30.0f <= m.at<float>(0xb82224) && m.at<uint8_t>(0xb821d9) &&

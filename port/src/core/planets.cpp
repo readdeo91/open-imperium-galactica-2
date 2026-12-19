@@ -281,8 +281,35 @@ void planet_change_owner(Game& game, int planet, int owner)
         if (m.at<uint8_t>(r + 0x20) != 0 && m.at<uint8_t>(r + 0xac) == static_cast<uint32_t>(planet))
             m.at<uint8_t>(r + 0xac) = 0;
     }
-    if (m.at<uint8_t>(0x9965bc) && planet == m.at<int32_t>(0x982960)) // g_Starmap_BuildPanelOpen
-        game.not_ported("Planet_ChangeOwner: closing the build panel");
+    if (m.at<uint8_t>(0x9965bc) && planet == m.at<int32_t>(0x982960)) { // g_Starmap_BuildPanelOpen
+        // the build panel shuts (frame 0x11, animating, not opening), the starmap turns
+        // back, and Starmap_RestorePanelCamera when the panel moved the camera (its
+        // PlayClickSound(5): no sound yet); the production models go
+        auto B = [&](uint32_t a) -> uint8_t& { return m.at<uint8_t>(a); };
+        auto F = [&](uint32_t a) -> float& { return m.at<float>(a); };
+        B(0xb821d8) = 1;                 // g_Starmap_BuildPanelAnimating
+        B(0x70b730) = 0;                 // g_Starmap_BuildPanelOpening
+        m.at<int32_t>(0xb82244) = 0x11;  // g_Starmap_BuildPanelFrame
+        B(0x9965bc) = 0;
+        F(0xad4214) = F(0xb101e4); // g_Starmap_RotationTarget = g_Starmap_SavedRotation
+        F(0xb80b5c) = F(0xad2bbc); // g_Starmap_TiltTarget = g_Starmap_SavedTilt
+        if (B(0xb4a014)) {         // g_Starmap_PanelCameraMoved
+            F(0xb7bb64) = F(0xb47cf0);
+            F(0xaffde8) = F(0xb15e4c);
+            F(0xb0d8cc) = F(0xb10510);
+            B(0xb821e9) = 1;
+            m.at<int32_t>(0xb0e25c) = 8;
+            F(0xb47cf0) = F(0xb80b70);
+            F(0xad4214) = F(0xb101e4);
+            F(0xb80b5c) = F(0xad2bbc);
+            B(0xb4a014) = 0;
+            B(0x9903b4) = 1; // g_Game_InitializationComplete
+        }
+        if (B(0xb0e258)) // g_Starmap_TankModelShown
+            B(0xad3e90) = 1;
+        if (B(0xb49fe0)) // g_Starmap_ShipModelShown
+            B(0xb7bb70) = 1;
+    }
     for (int slot = 1; slot <= g::Planet_BuildingSlotsUsed(m, planet); slot++) {
         const BuildingRecord& bd = game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot));
         if (bd.type() == 0 || bd.get<int16_t>(8) != 0)
@@ -314,7 +341,7 @@ void planet_change_owner(Game& game, int planet, int owner)
     if (m.at<uint8_t>(0x750800) && m.at<int32_t>(0x99c008) == 3 && !m.at<uint8_t>(0x990a61) && !m.at<uint8_t>(0x96e40c) &&
         m.at<int32_t>(0x982960) == planet) { // g_Colony_Placing on this planet's colony view
         m.at<uint8_t>(0x750800) = 0;
-        game.not_ported("Planet_ChangeOwner: g_Colony_PlacementModelRemove");
+        m.at<uint8_t>(0x824a60) = 1; // g_Colony_PlacementModelRemove
     }
     const int player = m.at<int32_t>(0x6d2c68);
     if (owner > 0 && owner < 9)
@@ -330,7 +357,8 @@ void planet_change_owner(Game& game, int planet, int owner)
         }
     m.at<int32_t>(b + 0x334) = -1; // g_PlanetSelfDestructTimer
     if (m.at<int32_t>(0x99c008) == 3 && m.at<int32_t>(0x982960) == planet)
-        game.not_ported("Planet_ChangeOwner: closing the colony screen's lists");
+        for (uint32_t a : {0x7f8ab0u, 0x824a58u, 0x779758u, 0x824fc0u}) // the colony's build, tax, auto-build, priority lists
+            m.at<uint8_t>(a) = 0;
     if (owner > 0)
         for (uint32_t e = 1; e <= 18; e++) {
             int16_t& k = m.at<int16_t>(rec + 0xd8 + e * 2);
@@ -339,8 +367,8 @@ void planet_change_owner(Game& game, int planet, int owner)
         }
     if (!m.at<uint8_t>(0x99c582) && owner != player && m.at<int16_t>(rec + 0xb8) >= 1) // g_Planet_VirusTime
         throw std::logic_error("Planet_ChangeOwner: curing a virus (info tag 100, Planet_CureVirus) is not ported yet");
-    if (planet == m.at<int32_t>(0x982960))
-        game.not_ported("RefreshCurrentPlanetUI");
+    if (planet == m.at<int32_t>(0x982960) && game.refresh_current_planet_ui)
+        game.refresh_current_planet_ui();
 }
 
 } // namespace ig2

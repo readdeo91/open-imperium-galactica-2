@@ -2067,3 +2067,78 @@ New `core/tutorial.{h,cpp}` (Ig2\tutorial.cpp; ig2source misc.c and tutorial.c):
   Story_TriggerSpecialEvent(0x11, fleet) and is removed.
 - 0x12: Story_TriggerSpecialEvent(0x12, the current planet).
 Not on screen: only story fleets offer the commands.
+
+## The cheat console's commands (2026-12-19)
+
+`core/console.cpp`: Console_ProcessCommand 0x4ba740, called on Enter in the console
+line (field 1) when g_Console_Line is not empty. In a network game it goes to
+not_ported (/clearlog, /kick, /kill and the chat). Otherwise, with g_DebugMode or
+g_CheatMode set, the commands are tried in the original's order with its compares:
+_strcmpi for whole words, strnicmp with the lengths the original pushes. Some lengths
+are shorter than the word: "kil" kills empire atoi(p+4); "des" means dest, so
+"destroy" and "desynch" never get past it; "dmea", "ddip", "dkem".
+
+Ported:
+- debug, m, kill, armageddon, vo1/vo2, over, r, ismerkedes, megismer, ctut, ms;
+- the switches (dirany, infoold, asteroids, dmouse, tradecheat, the d* toggles,
+  shadow, ut, arnyek, idojaras, specfx, radarrange, alltankinv, dbox, dmeasure);
+- xchg, jump, dsz, ddip, dkem, seten, setgfx, dcol, ddelp, ddelf, dres, dlakossag,
+  dgazd, dgo, dfinish, dfelejt, dgenciv.
+
+The switches' notices are the original's texts in colour 7. The int switches (but
+dscenario and dspeed) show (value == 0), so dai shows "AI: 0" when it turns the AI
+off. dsz shows its five words in colours 7, 3, 6, 2 and 8. GameLog's lines are not
+kept.
+
+To not_ported:
+- story, s, win, sm, dest, dcounter, tervcolor (the story scripts);
+- skirmish (WriteConfigInt);
+- csekk, keccs (the file reports);
+- saveterv, saveallterv;
+- spweditor, spwload, spwsave (the space battle editor);
+- zold (UIColour_BuildRamps after the swap);
+- kozepre;
+- savetut, mp2 (the tutorial recorder);
+- mc, mcm (the memory manager);
+- anim (videos);
+- exception;
+- r2, dmulti, dgy, desynch, allweapons, destroy (network or battle syncs);
+- dfelszin, depuletek, ddesnev, dnames, dregen, dgenmil (the galaxy or colonies rebuilt);
+- seten's DesignUI_SelectFirstListed and ProcessAIAgents (the race swap itself is done).
+
+Checked on screen (IG2_DEBUG, save14):
+- "m 5000" adds the money in the top bar.
+- "dai" shows "AI: 0" on the notice board.
+- "dsz" shows its five words in their colours.
+A tutorial game can't be used: the original reads no keys of the player while a
+tutorial plays (Input_PopKeyEvent).
+
+## The notice board and the game info lines (2026-12-19)
+
+`ui/starmap.cpp` Starmap::notice_board, Starmap_FleetCallback from 0x5bf68f, after the
+transfer panel's texts:
+- Outside a network game the board scrolls one pixel each time g_CurrentTickCount
+  passes g_Notice_ScrollTime + 100. At 10 pixels an empty notice (colour 3) moves the
+  lines up.
+- The game info lines (g_GameInfo_Active) at (0x14, 0x28 + 10 i), in their value as
+  the colour.
+- UI_ShowNotice's 8 lines under them, clipped to a viewport from the first line down,
+  with the top line fading by the scroll.
+Checked on screen with the console's notices. The scroll was not seen: save14 is
+paused, and the tick count stands still.
+
+## Planet_ChangeOwner's front-end parts (2026-12-19)
+
+`core/planets.cpp`. When the planet changing hands is the current one:
+- With the build panel open, it shuts as on the starmap (frame 0x11, animating). The
+  rotation and tilt targets go back to the saved ones. Starmap_RestorePanelCamera
+  runs when the panel moved the camera, without its click sound. The production
+  models are removed.
+- While placing a building on its colony view, the placement model is removed
+  (g_Colony_PlacementModelRemove).
+- On its colony view, the build, tax, auto-build and priority lists close.
+- RefreshCurrentPlanetUI runs through Game::refresh_current_planet_ui, which
+  app/main.cpp sets.
+Only the virus cure still throws. Not seen on screen: no save takes the planet that
+is open.
+
