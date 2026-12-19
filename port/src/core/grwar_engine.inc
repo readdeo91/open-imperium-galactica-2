@@ -1695,6 +1695,51 @@ void halt_unit(GroundUnit& u)
     u.set<int32_t>(0x1b4, u.get<int32_t>(0x1a4));
 }
 
+// StoryCheckSpyCaught (0x5dcc1a)(unit): a player's group that would not fight (flag 4,
+// story 854's police): when idle (no 0x400 or 0x100), 3 in 100 it targets the nearest
+// enemy (FindClosestEnemyUnit), else 1 in 100 a built building of the planet: the
+// nearest by grid cell, or one within 6 cells by the reservoir draw Random_Range(5,
+// 1, k) <= 1; otherwise (or busy) 5 in 100 it stops (flags 0x900 cleared).
+void story_check_spy_caught(Game& game, int p, int self)
+{
+    auto& m = game.mem;
+    GroundUnit& u = unit_at(game, p, self);
+    if (u.get<int32_t>(0x194) != m.at<int32_t>(0x6d2c68))
+        return;
+    const int planet = u.get<int32_t>(0x280);
+    const auto busy = [&] { return (u.get<uint32_t>(0x188) & 0x400) || (u.get<uint32_t>(0x188) & 0x100); };
+    if (!busy() && game.rng.draw(5, 0, 99) < 3) { // (line 0x133a)
+        const int t = find_closest_enemy_unit(game, planet, u);
+        if (t != kNone)
+            set_tank_target(game, planet, self, t);
+        return;
+    }
+    if (!busy() && game.rng.draw(5, 0, 99) == 0) { // (line 0x133f)
+        int best = 0, best_dist = 0, near = 0;
+        for (int b = 1; b <= m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(planet) * 4); b++) {
+            const BuildingRecord& r = game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(b));
+            if (r.type() == 0 || r.get<uint16_t>(8) != 0)
+                continue;
+            const int by = static_cast<int32_t>(r.get<float>(0x10));
+            const int bx = static_cast<int32_t>(r.get<float>(0xc));
+            const int dx = u.get<int32_t>(0x1a0) - bx, dy = u.get<int32_t>(0x1a4) - by;
+            const int dist = static_cast<int32_t>(std::sqrt(static_cast<double>(static_cast<float>(dy * dy + dx * dx))));
+            if (best == 0 || (dist < 7 && game.rng.draw(5, 1, ++near) <= 1)) {
+                best_dist = dist;
+                best = b;
+            } else if (dist < best_dist) {
+                best_dist = dist;
+                best = b;
+            }
+        }
+        if (best != 0)
+            set_tank_target(game, planet, self, -best);
+        return;
+    }
+    if (game.rng.draw(5, 0, 99) < 5) // (line 0x1351) ClearUnitScriptFlag
+        u.set<uint32_t>(0x188, u.get<uint32_t>(0x188) & 0xfffff6ffu);
+}
+
 // GrWar_UpdateUnitGroup (0x41d3e0)(battle), thiscall on the unit.
 void update_unit_group(Game& game, int p, int self)
 {
@@ -1806,7 +1851,7 @@ void update_unit_group(Game& game, int p, int self)
         }
     }
     if ((u.get<uint32_t>(0x188) & 4) && !(u.get<uint32_t>(0x188) & 0x1000000))
-        engine_not_ported("GrWar_UpdateUnitGroup: StoryCheckSpyCaught");
+        story_check_spy_caught(game, p, self);
     // the target: aim, fire, or close in
     if (u.get<uint32_t>(0x188) & 0x100) {
         const int target = u.get<int32_t>(0x23c);

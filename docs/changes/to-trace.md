@@ -228,8 +228,8 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
     StoryTimer_DaysLeft.
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
-- **Slot 12** (from its tick-1200 snapshot): every step matches to tick 33,194
-  (2026-12-19), where story 680 starts. These run before that:
+- **Slot 12** (from its tick-1200 snapshot, with `IG2_UNITS`): every step matches
+  to tick 40,728 (2026-12-19), where story 170 starts. These run before that:
   - story 6 to its end, and story 10's colony goal;
   - 401's Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10;
   - story 23 (0x5e859e), from tick 22,708: a pirate fleet 0xe7 runs from the
@@ -239,6 +239,27 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - story 22 (0x5e7dc7), from tick 28,790: the nearest unseen story planet
     (Planet_DistanceToEmpire 0x5d985a, which skips the last planet), 20,000 when
     the player gets there first.
+  - story 680, the human campaign's line (0x1a91..0x1a97 timers start 0x326,
+    0x334, 0x330, 0x327, 0x358, 0x359 and 0x35a; 0x35a's end wins), with
+    SetSpecialEmpireStatus (planet 0x1fe0 to owner 10, then unhidden), and story
+    501's seven timed messages 0x2166..0x216c.
+  - story 854, the police revolt (0x630480), from tick 34,029: every 80..180 days
+    the player's known planet with 5+ tanks and more people than police * 5,000
+    and barracks * 7,000 (most tanks) loses one or two ready groups to owner 10,
+    each design copied to a new owner-10 slot; the game pauses on the colony
+    screen. At the battle's start each player group sits out (flag 4) unless
+    rand(1..100) <= police * 5,000 * 80 / (people + 1), clamped to 25..75.
+  - StoryCheckSpyCaught (0x5dcc1a) in GrWar_UpdateUnitGroup: a player group not
+    busy attacks the nearest enemy (3 in 100), or a building (1 in 100, nearest
+    by cell, a reservoir draw within 6 cells), else 5 in 100 clear 0x900.
+- **The colony screen places the ground groups it shows** (InitializeColony3DScene,
+  UpdateGroundWarObjects): +0x1dc is the height under the scene's terrain, not
+  the simulation's (90 where the simulation has -8.99 on planet 66), and shots
+  aim at it. The port's simulation keeps its own. tick-vectors now writes `U
+  planet slot x y z` from the held groups, and `ig2rec.py unit-heights` writes
+  them with ticks for `IG2_UNITS` (old vectors). The checker takes the height
+  where its group stands at the same x, y. Without it slot 12 parted at 34,153
+  (one shot from z -19 instead of 80 landed two updates late).
 - **Answering a story message is a screen action too.** MessagesUI_ChooseAnswer
   calls Story_OnMessageAnswered, then appends the answer to the record's list
   (g_StoryMsg_AnswerCount 0x9f3d28 + i * 0x54, the answers from +4).

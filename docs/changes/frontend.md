@@ -2228,10 +2228,14 @@ screen on save14 (IG2_CHEAT, key 0).
     answer lists, and `setup_check` calls Story_OnMessageAnswered for each answer
     added. The story's draws on the screen wait for the answers, which make them.
   - `IG2_WATCH_INT=addr,...` prints the named ints as they change.
+  - `U planet slot x y z` lines (and `IG2_UNITS=FILE` with `U tick ...`): where the
+    colony screen put a ground group; the checker takes its height.
   - `IG2_FLEETDIFF=1` lists both sides' fleet slots (owner, name) at a snapshot
     whose fleet records differ.
 - **Checkers:**
   - slot12 s1200, from a tick-vectors file regenerated with the landing clicks and
-    message reads and answers: every step matches to tick 33,194, where story 680
-    starts (story 22 ported).
+    message reads and answers, and `IG2_UNITS` (the colony screen's group
+    heights, `ig2rec.py unit-heights`): every step matches to tick 40,728, where
+    story 170 starts (stories 22, 501, 680 and 854, SetSpecialEmpireStatus and
+    StoryCheckSpyCaught ported).
   - freegame s1200: 120294 steps, 0 with differences.

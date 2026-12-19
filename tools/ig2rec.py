@@ -1653,6 +1653,43 @@ def cmd_rng_vectors(args):
     print("%s: %d draws in %d ticks" % (args.output, draws, ticks))
 
 
+def unit_height_line(p, planet, index, known):
+    """`planet slot x y z` (the floats' bytes as hex) of a held ground group (not a
+    mine) whose +0x1d4/+0x1d8/+0x1dc changed since the last line for its slot. The
+    colony screen places the groups it shows (InitializeColony3DScene,
+    UpdateGroundWarObjects: the height under the scene's terrain, not the
+    simulation's), and shots aim at that height; the checker takes the height where
+    its group stands at the same x, y."""
+    o = HELD.size
+    if struct.unpack_from("<I", p, o + 0x188)[0] & 0x20000:
+        return None
+    xyz = p[o + 0x1d4:o + 0x1e0]
+    if known.get((planet, index)) == xyz:
+        return None
+    known[(planet, index)] = xyz
+    return "%d %d %s %s %s\n" % (planet, index, xyz[0:4].hex(), xyz[4:8].hex(), xyz[8:12].hex())
+
+
+def cmd_unit_heights(args):
+    """The U lines of tick-vectors alone, with their tick (`U tick planet slot x y z`),
+    for setup_check's IG2_UNITS: vectors made before them need no regeneration.
+    Streamed."""
+    ticks = lines = 0
+    known = {}
+    with open(args.output, "w") as out:
+        for rtype, offset, p in iter_records(args.rec):
+            if rtype == REC_TICK:
+                ticks += 1
+            elif rtype == REC_HELD and ticks:
+                tick, kind, _res, planet, index, size = HELD.unpack_from(p)
+                if kind == 1 and size >= 0x1e0:
+                    line = unit_height_line(p, planet, index, known)
+                    if line:
+                        out.write("U %d %s" % (ticks, line))
+                        lines += 1
+    print("%s: %d lines in %d ticks" % (args.output, lines, ticks))
+
+
 def cmd_tick_vectors(args):
     """The simulation ticks of a recording, as text for the port's tick_check. Per
     tick, in recording order: `D phase kind stream lo hi state caller line` for each
@@ -1668,13 +1705,15 @@ def cmd_tick_vectors(args):
     `F slot tick`: a save written (after the T line of the tick it follows).
     `P step sender hex`: commands that arrived for a step (the player's actions,
     REC_COMMANDS with data). `W addr hex`: the screens' writes between ticks to what
-    the simulation reads (CHECKER_SCREEN_RANGES). Streamed: any recording length."""
+    the simulation reads (CHECKER_SCREEN_RANGES). `U planet slot x y z`: where the
+    colony screen put a ground group (the floats' bytes), before the T line it is for. Streamed: any recording length."""
     ticks = draws = snaps = pre_snaps = 0
     fleet_file = None  # the snapshot's fleet records (REC_HEAP_COPY): OUTPUT.fleets<tick>
     data_start = 0  # from the header record
     pending_t = None  # the last T line, written after the tick's held records
     z_known = {}  # planet -> slot -> the building height bytes last written
     mine_known = {}  # (planet, slot) -> (x, y, the mine height bytes) last written
+    unit_known = {}  # (planet, slot) -> the group's x, y, z bytes last written (U lines)
     with open(args.output, "w") as out:
         for rtype, offset, p in iter_records(args.rec):
             if pending_t is not None and rtype != REC_HELD:
@@ -1702,6 +1741,10 @@ def cmd_tick_vectors(args):
                         if mine_known.get((planet, index)) != (cx, cy, z):
                             mine_known[(planet, index)] = (cx, cy, z)
                             out.write("G %d %d %d %d %s\n" % (planet, index, cx, cy, z.hex()))
+                if kind == 1 and ticks and size >= 0x1e0:
+                    line = unit_height_line(p, planet, index, unit_known)
+                    if line:
+                        out.write("U " + line)
                 if kind == 4 and ticks:
                     known = z_known.setdefault(planet, {})
                     for slot in range(size // 0x20):
@@ -2192,6 +2235,11 @@ def main(argv=None):
     p.add_argument("--snapshots-from", type=int, default=0)
     p.add_argument("--snapshots-every", type=int, default=1)
     p.set_defaults(fn=cmd_tick_vectors)
+
+    p = sub.add_parser("unit-heights", help="the colony screen's ground group places (tick-vectors' U lines, with ticks)")
+    p.add_argument("rec")
+    p.add_argument("-o", "--output", required=True)
+    p.set_defaults(fn=cmd_unit_heights)
 
     p = sub.add_parser("start-state", help="a recorded game's state at a snapshot, for setup_check --state")
     p.add_argument("rec")

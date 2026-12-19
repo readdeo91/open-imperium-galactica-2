@@ -11,6 +11,9 @@
 #include "core/designs.h"
 #include "core/notify.h"
 #include "core/ai_daily.h"
+#include "core/buildings.h"
+#include "core/grwar.h"
+#include "core/session.h"
 #include <cmath>
 #include <bit>
 #include "core/fleets.h"
@@ -430,6 +433,269 @@ void script_22(Game& game)
         story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188); // its name
     }
     story_win_mission(game, 0, true);
+}
+
+// SetSpecialEmpireStatus (0x5deb28): story planet 0x1fe0 goes to empire 10 and shows
+void story_set_special_empire_status(Game& game)
+{
+    const int p = story_resolve_planet(game, 0x1fe0, 1);
+    if (p == 0)
+        throw std::logic_error("SetSpecialEmpireStatus: no planet 0x1fe0 (GameAssert, story.cpp 0x1613)");
+    story_set_planet_owner(game, p, 10, -1);
+    story_unhide_planet(game, -p);
+}
+
+// 501 (0x1f5, in StoryModule_Line), the campaign's news: messages 0x2166 .. 0x216c on
+// timers 0x1393 .. 0x1399 (story 680 starts some of them)
+void script_501(Game& game)
+{
+    for (int k = 0; k < 7; k++)
+        if (timer_expired(game.mem, 0x1393 + k))
+            story_new_message(game, 0x2166 + k, 0);
+}
+
+// 854 (0x356, 0x630480 in StoryScript_854's listing), the police: 100 days on, the
+// player's planet with the most tanks (over 4) and too few police stations (5,000
+// people each) or barracks (7,000) has its tank groups turn to a rebel fleet
+// (0x2165); a ground battle with them follows
+void script_854(Game& game)
+{
+    auto& m = game.mem;
+    if (story_just_started(game, 0)) {
+        story_start_timer(game, 0x215c, 100);
+        story_set_var(m, 0x215c, 0);
+        const int f = story_new_fleet(game, "dummy", 10, 0x2165, std::bit_cast<float>(0x3d75c28fu), 3, 0);
+        story_add_ships(game, 0x2165, 3, 1);
+        game.fleet(f)[0x18] |= 1;
+        story_set_var(m, 0x2165, 0);
+    }
+    constexpr int kPolicePeople = 5000, kBarracksPeople = 7000;
+    const auto rec = [](int p) { return g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188; };
+    // the planet's built (+8 == 0), working (+0x19 bit 1) buildings of a type
+    const auto count_built = [&](int p, int type) {
+        int n = 0;
+        for (int b = 1; b <= m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4); b++) { // g_Planet_BuildingSlotsUsed
+            const BuildingRecord& r = game.buildings.at(static_cast<std::size_t>(p)).at(static_cast<std::size_t>(b));
+            if (r.type() == type && r.get<uint16_t>(8) == 0 && (r.raw[0x19] & 1))
+                n++;
+        }
+        return n;
+    };
+    int revolt_now = 0; // the planet whose tanks turned in this pass
+    int best = 0;
+    bool revolt = false;
+    if (timer_expired(m, 0x215c)) {
+        best = story_resolve_planet(game, 0x215c, 1);
+        const int skip = story_resolve_planet(game, 0x1f7c, 1);
+        int best_tanks = 0;
+        if (best == 0) {
+            for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) {
+                if (m.at<uint8_t>(rec(p) + 0x20) != player(m) ||
+                    m.at<int16_t>(0x96f5f8 + static_cast<uint32_t>(player(m)) * 2 + static_cast<uint32_t>(p) * 0x188) <= 0 ||
+                    p == skip)
+                    continue;
+                const int police = count_built(p, 6), barracks = count_built(p, 7);
+                const int tanks = m.at<int32_t>(rec(p) + 0x58);
+                const int pop = m.at<int32_t>(rec(p) + 0x28);
+                if (tanks >= 5 && pop > police * kPolicePeople && pop > barracks * kBarracksPeople &&
+                    (best == 0 || best_tanks < tanks)) {
+                    best = p;
+                    best_tanks = tanks;
+                }
+            }
+        }
+        // (Mission_Log "Best planet: %d tank num: %d")
+        if (story_get_var(m, 0x215c) == 3) {
+            story_new_message(game, 0x215f, 0);
+            story_win_mission(game, 0, true);
+        } else {
+            revolt = best != 0 && m.at<int32_t>(rec(best) + 0x58) >= 5;
+            story_start_timer(game, 0x215c, game.rng.draw(5, 0x50, 0xb4)); // (line 0x1610)
+        }
+    }
+    if (revolt) {
+        const int planet = best;
+        bool turned = false;
+        int f = story_resolve_fleet(game, 0x2165, 0);
+        if (f == 0) {
+            f = story_new_fleet(game, "dummy", 10, 0x2165, std::bit_cast<float>(0x3d75c28fu), 3, 0);
+            story_add_ships(game, 0x2165, 3, 1);
+            game.fleet(f)[0x18] |= 1;
+        }
+        std::vector<std::pair<int, int>> rebel_design; // the player's design -> empire 10's copy
+        const int most = m.at<int32_t>(rec(planet) + 0x58) < 7 ? 1 : 2;
+        int taken = 0;
+        bool again = true;
+        while (taken < most && again) {
+            again = false;
+            // RandomPick_Offer(5): each fitting group in turn, rand(1, k) <= 1
+            int pick = -1, seen = 0;
+            for (int i = 0; i < m.at<int32_t>(grwar_battle(planet) + 0x180); i++) {
+                const GroundUnit* u = grwar_unit(game, planet, i);
+                if (!u)
+                    continue;
+                const uint32_t fl = u->get<uint32_t>(0x188);
+                if ((fl & 2) || (fl & 0x40000000) || (u->get<uint8_t>(0x18c) & 4)) // IsUnitReadyForCombat
+                    continue;
+                if (u->get<int32_t>(0x194) != player(m) || (fl & 0x4000000) || (fl & 0x20000) ||
+                    u->get<int32_t>(0x190) + taken > most)
+                    continue;
+                seen++;
+                if (game.rng.draw(5, 1, seen) <= 1)
+                    pick = i;
+            }
+            if (pick < 0)
+                continue;
+            GroundUnit& u = *grwar_unit(game, planet, pick);
+            const int members = u.get<int32_t>(0x190);
+            taken += members;
+            turned = true;
+            again = true;
+            tanks_remove(game, -planet, u.get<int32_t>(0x15c), members);
+            if (!(u.get<uint32_t>(0x188) & 0x4000000) && !(u.get<uint32_t>(0x188) & 0x20000)) {
+                u.set<int32_t>(0x194, 10); // GrWar_UpdateSelectionID
+                u.set<int32_t>(0x198, 10);
+            }
+            for (int k = 0; k < members; k++)
+                u.list19c.at(static_cast<std::size_t>(k)) = f;
+            u.raw[0x285] = 1;
+            m.at<uint8_t>(grwar_battle(planet) + 0x8cc) = 0; // the winner no longer known
+            const int design = u.get<int32_t>(0x15c);
+            int copy = 0;
+            for (const auto& [from, to] : rebel_design)
+                if (from == design)
+                    copy = to;
+            if (copy == 0) {
+                copy = unit_design_allocate_slot(game, 10, 0);
+                std::memcpy(unit_design(game, 10, copy), unit_design(game, player(m), design), 0x84); // UnitDesign_WriteSlot
+                rebel_design.push_back({design, copy});
+            }
+            u.set<int32_t>(0x15c, copy);
+        }
+        if (turned) {
+            if (story_resolve_planet(game, 0x215c, 1) == 0)
+                story_add_planet_id(m, planet, 0x215c);
+            story_fail_objective(game, 0x215c, -1);
+            // (var 0x2164 == 0: PlayVideo of 6:0x215d, the screen's)
+            story_set_var(m, 0x2164, 1);
+            m.at<int32_t>(0x98fd50) = 3;      // g_RequestedViewMode: the planet's ground war
+            m.at<int32_t>(0x96df64) = planet; // g_Starmap_TargetPlanetID
+            m.at<int32_t>(0xba42b8) = planet; // g_GrWar_SkipUpdatePlanet
+            set_game_paused(game, true, false);
+            revolt_now = planet;
+            m.at<int32_t>(0xba144c) = 1; // g_Story_TanksTurnedMessage
+            story_set_var(m, 0x215c, story_get_var(m, 0x215c) + 1); // ResetStoryValue
+        }
+    }
+    // g_StoryTrig_GroundBattleEnded on the revolt's planet (var 0x2165): the police
+    // fight again, and a message by the count of revolts
+    if (trig(m, 0xba24ac) && m.at<int32_t>(0xb84f90) == story_get_var(m, 0x2165)) {
+        m.at<int32_t>(0xba144c) = 0; // g_Story_TanksTurnedMessage
+        const int planet = m.at<int32_t>(0xb84f90);
+        story_set_var(m, 0x2165, 0);
+        // (Mission_Log)
+        if (story_get_var(m, 0x215c) == 1)
+            story_new_message(game, 0x215c, 0);
+        else if (story_get_var(m, 0x215c) == 2)
+            story_new_message(game, 0x215d, 0);
+        story_set_message_param(game, 1, rec(planet));
+        for (int i = 0; i < m.at<int32_t>(grwar_battle(planet) + 0x180); i++) {
+            GroundUnit* u = grwar_unit(game, planet, i);
+            if (u && u->get<int32_t>(0x194) == player(m))
+                u->set<uint32_t>(0x188, u->get<uint32_t>(0x188) & ~(4u | 0x900u)); // SetPlanetObjectFlag(0), ClearUnitScriptFlag
+        }
+    }
+    if (trig(m, 0xba24b1) && m.at<int32_t>(0xba24bc) == 0x215c)
+        story_update_objective(game, 0x215d, {planet_name(game, story_resolve_planet(game, 0x215c, 0))}, 1);
+    const bool started_here = trig(m, 0xba24aa) && m.at<uint8_t>(rec(m.at<int32_t>(0xb84f90)) + 0x20) == player(m) &&
+                              story_get_var(m, 0x2164) != 0; // Story_GroundBattleStarted_At(0, 0)
+    if (started_here || revolt_now != 0) {
+        // the player's groups each fight with the police's chance: 80 * police * 5000 /
+        // (people + 1) percent, 25 .. 75 (SetPlanetObjectFlag(1): +0x188 bit 4)
+        const int planet = trig(m, 0xba24aa) ? m.at<int32_t>(0xb84f90) : revolt_now;
+        story_set_var(m, 0x2165, planet);
+        const int police = count_built(planet, 6);
+        int chance = police * kPolicePeople * 0x50 / (m.at<int32_t>(rec(planet) + 0x28) + 1);
+        chance = chance < 0x19 ? 0x19 : (chance > 0x4b ? 0x4b : chance);
+        // (Mission_Log "Ground battle on %d (%s), police: ..."; the cheat mode's notice)
+        for (int i = 0; i < m.at<int32_t>(grwar_battle(planet) + 0x180); i++) {
+            GroundUnit* u = grwar_unit(game, planet, i);
+            if (u && u->get<int32_t>(0x194) == player(m) && game.rng.draw(5, 1, 100) > chance) // (line 0x16ce)
+                u->set<uint32_t>(0x188, u->get<uint32_t>(0x188) | 4);
+        }
+    }
+    // daily after a revolt: enough police (0x215e) or barracks (0x2161) end the story,
+    // as does losing the planet
+    if (trig(m, kTrigDaily) && story_get_var(m, 0x2164) != 0) {
+        const int p = story_resolve_planet(game, 0x215c, 0);
+        if (m.at<uint8_t>(rec(p) + 0x20) == player(m)) {
+            const int police = count_built(p, 6), barracks = count_built(p, 7);
+            const int pop = m.at<int32_t>(rec(p) + 0x28);
+            if (pop < police * kPolicePeople) {
+                story_new_message(game, 0x215e, 0);
+                story_set_message_param(game, 1, rec(p));
+                story_win_mission(game, 0, true);
+            } else if (pop < barracks * kBarracksPeople) {
+                story_new_message(game, 0x2161, 0);
+                story_set_message_param(game, 1, rec(p));
+                story_win_mission(game, 0, true);
+            }
+        } else {
+            story_win_mission(game, 0, true);
+        }
+    }
+    if (timer_expired(m, 0x2165)) {
+        story_new_message(game, 0x215e, 0);
+        story_win_mission(game, 0, true);
+    }
+}
+
+// 680 (0x2a8, in 0x640dac's listing), the human campaign's line: the stories it starts,
+// one after another, on timers of Story_GetValue days, and the win after story 0x35a
+void script_680(Game& game)
+{
+    auto& m = game.mem;
+    const auto ended = [&](int32_t id, int32_t value) {
+        return trig(m, 0xba24b4) && m.at<int32_t>(0xba4254) == id && m.at<int32_t>(0xb84fa8) == value;
+    };
+    const auto next_timer = [&](int32_t id) { story_start_timer(game, id, story_get_value(game, id)); };
+    if (story_just_started(game, 0)) {
+        story_start(game, 0x1f5, false);
+        story_start(game, 0x356, false);
+        story_start_timer(game, 0x1393, 300);
+        next_timer(0x1a91);
+    }
+    if (timer_expired(m, 0x1a91)) {
+        story_start(game, 0x326, false);
+        story_start_timer(game, 0x1395, 300);
+        next_timer(0x1a92);
+    }
+    if (timer_expired(m, 0x1a92)) {
+        story_start(game, 0x334, false);
+        story_start_timer(game, 0x1397, 300);
+        next_timer(0x1a93);
+    }
+    if (timer_expired(m, 0x1a93)) {
+        story_start_timer(game, 0x1398, 300);
+        story_set_special_empire_status(game);
+        story_new_message(game, 0x1ab1, 0);
+        story_start(game, 0x330, false);
+        next_timer(0x1a95);
+    }
+    if (ended(0x330, 1))
+        story_start(game, 0x327, false);
+    if (timer_expired(m, 0x1a95))
+        story_start(game, 0x358, false);
+    if (ended(0x358, 1))
+        next_timer(0x1a96);
+    if (timer_expired(m, 0x1a96))
+        story_start(game, 0x359, false);
+    if (ended(0x359, 1))
+        next_timer(0x1a97);
+    if (timer_expired(m, 0x1a97))
+        story_start(game, 0x35a, false);
+    if (ended(0x35a, 1))
+        story_win_mission(game, 0, true);
 }
 
 // 23 (0x5e859e), story 23: a pirate (empire 9) fleet 0xe7 runs from the player; after
@@ -1050,7 +1316,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242},
+    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {854, script_854},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 

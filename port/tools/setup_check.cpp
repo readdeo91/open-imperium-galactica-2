@@ -169,6 +169,41 @@ static void apply_mine_heights(ig2::Game& game, std::vector<MineHeight>& hs)
     });
 }
 
+// Where the colony screen put a ground group (U lines, or IG2_UNITS's `U tick ...`):
+// the height under the screen's terrain, which shots aim at. Taken when the port's
+// group stands at the same x, y; else dropped.
+struct UnitPlace {
+    int planet, slot;
+    uint32_t x, y, z;
+};
+
+static UnitPlace parse_unit_place(const char* s)
+{
+    UnitPlace u{};
+    unsigned long v[3] = {};
+    std::sscanf(s, "%d %d %lx %lx %lx", &u.planet, &u.slot, &v[0], &v[1], &v[2]);
+    const auto swap = [](unsigned long w) {
+        const uint32_t a = static_cast<uint32_t>(w);
+        return (a >> 24) | ((a >> 8) & 0xff00u) | ((a << 8) & 0xff0000u) | (a << 24); // bytes
+    };
+    u.x = swap(v[0]);
+    u.y = swap(v[1]);
+    u.z = swap(v[2]);
+    return u;
+}
+
+static void apply_unit_places(ig2::Game& game, std::vector<UnitPlace>& us)
+{
+    for (const UnitPlace& h : us) {
+        if (h.planet < 1 || static_cast<std::size_t>(h.planet) > game.ground_units.size())
+            continue;
+        ig2::GroundUnit* u = ig2::grwar_unit(game, h.planet, h.slot);
+        if (u && !(u->get<uint32_t>(0x188) & 0x20000) && u->get<uint32_t>(0x1d4) == h.x && u->get<uint32_t>(0x1d8) == h.y)
+            u->set<uint32_t>(0x1dc, h.z);
+    }
+    us.clear();
+}
+
 static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const char* game_dir)
 {
     struct RecDraw {
@@ -201,6 +236,21 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     std::vector<ig2::RandomTable::Step> log;
     char line[65536]; // P lines carry a step's commands (2,411 characters in freegame)
     std::vector<MineHeight> mine_heights;
+    // IG2_UNITS=FILE: `U tick planet slot x y z` lines (ig2rec.py unit-heights), for
+    // vectors made before tick-vectors wrote U lines
+    std::vector<UnitPlace> unit_places;
+    std::vector<std::pair<int, UnitPlace>> unit_file;
+    std::size_t unit_file_at = 0;
+    if (const char* uf = std::getenv("IG2_UNITS")) {
+        if (FILE* f = std::fopen(uf, "r")) {
+            char buf[256];
+            int pos = 0, t = 0;
+            while (std::fgets(buf, sizeof buf, f))
+                if (buf[0] == 'U' && std::sscanf(buf, "U %d %n", &t, &pos) == 1)
+                    unit_file.emplace_back(t, parse_unit_place(buf + pos));
+            std::fclose(f);
+        }
+    }
     int sim = 0, bad_ticks = 0;
     std::vector<std::string> missing_seen;
     bool stepped = false;
@@ -369,6 +419,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 ig2::grwar_land_unit(game, planet, x, y, empire);
             else
                 ig2::grwar_land_troops(game, planet, x, y, empire, kind == 2);
+            continue;
+        }
+        if (line[0] == 'U') {
+            unit_places.push_back(parse_unit_place(line + 2));
             continue;
         }
         if (line[0] == 'G') {
@@ -611,6 +665,13 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             game.crt.set_state(static_cast<uint32_t>(st)); // the screen frames' rand() calls: not the port's
         } else if (line[0] == 'T') {
             apply_mine_heights(game, mine_heights);
+            {
+                const int t = std::atoi(line + 2);
+                for (; unit_file_at < unit_file.size() && unit_file[unit_file_at].first <= t; unit_file_at++)
+                    if (unit_file[unit_file_at].first == t)
+                        unit_places.push_back(unit_file[unit_file_at].second);
+                apply_unit_places(game, unit_places);
+            }
             int tick = 0, clock = 0, day = 0, view = 0, speed = 0, paused = 0, sim_ticks = 0;
             int pos = 0;
             std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);
