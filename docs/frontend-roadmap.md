@@ -149,7 +149,7 @@ other view and back, through the original's switch.
   - space-battle groups (g_SpaceBattle_SceneGroupObject): made by SpaceBattle_SetupScene, so they belong to Phase 5.
 - [x] **Starmap_ObjectCallback** (the story triangle), with ClipAndDrawTriangles.
       Not yet seen on screen: no save has the triangle.
-- [ ] **The cheat's texts** in Starmap_DrawOverlay.
+- [x] **The cheat's texts** in Starmap_DrawOverlay. Done (2026-12-19), checked on save12.
 - [x] **InitGameVariables after a camera glide.** It is named in `game.missing`.
 
 Done when a game can be played on the starmap alone: fleets moved, planets attacked,

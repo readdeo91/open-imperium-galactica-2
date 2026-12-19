@@ -87,6 +87,7 @@ public:
     void transfer_rows_mouse(int hover); // Starmap_HandleMouse from 0x5b340c
     void transfer_texts();
     void notice_board();
+    void cheat_texts();
     void draw_minimap();                   // Starmap_DrawMinimap 0x5c1210
     void panel_frames(int kind, int rows); // 0 the fleet panel, 1 the transfer, 2 the tank info                 // Starmap_FleetCallback 0x5bee60 (the transfer part)
     int transfer_row_kind(int design);

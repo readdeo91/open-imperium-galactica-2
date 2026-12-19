@@ -3497,6 +3497,61 @@ void Starmap::fleet_callback()
     }
 }
 
+// Starmap_DrawOverlay (0x5bcf10) from 0x5bd2f5: the cheat's texts, all font 2, flags 4.
+// - A selected planet's virus time (+0xb8, when not 0): "Virusido:" N at (0xa, 0x17c),
+//   colour 2.
+// - Story_GetFleetLevel " " g_Difficulty at (0xa, 0x186), 5 characters, colour 2.
+// - With a story id (g_Campaign_CurrentStoryID) or a loaded id (g_ScriptVar_LastLoadID):
+//   "s" id, then " m" id, at (0x32, 0x186), colour 6.
+// - Every mission id of the 256 lists, each followed by ", ", at (0xa, 0x190), 0x38
+//   characters, colour 3; the story history's ids the same at (0xa, 0x19a), colour 7.
+// - The story timers 1..g_StoryTimer_Count that run (ticks not -1): id " : " ticks / 50
+//   at (0x21c, 0x8c + 10 per one shown), 0xd characters, colour 3.
+void Starmap::cheat_texts()
+{
+    Memory& m = game_.mem;
+    auto I = [&](uint32_t a) -> int32_t& { return m.at<int32_t>(a); };
+    const auto num = [](int v) { return std::to_string(v); };
+    if (I(0x999f5c) == 1) { // a planet selected
+        const int16_t virus = m.at<int16_t>(planet(I(0x982960)) + 0xb8);
+        if (virus != 0)
+            text_.draw(("Virusido:" + num(virus)).c_str(), 0xa, 0x17c, 0xf, 2, 4, 2);
+    }
+    // Story_GetFleetLevel (0x5d2f82): 1 + how many of 2, 4, 6, 9, 12, 15, 19, 24 the
+    // player's planet count reaches (in turn), at most 9
+    static constexpr int kSteps[8] = {2, 4, 6, 9, 12, 15, 19, 24};
+    const int planets = I(0x99c5d4 + static_cast<uint32_t>(I(0x6d2c68)) * 4); // g_EmpirePlanetCount
+    int level = 1;
+    while (level < 9 && kSteps[level - 1] <= planets)
+        level++;
+    text_.draw((num(level) + " " + num(I(0x712668))).c_str(), 0xa, 0x186, 5, 2, 4, 2);
+    if (I(0x9a3060) || I(0x9a3064)) {
+        std::string t;
+        if (I(0x9a3060))
+            t = "s" + num(I(0x9a3060));
+        if (I(0x9a3064))
+            t += " m" + num(I(0x9a3064));
+        text_.draw(t.c_str(), 0x32, 0x186, 0xf, 2, 4, 6);
+    }
+    std::string list;
+    for (const auto& slot : game_.story_lists.missions)
+        for (const auto& e : slot)
+            list += num(e.first) + ", ";
+    text_.draw(list.c_str(), 0xa, 0x190, 0x38, 2, 4, 3);
+    list.clear();
+    for (const auto& e : game_.story_lists.history)
+        list += num(e.first) + ", ";
+    text_.draw(list.c_str(), 0xa, 0x19a, 0x38, 2, 4, 7);
+    int y = 0x8c;
+    for (int i = 1; i <= I(0xba248c); i++) { // g_StoryTimer_Count
+        const int ticks = I(0xba0a1c + static_cast<uint32_t>(i - 1) * 8);
+        if (ticks == -1)
+            continue;
+        text_.draw((num(I(0xba0a18 + static_cast<uint32_t>(i - 1) * 8)) + " : " + num(ticks / 50)).c_str(), 0x21c, y, 0xd, 2, 4, 3);
+        y += 10;
+    }
+}
+
 void Starmap::draw_overlay()
 {
     Memory& m = game_.mem;
@@ -3550,8 +3605,8 @@ void Starmap::draw_overlay()
     }
     if ((!m.at<uint8_t>(0x99c68e) || m.at<int32_t>(0xbc9658) == 3) && shown) // g_DemoMode, g_DemoMode_ModelKind
         prims_.add(0x10f, 0x181, 0x62, 0x47, 0, 0, 0, 0x40, false);
-    // the cheat's texts (the virus time, the difficulty and the story's ids, missions,
-    // history and timers): not yet
+    if (shown && m.at<uint8_t>(0x99c68c)) // g_CheatMode
+        cheat_texts();
     m.at<uint8_t>(0xb821d9) = 0; // g_Starmap_MenuIconsShown
     if (m.at<uint8_t>(0xb47540) && !(m.at<float>(0xb82224) < 30.0f) && m.at<uint8_t>(0xa03b68) && shown)
         m.at<uint8_t>(0xb821d9) = 1;

@@ -2142,3 +2142,18 @@ paused, and the tick count stands still.
 Only the virus cure still throws. Not seen on screen: no save takes the planet that
 is open.
 
+## The starmap's cheat texts (2026-12-19)
+
+`ui/starmap.cpp` Starmap::cheat_texts, Starmap_DrawOverlay from 0x5bd2f5 (read from
+the asm; Ghidra has no function there). In cheat mode, while the overlay is shown:
+- a selected planet's virus time;
+- Story_GetFleetLevel and g_Difficulty;
+- the story and load ids;
+- the mission ids of the 256 lists;
+- the story history's ids;
+- the running story timers (id : ticks / 50).
+Story_GetFleetLevel (0x5d2f82) is computed in place. It has no other caller in the
+port yet.
+Checked on screen on save12 (IG2_CHEAT): "1 4", "s680 m560", the mission and history
+lines and four timers, in colours 2, 6, 3, 7 and 3.
+
