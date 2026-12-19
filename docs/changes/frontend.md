@@ -2232,6 +2232,6 @@ screen on save14 (IG2_CHEAT, key 0).
     whose fleet records differ.
 - **Checkers:**
   - slot12 s1200, from a tick-vectors file regenerated with the landing clicks and
-    message reads and answers: every step matches to tick 28,790, where story 22
-    starts.
+    message reads and answers: every step matches to tick 33,194, where story 680
+    starts (story 22 ported).
   - freegame s1200: 120294 steps, 0 with differences.

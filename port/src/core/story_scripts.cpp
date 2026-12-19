@@ -355,6 +355,83 @@ void flee_from(Game& game, int fleet, float ox, float oy, int line)
     fleet_set_order(game, fleet, 1, 0, std::bit_cast<uint32_t>(x), std::bit_cast<uint32_t>(y));
 }
 
+// Planet_DistanceToEmpire (0x5d985a): the nearest of empire's planets the player knows
+// to planet p (empire -1: the player), 1000000 when none; planets 1 .. g_MaxPlanets - 1
+int planet_distance_to_empire(Memory& m, int p, int empire)
+{
+    if (empire == -1)
+        empire = player(m);
+    int best = 1000000;
+    const auto rec = [](int q) { return g::kPlanetRecords + static_cast<uint32_t>(q) * 0x188; };
+    for (int q = 1; q < m.at<int32_t>(0x6d2cf4); q++) {
+        if (m.at<uint8_t>(rec(q) + 0x20) != empire ||
+            m.at<int16_t>(0x96f5f8 + static_cast<uint32_t>(player(m)) * 2 + static_cast<uint32_t>(q) * 0x188) < 0)
+            continue;
+        const int dx = static_cast<int32_t>(static_cast<double>(m.at<float>(rec(q) + 0x18)) - m.at<float>(rec(p) + 0x18));
+        const int dy = static_cast<int32_t>(static_cast<double>(m.at<float>(rec(q) + 0x1c)) - m.at<float>(rec(p) + 0x1c));
+        const int d = static_cast<int32_t>(std::sqrt(static_cast<double>(static_cast<float>(dx * dx + dy * dy))));
+        if (d < best)
+            best = d;
+    }
+    return best;
+}
+
+// 22 (0x5e7dc7), story 0xdd: of the story planets 500 .. 500 + var 500 - 1 the player
+// has not seen, the nearest to the player's (message 0xdd, the Kra'hen's 0x2405); the
+// player's first fleet there, or the player colonizing it, earns 20,000 (message 0xdf,
+// 0x2407) when nobody else holds it; another empire colonizing it ends the story
+void script_22(Game& game)
+{
+    auto& m = game.mem;
+    const bool krahen = m.at<int32_t>(0x712664) == 2; // g_SelectedRaceIndex
+    if (story_just_started(game, 0)) {
+        const int n = story_get_var(m, 500);
+        if (story_resolve_fleet(game, -player(m), 1) == 0)
+            throw std::logic_error("story 22: the player has no fleet (check failed, st_begin.cpp 0x8d3)");
+        if (n == 0)
+            throw std::logic_error("story 22: no planets (check failed, st_begin.cpp 0x8d4)");
+        int best = 0, best_dist = 1000000, best_k = 0;
+        for (int k = 0; k < n; k++) {
+            const int p = story_resolve_planet(game, k + 500, 0);
+            if (p == 0)
+                throw std::logic_error("story 22: no planet (check failed, st_begin.cpp 0x8d8)");
+            const int d = planet_distance_to_empire(m, p, -1);
+            if (m.at<int16_t>(0x96f5f8 + static_cast<uint32_t>(player(m)) * 2 + static_cast<uint32_t>(p) * 0x188) == 0 &&
+                d < best_dist) {
+                best_dist = d;
+                best = p;
+                best_k = k;
+            }
+        }
+        if (best == 0)
+            throw std::logic_error("story 22: no unseen planet (check failed, st_begin.cpp 0x8e1)");
+        story_add_planet_id(m, best, 0xdd);
+        story_new_message(game, krahen ? 0x2405 : 0xdd, 0);
+        story_set_message_param(game, 1, game.keyed.get(0x1d, best_k + 1));
+    }
+    const bool special10 = story_is_special_event(game, 10, 0, 0, 0);
+    // the player colonized it, or the player's fleet arrived there: the reward
+    if (!story_is_special_event(game, 10, player(m), 0, 0) ||
+        m.at<int32_t>(0xba4238) != story_resolve_planet(game, 0xdd, 0)) { // g_StorySpecial_Data2
+        const bool arrived = trig(m, 0xba24a8) && m.at<int32_t>(0xb84fb0) == 1 && // the move mode
+                             story_resolve_planet(game, 0xdd, 0) == m.at<int32_t>(0xba247c); // the target
+        if (!arrived || game.fleet(m.at<int32_t>(0xba33fc))[0x15] != player(m)) {
+            if (special10 && m.at<int32_t>(0xba4238) == story_resolve_planet(game, 0xdd, 0) &&
+                m.at<int32_t>(0xba4234) != player(m))
+                story_win_mission(game, 0, true);
+            return;
+        }
+    }
+    const int p = story_resolve_planet(game, 0xdd, 0);
+    const int owner = m.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188 + 0x20);
+    if (owner == 0 || owner == player(m)) {
+        story_new_message(game, krahen ? 0x2407 : 0xdf, 0);
+        player_money(game, 20000.0); // (line 0xe01)
+        story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188); // its name
+    }
+    story_win_mission(game, 0, true);
+}
+
 // 23 (0x5e859e), story 23: a pirate (empire 9) fleet 0xe7 runs from the player; after
 // 160 + 40 a difficulty days an escort 0xe8 comes for it from one of the player's
 // planets. The escort reaching it: 0xe8 (the escort takes its name and story id), it
@@ -973,7 +1050,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {6, script_6}, {10, script_10}, {23, script_23}, {118, script_118}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242},
+    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 

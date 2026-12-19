@@ -228,14 +228,17 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
     StoryTimer_DaysLeft.
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
-- **Slot 12** (from its tick-1200 snapshot): every step matches to tick 28,790
-  (2026-12-19), where story 22 starts. These run before that:
+- **Slot 12** (from its tick-1200 snapshot): every step matches to tick 33,194
+  (2026-12-19), where story 680 starts. These run before that:
   - story 6 to its end, and story 10's colony goal;
   - 401's Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10;
   - story 23 (0x5e859e), from tick 22,708: a pirate fleet 0xe7 runs from the
     player's planets and fleets, and an escort 0xe8 comes for it;
   - story 179's mercenary fleet, bought at tick 26,650 (message 0x6ff, answer 2;
     "Eris Lucan"), placed by Story_NewFleet mode 1 after four tries.
+  - story 22 (0x5e7dc7), from tick 28,790: the nearest unseen story planet
+    (Planet_DistanceToEmpire 0x5d985a, which skips the last planet), 20,000 when
+    the player gets there first.
 - **Answering a story message is a screen action too.** MessagesUI_ChooseAnswer
   calls Story_OnMessageAnswered, then appends the answer to the record's list
   (g_StoryMsg_AnswerCount 0x9f3d28 + i * 0x54, the answers from +4).
