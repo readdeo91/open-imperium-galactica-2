@@ -32,6 +32,9 @@ struct GroundUnit {
     std::array<uint8_t, 0x290> raw{};
     std::vector<int32_t> list154;
     std::vector<int32_t> list19c;
+    // the waypoint list (+0x234, CRT_realloc of +0x22c * 8 bytes: x, y), with +0x234
+    // marked non-null while the list is held
+    std::vector<std::array<int32_t, 2>> waypoints;
     template <class T> T get(std::size_t off) const
     {
         T v;
@@ -185,6 +188,7 @@ void end_colony_ground_battle(Game& game, int planet, int winner, bool simulated
 // x, y) a move (UpdateTankPosition; not for groups with flag 0x80000000), 0x24 (planet,
 // group, target) an attack (GrWar_SetTankTarget; a group target must be used), 0x25
 // (planet, group) a stop. 0x22 and 0x24 drop the group's waypoints.
+void grwar_command_add_waypoint(Game& game, int planet, int slot, int x, int y);
 void grwar_command_move(Game& game, int planet, int slot, int x, int y);
 void grwar_command_attack(Game& game, int planet, int slot, int target);
 void grwar_command_stop(Game& game, int planet, int slot);
@@ -218,6 +222,11 @@ void grwar_tick(Game& game);
 // g_Colony_EffectObjectList: ApplyDamageToUnit for a destroyed group,
 // BuildingBlast_Construct for a removed building.
 void colony_add_wreck_marker(Game& game, int planet);
+// AdjustUnitHealth (0x521010)(planet, slot, damage, skip, attacker): the building's
+// damage (+4) changes by `damage`, not below 0; without skip its turrets share it.
+void grwar_adjust_unit_health(Game& game, int planet, int slot, int damage, bool skip, int attacker);
+// DestroyColonyBuildings (0x409120)(planet): the self-destruct's end (see grwar.cpp)
+void destroy_colony_buildings(Game& game, int planet);
 
 // GrWar_StartBattle (0x42d4c0)(planet): a played ground battle starts. Mines and pods
 // are reset, the laser strike charges set; a battle already decided ends at once

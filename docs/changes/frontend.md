@@ -2189,3 +2189,18 @@ screen on save14 (IG2_CHEAT, key 0).
   and the effect list is not in the port. The stale "not yet" comments in the starmap
   were cleaned up.
 
+
+## The player's commands (2026-12-19)
+
+- **Commands the front end already sent are now ported:**
+  - Starmap: 0x17, 0x1a, 0x400, 0x406, 0x407 and 0x40f.
+  - Colony: 0x23, 0x27, 0x12c and 0x133.
+  - Space battle: 0x75.
+  - The notices 0x3fc and 0x3fd.
+  - The details are in [to-trace.md](to-trace.md).
+- **The console** sends what it sends in the original, through a new hook,
+  `Game::send_command` (set by the app to `ui::sync_multiplayer_command`). This covers
+  dgy's 0x40f and allweapons' 0x75 + 0x3fd.
+- **Ground groups' waypoint lists** are kept, and the port's save format is now 3.
+- **The self-destruct** runs to its end (DestroyColonyBuildings).
+- **Checker:** freegame s1200, 120294 steps, 0 with differences.

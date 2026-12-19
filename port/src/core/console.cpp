@@ -221,8 +221,15 @@ void console_process_command(Game& game, const std::string& line)
         game.not_ported("Console dmulti: SyncMultiplayerState 0x403");
     else if (pre("dfelszin", 8) || pre("depuletek", 8))
         game.not_ported("Console dfelszin/depuletek: the colonies rebuilt (Planet_AssignColonyMaps, Planets_RelocateAllBuildings)");
-    else if (pre("allweapons", 10) || pre("destroy", 7))
-        game.not_ported("Console allweapons/destroy: the space battles' cheats (sync 0x75, 0x76)");
+    else if (pre("allweapons", 10)) {
+        // SyncMultiplayerState(0x75, player, 0), then 0x3fd (player, "added all weapons")
+        if (game.send_command) {
+            const char* s = "added all weapons";
+            game.send_command(0x75, m.at<int32_t>(0x6d2c68), {});
+            game.send_command(0x3fd, m.at<int32_t>(0x6d2c68), {std::vector<uint8_t>(s, s + std::strlen(s) + 1)});
+        }
+    } else if (pre("destroy", 7))
+        game.not_ported("Console destroy: the space battles' cheat (sync 0x76)");
     else if (pre("dcounter"))
         game.not_ported("Console dcounter: Story_StartTimer");
     else if (is("dcol"))
@@ -248,7 +255,15 @@ void console_process_command(Game& game, const std::string& line)
     else if (pre("dgazd"))
         m.at<int32_t>(planet(cur_planet) + 0x24) = num(5);
     else if (is("dgy"))
-        game.not_ported("Console dgy: SyncMultiplayerState 0x40f");
+    {
+        // SyncMultiplayerState(0x40f, player, 4, &g_CurrentPlanetID, 0)
+        if (game.send_command) {
+            const int32_t p = m.at<int32_t>(0x982960);
+            std::vector<uint8_t> b(4);
+            std::memcpy(b.data(), &p, 4);
+            game.send_command(0x40f, m.at<int32_t>(0x6d2c68), {b});
+        }
+    }
     else if (is("dgo")) {
         // the selected fleet jumps to its target
         uint8_t* F = game.fleet(cur_fleet);

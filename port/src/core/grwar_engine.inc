@@ -1789,11 +1789,21 @@ void update_unit_group(Game& game, int p, int self)
     }
     // the waypoints
     if (!(u.get<uint32_t>(0x188) & 0x400)) {
-        if (u.get<int32_t>(0x22c) != u.get<int32_t>(0x230))
-            engine_not_ported("GrWar_UpdateUnitGroup: a waypoint list");
-        u.set<int32_t>(0x230, 0);
-        u.set<int32_t>(0x22c, 0);
-        u.set<int32_t>(0x234, 0);
+        const int next = u.get<int32_t>(0x230);
+        if (u.get<int32_t>(0x22c) == next) {
+            u.set<int32_t>(0x230, 0);
+            u.set<int32_t>(0x22c, 0);
+            u.waypoints.clear(); // free
+            u.set<int32_t>(0x234, 0);
+        } else {
+            // the next waypoint; a move order to it unless the group is out (bit 31)
+            if (next < 0 || static_cast<std::size_t>(next) >= u.waypoints.size())
+                engine_not_ported("GrWar_UpdateUnitGroup: a waypoint list the port does not hold (a loaded state)");
+            const auto wp = u.waypoints[static_cast<std::size_t>(next)];
+            u.set<int32_t>(0x230, next + 1);
+            if (!(u.get<uint32_t>(0x188) & 0x80000000u))
+                update_tank_position(u, wp[0], wp[1]);
+        }
     }
     if ((u.get<uint32_t>(0x188) & 4) && !(u.get<uint32_t>(0x188) & 0x1000000))
         engine_not_ported("GrWar_UpdateUnitGroup: StoryCheckSpyCaught");

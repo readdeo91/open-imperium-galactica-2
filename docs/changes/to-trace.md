@@ -838,3 +838,39 @@ dgo's __ftol of the float at +0x44 for kinds 1 and 2. Open:
 - Starmap_UpdateWormholeEffects calls the C runtime's rand() for each glow, every 5th
   tick. It is not ported; it waits for the effect list and the campaign (wormholes come
   only from story 239).
+
+## The player's commands the front end sends (2026-12-19): read in the asm
+
+No recording gives these commands, so each one was read in the asm only.
+- **Starmap** (UpdateStarmapVisuals, 0x5c7490):
+  - 0x17 (planet, slot) removes an orbit unit for its sell value. Any empire may
+    remove any planet's unit.
+  - 0x1a (planet, 0x40 bytes) copies a production queue when the sender owns the
+    planet.
+  - 0x400 (planet, target) writes the redirect byte +0xac.
+  - 0x406 and 0x407 set the speed and the pause, forced.
+  - 0x40f (planet), the console's dgy, sets the work left of both production entries
+    to -1.
+  - 0x3fc and 0x3fd (text) show the notice "name: text" in colour 3, or "name text"
+    in colour 7.
+- **Colony** (ProcessColonyViewCommands, 0x462dd0):
+  - 0x23 adds a waypoint to the ground group's list. The port keeps that list now
+    (GroundUnit::waypoints, port save format 3). GrWar_UpdateUnitGroup moves the
+    group to the next waypoint.
+  - 0x27 starts the self-destruct countdown at 399 ticks; 0x12c sets it to -1.
+  - When the countdown reaches 0, DestroyColonyBuildings (0x409120) runs. It is ported
+    with its rand() counts on the colony screen: 46 per building, plus 30 once the
+    countdown is not 0. Its wreck markers made off the colony screens wait for the next
+    colony screen (colony_wrecks_planet -1).
+  - 0x133 pays off a building's damage. The cost is
+    ftol(damage * g_Item_Price / hit points); the status line shows text 3/2/10 when
+    the money is short. Then AdjustUnitHealth runs six times.
+- **Space battle:** 0x75, the console's allweapons, adds one of each weapon 0..19 to
+  each of the empire's objects in the 10 battles. The console sends it, then 0x3fd
+  "added all weapons", through Game::send_command.
+- **Still unported:**
+  - 0x12d (DetonateObject) and 0x130 (FireSpecialWeapon). Both spawn into the ground
+    battle's effect and projectile lists, which the port does not have.
+  - 0x6f, a network battle start.
+  - 0x401..0x405, network only.
+  - The console's destroy (0x76).

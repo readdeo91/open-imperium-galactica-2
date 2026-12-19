@@ -36,6 +36,21 @@ void sync_multiplayer_state(Game& game, int type, int empire, std::initializer_l
     put16(0);
 }
 
+void sync_multiplayer_command(Game& game, int type, int empire, const std::vector<std::vector<uint8_t>>& args)
+{
+    if (!game.mem.at<uint8_t>(0x99c581)) {
+        std::fprintf(stderr, "MS: call before GameStart, type %d empire %d\n", type, empire);
+        return;
+    }
+    put16(type);
+    put16(empire);
+    for (const auto& a : args) {
+        put16(static_cast<int>(a.size()));
+        g_buffer.insert(g_buffer.end(), a.begin(), a.end());
+    }
+    put16(0);
+}
+
 void take_outbox(StepCommands& commands)
 {
     commands.add(g_buffer.data(), g_buffer.size());

@@ -21,6 +21,7 @@
 #include "core/original_save.h"
 #include "core/save.h"
 #include "core/startup.h"
+#include "ui/outbox.h"
 #include "ui/assets.h"
 #include "ui/device.h"
 #include "ui/draw2d.h"
@@ -189,6 +190,9 @@ int main(int argc, char** argv)
     ig2::ui::Research research(*game, scene, assets, draw, prims, text, top_bar);
     game->research_toggle_double_money = [&research] { research.toggle_double_money(); };
     game->refresh_current_planet_ui = [g = game.get()] { ig2::ui::refresh_current_planet_ui(*g); };
+    game->send_command = [g = game.get()](int type, int empire, const std::vector<std::vector<uint8_t>>& args) {
+        ig2::ui::sync_multiplayer_command(*g, type, empire, args);
+    };
     research.set_starmap(&starmap);
     top_bar.go_to_tech = [&](int tech) { research.go_to_tech(tech); };
     ig2::ui::Messages messages(*game, scene, assets, draw, prims, text, top_bar);

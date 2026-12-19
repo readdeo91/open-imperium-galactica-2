@@ -1351,6 +1351,11 @@ bool building_wrecked(Game& game, int planet, int slot)
 
 } // namespace
 
+void grwar_adjust_unit_health(Game& game, int planet, int slot, int damage, bool skip, int attacker)
+{
+    adjust_unit_health(game, planet, slot, damage, skip, attacker);
+}
+
 bool grwar_damage_target(Game& game, int planet, int target, int damage, int attacker)
 {
     auto& m = game.mem;
@@ -2955,8 +2960,10 @@ void grwar_tick(Game& game)
         for (int k = 0; k < m.at<int32_t>(0x96e434); k++) { // g_BattleSpeedMultiplier
             if (m.at<int32_t>(timer) > -1)
                 m.at<int32_t>(timer)--;
-            if (m.at<int32_t>(timer) == 0)
-                throw std::logic_error("GrWar_Tick: a colony's self-destruct (DestroyColonyBuildings, not ported)");
+            if (m.at<int32_t>(timer) == 0) {
+                destroy_colony_buildings(game, p);
+                m.at<int32_t>(timer) = -1;
+            }
         }
         if (ticks % 300 == 0)
             trim_object_lists(game, p);
@@ -3019,10 +3026,24 @@ void grwar_land_unit(Game& game, int planet, int x, int y, int empire)
 // dropped (ProcessColonyViewCommands' 0x22 and 0x24, inlined).
 void clear_waypoints(GroundUnit& u)
 {
-    if (u.get<int32_t>(0x234) != 0)
-        throw std::logic_error("ground battle: a group's waypoint list (not ported)");
     u.set<int32_t>(0x230, 0);
     u.set<int32_t>(0x22c, 0);
+    u.waypoints.clear(); // free
+    u.set<int32_t>(0x234, 0);
+}
+
+// 0x23 (planet, group, x, y): a waypoint appended (CRT_realloc to +0x22c * 8 bytes)
+// when the slot is used; no check of the group's flags
+void grwar_command_add_waypoint(Game& game, int planet, int slot, int x, int y)
+{
+    if (!used_at(game, planet, slot))
+        return;
+    GroundUnit& u = unit_at(game, planet, slot);
+    const int n = u.get<int32_t>(0x22c) + 1;
+    u.set<int32_t>(0x22c, n);
+    u.waypoints.resize(static_cast<std::size_t>(n));
+    u.waypoints.back() = {x, y};
+    u.set<uint32_t>(0x234, 0x48454150u); // heap
 }
 
 void grwar_command_move(Game& game, int planet, int slot, int x, int y)
@@ -3165,6 +3186,45 @@ bool colony_screen_of(Game& game, int planet)
     auto& m = game.mem;
     const int view = game.screen_view >= 0 ? game.screen_view : m.at<int32_t>(0x99c008); // g_CurrentViewMode
     return view == 3 && m.at<int32_t>(0x982960) == planet; // g_CurrentPlanetID
+}
+
+// DestroyColonyBuildings (0x409120)(planet): the self-destruct's end. Every building
+// slot 1..g_Planet_BuildingSlotsUsed (read again each round): a building goes
+// (RemoveBuildingFromPlanet), on this planet's colony view first with a blast
+// (CreateVisualEffect and 15 DrawParticle: 46 rand() calls, and 2 more in each
+// DrawParticle while the battle's +0x334 is not 0, which it is from the moment the
+// self-destruct building 0x2b is gone); every slot, empty too, is forgotten as a target
+// (ForgetGroupAsTarget(-slot)). Then every used group takes 10000000 damage from
+// "10000" (no loss counted); a destroyed one leaves a wreck marker unless it is a
+// turret (g_Colony_EffectObjectList, on any screen) and is removed and forgotten.
+void destroy_colony_buildings(Game& game, int planet)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    for (int slot = 1, target = -1; slot <= g::Planet_BuildingSlotsUsed(m, planet); slot++, target--) {
+        if (game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot)).raw[0] != 0) {
+            if (colony_view_of(game, planet))
+                game.crt.skip(46 + (m.at<int32_t>(b + 0x334) != 0 ? 30 : 0));
+            remove_building_from_planet(game, planet, slot);
+        }
+        grwar_forget_group_as_target(game, planet, target);
+    }
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        if (!apply_damage_to_unit(game, planet, i, 10000000, 10000))
+            continue;
+        if (!(unit_at(game, planet, i).get<uint32_t>(0x188) & 0x4000000)) {
+            // the marker list is freed when the screen enters or leaves a colony: made
+            // off the colony screens, it lasts until one is entered (planet -1)
+            const int on = m.at<int32_t>(0x99c008) == 3 ? m.at<int32_t>(0x982960) : -1;
+            colony_add_wreck_marker(game, on);
+        }
+        grwar_remove_unit_group(game, planet, i);
+        grwar_forget_group_as_target(game, planet, i);
+    }
+    if (planet == m.at<int32_t>(0x982960)) // g_CurrentPlanetID
+        m.at<int32_t>(0x992ccc) = 0;      // g_SelectedUnit_Index
 }
 
 void colony_add_wreck_marker(Game& game, int planet)
@@ -3412,7 +3472,8 @@ void colony_tick_battle_effects(Game& game)
     // the screen frees the wreck markers when it enters or leaves a colony (ColonyUI_
     // EnterScreen, CleanupPlanet); the port sees that as the planet on screen changing
     auto& wrecks = game.colony_wrecks;
-    if (!wrecks.empty() && !colony_screen_of(game, game.colony_wrecks_planet))
+    if (!wrecks.empty() && (game.colony_wrecks_planet == -1 ? m.at<int32_t>(0x99c008) == 3
+                                                            : !colony_screen_of(game, game.colony_wrecks_planet)))
         wrecks.clear();
     if (wrecks.empty() && m.at<uint32_t>(0x821e04) != 0 && !game.colony_wrecks_planet)
         throw std::logic_error("Colony_TickBattleEffects: wreck markers from the snapshot (not ported)");

@@ -215,6 +215,7 @@ void save_game(const Game& game, const std::filesystem::path& file, const std::s
             w.bytes(u->raw.data(), u->raw.size());
             w.vec(u->list154);
             w.vec(u->list19c);
+            w.vec(u->waypoints);
         }
         w.vec(planet.used);
         w.vec(planet.losses);
@@ -310,6 +311,7 @@ void load_game(Game& game, const std::filesystem::path& file)
             r.bytes(u->raw.data(), u->raw.size());
             u->list154 = r.vec<int32_t>();
             u->list19c = r.vec<int32_t>();
+            u->waypoints = r.vec<std::array<int32_t, 2>>();
         }
         planet.used = r.vec<uint8_t>();
         planet.losses = r.vec<std::array<int32_t, 4>>();

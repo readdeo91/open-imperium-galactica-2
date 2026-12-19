@@ -14,12 +14,15 @@
 #include "core/buildings.h"
 #include "core/game.h"
 #include "core/grwar.h"
+#include "core/notify.h"
 #include "core/research.h"
 #include "core/save.h"
+#include "core/session.h"
 #include "core/original_save.h"
 #include "core/starmap_sim.h"
 #include "core/story.h"
 #include "core/trade.h"
+#include "core/tutorial.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -223,6 +226,15 @@ void colony_view_commands(Game& game, StepCommands& cmds)
         case 0x22: // (planet, group, x, y): a move order
             grwar_command_move(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2), c.arg<int32_t>(3));
             break;
+        case 0x23: // (planet, group, x, y): a waypoint added to the group's path
+            grwar_command_add_waypoint(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2), c.arg<int32_t>(3));
+            break;
+        case 0x27: // (planet): the planet's self-destruct countdown starts (399 ticks)
+            m.at<int32_t>(grwar_battle(c.arg<int32_t>(0)) + 0x334) = 399;
+            break;
+        case 0x12c: // (planet): the countdown stops
+            m.at<int32_t>(grwar_battle(c.arg<int32_t>(0)) + 0x334) = -1;
+            break;
         case 0x24: // (planet, group, target): an attack order (a building: -its slot)
             grwar_command_attack(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2));
             break;
@@ -238,6 +250,39 @@ void colony_view_commands(Game& game, StepCommands& cmds)
         case 0x134: // (planet, group, on): the group lays a mine when it next moves
             grwar_command_lay_mines(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2));
             break;
+        case 0x133: { // (planet, slot): the building's damage is paid off at once
+            const int planet = c.arg<int32_t>(0), slot = c.arg<int32_t>(1);
+            const auto& b = game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot));
+            const int type = b.raw[0];
+            // ftol((float)damage * (float)price / (float)hit points), the item's own price
+            // (g_Item_Price, not Item_GetPrice), in the x87's double precision
+            const auto cost = [&] {
+                const int item = m.at<uint8_t>(0x6a2288 + static_cast<uint32_t>(type) * 0x24);
+                const float price = static_cast<float>(m.at<int32_t>(0x982d4c + static_cast<uint32_t>(item) * 0x114));
+                const float damage = static_cast<float>(b.get<int32_t>(4));
+                const float hp = static_cast<float>(g::BuildingType_HitPoints(m, static_cast<uint32_t>(type)));
+                return static_cast<int>(static_cast<double>(damage) * price / static_cast<double>(hp));
+            };
+            const int price = cost();
+            if (type == 0)
+                break;
+            if (get_empire_money(game, c.empire, 0) < static_cast<double>(price)) {
+                if (c.empire == m.at<int32_t>(0x6d2c68)) { // SetStatusMessage(sprintf(text 3/2/10, the item's name))
+                    std::string s = game.text.get(3, 2, 10);
+                    const std::string name = item_name(game, m.at<uint8_t>(0x6a2288 + static_cast<uint32_t>(type) * 0x24));
+                    if (const auto at = s.find("%s"); at != std::string::npos)
+                        s.replace(at, 2, name);
+                    s.resize(std::min<std::size_t>(s.size(), 99));
+                    m.at<int32_t>(0xa9dd24) = 0; // g_StatusMessage_Ticks
+                    std::memcpy(m.ptr(0xa9db8c, static_cast<uint32_t>(s.size() + 1)), s.c_str(), s.size() + 1);
+                }
+                break;
+            }
+            add_empire_money(game, c.empire, 0, -static_cast<double>(cost()));
+            for (int k = 0; k < 6; k++) // six times, each with the damage left (0 after the first)
+                grwar_adjust_unit_health(game, planet, slot, -b.get<int32_t>(4), false, 10000);
+            break;
+        }
         case 0x132: { // (planet, slot): switch a building off or on (flag 0x20 of +0x19)
             auto& b = game.buildings.at(static_cast<std::size_t>(c.arg<int32_t>(0))).at(static_cast<std::size_t>(c.arg<int32_t>(1)));
             b.raw[0x19] ^= 0x20;
@@ -557,6 +602,33 @@ void starmap_commands(Game& game, StepCommands& cmds)
                 game.not_ported("SetObjectTexture (command 0x1d on the planet view)");
             break;
         }
+        case 0x17: { // (planet, slot): remove a space base, for its sell value. Any empire
+            // may sell any planet's base: the original checks only the slot (1..count)
+            const int planet = c.arg<int32_t>(0), slot = c.arg<int32_t>(1);
+            const uint32_t R = 0x96f520 + static_cast<uint32_t>(planet) * 0x188;
+            int32_t& count = m.at<int32_t>(R + 0x114); // g_Planet_OrbitCount
+            if (slot < 1 || slot > count || count <= 0)
+                break;
+            auto unit = [&](int i) -> int16_t& { return m.at<int16_t>(R + 0xfe + static_cast<uint32_t>(i) * 2); }; // g_Planet_OrbitUnits
+            const int value = unit_get_sell_value(game, c.empire, unit(slot));
+            add_empire_money(game, c.empire, 0, static_cast<double>(value)); // AddEmpireMoney_Logged
+            count--;
+            for (int i = slot; i <= count; i++)
+                unit(i) = unit(i + 1);
+            break;
+        }
+        case 0x1a: { // (planet, 0x40 bytes): the planet's whole production queue (+0x78),
+            // when the empire owns it (the cheat's Home key)
+            const int planet = c.arg<int32_t>(0);
+            const uint32_t R = 0x96f520 + static_cast<uint32_t>(planet) * 0x188;
+            if (c.empire != m.at<uint8_t>(R + 0x20))
+                break;
+            uint8_t q[0x40] = {};
+            if (c.args.size() > 1)
+                std::memcpy(q, c.args[1].data(), std::min<std::size_t>(sizeof q, c.args[1].size()));
+            std::memcpy(m.ptr(R + 0x78, 0x40), q, 0x40);
+            break;
+        }
         case 0x1b: { // (fleet): delete a fleet with no ships left
             const int f = c.arg<int32_t>(0);
             int32_t ships = 0; // +0x54
@@ -569,7 +641,39 @@ void starmap_commands(Game& game, StepCommands& cmds)
             unported(game, c);
         }
     }
-    unported_range(game, cmds, 0x3fc, 0x40f);
+    // the second loop (0x5c881f): 0x3fc..0x40f
+    for (int t; (t = cmds.next_in_range(0x3fc, 0x40f)) > 0;) {
+        Command& c = *cmds.take(t);
+        switch (t) {
+        case 0x400: // (planet, target): the planet's production redirect (a byte, +0xac)
+            m.at<uint8_t>(0x96f520 + static_cast<uint32_t>(c.arg<int32_t>(0)) * 0x188 + 0xac) = c.arg<uint8_t>(1);
+            break;
+        case 0x406: // (speed): SetGameSpeed(speed, forced)
+            set_game_speed(game, c.arg<int32_t>(0), true);
+            break;
+        case 0x407: // (paused): SetGamePaused(the low byte, forced)
+            set_game_paused(game, c.arg<uint8_t>(0) != 0, true);
+            break;
+        case 0x40f: { // (planet): the console's dgy: both production entries finish (work left -1)
+            const uint32_t R = 0x96f520 + static_cast<uint32_t>(c.arg<int32_t>(0)) * 0x188;
+            for (uint32_t i = 0; i < 2; i++)
+                if (m.at<int16_t>(R + 0x78 + i * 8) != 0)
+                    m.at<int32_t>(R + 0xa0 + i * 4) = -1; // g_Planet_ProductionWorkLeft
+            break;
+        }
+        case 0x3fc:   // (text): a player's chat line, "name: text" in colour 3
+        case 0x3fd: { // (text): a console cheat's line, "name text" in colour 7
+            const auto& a = c.args.at(0);
+            const std::string text(reinterpret_cast<const char*>(a.data()), strnlen(reinterpret_cast<const char*>(a.data()), a.size()));
+            const std::string name = mem_cstr(m, 0x990c28 + static_cast<uint32_t>(c.empire) * 11, 11); // the empire's name
+            ui_show_notice(game, name + (t == 0x3fc ? ": " : " ") + text, t == 0x3fc ? 3 : 7);
+            break;
+        }
+        default: // 0x401..0x405: desync checks, the
+            // step interval, an empire handed to the computer, the logs
+            unported(game, c);
+        }
+    }
     unported_range(game, cmds, 0x7d0, 0x7d0);
 }
 
@@ -641,6 +745,28 @@ void space_battle_commands(Game& game, StepCommands& cmds)
             const uint32_t battle = 0xa9e6c8 + static_cast<uint32_t>(b) * 0x2dec;
             m.at<uint32_t>(0x6f1490) = battle;
             space_battle_remove_object(game, battle, c.arg<int32_t>(1));
+            m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(saved) * 0x2dec;
+            m.at<int32_t>(0xabb210) = saved;
+        } else if (t == 0x75) {
+            // (): the console's allweapons: in every active battle (+0x1f7e), each of the
+            // empire's objects (+0x14) gets one more of each weapon 0..19 (its unit: the
+            // first dword of +0x28's record); each battle is made current meanwhile, and
+            // the saved one's index and pointer are put back
+            const int saved = m.at<int32_t>(0xabb210);
+            for (uint32_t b = 0; b < 10; b++) {
+                const uint32_t battle = 0xa9e6c8 + b * 0x2dec;
+                m.at<int32_t>(0xabb210) = static_cast<int32_t>(b);
+                if (!m.at<uint8_t>(battle + 0x1f7e))
+                    continue;
+                m.at<uint32_t>(0x6f1490) = battle;
+                for (int i = 0; i < m.at<int32_t>(battle + 0xc28); i++) {
+                    const uint32_t o = m.at<uint32_t>(battle + 0xc20) + static_cast<uint32_t>(i) * 600;
+                    if (!m.at<uint8_t>(o) || m.at<int32_t>(o + 0x14) != c.empire)
+                        continue;
+                    for (int k = 0; k < 0x14; k++)
+                        space_battle_add_weapon(game, o, k, 1, m.at<int32_t>(m.at<uint32_t>(o + 0x28)));
+                }
+            }
             m.at<uint32_t>(0x6f1490) = 0xa9e6c8 + static_cast<uint32_t>(saved) * 0x2dec;
             m.at<int32_t>(0xabb210) = saved;
         } else if (t == 0x77) {

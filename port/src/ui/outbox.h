@@ -35,6 +35,8 @@ struct CommandArg {
 };
 
 void sync_multiplayer_state(Game& game, int type, int empire, std::initializer_list<CommandArg> args);
+// the same with the arguments as byte strings (Game::send_command)
+void sync_multiplayer_command(Game& game, int type, int empire, const std::vector<std::vector<uint8_t>>& args);
 
 // The buffer so far, as one step's commands; the buffer is emptied.
 void take_outbox(StepCommands& commands);

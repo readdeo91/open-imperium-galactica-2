@@ -19,8 +19,9 @@ namespace ig2 {
 
 // "IG2PSAV" + format version 2 (2 added what the original's saves bring and the
 // port's new games leave empty: the info lines shown, the notice board, fleet
-// waypoints, the story lists and the colony battles' shots and effects).
-inline constexpr uint32_t kSaveVersion = 2;
+// waypoints, the story lists and the colony battles' shots and effects; 3 the ground
+// groups' waypoint lists).
+inline constexpr uint32_t kSaveVersion = 3;
 
 // What a save's header shows without loading it: the title (the original's save
 // name, at most 30 characters) and the game date.

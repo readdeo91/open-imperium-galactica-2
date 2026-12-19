@@ -71,7 +71,8 @@ struct Game {
     // g_Colony_EffectObjectList (0x821e04): the colony view's wreck markers (vtable
     // 0x67e3c0, 0x24 bytes), newest first; the port keeps each one's fade counter
     // (+0x20) and marks the image slot. colony_wrecks_planet: the planet on screen
-    // when they were made (the screen frees them on entering or leaving it).
+    // when they were made (the screen frees them on entering or leaving it), -1 when
+    // made off the colony screens (a self-destruct; freed when one is entered).
     std::vector<int32_t> colony_wrecks;
     int colony_wrecks_planet = 0;
     // The screen showing, when a checker knows it (its tick vectors' view) and keeps
@@ -128,6 +129,9 @@ struct Game {
     // RefreshCurrentPlanetUI (0x55a5e0): every screen's drop-down list closed (set by
     // the front end; Planet_ChangeOwner calls it for the current planet)
     std::function<void()> refresh_current_planet_ui;
+    // SyncMultiplayerState from the core (the console): the command's type, empire and
+    // arguments (each its bytes), into the front end's outgoing buffer. Unset: dropped.
+    std::function<void(int type, int empire, const std::vector<std::vector<uint8_t>>& args)> send_command;
     // The tutorial's script (malloc(size + 100) in the original) and its <PLAYMOUSE>
     // recording: 0x24 bytes a frame (core/tutorial.cpp)
     std::vector<uint8_t> tutorial_script;
