@@ -325,6 +325,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     // < 6 of a spy who is no double agent; else a second draw made it 5 or 6. The
     // command's P line follows the T line of the tick whose frames drew, so the T line
     // looks ahead for it.
+    // (a recording that logged them has their D lines before the T line: none made then)
+    bool spy_ui_drawn = false;
     const auto spy_screen_draws = [&](const char* pline) {
         int step = 0, sender = 0, pos = 0;
         std::sscanf(pline, "P %d %d %n", &step, &sender, &pos);
@@ -650,6 +652,8 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         &d.line);
             d.state = static_cast<uint32_t>(st);
             d.caller = static_cast<uint32_t>(caller);
+            if (d.caller == 0x595154 || d.caller == 0x5951b9) // the spy screen's own (below), recorded
+                spy_ui_drawn = true;
             if (d.phase == 2 || d.phase == 3) { // the simulation step's and the commands step's: the port makes them
                 pending.push_back(d);
             } else if (d.phase == 0 && d.caller >= 0x5d0000 && d.caller < 0x650000) {
@@ -720,7 +724,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             int tick = 0, clock = 0, day = 0, view = 0, speed = 0, paused = 0, sim_ticks = 0;
             int pos = 0;
             std::sscanf(line, "T %d %d %d %d %d %d %d%n", &tick, &clock, &day, &view, &speed, &paused, &sim_ticks, &pos);
-            {
+            if (!spy_ui_drawn) {
                 const long here = std::ftell(f);
                 char ahead[sizeof line];
                 while (std::fgets(ahead, sizeof ahead, f) && ahead[0] != 'T')
@@ -728,6 +732,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         spy_screen_draws(ahead);
                 std::fseek(f, here, SEEK_SET);
             }
+            spy_ui_drawn = false;
             last_tick = tick;
             // IG2_WATCH_INT=addr,...: each change of those 32-bit ints, with the tick
             if (const char* wi = std::getenv("IG2_WATCH_INT")) {

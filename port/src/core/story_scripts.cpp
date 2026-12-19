@@ -417,7 +417,7 @@ void script_22(Game& game)
     if (!story_is_special_event(game, 10, player(m), 0, 0) ||
         m.at<int32_t>(0xba4238) != story_resolve_planet(game, 0xdd, 0)) { // g_StorySpecial_Data2
         const bool arrived = trig(m, 0xba24a8) && m.at<int32_t>(0xb84fb0) == 1 && // the move mode
-                             story_resolve_planet(game, 0xdd, 0) == m.at<int32_t>(0xba247c); // the target
+                             story_resolve_planet(game, 0xdd, 0) == m.at<int32_t>(0xb986c8); // g_StoryTrig_ArrivedTarget
         if (!arrived || game.fleet(m.at<int32_t>(0xba33fc))[0x15] != player(m)) {
             if (special10 && m.at<int32_t>(0xba4238) == story_resolve_planet(game, 0xdd, 0) &&
                 m.at<int32_t>(0xba4234) != player(m))
@@ -945,6 +945,85 @@ void script_821(Game& game)
         story_set_var(m, 0x201b, 1);
         story_set_var(m, 0x2013, story_get_var(m, 0x2013) + 1); // ResetStoryValue
         player_money(game, static_cast<double>(-r)); // (line 0xe01)
+    }
+}
+
+// Empire_GetKnownPlanetCentre (0x5d74e9)(&x, &y, empire): the mean place of the
+// empire's planets the player knows (float sums; 0, 0 for none)
+void empire_known_planet_centre(Game& game, int empire, float& x, float& y)
+{
+    auto& m = game.mem;
+    x = 0.0f;
+    y = 0.0f;
+    int n = 0;
+    for (int p = 0; p <= m.at<int32_t>(0x6d2cf4); p++) { // g_MaxPlanets_Global
+        const uint32_t r = g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188;
+        if (m.at<uint8_t>(r + 0x20) != empire ||
+            m.at<int16_t>(r + 0xd8 + static_cast<uint32_t>(player(m)) * 2) < 0) // g_Empire_PlanetKnowledge_Map
+            continue;
+        n++;
+        x = static_cast<float>(static_cast<double>(x) + m.at<float>(r + 0x18));
+        y = static_cast<float>(static_cast<double>(y) + m.at<float>(r + 0x1c));
+    }
+    if (n == 0)
+        return;
+    x = static_cast<float>(static_cast<double>(x) / static_cast<float>(n));
+    y = static_cast<float>(static_cast<double>(y) / static_cast<float>(n));
+}
+
+// Story_RevealNearestHiddenPlanet (0x5d5b3a): of the story planets 11001..11015 the
+// player does not know, the nearest (ftol'd differences, the first of equals) to the
+// middle of the player's known planets is unhidden
+int story_reveal_nearest_hidden_planet(Game& game)
+{
+    auto& m = game.mem;
+    float cx = 0.0f, cy = 0.0f;
+    empire_known_planet_centre(game, player(m), cx, cy);
+    int best = 0, best_d = 0;
+    for (int k = 1; k <= 15; k++) {
+        const int p = story_resolve_planet(game, k + 11000, 1);
+        if (p == 0)
+            continue;
+        const uint32_t r = g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188;
+        if (m.at<int16_t>(r + 0xd8 + static_cast<uint32_t>(player(m)) * 2) >= 0)
+            continue;
+        const int dx = static_cast<int>(static_cast<double>(cx) - m.at<float>(r + 0x18));
+        const int dy = static_cast<int>(static_cast<double>(cy) - m.at<float>(r + 0x1c));
+        if (best != 0 && dx * dx + dy * dy >= best_d)
+            continue;
+        best = p;
+        best_d = dx * dx + dy * dy;
+    }
+    if (best == 0)
+        throw std::logic_error("Story_RevealNearestHiddenPlanet: none (check failed, story.cpp 0x794)");
+    story_unhide_planet(game, -best);
+    return best;
+}
+
+// StoryScript_134 (0x5f1571), story 0x86: an uncharted planet (id 0x53d) shown, with
+// its buildings; taken by anyone (a daily look, or the player's fleet arriving) ends
+// it, the player's fleet at a free one with message 0x53e.
+void script_134(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_is_running(game, 0x86, true))
+        return;
+    const auto owner = [&](int p) { return m.at<uint8_t>(g::kPlanetRecords + 0x20 + static_cast<uint32_t>(p) * 0x188); };
+    if (story_just_started(game, 0)) {
+        const int p = story_reveal_nearest_hidden_planet(game);
+        story_add_planet_id(m, p, 0x53d);
+        story_place_starting_buildings(game, 0x53d);
+        story_new_message(game, 0x53d, 0);
+        story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+        story_fail_objective(game, 0x53d, -1);
+    }
+    if (trig(m, kTrigDaily) && owner(story_resolve_planet(game, 0x53d, 0)) != 0)
+        story_win_mission(game, 0, true);
+    if (story_fleet_arrived_at_planet(game, 0, 0x53d) &&
+        game.fleet(m.at<int32_t>(0xba33fc))[0x15] == player(m)) { // g_StoryTrig_ArrivedFleet
+        if (owner(story_resolve_planet(game, 0x53d, 0)) == 0)
+            story_new_message(game, 0x53e, 0);
+        story_win_mission(game, 0, true);
     }
 }
 
@@ -1817,7 +1896,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {806, script_806}, {821, script_821}, {854, script_854},
+    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {134, script_134}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {806, script_806}, {821, script_821}, {854, script_854},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 

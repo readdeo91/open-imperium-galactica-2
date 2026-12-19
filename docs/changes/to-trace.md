@@ -229,7 +229,8 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - Story_NewFleet's globals: 0xba2480 is the distance and 0xba2484 the angle
     (Ghidra's names had them swapped).
 - **Slot 12** (from its tick-1200 snapshot, with `IG2_UNITS`): every step matches
-  to tick 47,053 (2026-12-19), where story 134 starts. These run before that:
+  to tick 49,303 (2026-12-19), where the spy screen draws stream 0 again
+  with no 0x4a command near. These run before that:
   - story 6 to its end, and story 10's colony goal;
   - 401's Story_GiveRivalsFleets, and the end actions 2, 4, 6 and 10;
   - story 23 (0x5e859e), from tick 22,708: a pirate fleet 0xe7 runs from the
@@ -273,7 +274,14 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
     (and GetRandom(0, 1, 2) for fates 5 and 6) before it sends the player's 0x4a for a
     caught spy; the recording has no draw for it (stream 0 one step on in a paused
     tick), and the command's P line follows that tick's T line. setup_check looks ahead
-    from each T line for such a P line and draws.
+    from each T line for such a P line and draws (unless the tick's D lines have them:
+    the freegame recording logged them as phase-0 draws from 0x595154 and 0x5951b9).
+  - story 134, an uncharted planet (0x5f1571), from tick 47,053: Story_RevealNearestHiddenPlanet
+    (0x5d5b3a: of story planets 11001..11015 the player does not know, the nearest to
+    Empire_GetKnownPlanetCentre 0x5d74e9) and its end at the player's fleet's arrival.
+  - story 22's arrival check read 0xba247c (the target fleet's story id, mode 2 only)
+    where the original reads g_StoryTrig_ArrivedTarget (0xb986c8): its reward was never
+    given; found at tick 48,555 (the original's story message set speed 1).
 - **The colony screen places the ground groups it shows** (InitializeColony3DScene,
   UpdateGroundWarObjects): +0x1dc is the height under the scene's terrain, not
   the simulation's (90 where the simulation has -8.99 on planet 66), and shots
