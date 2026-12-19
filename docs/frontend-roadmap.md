@@ -70,7 +70,9 @@ a rough guide to the work involved.
 
 - [x] Fix the stale header comment of `Starmap::draw_overlay` (`ui/starmap.cpp`,
       around line 660). It still says the planet names and the lines are "not yet".
-- [ ] Try the time buttons with the mouse in a live window.
+- [x] Try the time buttons with the mouse in a live window. Done (2026-12-19) with
+      IG2_INPUT's move/down/up on save14: play runs the clock, and the fastest button lights
+      up with its tooltip and moves the date on.
 - [ ] Look at the waypoint dashes and wormhole lines on screen. No save has shown
       them yet, so a save with them needs to be made or found.
 - [ ] grwar.cpp and empires.cpp each carry a one-line notification change. Merge
@@ -203,7 +205,16 @@ tick, draw, mouse and keys, and its own UI images.
 
 Still missing on the colony screen, apart from the ground battle: the chimneys' smoke,
 BuildingBlast_Construct's visuals (the storm model, the sinking building, the particles and the explosion lights),
-g_ColonyViewData's triangles, the fog (Render_SetFogColor and the fog base's colours). Done since: the weather (the rain,
+g_ColonyViewData's triangles, the fog (Render_SetFogColor and the fog base's colours).
+The fog is a device feature, not a colony one. The original turns D3D fog on for most
+materials (render state 0x1c, with specular 0x1d and the fog colour 0x22) and writes a
+fog factor into each vertex's specular alpha: the lower of g_Render_FogTable[depth]
+(Render_BuildFogTable from Render_SetFogRange) and the vertex's own value, or the
+object's byte +0x17 for some objects (misc.c 102190). The port's Device ignores
+`TLVertex::specular`. In GL 1.x it could be done with glFogCoordPointer (linear, start
+0, end 1, coordinate 1 - alpha / 255). The specular colour, which D3D adds to the
+texel, would need a second pass or a combiner. It touches every 3D screen, so it needs
+the original's screenshots to check against. Done since: the weather (the rain,
 the snow's drift, the lightning), Colony_UpdateLighting's lights and sun, the roads, the lakes' waves
 (UpdateColonyVisuals), the buildings' rise while built and their markers, the scaffolding and its fall, ColonyView_AddBuilding and ColonyView_RemoveBuilding.
 
