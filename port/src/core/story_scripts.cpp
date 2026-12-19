@@ -455,6 +455,199 @@ void story_set_special_empire_status(Game& game)
 bool answered(const Memory& m, int32_t id, int32_t answer);
 bool expired(const Memory& m, int32_t id);
 
+// Story_RemovePlanetID (0x5d8bd7): the id's entry in the planet id map cleared (the
+// count stays).
+void story_remove_planet_id(Game& game, int id)
+{
+    auto& m = game.mem;
+    if (id < 0)
+        return;
+    int i = 1;
+    while (i <= g::Story_PlanetIDMapCount(m) && m.at<int32_t>(g::kStory_PlanetIDMap + static_cast<uint32_t>(i) * 8) != id)
+        i++;
+    if (i > g::Story_PlanetIDMapCount(m))
+        throw std::logic_error("Story_RemovePlanetID: id " + std::to_string(id) + " not found (check failed)");
+    m.at<uint8_t>(g::kStory_PlanetIDMap + static_cast<uint32_t>(i) * 8 + 4) = 0;
+    m.at<int32_t>(g::kStory_PlanetIDMap + static_cast<uint32_t>(i) * 8) = 0;
+}
+
+// Story_PickByDifficulty (0x642760): one of four by g_Difficulty (1, 2, 3, other).
+int story_pick_by_difficulty(const Memory& m, int a, int b, int c, int d)
+{
+    const int diff = m.at<int32_t>(0x712668);
+    return diff == 1 ? a : diff == 2 ? b : diff == 3 ? c : d;
+}
+
+// Planet_AdjustMoralePenalty (0x5d9817)(planet, n): the penalty less n * 10, its step 6.
+void planet_adjust_morale_penalty(Game& game, int p, int n)
+{
+    const uint32_t r = g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188;
+    game.mem.at<int32_t>(r + 0x174) -= n * 10; // g_Planet_MoralePenalty
+    game.mem.at<int32_t>(r + 0x178) = 6;       // g_Planet_MoralePenaltyStep
+}
+
+// 806 (0x326, 0x62001c), the mafia: 10 days on, one of the player's known planets
+// (not 854's) with over 10 buildings, barracks among them, and a 0x20..0x23 building
+// if any had one (a stream-0 pick), gets them marked (+0x19 bit 4). Every 20..40
+// days (then difficulty 120/80/40/20 to 1.5 times that) two more of its buildings
+// are marked; at 70% marked it is lost to owner 10 after 18 days. Two working
+// unmarked barracks there end it: a research (0x75..0x78, else 0x71..0x74) done.
+// Lost or not the player's: once more after 360 days, then the end.
+void script_806(Game& game)
+{
+    auto& m = game.mem;
+    const auto slots = [&](int p) { return m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4); }; // g_Planet_BuildingSlotsUsed
+    const auto bld = [&](int p, int b) -> BuildingRecord& {
+        return game.buildings.at(static_cast<std::size_t>(p)).at(static_cast<std::size_t>(b));
+    };
+    const auto name = [](int p) { return g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188; }; // g_PlanetNames_Array
+    const auto unmark_all = [&](int p) {
+        for (int b = 1; b <= slots(p); b++)
+            bld(p, b).raw[0x19] &= 0xef;
+    };
+    // the planet left the story: again in 360 days, or the end the second time
+    const auto again_or_end = [&] {
+        if (story_get_var(m, 0x1f83) != 0) {
+            story_win_mission(game, 0, true);
+        } else {
+            story_set_var(m, 0x1f83, 1);
+            story_start_timer(game, 0x1f85, 0x168);
+        }
+    };
+    if (story_just_started(game, 0)) {
+        story_set_var(m, 0x1f84, 0);
+        story_set_var(m, 0x1f83, 0);
+        story_start_timer(game, 0x1f85, 10);
+    }
+    if (timer_expired(m, 0x1f85)) {
+        int best = 0, best_c20 = 0, offered = 0;
+        const int skip = story_resolve_planet(game, 0x215c, 1);
+        for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) { // g_MaxPlanets_Global
+            const uint32_t r = g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188;
+            if (m.at<uint8_t>(r + 0x20) != player(m) ||
+                m.at<int16_t>(0x96f5f8 + static_cast<uint32_t>(player(m)) * 2 + static_cast<uint32_t>(p) * 0x188) <= 0 || p == skip)
+                continue;
+            int all = 0, c7 = 0, c20 = 0;
+            for (int b = 1; b <= slots(p); b++) {
+                const BuildingRecord& rb = bld(p, b);
+                if (rb.type() == 0 || rb.get<uint16_t>(8) != 0)
+                    continue;
+                if (rb.type() == 7)
+                    c7++;
+                else if (rb.type() >= 0x20 && rb.type() <= 0x23)
+                    c20++;
+                all++;
+            }
+            if (all > 10 && c7 != 0 && (c20 != 0 || best_c20 == 0)) {
+                offered++; // RandomPick_Offer(1) on stream 0
+                if (game.rng.draw(0, 1, offered) <= 1) {
+                    best_c20 = c20;
+                    best = p;
+                }
+            }
+        }
+        if (best == 0) {
+            story_start_timer(game, 0x1f85, 0x5a);
+        } else {
+            story_add_planet_id(m, best, 0x1f7c);
+            for (int b = 1; b <= slots(best); b++) {
+                BuildingRecord& rb = bld(best, b);
+                if ((rb.type() == 7 || (rb.type() >= 0x20 && rb.type() <= 0x23)) && rb.get<uint16_t>(8) == 0)
+                    rb.raw[0x19] |= 0x10;
+            }
+            // (var 0x1f83 == 0: PlayVideo of 6:0x1f7d, the screen's)
+            story_new_message(game, story_get_var(m, 0x1f83) == 0 ? 0x1aa4 : 0x1f7f, 0);
+            story_set_message_param(game, 1, name(story_resolve_planet(game, 0x1f7c, 0)));
+            story_fail_objective(game, 0x1f7c, -1);
+            story_start_timer(game, 0x1f7c, game.rng.draw(5, 0x14, 0x28)); // (st_elem.cpp 0x3cb)
+            story_set_var(m, 0x1f84, 1);
+            story_update_objective(game, 0x1f7d, {planet_name(game, best)}, 1);
+            planet_set_story_locks(game, 0x1f7c, true);
+            m.at<uint8_t>(name(story_resolve_planet(game, 0x1f7c, 0)) + 0x187) = 0; // g_Planet_OwnerLock
+        }
+    }
+    if (trig(m, kTrigDaily) && story_get_var(m, 0x1f84) != 0) {
+        const int p = story_resolve_planet(game, 0x1f7c, 0);
+        if (m.at<uint8_t>(name(p) + 0x20) != player(m)) {
+            story_new_message(game, 0x1f84, 0);
+            story_highlight_objective(game, 0x1f7d);
+            planet_remove_info_tag(game, p, -0x1f7c, false);
+            planet_set_story_locks(game, 0x1f7c, false);
+            story_remove_planet_id(game, 0x1f7c);
+            story_set_var(m, 0x1f84, 0);
+            story_highlight_objective(game, 0x1f7d);
+            again_or_end();
+        } else {
+            int barracks = 0;
+            for (int b = 1; b <= slots(p); b++) {
+                const BuildingRecord& rb = bld(p, b);
+                if (rb.type() == 7 && rb.get<uint16_t>(8) == 0 && (rb.raw[0x19] & 1) && !(rb.raw[0x19] & 0x10))
+                    barracks++;
+            }
+            if (barracks > 1) {
+                unmark_all(p);
+                story_new_message(game, 0x1f7d, 0);
+                const auto done = [&](int item) {
+                    return m.at<uint8_t>(0x982d7d + static_cast<uint32_t>(item) * 0x114 + static_cast<uint32_t>(player(m))) == 5;
+                };
+                int item = 0x75;
+                while (item <= 0x78 && done(item))
+                    item++;
+                if (item > 0x78) {
+                    item = 0x71;
+                    while (item <= 0x74 && done(item))
+                        item++;
+                }
+                research_set_status(game, item, 5, -1);
+                story_set_message_param(game, 1, 0x982d38 + static_cast<uint32_t>(item) * 0x114); // g_Item_Name
+                planet_adjust_morale_penalty(game, p, 0x14);
+                story_win_mission(game, 0, true);
+            }
+        }
+    }
+    if (timer_expired(m, 0x1f7c)) {
+        const int p = story_resolve_planet(game, 0x1f7c, 0);
+        for (int k = 0; k < 2; k++) {
+            int pick = 0, offered = 0;
+            for (int b = 1; b <= slots(p); b++) {
+                const BuildingRecord& rb = bld(p, b);
+                if (rb.type() == 0 || rb.get<uint16_t>(8) != 0 || (rb.raw[0x19] & 0x10) || rb.type() == 7 || rb.type() == 1)
+                    continue;
+                offered++; // RandomPick_Offer(1) on stream 5
+                if (game.rng.draw(5, 1, offered) <= 1)
+                    pick = b;
+            }
+            if (pick != 0)
+                bld(p, pick).raw[0x19] |= 0x10; // (Mission_Log "Bolygo %d, epulet %d ->maffia")
+        }
+        int total = 0, marked = 0;
+        for (int b = 1; b <= slots(p); b++) {
+            const BuildingRecord& rb = bld(p, b);
+            if (rb.type() != 0 && rb.get<uint16_t>(8) == 0 && (rb.raw[0x19] & 0x10))
+                marked++;
+            total++;
+        }
+        const int t = story_pick_by_difficulty(m, 0x78, 0x50, 0x28, 0x14);
+        if (marked * 100 / total >= 0x46)
+            story_start_timer(game, 0x1f7d, 0x12);
+        else
+            story_start_timer(game, 0x1f7c, game.rng.draw(5, t, t * 3 / 2)); // (st_elem.cpp 0x421)
+    }
+    if (timer_expired(m, 0x1f7d)) {
+        story_new_message(game, 0x1f7e, 0);
+        const int p = story_resolve_planet(game, 0x1f7c, 0);
+        story_set_message_param(game, 1, name(p));
+        unmark_all(p);
+        story_set_planet_owner(game, p, 10, -1);
+        planet_set_story_locks(game, -p, false);
+        planet_remove_info_tag(game, p, -0x1f7c, false);
+        story_highlight_objective(game, 0x1f7d);
+        story_set_var(m, 0x1f84, 0);
+        story_remove_planet_id(game, 0x1f7c);
+        again_or_end();
+    }
+}
+
 void script_170(Game& game)
 {
     auto& m = game.mem;
@@ -1390,7 +1583,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {854, script_854},
+    {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {118, script_118}, {170, script_170}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {501, script_501}, {680, script_680}, {806, script_806}, {854, script_854},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 

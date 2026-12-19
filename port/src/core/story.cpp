@@ -3,6 +3,7 @@
 #include "core/game.h"
 #include "core/globals.h"
 #include "core/research.h"
+#include "core/colonies.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -157,6 +158,19 @@ bool story_start(Game& game, int32_t id, bool now)
     return true;
 }
 
+void planet_set_story_locks(Game& game, int id, bool lock)
+{
+    auto& m = game.mem;
+    const int p = id < 1 ? -id : story_resolve_planet(game, id, 0);
+    if (p == 0)
+        return;
+    const uint32_t r = g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188;
+    m.at<uint8_t>(r + 0x186) = lock; // g_Planet_RevoltLock
+    m.at<uint8_t>(r + 0x187) = lock; // g_Planet_OwnerLock
+    story_add_end_action(game, 8, p, m.at<int32_t>(0xb835fc)); // g_CurrentMissionID
+}
+
+
 void story_win_mission(Game& game, int32_t id, bool history)
 {
     auto& m = game.mem;
@@ -190,6 +204,9 @@ void story_win_mission(Game& game, int32_t id, bool history)
             break;
         case 10: // a story message
             story_remove_message(game, data);
+            break;
+        case 8: // the planet's locks off (it adds an end action 8 again, which stays)
+            planet_set_story_locks(game, -data, false);
             break;
         case 9:
             if (data > 0 && data <= m.at<int32_t>(0x6d2cf4)) // g_MaxPlanets_Global

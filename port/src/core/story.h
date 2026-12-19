@@ -77,6 +77,9 @@ bool story_just_started(Game& game, int32_t id);
 bool story_start(Game& game, int32_t id, bool now);
 void story_win_mission(Game& game, int32_t id, bool history);
 void story_add_end_action(Game& game, int32_t type, int32_t data, int32_t story);
+// Planet_SetStoryLocks (0x5d8c4c)(id (<1: -planet), lock): the planet's revolt and
+// owner locks, and an end action 8 for the current story.
+void planet_set_story_locks(Game& game, int id, bool lock);
 bool story_in_history(const Game& game, int32_t id);
 void story_start_timer(Game& game, int32_t id, int32_t days);
 void story_timer_stop(Game& game, int32_t id);
