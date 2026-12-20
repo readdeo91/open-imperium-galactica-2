@@ -2,7 +2,7 @@
 
 A native 64-bit Imperium Galactica 2 for Linux and Windows, in C++20 with SDL3. It
 must do exactly what the original does, bugs included (ig2source `docs/bugs.md`);
-it does not load the original's save files.
+it loads the original's save files by converting them (`tools/convert_save`).
 
 How it is checked: the recorder (`../recorder`) records the original under Wine,
 draw by draw and tick by tick. Each piece of the port is checked against those

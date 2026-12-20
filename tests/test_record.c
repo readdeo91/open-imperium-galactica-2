@@ -98,13 +98,14 @@ int main(int argc, char **argv)
         printf("RecHeader %zu\nRecSeed %zu\nRecGameStart %zu\nRecCommandsHead %zu\nRecRng %zu\n"
                "RecTickHead %zu\nRecPage %zu\nRecSnapshotHead %zu\nRecTickStart %zu\nRplHeader %zu\n"
                "RplTick %zu\nRplPass %zu\nRecScreenWritesHead %zu\nRecInput %zu\nRecCommandOrigin %zu\nRplStream %zu\nRplWrite %zu\nRplInput %zu\n"
-               "RecFrameRandHead %zu\nRecSave %zu\nRecPass %zu\nRecScreenState %zu\nRecHeapHead %zu\nRecHeapItem %zu\n",
+               "RecFrameRandHead %zu\nRecSave %zu\nRecPass %zu\nRecScreenState %zu\nRecHeapHead %zu\nRecHeapItem %zu\n"
+               "RecShot %zu\nRecSound %zu\n",
                sizeof(RecHeader), sizeof(RecSeed), sizeof(RecGameStart), sizeof(RecCommandsHead),
                sizeof(RecRng), sizeof(RecTickHead), sizeof(RecPage), sizeof(RecSnapshotHead),
                sizeof(RecTickStart), sizeof(RplHeader), sizeof(RplTick), sizeof(RplPass), sizeof(RecScreenWritesHead),
                sizeof(RecInput), sizeof(RecCommandOrigin), sizeof(RplStream), sizeof(RplWrite), sizeof(RplInput),
                sizeof(RecFrameRandHead), sizeof(RecSave), sizeof(RecPass), sizeof(RecScreenState),
-               sizeof(RecHeapHead), sizeof(RecHeapItem));
+               sizeof(RecHeapHead), sizeof(RecHeapItem), sizeof(RecShot), sizeof(RecSound));
         return 0;
     }
     if (argc != 3)
@@ -133,6 +134,25 @@ int main(int argc, char **argv)
     if (strcmp(v, "replay") != 0) /* the replay variant starts with a load */
         rec_write(&w, REC_GAME_START, &start, sizeof start, 0, 0);
 
+    if (strcmp(v, "media") == 0) { /* a picture (4 x 3, 16 bits) and a sound call */
+        static const uint16_t px[12] = {1, 2, 3, 3, 3, 3, 7, 7, 8, 9, 9, 9};
+        uint16_t packed[32];
+        uint32_t n = rec_pack_words(px, 12, packed);
+        RecShot shot = {1, 2, 300, 4, 4, 3, 16, SHOT_SCREEN, 0, 0xf800, 0x7e0, 0x1f, n * 2};
+        rec_write(&w, REC_SHOT, &shot, sizeof shot, packed, n * 2);
+        /* the same 2 x 3 pixels at 32 bits: low words, then high words, as a difference
+           from the first picture's words */
+        static const uint16_t px2[12] = {1, 0, 0, 0, 0, 0, 0xd, 0xd, 2, 2, 2, 2}; /* low words 0 2 3 3 3 3, high a a a b b b */
+        n = rec_pack_words(px2, 12, packed);
+        RecShot shot2 = {1, 3, 301, 4, 2, 3, 32, SHOT_INPUT, SHOT_DELTA | SHOT_PLANAR, 0xff0000, 0xff00, 0xff, n * 2};
+        rec_write(&w, REC_SHOT, &shot2, sizeof shot2, packed, n * 2);
+        RecSound snd = {1, 2, 310, 0x56c8a0u, 0x4d0000u, 0, 0, 0, {0x700000u, 5, 0, 0, 0, 0}, 1, 0, 8};
+        rec_write(&w, REC_SOUND, &snd, sizeof snd, "test.wav", 8);
+        tick(&w, 1, 1, 0);
+        rec_flush(&w);
+        fclose(out);
+        return 0;
+    }
     if (strcmp(v, "chain") == 0) {
         uint32_t s0 = 0x1234;
         chain_mode = 1;

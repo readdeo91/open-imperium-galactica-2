@@ -13,7 +13,9 @@
 #                  run is recorded as recordings/<script name>-<date>-<time>.bin
 #   IG2_REPLAY_SPEED  run a replay's game clock this many times faster (default 32;
 #                  1 = real time)
-#   IG2REC_*       recorder settings, see recorder/ig2rec.c
+#   IG2REC_*       recorder settings, see recorder/ig2rec.c. A game someone plays (no
+#                  IG2_REPLAY, no IG2REC_AUTOPLAY) gets IG2REC_STATE=1 unless it is set,
+#                  so every snapshot can start the port's checker
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,6 +43,8 @@ if [ -n "${IG2_REPLAY:-}" ]; then
     export IG2REC_OUT="recordings\\${name%.*}-$(date +%Y%m%d-%H%M%S).bin"
   fi
   echo "replaying $name; recording to ${IG2REC_OUT//\\//}" >&2
+elif [ "${IG2REC_AUTOPLAY:-0}" = 0 ]; then
+  export IG2REC_STATE="${IG2REC_STATE:-1}"
 fi
 
 cd "$game"

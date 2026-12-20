@@ -27,9 +27,9 @@ from dataclasses import dataclass, field
 
 (REC_HEADER, REC_SEED, REC_GAME_START, REC_COMMANDS, REC_RNG, REC_TICK, REC_SNAPSHOT, REC_NOTE, REC_TICK_START,
  REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN, REC_FRAME_RAND, REC_SAVE, REC_PASS, REC_SCREEN_STATE, REC_HEAP,
- REC_HEAP_COPY, REC_NEW_OBJECT, REC_HELD, REC_STRAY_READ, REC_STATE) = range(1, 23)
+ REC_HEAP_COPY, REC_NEW_OBJECT, REC_HELD, REC_STRAY_READ, REC_STATE, REC_SHOT, REC_SOUND) = range(1, 25)
 MAGIC = b"IG2REC01"
-VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
 START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
 START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
 PHASE_OTHER, PHASE_FRAME, PHASE_TICK, PHASE_STEP = 0, 1, 2, 3  # recorder/record.h
@@ -78,6 +78,14 @@ HELD_POINTER_OFFSETS = (0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x178, 0x19c, 0x2
 HEAP_FLEET, HEAP_PLANET_OBJECT, HEAP_MEMBERS, HEAP_PATH, HEAP_LOSSES, HEAP_PROXIMITY = 1, 2, 3, 4, 5, 6
 HEAP_KIND_NAMES = {1: "fleet", 2: "planet object", 3: "members", 4: "path", 5: "loss list", 6: "proximity grid"}
 STATE_HEAD = struct.Struct("<II")  # RecStateHead: tick, len (version 9)
+SHOT = struct.Struct("<IIIiHHBBHIIII")  # RecShot (version 11)
+SOUND = struct.Struct("<8I6IBBH")       # RecSound (version 11)
+SHOT_REASONS = {1: "screen", 2: "input", 3: "timer"}
+SOUND_FUNCTIONS = {0x522220: "PlayMusicTrack", 0x55dea0: "PlaySoundEffect", 0x55e360: "StopAllMusic",
+                   0x55e520: "PlayWavFile", 0x55e760: "PlaySoundEffectFile", 0x55f080: "PlayClickSound",
+                   0x55f840: "SoundEffect_Stop", 0x560960: "MessageVoice_Stop", 0x560c50: "MessageVoice_Play",
+                   0x562500: "StartSoundBufferPlayback", 0x56c1e0: "PlayRaceSpeech", 0x56c820: "SoundFile_Play",
+                   0x56c8a0: "Speech_PlayFile", 0x5721f0: "PlayExplosionSound"}
 WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIVATEAPP", 0x100: "WM_KEYDOWN",
             0x101: "WM_KEYUP", 0x102: "WM_CHAR", 0x104: "WM_SYSKEYDOWN", 0x105: "WM_SYSKEYUP", 0x113: "WM_TIMER",
             0x200: "WM_MOUSEMOVE", 0x201: "WM_LBUTTONDOWN", 0x202: "WM_LBUTTONUP", 0x203: "WM_LBUTTONDBLCLK",
@@ -105,6 +113,7 @@ STRUCT_SIZES = {
     "RplHeader": RPL_HEADER.size, "RplTick": RPL_TICK.size, "RplPass": RPL_PASS.size, "RplStream": RPL_STREAM.size, "RplWrite": RPL_WRITE.size,
     "RplInput": RPL_INPUT.size, "RecFrameRandHead": FRAME_RAND.size, "RecSave": SAVE.size, "RecPass": PASS.size,
     "RecScreenState": SCREEN_STATE.size, "RecHeapHead": HEAP_HEAD.size, "RecHeapItem": HEAP_ITEM.size,
+    "RecShot": SHOT.size, "RecSound": SOUND.size,
 }
 
 TICK_FIELDS = ("net_step", "game_clock", "view_mode", "speed", "game_day", "sim_ticks",
@@ -2189,6 +2198,131 @@ def cmd_diff(args):
     return 0
 
 
+@dataclass
+class Shot:
+    tick: int
+    frames: int
+    ms: int
+    view: int
+    width: int
+    height: int
+    bpp: int
+    reason: int
+    flags: int
+    red_mask: int
+    green_mask: int
+    blue_mask: int
+
+
+def unpack_words(packed):
+    """RecShot's packing undone: the pixel bytes."""
+    words = struct.unpack("<%dH" % (len(packed) // 2), packed)
+    out, i = [], 0
+    while i < len(words):
+        n = words[i]
+        if n >= 0x8000:
+            out.extend([words[i + 1]] * (n - 0x7fff))
+            i += 2
+        else:
+            out.extend(words[i + 1:i + 2 + n])
+            i += n + 2
+    return struct.pack("<%dH" % len(out), *out)
+
+
+def iter_shots(path, lo=0, hi=1 << 62):
+    """Yields (Shot, pixel bytes, rows top first as the surface holds them) for the
+    pictures of the screen (format 11) with a tick in lo..hi. Pictures stored as a
+    difference from the one before are rebuilt, so every earlier one is read; one
+    picture is kept at a time."""
+    prev = None
+    for rtype, _off, p in iter_records(path):
+        if rtype != REC_SHOT:
+            continue
+        v = SHOT.unpack_from(p)
+        head = Shot(*v[:12])
+        words = unpack_words(bytes(p[SHOT.size:SHOT.size + v[12]]))
+        if head.flags & 1:  # SHOT_DELTA
+            words = (int.from_bytes(words, "little") ^ int.from_bytes(prev, "little")).to_bytes(len(words), "little")
+        prev = words
+        if not lo <= head.tick <= hi:
+            continue
+        if head.flags & 2:  # SHOT_PLANAR: low words, then high words
+            half = len(words) // 2
+            pixels = bytearray(len(words))
+            pixels[0::4], pixels[1::4] = words[0:half:2], words[1:half:2]
+            pixels[2::4], pixels[3::4] = words[half::2], words[half + 1::2]
+            words = bytes(pixels)
+        yield head, words
+
+
+@dataclass
+class SoundCall:
+    tick: int
+    frames: int
+    ms: int
+    fn: int
+    ret: int
+    ecx: int
+    edx: int
+    eax: int
+    args: tuple
+    phase: int
+    text_arg: int
+
+
+def iter_sounds(path):
+    """Yields (SoundCall, text or None) for each sound function call (format 11)."""
+    for rtype, _off, p in iter_records(path):
+        if rtype != REC_SOUND:
+            continue
+        v = SOUND.unpack_from(p)
+        text = bytes(p[SOUND.size:SOUND.size + v[16]]).decode("latin-1") if v[15] != 0xff else None
+        yield SoundCall(*v[:8], tuple(v[8:14]), v[14], v[15]), text
+
+
+def shot_png(head, pixels):
+    """A PNG (8-bit RGB) of a picture, from its pixel format's masks."""
+    def channel(mask):
+        shift = (mask & -mask).bit_length() - 1 if mask else 0
+        top = (mask >> shift) if mask else 1
+        return shift, top
+    chans = [channel(m) for m in (head.red_mask, head.green_mask, head.blue_mask)]
+    fmt = "<%d%s" % (head.width, "H" if head.bpp == 16 else "I")
+    row_bytes = head.width * head.bpp // 8
+    raw = bytearray()
+    for y in range(head.height):
+        raw.append(0)
+        for px in struct.unpack_from(fmt, pixels, y * row_bytes):
+            for shift, top in chans:
+                raw.append(((px >> shift) & top) * 255 // top)
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", head.width, head.height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
+
+
+def cmd_shots(args):
+    os.makedirs(args.out, exist_ok=True)
+    n = 0
+    for head, pixels in iter_shots(args.rec, args.from_tick, args.to_tick):
+        name = "t%07d-%05dms-view%d-%s.png" % (head.tick, head.ms % 100000, head.view, SHOT_REASONS.get(head.reason, "?"))
+        with open(os.path.join(args.out, name), "wb") as f:
+            f.write(shot_png(head, pixels))
+        n += 1
+    print("%d pictures written to %s" % (n, args.out))
+    return 0
+
+
+def cmd_sounds(args):
+    for c, text in iter_sounds(args.rec):
+        name = SOUND_FUNCTIONS.get(c.fn, "0x%x" % c.fn)
+        args_text = ", ".join("%d" % a if a < 0x10000 or a >= 0xffff0000 else "0x%x" % a for a in c.args)
+        print("tick %d +%d frames %s(%s) ecx 0x%x from 0x%x%s" % (
+            c.tick, c.frames, name, args_text, c.ecx, c.ret,
+            ' arg %d "%s"' % (c.text_arg, text) if text is not None else ""))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2271,6 +2405,17 @@ def main(argv=None):
     p.add_argument("--ulps", type=int, default=4,
                    help="how far unit matrix floats (+0x1c..+0x87) may differ, in units in the last place of 1.0 (0: exact)")
     p.set_defaults(fn=cmd_held)
+
+    p = sub.add_parser("shots", help="the pictures of the screen as PNG files (format 11)")
+    p.add_argument("rec")
+    p.add_argument("-o", "--out", required=True, help="folder for the PNG files")
+    p.add_argument("--from-tick", type=int, default=0)
+    p.add_argument("--to-tick", type=int, default=1 << 62)
+    p.set_defaults(fn=cmd_shots)
+
+    p = sub.add_parser("sounds", help="the calls of the sound functions (format 11)")
+    p.add_argument("rec")
+    p.set_defaults(fn=cmd_sounds)
 
     p = sub.add_parser("diff", help="first difference between two recordings")
     p.add_argument("a")

@@ -40,6 +40,13 @@
  *                          start whose battle step is new, its record at its first step and
  *                          every 64th; HEAP_BATTLE*)
  *   IG2REC_BATTLE_MB       what IG2REC_BATTLE may write in all (default 2048)
+ *   IG2REC_SHOTS           0 = no pictures of the screen (default 1: one when a screen has
+ *                          settled after a switch and one after a click or key, REC_SHOT)
+ *   IG2REC_SHOT_DELAY      flips to wait before a picture (default 10)
+ *   IG2REC_SHOT_INPUT      0 = no pictures after clicks and keys
+ *   IG2REC_SHOT_EVERY_MS   also a picture this often (default 0: never)
+ *   IG2REC_SHOT_MB         what pictures may take in all (default 2048)
+ *   IG2REC_SOUND           0 = do not record calls of the sound functions (REC_SOUND)
  *   IG2REC_STACK_TICK, IG2REC_STACK_CALLER  note the call stack of GetRandom calls from
  *                          that caller (decimal address) in that tick (debugging)
  */
@@ -558,6 +565,8 @@ static PeekMessageFn g_real_peek_message;
 
 static uint32_t g_pass_inputs; /* messages taken since the last pass started */
 
+static void shot_after_input(void);
+
 static void log_input(const uint32_t *m)
 {
     RecInput e = {g_tick, g_frames, game_ms(), m[0], m[1], m[2], m[3], m[4], (int32_t)m[5], (int32_t)m[6],
@@ -565,6 +574,8 @@ static void log_input(const uint32_t *m)
                   U8(G_ViewSwitchPending), U8(G_UI_AnimInProgress), U8(G_Window_Active), 0};
     EnterCriticalSection(&g_lock);
     rec_write(&g_w, REC_INPUT, &e, sizeof e, 0, 0);
+    if (m[1] == 0x101 || m[1] == 0x202 || m[1] == 0x205) /* WM_KEYUP, WM_LBUTTONUP, WM_RBUTTONUP */
+        shot_after_input();
     if (g_pass_inputs < 255)
         g_pass_inputs++;
     LeaveCriticalSection(&g_lock);
@@ -2192,6 +2203,194 @@ static void __cdecl on_members_read(HookRegs *r)
     write_stray(&e);
 }
 
+/* ---- pictures of the screen (IG2REC_SHOTS, format 11) ----
+   At Screen_Flip, after the frame is drawn and before it is shown: when a screen has
+   settled (IG2REC_SHOT_DELAY flips after the view changed and its switch and
+   animations ended), IG2REC_SHOT_DELAY flips after a click or a key (at most one a
+   second), and every IG2REC_SHOT_EVERY_MS, the back buffer is locked and copied
+   (REC_SHOT). Stops for good at IG2REC_SHOT_MB. */
+static int g_shots = 1, g_shot_input = 1;
+static uint32_t g_shot_delay = 10, g_shot_every_ms;
+static uint64_t g_shot_budget, g_shot_written;
+static int32_t g_shot_view = -99;
+static uint32_t g_shot_reason, g_shot_countdown, g_shot_last_ms, g_shot_input_ms;
+static uint16_t *g_shot_raw, *g_shot_prev, *g_shot_packed;
+static uint32_t g_shot_prev_w, g_shot_prev_h, g_shot_prev_bpp, g_shot_chain;
+#define SHOT_BUF_BYTES (8u << 20) /* each buffer: up to 2048 x 1024 x 32 bits */
+
+typedef int32_t(__stdcall *SurfLockFn)(uint32_t self, void *rect, uint8_t *desc, uint32_t flags, void *event);
+typedef int32_t(__stdcall *SurfUnlockFn)(uint32_t self, void *rect);
+
+static void take_shot(uint32_t reason)
+{
+    uint32_t surf = U32(G_pBackBufferSurface);
+    if (!readable(surf, 4) || !readable(U32(surf), 0x84))
+        return;
+    if (!g_shot_raw) {
+        g_shot_raw = (uint16_t *)VirtualAlloc(0, 3 * SHOT_BUF_BYTES + 0x10000, 0x3000, 4);
+        if (!g_shot_raw) {
+            note("shots: no buffer; IG2REC_SHOTS off");
+            g_shots = 0;
+            return;
+        }
+        g_shot_prev = g_shot_raw + SHOT_BUF_BYTES / 2;
+        g_shot_packed = g_shot_prev + SHOT_BUF_BYTES / 2;
+    }
+    uint32_t vt = U32(surf);
+    uint8_t desc[0x7c];
+    memset(desc, 0, sizeof desc);
+    *(uint32_t *)desc = sizeof desc;
+    /* DDLOCK_WAIT | DDLOCK_READONLY */
+    if (((SurfLockFn)(uintptr_t)U32(vt + 0x64))(surf, 0, desc, 0x11, 0) != 0)
+        return;
+    uint32_t h = *(uint32_t *)(desc + 8), w = *(uint32_t *)(desc + 0xc);
+    int32_t pitch = *(int32_t *)(desc + 0x10);
+    const uint8_t *bits = *(const uint8_t *const *)(desc + 0x24);
+    uint32_t bpp = *(uint32_t *)(desc + 0x54);
+    uint32_t n = w * h * (bpp / 16); /* words */
+    int ok = bits && (bpp == 16 || bpp == 32) && w && h && w <= 4096 && h <= 4096 && n * 2 <= SHOT_BUF_BYTES;
+    if (ok && bpp == 16)
+        for (uint32_t y = 0; y < h; y++)
+            memcpy(g_shot_raw + y * w, bits + (int32_t)y * pitch, w * 2);
+    else if (ok) /* the low words of all pixels, then the high words */
+        for (uint32_t y = 0, half = w * h; y < h; y++) {
+            const uint16_t *src = (const uint16_t *)(bits + (int32_t)y * pitch);
+            for (uint32_t x = 0; x < w; x++) {
+                g_shot_raw[y * w + x] = src[2 * x];
+                g_shot_raw[half + y * w + x] = src[2 * x + 1];
+            }
+        }
+    ((SurfUnlockFn)(uintptr_t)U32(vt + 0x80))(surf, 0);
+    if (!ok)
+        return;
+    uint16_t flags = bpp == 32 ? SHOT_PLANAR : 0;
+    if (w == g_shot_prev_w && h == g_shot_prev_h && bpp == g_shot_prev_bpp && g_shot_chain < 63) {
+        flags |= SHOT_DELTA; /* XOR with the previous picture: what stayed is 0 */
+        for (uint32_t i = 0; i < n; i++) {
+            uint16_t v = g_shot_raw[i];
+            g_shot_raw[i] = (uint16_t)(v ^ g_shot_prev[i]);
+            g_shot_prev[i] = v;
+        }
+        g_shot_chain++;
+    } else {
+        memcpy(g_shot_prev, g_shot_raw, n * 2);
+        g_shot_prev_w = w;
+        g_shot_prev_h = h;
+        g_shot_prev_bpp = bpp;
+        g_shot_chain = 0;
+    }
+    uint32_t words = rec_pack_words(g_shot_raw, n, g_shot_packed);
+    RecShot e = {g_tick, g_frames, game_ms(), I32(G_CurrentViewMode), (uint16_t)w, (uint16_t)h, (uint8_t)bpp,
+                 (uint8_t)reason, flags, *(uint32_t *)(desc + 0x58), *(uint32_t *)(desc + 0x5c),
+                 *(uint32_t *)(desc + 0x60), words * 2};
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_SHOT, &e, sizeof e, g_shot_packed, words * 2);
+    LeaveCriticalSection(&g_lock);
+    g_shot_written += sizeof e + words * 2;
+    if (g_shot_written >= g_shot_budget) {
+        note("shots: IG2REC_SHOT_MB reached; no more pictures");
+        g_shots = 0;
+    }
+}
+
+/* log_input: a click or a key was let go */
+static void shot_after_input(void)
+{
+    uint32_t now = game_ms();
+    if (!g_shots || !g_shot_input || g_shot_reason || now - g_shot_input_ms < 1000)
+        return;
+    g_shot_input_ms = now;
+    g_shot_reason = SHOT_INPUT;
+    g_shot_countdown = g_shot_delay;
+}
+
+static void __cdecl on_screen_flip(HookRegs *r)
+{
+    (void)r;
+    if (!g_shots)
+        return;
+    int32_t view = I32(G_CurrentViewMode);
+    uint32_t now = game_ms();
+    if (view != g_shot_view) {
+        g_shot_view = view;
+        g_shot_reason = SHOT_SCREEN;
+        g_shot_countdown = g_shot_delay;
+    }
+    if (!g_shot_reason && g_shot_every_ms && now - g_shot_last_ms >= g_shot_every_ms) {
+        g_shot_reason = SHOT_TIMER;
+        g_shot_countdown = 0;
+    }
+    if (!g_shot_reason)
+        return;
+    if (g_shot_reason == SHOT_SCREEN && (U8(G_ViewSwitchPending) || U8(G_UI_AnimInProgress)))
+        g_shot_countdown = g_shot_delay; /* not settled yet */
+    else if (g_shot_countdown)
+        g_shot_countdown--;
+    else {
+        uint32_t reason = g_shot_reason;
+        g_shot_reason = 0;
+        g_shot_last_ms = now;
+        take_shot(reason);
+    }
+}
+
+/* ---- sound function calls (IG2REC_SOUND, format 11) ---- */
+static int g_log_sound = 1;
+
+/* the length of the text at addr if it looks like a name (3..127 printable
+   characters and a 0), else 0 */
+static uint32_t text_at(uint32_t addr)
+{
+    if (addr < 0x10000u || !readable(addr, 1))
+        return 0;
+    uint32_t page_left = 0x1000u - (addr & 0xfffu);
+    for (uint32_t i = 0; i < 128; i++) {
+        if (i == page_left && !readable(addr + i, 1))
+            return 0;
+        uint8_t c = U8(addr + i);
+        if (!c)
+            return i >= 3 ? i : 0;
+        if (c < 0x20 || c > 0x7e)
+            return 0;
+    }
+    return 0;
+}
+
+static void log_sound(uint32_t fn, HookRegs *r)
+{
+    if (!g_log_sound)
+        return;
+    const uint32_t *st = hook_stack(r);
+    RecSound e = {g_tick, g_frames, game_ms(), fn, st[0], r->ecx, r->edx, r->eax,
+                  {st[1], st[2], st[3], st[4], st[5], st[6]}, (uint8_t)g_phase, 0xff, 0};
+    uint32_t len = 0;
+    for (uint8_t k = 0; k < 6 && !len; k++)
+        if ((len = text_at(e.args[k])) != 0) {
+            e.text_arg = k;
+            e.text_len = (uint16_t)len;
+        }
+    EnterCriticalSection(&g_lock);
+    rec_write(&g_w, REC_SOUND, &e, sizeof e, len ? (const void *)(uintptr_t)e.args[e.text_arg] : 0, len);
+    LeaveCriticalSection(&g_lock);
+}
+#define SOUND_HOOK(name) \
+    static void __cdecl on_##name(HookRegs *r) { log_sound(FN_##name, r); }
+SOUND_HOOK(PlayMusicTrack)
+SOUND_HOOK(PlaySoundEffect)
+SOUND_HOOK(StopAllMusic)
+SOUND_HOOK(PlayWavFile)
+SOUND_HOOK(PlaySoundEffectFile)
+SOUND_HOOK(PlayClickSound)
+SOUND_HOOK(SoundEffect_Stop)
+SOUND_HOOK(MessageVoice_Stop)
+SOUND_HOOK(MessageVoice_Play)
+SOUND_HOOK(StartSoundBufferPlayback)
+SOUND_HOOK(PlayRaceSpeech)
+SOUND_HOOK(SoundFile_Play)
+SOUND_HOOK(Speech_PlayFile)
+SOUND_HOOK(PlayExplosionSound)
+#undef SOUND_HOOK
+
 static const HookSpec g_hooks[] = {
     {"GetRandom", FN_GetRandom, 9, {0x55, 0x8b, 0xec, 0x81, 0xec, 0xc8, 0x00, 0x00, 0x00}, on_get_random},
     {"Random_Range", FN_Random_Range, 6, {0x55, 0x8b, 0xec, 0x8b, 0x4d, 0x08}, on_random_range},
@@ -2240,6 +2439,27 @@ static const HookSpec g_hooks[] = {
     {"Planet_TryInfectWithVirus step 2", SITE_TryInfectVirus_S8b, 5, LCG_STEP, on_virus_s8b},
     {"Random_WeightedPick step", SITE_WeightedPick, 5, LCG_STEP, on_weighted_pick},
 #undef LCG_STEP
+    {"Screen_Flip", SITE_ScreenFlipStart, 5, {0xa1, 0xb8, 0x07, 0x83, 0x00}, on_screen_flip},
+#define PROLOGUE_ALIGN {0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf8} /* push ebp; mov ebp,esp; and esp,-8 */
+#define SOUND_ON {0xa0, 0x10, 0xff, 0x6e, 0x00}            /* mov al,[g_SoundEnabled] */
+    {"PlayMusicTrack", FN_PlayMusicTrack, 5, {0x56, 0x8b, 0x74, 0x24, 0x08}, on_PlayMusicTrack},
+    {"PlaySoundEffect", FN_PlaySoundEffect, 6, PROLOGUE_ALIGN, on_PlaySoundEffect},
+    {"StopAllMusic", FN_StopAllMusic, 5, {0xa0, 0x11, 0xff, 0x6e, 0x00}, on_StopAllMusic},
+    {"PlayWavFile", FN_PlayWavFile, 5, SOUND_ON, on_PlayWavFile},
+    {"PlaySoundEffectFile", FN_PlaySoundEffectFile, 6, PROLOGUE_ALIGN, on_PlaySoundEffectFile},
+    {"PlayClickSound", FN_PlayClickSound, 6, {0x8b, 0x4c, 0x24, 0x04, 0x6a, 0x00}, on_PlayClickSound},
+    {"SoundEffect_Stop", FN_SoundEffect_Stop, 5, SOUND_ON, on_SoundEffect_Stop},
+    {"MessageVoice_Stop", FN_MessageVoice_Stop, 6, {0x51, 0xa1, 0x60, 0x2c, 0x6d, 0x00}, on_MessageVoice_Stop},
+    {"MessageVoice_Play", FN_MessageVoice_Play, 10, {0x8b, 0x54, 0x24, 0x04, 0x81, 0xec, 0xfc, 0x03, 0x00, 0x00},
+     on_MessageVoice_Play},
+    {"StartSoundBufferPlayback", FN_StartSoundBufferPlayback, 5, {0x8b, 0x44, 0x24, 0x04, 0x56},
+     on_StartSoundBufferPlayback},
+    {"PlayRaceSpeech", FN_PlayRaceSpeech, 7, {0x8b, 0x54, 0x24, 0x04, 0x83, 0xec, 0x08}, on_PlayRaceSpeech},
+    {"SoundFile_Play", FN_SoundFile_Play, 5, {0xa0, 0xd9, 0xf6, 0x81, 0x00}, on_SoundFile_Play},
+    {"Speech_PlayFile", FN_Speech_PlayFile, 5, {0xa0, 0xd9, 0xf6, 0x81, 0x00}, on_Speech_PlayFile},
+    {"PlayExplosionSound", FN_PlayExplosionSound, 5, {0x83, 0xec, 0x20, 0x53, 0x55}, on_PlayExplosionSound},
+#undef PROLOGUE_ALIGN
+#undef SOUND_ON
 };
 #define HOOK_COUNT (sizeof g_hooks / sizeof g_hooks[0])
 
@@ -2629,6 +2849,12 @@ static void start(void)
     g_log_rng = env_int("IG2REC_RNG", 1) != 0;
     g_log_screen = env_int("IG2REC_SCREEN", 1) != 0;
     g_log_input = env_int("IG2REC_INPUT", 1) != 0;
+    g_shots = env_int("IG2REC_SHOTS", 1) != 0;
+    g_shot_input = env_int("IG2REC_SHOT_INPUT", 1) != 0;
+    g_shot_delay = (uint32_t)env_int("IG2REC_SHOT_DELAY", 10);
+    g_shot_every_ms = (uint32_t)env_int("IG2REC_SHOT_EVERY_MS", 0);
+    g_shot_budget = (uint64_t)(uint32_t)env_int("IG2REC_SHOT_MB", 2048) << 20;
+    g_log_sound = env_int("IG2REC_SOUND", 1) != 0;
 
     open_output();
     rec_init(&g_w, file_sink, 0, g_buf, sizeof g_buf);

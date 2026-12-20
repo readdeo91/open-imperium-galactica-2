@@ -5,7 +5,9 @@ exactly like the original, built on the decompilation and names in
 [ig2source](../ig2source). Private: the work is derived from a copyrighted executable,
 and the game's data files are not part of it.
 
-[docs/records-and-replays.md](docs/records-and-replays.md) tells how the recorder and
+[docs/porting-guide.md](docs/porting-guide.md) is the working method: how the original
+is recorded, how the port is checked against it and how a difference is traced, with
+every tool. [docs/records-and-replays.md](docs/records-and-replays.md) tells how the recorder and
 replayer got where they are, and what is open.
 [docs/changes/](docs/changes/README.md) lists everything they change: in the running
 game, in saves and files, and the formats, tools and tests, with where replays stand.
@@ -20,7 +22,8 @@ back into the original, so two runs of the original can be compared too.
 | Path | What |
 |---|---|
 | `recorder/` | the recorder and replayer, a stand-in `binkw32.dll` (32-bit Windows, no C runtime) |
-| `tools/ig2rec.py` | reads recordings: `summary`, `check`, `dump`, `diff`, `script`, `rng-vectors` |
+| `tools/ig2rec.py` | reads recordings: `summary`, `check`, `dump`, `diff`, `script`, the vectors for the port's checker, `shots`, `sounds` |
+| `tools/ig2dis.py` | the original's machine code and constants, with ig2source's names |
 | `tools/make_gamedir.sh` | makes a working copy of the installed game with the recorder in it |
 | `tools/run.sh` | runs the game or its setup under Wine from that copy |
 | `tests/` | native tests of the hook code, the file format and the replayer |
@@ -66,8 +69,11 @@ Recorder settings (environment variables, passed through Wine):
 | `IG2REC_INPUT` | 1 | 0 = do not record the player's input messages |
 | `IG2REC_DISABLE` | 0 | 1 = only forward Bink calls |
 | `IG2REC_HEAP_EVERY` | 10 | ticks between heap object hashes (fleets, every planet's ground objects); 0 = off |
-| `IG2REC_STATE` | 0 | 1 = with each snapshot also the game's save blocks (`ProcessSaveData(2)`, about 0.7 MB) and the battle loss lists and proximity grids, so the port's checker can start from that snapshot (`tools/ig2rec.py start-state`); writing them re-sizes the fleet tables as a save does |
+| `IG2REC_STATE` | 0 (1 from `tools/run.sh` for a game someone plays) | 1 = with each snapshot also the game's save blocks (`ProcessSaveData(2)`, about 0.7 MB) and the battle loss lists and proximity grids, so the port's checker can start from that snapshot (`tools/ig2rec.py start-state`); writing them re-sizes the fleet tables as a save does |
 | `IG2REC_COPY_FROM`, `IG2REC_COPY_TO` | off | raw heap object copies at every tick in this range (debugging) |
+| `IG2REC_BATTLE` | 1 | 0 = do not copy space battles (their ships, fighter wings and shots at each battle step, for `tools/battle_diff.py`); `IG2REC_BATTLE_MB` (2048) caps what they take |
+| `IG2REC_SHOTS` | 1 | 0 = no pictures of the screen (one when a screen has settled, one after each click or key at most once a second; `tools/ig2rec.py shots`); `IG2REC_SHOT_DELAY` (10 flips), `IG2REC_SHOT_INPUT` (1), `IG2REC_SHOT_EVERY_MS` (0 = off), `IG2REC_SHOT_MB` (2048). About 1 MB a picture at 1024x768x32 |
+| `IG2REC_SOUND` | 1 | 0 = do not record the calls of the sound functions (`tools/ig2rec.py sounds`) |
 | `IG2REC_TRACE_FROM`, `IG2REC_TRACE_TO` | off | notes on unit matrix writes in this tick range: terrain fit calls (`fit:`), where planet 92's unit matrices changed (`mats:`), normalize and multiply calls into them (`matw:`) and each frame of a space battle's leaving glide (`glide:`) (debugging) |
 | `IG2REC_TRACE_TICKS` | off | up to 16 ticks, comma separated: `field:` notes on every change to ground objects' +0x150, +0x188, +0x264..+0x26c, +0x284 and ground records' +0x8d4 (planets 80–95) in each tick and the one before, naming where it happened (debugging) |
 | `IG2REC_STACK_TICK`, `IG2REC_STACK_CALLER` | off | a note with the call stack of every `GetRandom` from that caller (decimal address) in that tick |

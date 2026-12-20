@@ -19,13 +19,14 @@ version. For what the recorder patches in the game, see [game.md](game.md).
 | 8 | 2026-12-12 | reads past the end of a list (`REC_STRAY_READ`): guard post reads, enemy member reads |
 | 9 | 2026-12-13 | the game's save blocks with each snapshot (`REC_STATE`, `IG2REC_STATE`); heap copies of loss lists and proximity grids (`HEAP_LOSSES`, `HEAP_PROXIMITY`) |
 | 10 | 2026-12-20 | every space battle by itself (`IG2REC_BATTLE`, on by default): its objects, fighter wings and shots at each new battle step, its record at the first step and every 64th; the fighter wings in the battle copies (`HEAP_BATTLE_WINGS`, kind 10) |
+| 11 | 2026-12-20 | pictures of the screen (`REC_SHOT`, `IG2REC_SHOTS`): the back buffer at `Screen_Flip` (0x470a26, after `D3D_EndScene`) when a screen has settled, after a click or key, and every `IG2REC_SHOT_EVERY_MS`; 32-bit pixels split into low and high words, each picture XORed with the one before (up to 63 in a row), then packed by 16-bit runs (`rec_pack_words`); about 1 MB a starmap picture at 1024x768x32. Calls of 14 sound functions (`REC_SOUND`, `IG2REC_SOUND`): PlayMusicTrack, PlaySoundEffect, StopAllMusic, PlayWavFile, PlaySoundEffectFile, PlayClickSound, SoundEffect_Stop, MessageVoice_Stop, MessageVoice_Play, StartSoundBufferPlayback, PlayRaceSpeech, SoundFile_Play, Speech_PlayFile, PlayExplosionSound, with registers, six stack words and the text an argument points to |
 
 ### Record types (`REC_*` in record.h)
 
 1 header, 2 seed, 3 game start, 4 commands, 5 random draw, 6 tick, 7 snapshot,
 8 note, 9 tick start, 10 screen writes, 11 input, 12 command origin, 13 frame
 `rand()`, 14 save, 15 pass, 16 screen state, 17 heap hashes, 18 heap copy, 19 new
-object, 20 held, 21 stray read, 22 state.
+object, 20 held, 21 stray read, 22 state, 23 picture of the screen, 24 sound call.
 
 ### Held ground state (format 7) in detail
 
@@ -57,6 +58,8 @@ Heap addresses inside objects (offsets 0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x
 | `IG2REC_SNAPSHOT_OFFSET` | 0 | added to the tick before `IG2REC_SNAPSHOT_EVERY` applies, so a replay from a save takes its snapshots and `IG2REC_STATE`'s state saves (with their side effects) on the recording's ticks: the save's tick − 1 (2026-12-13) |
 | `IG2REC_BATTLE_FROM`, `IG2REC_BATTLE_TO` | off | every tick in the range (the recorder's tick count, from the game start or load): the current space battle's record, its objects, its fighter wings (from 2026-12-20) and every shot type's shots (`HEAP_BATTLE`, `HEAP_BATTLE_OBJECTS`, `HEAP_BATTLE_WINGS`, `HEAP_BATTLE_SHOTS` heap copies; debugging, 2026-12-13) |
 | `IG2REC_BATTLE` | 1 | while a space battle runs (`G_Net_SpaceBattleActive`), at each tick start whose battle step (+0xc4c) is new: its objects, fighter wings and shots, and its record at its first step and every 64th; a `space battle: copies from step S, tick T` note when one starts. A battle's step can take many screen ticks, so this is one copy per step, not per tick. `tools/battle_diff.py` compares them with setup_check's `IG2_BATTLE_DUMP` (2026-12-20) |
+| `IG2REC_SHOTS` | 1 | pictures of the screen (`REC_SHOT`, format 11): `IG2REC_SHOT_DELAY` flips (10) after a screen settled (its view changed and no switch or animation runs) or after a key or click is let go (`IG2REC_SHOT_INPUT`, 1; at most one a second), and every `IG2REC_SHOT_EVERY_MS` (0 = never); `IG2REC_SHOT_MB` (2048) caps them. A picture is the back buffer locked read-only just before `Screen_Flip` flips it (2026-12-20) |
+| `IG2REC_SOUND` | 1 | calls of the sound functions (`REC_SOUND`, format 11; 2026-12-20) |
 | `IG2REC_BATTLE_MB` | 2048 | what `IG2REC_BATTLE` may write in all; then a note and no more battle copies (about 60 KB a step with 75 ships and 60 wings) |
 | `IG2REC_TRACE_FROM`, `IG2REC_TRACE_TO` | off | `fit:`, `fit out:`, `mats:` and `matw:` notes on unit matrix writes in a tick range (debugging; planet 92 is fixed in the code); `glide:` notes on a space battle's leaving glide |
 | `IG2REC_TRACE_TICKS` | off | `field:` notes on screen-written ground fields around up to 16 ticks (debugging) |

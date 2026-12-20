@@ -48,6 +48,23 @@
 #define FN_UpdatePlanetViewPosition 0x42d950u /* thiscall (planet ground data; cell x, cell y, empire, all): a right-click lands the waiting troops */
 #define SITE_TickStart 0x4c1441u  /* every 50 ms simulation tick, before it reads its gates */
 #define SITE_FlipCall 0x470a2fu    /* Screen_Flip: push eax; mov ecx,[eax]; call [ecx+0x2c] (IDirectDrawSurface::Flip) */
+#define SITE_ScreenFlipStart 0x470a26u /* Screen_Flip after D3D_EndScene: mov eax,[g_pPrimarySurface] */
+#define G_pBackBufferSurface 0x8307b4u /* IDirectDrawSurface4 * */
+/* Sound functions (entries; IG2REC_SOUND) */
+#define FN_PlayMusicTrack 0x522220u
+#define FN_PlaySoundEffect 0x55dea0u
+#define FN_StopAllMusic 0x55e360u
+#define FN_PlayWavFile 0x55e520u
+#define FN_PlaySoundEffectFile 0x55e760u
+#define FN_PlayClickSound 0x55f080u
+#define FN_SoundEffect_Stop 0x55f840u
+#define FN_MessageVoice_Stop 0x560960u
+#define FN_MessageVoice_Play 0x560c50u
+#define FN_StartSoundBufferPlayback 0x562500u
+#define FN_PlayRaceSpeech 0x56c1e0u
+#define FN_SoundFile_Play 0x56c820u
+#define FN_Speech_PlayFile 0x56c8a0u
+#define FN_PlayExplosionSound 0x5721f0u
 #define SITE_FrameStart 0x4c1281u /* every 10 ms screen frame */
 #define SITE_StepDone 0x4c16c0u   /* right after the tick pass's Net_AdvanceStep returns */
 #define SITE_FatalMessage 0x523096u /* Log_Write's fatal path: call [MessageBoxA] ("...Generate exception?") */

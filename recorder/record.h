@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 10 /* 2: TICK_START records, draw phases, load starts with the save file's hash
+#define REC_VERSION 11 /* 2: TICK_START records, draw phases, load starts with the save file's hash
                        3: screen writes, input messages, command origins, clock in TICK_START
                        4: FRAME_RAND (the C library's rand() state at each frame and tick start);
                           landing notes give it too
@@ -23,7 +23,8 @@
                        8: STRAY_READ (what reads past the end of a list gave)
                        9: STATE (the game's save blocks with a snapshot, IG2REC_STATE);
                           HEAP_LOSSES and HEAP_PROXIMITY copies
-                      10: HEAP_BATTLE_WINGS; every space battle copied (IG2REC_BATTLE) */
+                      10: HEAP_BATTLE_WINGS; every space battle copied (IG2REC_BATTLE)
+                      11: SHOT (pictures of the screen), SOUND (sound function calls) */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
@@ -47,7 +48,9 @@ enum {
     REC_NEW_OBJECT = 19,     /* RecNewObject + the bytes: a ground object just allocated (version 6) */
     REC_HELD = 20,           /* RecHeld + the bytes: ground state that changed this tick (version 7) */
     REC_STRAY_READ = 21,     /* RecStrayRead: what a read past a list gave (version 8) */
-    REC_STATE = 22           /* RecStateHead + len bytes: ProcessSaveData's blocks (version 9) */
+    REC_STATE = 22,          /* RecStateHead + len bytes: ProcessSaveData's blocks (version 9) */
+    REC_SHOT = 23,           /* RecShot + packed pixels: a picture of the screen (version 11) */
+    REC_SOUND = 24           /* RecSound + text: a call of a sound function (version 11) */
 };
 
 enum { REC_FLAG_RNG = 1, REC_FLAG_HOOKED = 2 };
@@ -294,6 +297,48 @@ typedef struct {
     uint32_t len; /* bytes that follow */
 } RecStateHead;
 
+/* A picture of the screen (IG2REC_SHOTS): the back buffer after Game_DrawFrame's
+   scene ended, just before Screen_Flip shows it. Rows are width * bpp / 8 bytes, top
+   first, without the surface's padding. With SHOT_PLANAR (32-bit pixels) the low
+   words of all pixels come first, then all high words; with SHOT_DELTA each word is
+   XORed with the previous picture's (same size; at most 63 in a row), so what stayed
+   the same is 0. Then packed by 16-bit words: a word n < 0x8000 is followed by n + 1
+   words as they are, a word n >= 0x8000 by one word that stands n - 0x7fff times
+   (tools/ig2rec.py shots writes them out as PNG). */
+enum { SHOT_DELTA = 1, SHOT_PLANAR = 2 };
+enum { SHOT_SCREEN = 1, /* a screen settled after a switch */
+       SHOT_INPUT = 2,  /* after a click or a key */
+       SHOT_TIMER = 3   /* IG2REC_SHOT_EVERY_MS */ };
+typedef struct {
+    uint32_t tick;
+    uint32_t frames; /* screen frames since the last tick start */
+    uint32_t ms;
+    int32_t view; /* g_CurrentViewMode */
+    uint16_t width, height;
+    uint8_t bpp;
+    uint8_t reason; /* SHOT_SCREEN, _INPUT, _TIMER */
+    uint16_t flags; /* SHOT_DELTA, SHOT_PLANAR */
+    uint32_t red_mask, green_mask, blue_mask; /* the surface's pixel format */
+    uint32_t packed_len;                      /* bytes that follow */
+} RecShot;
+
+/* A call of one of the game's sound functions (IG2REC_SOUND), at its entry: the
+   registers and the first six stack words, which hold its arguments (Ghidra's
+   signatures for these are partly guessed, so all six are kept), and, if one of the
+   arguments points to text (a file name), that text. */
+typedef struct {
+    uint32_t tick;
+    uint32_t frames;
+    uint32_t ms;
+    uint32_t fn;  /* the function's address */
+    uint32_t ret; /* its return address: who called it */
+    uint32_t ecx, edx, eax;
+    uint32_t args[6];
+    uint8_t phase;    /* PHASE_* */
+    uint8_t text_arg; /* the argument (0-5) the text that follows belongs to; 0xff none */
+    uint16_t text_len;
+} RecSound;
+
 /* A planet ground object (0x290 bytes) the moment operator_new returned it, before
    its constructor ran. The constructors leave many fields unset, and the game reads
    some of them (GrWarAI_ReturnGroupToPost's guard post at +0x24c, slot 1 f5 play,
@@ -401,5 +446,9 @@ uint32_t rec_hash_words(const uint32_t *p, uint32_t nwords);
 /* FNV-1a over bytes, continuing from h (start with REC_HASH_INIT). */
 #define REC_HASH_INIT 2166136261u
 uint32_t rec_hash_bytes(uint32_t h, const uint8_t *p, uint32_t n);
+
+/* Packs n 16-bit words as RecShot describes into out (n + n / 0x8000 + 1 words at
+   most); returns the words written. */
+uint32_t rec_pack_words(const uint16_t *w, uint32_t n, uint16_t *out);
 
 #endif

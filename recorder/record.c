@@ -71,3 +71,34 @@ uint32_t rec_hash_bytes(uint32_t h, const uint8_t *p, uint32_t n)
         h = (h ^ *p++) * 16777619u;
     return h;
 }
+
+/* Packs n words as RecShot says; returns the words written. */
+uint32_t rec_pack_words(const uint16_t *w, uint32_t n, uint16_t *out)
+{
+    uint32_t i = 0, o = 0, lit = 0, lit_at = 0;
+    while (i < n) {
+        uint32_t run = 1;
+        while (i + run < n && run < 0x8000u && w[i + run] == w[i])
+            run++;
+        if (run >= 3) {
+            if (lit) {
+                out[lit_at] = (uint16_t)(lit - 1);
+                lit = 0;
+            }
+            out[o++] = (uint16_t)(0x7fffu + run);
+            out[o++] = w[i];
+            i += run;
+        } else {
+            if (!lit)
+                lit_at = o++;
+            out[o++] = w[i++];
+            if (++lit == 0x8000u) {
+                out[lit_at] = 0x7fff;
+                lit = 0;
+            }
+        }
+    }
+    if (lit)
+        out[lit_at] = (uint16_t)(lit - 1);
+    return o;
+}

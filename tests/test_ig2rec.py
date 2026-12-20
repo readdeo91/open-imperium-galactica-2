@@ -28,7 +28,7 @@ class RecordingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.files = {}
-        for variant in ("base", "rng", "cmd", "page", "ticks", "truncated", "chain", "replay"):
+        for variant in ("base", "rng", "cmd", "page", "ticks", "truncated", "chain", "replay", "media"):
             path = os.path.join(cls.tmp.name, variant + ".bin")
             subprocess.run([WRITER, path, variant], check=True)
             cls.files[variant] = path
@@ -41,6 +41,28 @@ class RecordingTests(unittest.TestCase):
         out = subprocess.run([WRITER, "--sizes"], check=True, capture_output=True, text=True).stdout
         sizes = {name: int(n) for name, n in (line.split() for line in out.splitlines())}
         self.assertEqual(sizes, ig2rec.STRUCT_SIZES)
+
+    def test_media_records(self):
+        shots = list(ig2rec.iter_shots(self.files["media"]))
+        self.assertEqual(len(shots), 2)
+        head, pixels = shots[0]
+        self.assertEqual((head.width, head.height, head.bpp, head.view, head.reason), (4, 3, 16, 4, 1))
+        self.assertEqual(struct.unpack("<12H", pixels), (1, 2, 3, 3, 3, 3, 7, 7, 8, 9, 9, 9))
+        head, pixels = shots[1]
+        self.assertEqual((head.width, head.height, head.bpp, head.flags), (2, 3, 32, 3))
+        self.assertEqual(struct.unpack("<6I", pixels), (0xa0000, 0xa0002, 0xa0003, 0xb0003, 0xb0003, 0xb0003))
+        sounds = list(ig2rec.iter_sounds(self.files["media"]))
+        self.assertEqual(len(sounds), 1)
+        self.assertEqual((sounds[0][0].fn, sounds[0][0].args[1], sounds[0][1]), (0x56c8a0, 5, "test.wav"))
+        code, out = run("sounds", self.files["media"])
+        self.assertEqual(code, 0)
+        self.assertIn("test.wav", out)
+        with tempfile.TemporaryDirectory() as d:
+            code, out = run("shots", self.files["media"], "-o", d)
+            self.assertEqual(code, 0)
+            self.assertEqual(len(os.listdir(d)), 2)
+            png = open(os.path.join(d, os.listdir(d)[0]), "rb").read()
+            self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
 
     def test_load(self):
         rec = ig2rec.load(self.files["base"])
