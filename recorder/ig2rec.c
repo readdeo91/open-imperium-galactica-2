@@ -33,8 +33,13 @@
  *   IG2REC_STACK_FILL      bytes of unused stack zeroed at each tick and frame start
  *                          (default 0; debugging)
  *   IG2REC_COPY_FROM, _TO  raw heap object copies at every tick in this range (debugging)
- *   IG2REC_BATTLE_FROM, _TO  the space battle's record, objects and shots at every tick
- *                          in this range (HEAP_BATTLE*, debugging)
+ *   IG2REC_BATTLE_FROM, _TO  the space battle's record, objects, fighter wings and shots at
+ *                          every tick in this range (HEAP_BATTLE*, debugging)
+ *   IG2REC_BATTLE          0 = do not copy space battles by themselves (default 1: while a
+ *                          space battle runs, its objects, wings and shots at every tick
+ *                          start whose battle step is new, its record at its first step and
+ *                          every 64th; HEAP_BATTLE*)
+ *   IG2REC_BATTLE_MB       what IG2REC_BATTLE may write in all (default 2048)
  *   IG2REC_STACK_TICK, IG2REC_STACK_CALLER  note the call stack of GetRandom calls from
  *                          that caller (decimal address) in that tick (debugging)
  */
@@ -61,6 +66,10 @@ static uint32_t g_snapshot_every = 6000;
 static uint32_t g_snapshot_offset; /* IG2REC_SNAPSHOT_OFFSET */
 static uint32_t g_copy_from, g_copy_to; /* IG2REC_COPY_FROM, IG2REC_COPY_TO */
 static uint32_t g_battle_from, g_battle_to; /* IG2REC_BATTLE_FROM, IG2REC_BATTLE_TO */
+static int g_battle_auto = 1;                 /* IG2REC_BATTLE */
+static uint64_t g_battle_budget;              /* IG2REC_BATTLE_MB, in bytes */
+static uint64_t g_battle_written;
+static uint32_t g_battle_last, g_battle_last_step; /* the battle and step copied last */
 static int g_snapshot_pending = 1;
 static int g_log_rng = 1;
 static int g_first_tick = 1;
@@ -1695,24 +1704,71 @@ static void write_unsaved_copies(void)
 /* With g_lock held, with each snapshot. */
 static int readable(uint32_t addr, uint32_t n);
 
-/* IG2REC_BATTLE_FROM..TO: the current space battle (g_pCurrentSpaceBattleData,
-   0x6f1490), its objects and the shots of every shot type (HEAP_BATTLE*). */
-static void write_battle_copies(void)
+/* The current space battle (g_pCurrentSpaceBattleData, 0x6f1490): its objects, its
+   fighter wings (+0xc24, 0xa8 each, count +0xc2c) and the shots of every shot type
+   (HEAP_BATTLE_OBJECTS, _WINGS, _SHOTS), and with `record` its record (HEAP_BATTLE).
+   Returns the bytes written. */
+static uint32_t write_battle_copies(int record)
 {
+    uint32_t battle = U32(0x6f1490), bytes = 0;
+    if (!readable(battle, 0x2dec))
+        return 0;
+    uint32_t step = U32(battle + 0xc4c);
+    if (record) {
+        copy_one(HEAP_BATTLE, 0, step, battle, 0x2dec);
+        bytes += 0x2dec;
+    }
+    uint32_t objs = U32(battle + 0xc20);
+    int32_t n = I32(battle + 0xc28);
+    if (n > 0 && n < 4096 && readable(objs, 600u * (uint32_t)n)) {
+        copy_one(HEAP_BATTLE_OBJECTS, 0, step, objs, 600u * (uint32_t)n);
+        bytes += 600u * (uint32_t)n;
+    }
+    uint32_t wings = U32(battle + 0xc24);
+    int32_t nw = I32(battle + 0xc2c);
+    if (nw > 0 && nw < 4096 && readable(wings, 0xa8u * (uint32_t)nw)) {
+        copy_one(HEAP_BATTLE_WINGS, 0, step, wings, 0xa8u * (uint32_t)nw);
+        bytes += 0xa8u * (uint32_t)nw;
+    }
+    for (uint32_t t = 0, type = 0x7020e0; type < 0x7033a0; type += 0x78, t++) {
+        uint32_t shots = U32(type + 0x74);
+        int32_t c = I32(type + 0x14);
+        if (U8(type) && c > 0 && c < 65536 && readable(shots, 0xa8u * (uint32_t)c)) {
+            copy_one(HEAP_BATTLE_SHOTS, (uint16_t)t, step, shots, 0xa8u * (uint32_t)c);
+            bytes += 0xa8u * (uint32_t)c;
+        }
+    }
+    return bytes;
+}
+
+/* IG2REC_BATTLE: while a space battle runs (G_Net_SpaceBattleActive), a copy at each
+   tick start whose battle step is new, so a battle's every step is there however
+   many screen ticks it takes; the record at its first step and every 64th. Stops
+   for good at IG2REC_BATTLE_MB. */
+static void write_battle_auto(void)
+{
+    if (!g_battle_auto || !U8(G_Multiplayer_GameActiveFlag) || !I32(G_Net_SpaceBattleActive))
+        return;
     uint32_t battle = U32(0x6f1490);
     if (!readable(battle, 0x2dec))
         return;
     uint32_t step = U32(battle + 0xc4c);
-    copy_one(HEAP_BATTLE, 0, step, battle, 0x2dec);
-    uint32_t objs = U32(battle + 0xc20);
-    int32_t n = I32(battle + 0xc28);
-    if (n > 0 && n < 4096 && readable(objs, 600u * (uint32_t)n))
-        copy_one(HEAP_BATTLE_OBJECTS, 0, step, objs, 600u * (uint32_t)n);
-    for (uint32_t t = 0, type = 0x7020e0; type < 0x7033a0; type += 0x78, t++) {
-        uint32_t shots = U32(type + 0x74);
-        int32_t c = I32(type + 0x14);
-        if (U8(type) && c > 0 && c < 65536 && readable(shots, 0xa8u * (uint32_t)c))
-            copy_one(HEAP_BATTLE_SHOTS, (uint16_t)t, step, shots, 0xa8u * (uint32_t)c);
+    int first = battle != g_battle_last || step < g_battle_last_step;
+    if (!first && step == g_battle_last_step)
+        return;
+    g_battle_last = battle;
+    g_battle_last_step = step;
+    if (first) {
+        char m[80], *p = put_str(m, "space battle: copies from step ");
+        p = put_dec(p, step, 1);
+        p = put_str(p, ", tick ");
+        *put_dec(p, g_tick, 1) = 0;
+        note(m);
+    }
+    g_battle_written += write_battle_copies(first || step % 64 == 0);
+    if (g_battle_written >= g_battle_budget) {
+        note("space battle: IG2REC_BATTLE_MB reached; no more battle copies");
+        g_battle_auto = 0;
     }
 }
 
@@ -1802,7 +1858,9 @@ static void __cdecl on_net_advance_step(HookRegs *r)
     if (g_copy_from && g_tick >= g_copy_from && g_tick <= g_copy_to)
         write_heap_copies(); /* IG2REC_COPY_FROM..TO: every tick, to find a field */
     if (g_battle_from && g_tick >= g_battle_from && g_tick <= g_battle_to)
-        write_battle_copies(); /* IG2REC_BATTLE_FROM..TO: every tick, the space battle */
+        write_battle_copies(1); /* IG2REC_BATTLE_FROM..TO: every tick, the space battle */
+    else
+        write_battle_auto(); /* IG2REC_BATTLE: each new step of a running space battle */
     LeaveCriticalSection(&g_lock);
 }
 
@@ -2539,6 +2597,8 @@ static void start(void)
     g_copy_to = (uint32_t)env_int("IG2REC_COPY_TO", 0);
     g_battle_from = (uint32_t)env_int("IG2REC_BATTLE_FROM", 0);
     g_battle_to = (uint32_t)env_int("IG2REC_BATTLE_TO", 0);
+    g_battle_auto = env_int("IG2REC_BATTLE", 1);
+    g_battle_budget = (uint64_t)(uint32_t)env_int("IG2REC_BATTLE_MB", 2048) << 20;
     g_heap_every = (uint32_t)env_int("IG2REC_HEAP_EVERY", (int)g_heap_every);
     g_stack_tick = (uint32_t)env_int("IG2REC_STACK_TICK", 0);
     g_trace_from = (uint32_t)env_int("IG2REC_TRACE_FROM", 0);

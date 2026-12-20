@@ -18,6 +18,7 @@ version. For what the recorder patches in the game, see [game.md](game.md).
 | 7 | 2026-12-12 | held ground state every tick (`REC_HELD`): ground objects, member arrays, paths, building tables, the battle part of each planet's ground record (from +0x18c), and objects that went away (`GONE`) |
 | 8 | 2026-12-12 | reads past the end of a list (`REC_STRAY_READ`): guard post reads, enemy member reads |
 | 9 | 2026-12-13 | the game's save blocks with each snapshot (`REC_STATE`, `IG2REC_STATE`); heap copies of loss lists and proximity grids (`HEAP_LOSSES`, `HEAP_PROXIMITY`) |
+| 10 | 2026-12-20 | every space battle by itself (`IG2REC_BATTLE`, on by default): its objects, fighter wings and shots at each new battle step, its record at the first step and every 64th; the fighter wings in the battle copies (`HEAP_BATTLE_WINGS`, kind 10) |
 
 ### Record types (`REC_*` in record.h)
 
@@ -54,7 +55,9 @@ Heap addresses inside objects (offsets 0x0, 0x94, 0x154, 0x160, 0x168, 0x170, 0x
 | `IG2REC_STATE` | 0 | the game's save blocks and the loss lists and proximity grids with each snapshot (a checker start) |
 | `IG2REC_COPY_FROM`, `IG2REC_COPY_TO` | off | heap object copies every tick in a range (debugging) |
 | `IG2REC_SNAPSHOT_OFFSET` | 0 | added to the tick before `IG2REC_SNAPSHOT_EVERY` applies, so a replay from a save takes its snapshots and `IG2REC_STATE`'s state saves (with their side effects) on the recording's ticks: the save's tick − 1 (2026-12-13) |
-| `IG2REC_BATTLE_FROM`, `IG2REC_BATTLE_TO` | off | every tick in the range (the recorder's tick count, from the game start or load): the current space battle's record, its objects and every shot type's shots (`HEAP_BATTLE`, `HEAP_BATTLE_OBJECTS`, `HEAP_BATTLE_SHOTS` heap copies; debugging, 2026-12-13) |
+| `IG2REC_BATTLE_FROM`, `IG2REC_BATTLE_TO` | off | every tick in the range (the recorder's tick count, from the game start or load): the current space battle's record, its objects, its fighter wings (from 2026-12-20) and every shot type's shots (`HEAP_BATTLE`, `HEAP_BATTLE_OBJECTS`, `HEAP_BATTLE_WINGS`, `HEAP_BATTLE_SHOTS` heap copies; debugging, 2026-12-13) |
+| `IG2REC_BATTLE` | 1 | while a space battle runs (`G_Net_SpaceBattleActive`), at each tick start whose battle step (+0xc4c) is new: its objects, fighter wings and shots, and its record at its first step and every 64th; a `space battle: copies from step S, tick T` note when one starts. A battle's step can take many screen ticks, so this is one copy per step, not per tick. `tools/battle_diff.py` compares them with setup_check's `IG2_BATTLE_DUMP` (2026-12-20) |
+| `IG2REC_BATTLE_MB` | 2048 | what `IG2REC_BATTLE` may write in all; then a note and no more battle copies (about 60 KB a step with 75 ships and 60 wings) |
 | `IG2REC_TRACE_FROM`, `IG2REC_TRACE_TO` | off | `fit:`, `fit out:`, `mats:` and `matw:` notes on unit matrix writes in a tick range (debugging; planet 92 is fixed in the code); `glide:` notes on a space battle's leaving glide |
 | `IG2REC_TRACE_TICKS` | off | `field:` notes on screen-written ground fields around up to 16 ticks (debugging) |
 | `IG2REC_STACK_TICK`, `IG2REC_STACK_CALLER` | off | a call stack for each draw from that caller in that tick |

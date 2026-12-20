@@ -242,7 +242,10 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
     target is elsewhere (its ship moved). Fighter_AI_Update, Fighter_Steer,
     Fighter_PickNearestShip, FighterGroup_Update and Vector3Distance were compared
     with the disassembly and agree; the recording has no battle objects to compare.
-    The player's ship stays at its formation cell (0, -27) in the port.
+    The player's ship stays at its formation cell (0, -27) in the port. Since
+    2026-12-20 the recorder copies every space battle's objects, wings and shots at
+    each step (`IG2REC_BATTLE`): a new recording of such a battle and
+    `IG2_BATTLE_DUMP` + `tools/battle_diff.py` give the first differing field.
   - story 816 (0x625170), a pirate planet from fleet.txt, and story 403 (0x63d61a), its
     four guards (patrol on 8 points 60 around it every 30 days, a weighted chase of a
     player fleet within 50, a lost guard back every 150 days).

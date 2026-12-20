@@ -120,7 +120,7 @@ template <class T> static T snap_get(const Snapshot& s, uint32_t addr)
 static int g_ticks_from = 0;
 static bool g_from_state = false; // --state: the recording saved the game at each snapshot
 
-// one record of IG2_BATTLE_DUMP: tick, kind (7 record, 8 objects, 9 shots), owner (the
+// one record of IG2_BATTLE_DUMP: tick, kind (7 record, 8 objects, 9 shots, 10 wings), owner (the
 // shot type), the battle's step, the length, then the bytes
 void write_battle_record(std::FILE* f, ig2::Game& game, int tick, uint32_t kind, uint32_t owner, uint32_t step,
                          uint32_t addr, uint32_t len)
@@ -141,6 +141,9 @@ void write_battle_dump(ig2::Game& game, std::FILE* f, int tick)
     const int n = m.at<int32_t>(battle + 0xc28);
     if (n > 0)
         write_battle_record(f, game, tick, 8, 0, step, m.at<uint32_t>(battle + 0xc20), 600u * static_cast<uint32_t>(n));
+    const int nw = m.at<int32_t>(battle + 0xc2c);
+    if (nw > 0 && m.at<uint32_t>(battle + 0xc24))
+        write_battle_record(f, game, tick, 10, 0, step, m.at<uint32_t>(battle + 0xc24), 0xa8u * static_cast<uint32_t>(nw));
     uint32_t t = 0;
     for (uint32_t type = 0x7020e0; type < 0x7033a0; type += 0x78, t++) {
         const int c = m.at<int32_t>(type + 0x14);

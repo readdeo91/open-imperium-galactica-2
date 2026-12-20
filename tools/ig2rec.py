@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
  REC_SCREEN_WRITES, REC_INPUT, REC_COMMAND_ORIGIN, REC_FRAME_RAND, REC_SAVE, REC_PASS, REC_SCREEN_STATE, REC_HEAP,
  REC_HEAP_COPY, REC_NEW_OBJECT, REC_HELD, REC_STRAY_READ, REC_STATE) = range(1, 23)
 MAGIC = b"IG2REC01"
-VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9)
+VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 START_SINGLE, START_MULTI, START_LOAD = 1, 2, 3
 START_NAMES = {1: "single-player game", 2: "network game", 3: "load"}
 PHASE_OTHER, PHASE_FRAME, PHASE_TICK, PHASE_STEP = 0, 1, 2, 3  # recorder/record.h

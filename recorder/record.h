@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 #define REC_MAGIC "IG2REC01"
-#define REC_VERSION 9 /* 2: TICK_START records, draw phases, load starts with the save file's hash
+#define REC_VERSION 10 /* 2: TICK_START records, draw phases, load starts with the save file's hash
                        3: screen writes, input messages, command origins, clock in TICK_START
                        4: FRAME_RAND (the C library's rand() state at each frame and tick start);
                           landing notes give it too
@@ -22,7 +22,8 @@
                        7: HELD (ground state that changed in a tick)
                        8: STRAY_READ (what reads past the end of a list gave)
                        9: STATE (the game's save blocks with a snapshot, IG2REC_STATE);
-                          HEAP_LOSSES and HEAP_PROXIMITY copies */
+                          HEAP_LOSSES and HEAP_PROXIMITY copies
+                      10: HEAP_BATTLE_WINGS; every space battle copied (IG2REC_BATTLE) */
 
 enum {
     REC_HEADER = 1,     /* RecHeader, always first */
@@ -262,8 +263,10 @@ enum { HEAP_FLEET = 1, HEAP_PLANET_OBJECT = 2,
        /* copies only, every tick of IG2REC_BATTLE_FROM..TO (debugging): the current
           space battle's record (0x2dec bytes; index = its step count +0xc4c), its
           objects (600 bytes each, +0xc20) and each shot type's shots (0xa8 bytes each,
-          the type's +0x74; owner = shot type) */
-       HEAP_BATTLE = 7, HEAP_BATTLE_OBJECTS = 8, HEAP_BATTLE_SHOTS = 9 };
+          the type's +0x74; owner = shot type); also, from 2026-12-20, its fighter
+          wings (0xa8 bytes each, +0xc24) and, with IG2REC_BATTLE (on by default),
+          the same at each new step of every space battle */
+       HEAP_BATTLE = 7, HEAP_BATTLE_OBJECTS = 8, HEAP_BATTLE_SHOTS = 9, HEAP_BATTLE_WINGS = 10 };
 typedef struct {
     uint32_t tick;
     uint32_t n_items;

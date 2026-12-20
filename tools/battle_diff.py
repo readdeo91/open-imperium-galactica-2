@@ -3,8 +3,10 @@
 
     tools/battle_diff.py ORIGINAL.bin PORT.dump [--from STEP] [--to STEP] [--max N]
 
-ORIGINAL.bin is a recording made with IG2REC_BATTLE_FROM/_TO (the battle record, its
-objects and the shot lists at every tick start, HEAP_BATTLE* heap copies); PORT.dump is
+ORIGINAL.bin is a recording with HEAP_BATTLE* heap copies: IG2REC_BATTLE_FROM/_TO (the
+battle record, its objects, fighter wings and shot lists at every tick start) or, since
+2026-12-20, any recording of a space battle (IG2REC_BATTLE, on by default: the same at
+each new battle step, the record only now and then); PORT.dump is
 what setup_check writes with IG2_BATTLE_DUMP=FILE[:FROM:TO]. Both are lined up by the
 battle's step count (+0xc4c), so the tick numbering does not matter. For the first step
 whose objects or shots differ it lists the differing words (object index or shot type
@@ -24,7 +26,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ig2rec as R  # noqa: E402
 
-KIND_RECORD, KIND_OBJECTS, KIND_SHOTS = 7, 8, 9
+KIND_RECORD, KIND_OBJECTS, KIND_SHOTS, KIND_WINGS = 7, 8, 9, 10
 
 # bits of words nothing in the simulation reads: (kind, byte offset in the entry) -> mask
 # of the bits to leave out
@@ -54,6 +56,9 @@ def original_steps(path, lo, hi):
             if kind == KIND_OBJECTS:
                 cur[('obj', 0)] = p[12:]
                 step = index
+            elif kind == KIND_WINGS:
+                cur[('wing', 0)] = p[12:]
+                step = index
             elif kind == KIND_SHOTS:
                 cur[('shot', owner)] = p[12:]
                 step = index
@@ -77,6 +82,8 @@ def port_steps(path, lo, hi):
                 cur, step = {}, st
             elif kind == KIND_OBJECTS:
                 cur[('obj', 0)] = b
+            elif kind == KIND_WINGS:
+                cur[('wing', 0)] = b
             elif kind == KIND_SHOTS:
                 cur[('shot', owner)] = b
     if step is not None and step not in seen and lo <= step <= hi:
@@ -120,6 +127,8 @@ def main():
             o, p = orig.get(key, b''), port.get(key, b'')
             if key[0] == 'obj':
                 diffs += differences(o, p, 600, 'object', key, base)
+            elif key[0] == 'wing':
+                diffs += differences(o, p, 0xa8, 'wing', key, base)
             else:
                 diffs += differences(o, p, 0xa8, 'shot type %d' % key[1], key, base)
         if compared == 1 and not args.baseline_too:
