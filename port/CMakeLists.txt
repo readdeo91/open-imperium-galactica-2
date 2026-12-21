@@ -21,7 +21,16 @@ add_library(ig2core
     src/core/archive.cpp
     src/core/text.cpp
     src/core/story.cpp
+    src/core/story_lib.cpp
     src/core/story_scripts.cpp
+    src/core/story_scripts_begin.cpp
+    src/core/story_scripts_rnd.cpp
+    src/core/story_scripts_brnd.cpp
+    src/core/story_scripts_fable.cpp
+    src/core/story_scripts_scen.cpp
+    src/core/story_scripts_line.cpp
+    src/core/story_scripts_elem.cpp
+    src/core/story_scripts_own.cpp
     src/core/story_world.cpp
     src/core/memory.cpp
     src/core/game.cpp

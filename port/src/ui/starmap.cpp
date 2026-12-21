@@ -12,6 +12,7 @@
 #include "core/designs.h"
 #include "core/notify.h"
 #include "core/starmap_sim.h"
+#include "core/story_lib.h"
 #include "core/story.h"
 #include "core/trade.h"
 #include "core/tutorial.h"
@@ -3839,32 +3840,7 @@ void Starmap::draw_fleet_paths()
     starmap_mark_seen_wormholes(game_);
 }
 
-// Starmap_SyncWormholeSprites (0x5a2890): two points of set 7 per wormhole, at its
-// ends (x 0, y and z from X1/Y1 and X2/Y2), size 0, coloured from the record's bytes
-// +0xc..+0xe as RGB with alpha 0; the count is twice g_WormholeCount.
-void Starmap::sync_wormhole_sprites()
-{
-    Memory& m = game_.mem;
-    const int32_t n = m.at<int32_t>(0x990b14); // g_WormholeCount
-    for (int32_t w = 1; w <= n; w++) {
-        const uint32_t rec = 0x99c4a0 + static_cast<uint32_t>(w) * 0x1c;    // g_Wormhole_X1 ... (from 1)
-        const uint32_t p = 0xad3f18 + static_cast<uint32_t>(w - 1) * 0x98; // g_Starmap_Sprites7Points
-        const uint32_t colour = static_cast<uint32_t>(m.at<uint8_t>(rec + 0x18)) << 16 |
-                                static_cast<uint32_t>(m.at<uint8_t>(rec + 0x19)) << 8 | m.at<uint8_t>(rec + 0x1a);
-        m.at<int32_t>(p) = 0;
-        m.at<uint32_t>(p + 4) = m.at<uint32_t>(rec);     // X1
-        m.at<uint32_t>(p + 8) = m.at<uint32_t>(rec + 4); // Y1
-        m.at<uint32_t>(p + 0xc) = colour;
-        m.at<int32_t>(p + 0x14) = 0;
-        m.at<int32_t>(p + 0x4c) = 0;
-        m.at<uint32_t>(p + 0x50) = m.at<uint32_t>(rec + 0xc);  // X2
-        m.at<uint32_t>(p + 0x54) = m.at<uint32_t>(rec + 0x10); // Y2
-        m.at<uint32_t>(p + 0x58) = colour;
-        m.at<int32_t>(p + 0x60) = 0;
-    }
-    set_points(m, kStarmapSprites + 7 * 0x38) = 0xad3f18; // g_Starmap_Sprites7
-    set_count(m, kStarmapSprites + 7 * 0x38) = n * 2;
-}
+void Starmap::sync_wormhole_sprites() { starmap_sync_wormhole_sprites(game_); }
 
 // Starmap_LoadOrbitBaseModels (0x59fee0): from vector\talalmanyok\ (textures from
 // textures\talalmanyok\), for each of ten orbit slots ur_kurbazis, ur_urbazis and

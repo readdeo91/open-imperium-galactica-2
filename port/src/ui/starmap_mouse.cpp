@@ -4,6 +4,7 @@
 // are marked; the port has no sound yet.
 #include "ui/starmap.h"
 
+#include "core/story_lib.h"
 #include "core/ai_daily.h"
 #include "core/designs.h"
 #include "core/fleets.h"
@@ -115,30 +116,7 @@ void Starmap::update_starmap_bounds()
     planets_box(game_, 300.0f, bits_float(0xbf733333), 1.5, false);
 }
 
-void Starmap::refresh_production_preview()
-{
-    // Starmap_RefreshProductionPreview (0x5c9bc0): with the build panel open, the
-    // models of the ship and tank in production are made again (their progress
-    // 1 - work left / the design's work), by Starmap_Tick (not ported yet)
-    Memory& m = game_.mem;
-    if (!m.at<uint8_t>(0x9965bc))
-        return;
-    if (m.at<uint8_t>(0xb49fe0)) // g_Starmap_ShipModelShown
-        m.at<uint8_t>(0xb7bb70) = 1;
-    if (m.at<uint8_t>(0xb0e258)) // g_Starmap_TankModelShown
-        m.at<uint8_t>(0xad3e90) = 1;
-    const uint32_t P = planet(m.at<int32_t>(0x982960));
-    if (m.at<int16_t>(P + 0x78) > 0) {
-        m.at<uint8_t>(0xad6b08) = 1;
-        m.at<float>(0xb80740) = 1.0f - static_cast<float>(m.at<int32_t>(P + 0xa0)) /
-                                           static_cast<float>(field<int32_t>(design(m.at<int32_t>(0x6d2c68), m.at<int16_t>(P + 0x78)), 0x20));
-    }
-    if (m.at<int16_t>(P + 0x80) > 0) {
-        m.at<uint8_t>(0xb7bba8) = 1;
-        m.at<float>(0xaecaf4) = 1.0f - static_cast<float>(m.at<int32_t>(P + 0xa4)) /
-                                           static_cast<float>(field<int32_t>(design(m.at<int32_t>(0x6d2c68), m.at<int16_t>(P + 0x80)), 0x20));
-    }
-}
+void Starmap::refresh_production_preview() { starmap_refresh_production_preview(game_); }
 
 // Starmap_HandleMouse from LAB_005af747: the build panel's buttons (in the close-up
 // only when its own buttons are not hit). All the queue changes are command 0x1d

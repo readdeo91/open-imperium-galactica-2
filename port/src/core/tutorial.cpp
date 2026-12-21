@@ -1,5 +1,7 @@
 #include "core/tutorial.h"
 
+#include "core/story_lib.h"
+
 #include "core/diplomacy.h"
 #include "core/fleets.h"
 #include "core/game.h"
@@ -175,36 +177,6 @@ void select_planet(Game& game, int p)
 int16_t& knowledge(Memory& m, int p, int empire)
 {
     return m.at<int16_t>(planet(p) + 0xd8 + static_cast<uint32_t>(empire) * 2);
-}
-
-// AddMarketItem (0x64d4b0): empire 1's design 3, dated today, onto the market under
-// item 5's name, at half its price
-void add_market_item(Game& game)
-{
-    auto& m = game.mem;
-    uint8_t* d = game.design(1, 3);
-    auto put = [&](uint32_t off, int32_t v) { std::memcpy(d + off, &v, 4); };
-    put(0x6c, 5);
-    d[0x70] = 0;
-    put(0x74, m.at<int32_t>(0x990458)); // g_Game_CurrentYear
-    put(0x78, m.at<int32_t>(0x993284)); // g_Game_CurrentMonth
-    put(0x7c, m.at<int32_t>(0x993f08)); // g_Game_CurrentDay
-    int32_t& count = m.at<int32_t>(0xba4978); // g_Market_SlotCount
-    int k = 0;
-    for (; k < count; k++)
-        if (m.at<int16_t>(0x99ca9e + static_cast<uint32_t>(k) * 0x84) < 1) // g_MarketSlot_Kind
-            break;
-    if (k >= count) {
-        if (count >= 0x28)
-            return;
-        k = count;
-        count++;
-    }
-    const uint32_t slot = 0x99ca88 + static_cast<uint32_t>(k) * 0x84; // g_MarketSlots
-    std::memcpy(m.ptr(slot, 0x84), d, 0x84);
-    mem_strcpy(m, slot, 0x98329c); // g_Item_Name_Item5
-    int32_t& price = m.at<int32_t>(slot + 0x24); // g_MarketSlot_Price
-    price = static_cast<int32_t>(static_cast<double>(price) * 0.5);
 }
 
 // ---- the script's text ----

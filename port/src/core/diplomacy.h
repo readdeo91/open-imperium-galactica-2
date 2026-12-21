@@ -28,6 +28,8 @@ void diplomacy_load_specials(Game& game);
 // special.eng does not have). Diplomacy_RemoveStoryOption (0x4904c0) takes it off.
 void diplomacy_add_special(Game& game, int id, int empire);
 void diplomacy_remove_special(Game& game, int id, int empire);
+// Diplomacy_MakePeace (0x521c80): relation 3 both ways, attacks stopped, 600 peace days
+void diplomacy_make_peace(Game& game, int a, int b);
 // Diplomacy_SetNonaggressionPact (0x5d9704): Diplomacy_MakePeace, then relation 4 both ways.
 void diplomacy_set_nonaggression_pact(Game& game, int a, int b);
 

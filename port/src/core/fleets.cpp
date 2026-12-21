@@ -1,5 +1,7 @@
 #include "core/fleets.h"
 
+#include "core/story_globals.h"
+
 #include "core/ai_daily.h"
 #include "core/colonies.h"
 #include "core/game.h"
@@ -441,6 +443,34 @@ void fleet_next_waypoint(Game& game, int fleet)
 // again at the end: when removing the last ship deletes the fleet already
 // (Fleet_RemoveUnit -> Fleet_Delete, computer empires), the outer call lowers
 // g_Empire_FleetCount[0xff] (0x96e7bc, inside g_EmpireDiscoveryMatrix). Kept.
+void starmap_restore_panel_camera(Game& game)
+{
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(g_Starmap_PanelCameraMoved))
+        return;
+    m.at<float>(g_Starmap_CameraTargetX) = m.at<float>(g_Starmap_SavedCameraX);
+    m.at<float>(g_Starmap_GlideStartZoom) = m.at<float>(g_Starmap_ZoomTarget);
+    m.at<float>(g_Starmap_CameraTargetY) = m.at<float>(g_Starmap_SavedCameraY);
+    m.at<float>(g_Starmap_ZoomTarget) = m.at<float>(g_Starmap_SavedZoom);
+    m.at<uint8_t>(g_Starmap_CameraGliding) = 1;
+    m.at<int32_t>(g_Starmap_CameraGlideTicks) = 8;
+    m.at<float>(g_Starmap_RotationTarget) = m.at<float>(g_Starmap_SavedRotation);
+    m.at<float>(g_Starmap_TiltTarget) = m.at<float>(g_Starmap_SavedTilt);
+    m.at<uint8_t>(g_Starmap_PanelCameraMoved) = 0;
+    m.at<uint8_t>(g_Game_InitializationComplete) = 1;
+    // (PlayClickSound(5))
+}
+
+void transfer_screen_gone(Game& game)
+{
+    auto& m = game.mem;
+    m.at<uint8_t>(g_Transfer_Open) = 0;
+    m.at<uint8_t>(g_Transfer_GroupsChanged) = 1;
+    m.at<uint8_t>(g_Transfer_ModelsReady) = 0;
+    m.at<uint8_t>(g_Transfer_GroupsBuilt) = 0;
+    starmap_restore_panel_camera(game);
+}
+
 void fleet_delete(Game& game, int fleet)
 {
     auto& m = game.mem;
@@ -470,12 +500,17 @@ void fleet_delete(Game& game, int fleet)
     if (m.at<int32_t>(kCurrentFleet) == fleet) {
         if (m.at<uint8_t>(0x96e31c) && m.at<int32_t>(0x99658c) == 0x16) // g_TextEdit_Active, g_TextEdit_FieldID
             m.at<uint8_t>(0x96e31c) = 0;
-        if (m.at<uint8_t>(0xb821e8)) // g_FleetPanel_Open
-            game.not_ported("Fleet_Delete: closing the fleet panel (Starmap_RestorePanelCamera)");
+        if (m.at<uint8_t>(g_FleetPanel_Open)) {
+            m.at<uint8_t>(g_FleetPanel_Open) = 0;
+            m.at<uint8_t>(g_FleetPanel_GroupsChanged) = 1;
+            m.at<uint8_t>(g_FleetPanel_ModelsReady) = 0;
+            m.at<uint8_t>(g_FleetPanel_GroupsBuilt) = 0;
+            starmap_restore_panel_camera(game);
+        }
     }
     if (m.at<int32_t>(0x99c008) == 2 && m.at<uint8_t>(0x96f4f0) &&
         (m.at<int32_t>(0x99beec) == fleet || m.at<int32_t>(0x99bee8) == fleet))
-        game.not_ported("Fleet_Delete: closing the transfer screen (Starmap_RestorePanelCamera)");
+        transfer_screen_gone(game);
 }
 
 void tanks_remove(Game& game, int owner, int design, int n)
@@ -621,8 +656,12 @@ void fleet_merge(Game& game, int a, int b)
     m.at<int32_t>(0x96e3c0 + static_cast<uint32_t>(owner) * 4)--; // g_Empire_FleetCount
     const int sa = m.at<int32_t>(0x99beec), sb = m.at<int32_t>(0x99bee8);
     if (m.at<int32_t>(0x99c008) == 2 && m.at<uint8_t>(0x96f4f0) && // the transfer screen
-        ((sa == a && sb == b) || (sa == b && sb == a)))
-        game.not_ported("Fleet_Merge: closing the transfer screen");
+        ((sa == a && sb == b) || (sa == b && sb == a))) {
+        m.at<uint8_t>(g_Transfer_Open) = 0;
+        m.at<uint8_t>(g_Transfer_GroupsChanged) = 1;
+        m.at<uint8_t>(g_Transfer_ModelsReady) = 0;
+        m.at<uint8_t>(g_Transfer_GroupsBuilt) = 0;
+    }
     if (m.at<uint8_t>(0x992d34 + field<uint8_t>(A, 0x15)) == 1) // g_EmpireControllerType: human
         field<uint8_t>(A, 0x52) &= 0xdf;
     if (field<int16_t>(A, 0x4e) + field<int16_t>(A, 0x4c) == field<int32_t>(A, 0x54))

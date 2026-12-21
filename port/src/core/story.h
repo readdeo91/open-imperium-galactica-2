@@ -2,6 +2,7 @@
 // it lives in the game's memory image (core/globals.h).
 #pragma once
 
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,11 @@
 #include <cstdint>
 
 namespace ig2 {
+
+// a story check (LogCheckError and a CStdString thrown): the script's catch ends the story
+struct StoryCheckFailed : std::logic_error {
+    using std::logic_error::logic_error;
+};
 
 // Story_AddPlanetID (0x5d8b22): g_Story_PlanetIDMap, 1-based 8-byte entries (story
 // id, planet as a byte). An existing id is overwritten (the original logs "Failed
@@ -138,6 +144,10 @@ int story_resolve_fleet(Game& game, int id, int mode);
 void story_add_ships(Game& game, int id, int design, int count);
 void story_add_units(Game& game, int id, int design, int count);
 void story_check_auto_fleet(Game& game);
+// Story_GetFleetLevel (0x5d3043): 1 + how many of 2, 4, 6, 9, 12, 15, 19, 24 the
+// player's planet count reaches, stopping at the first it does not (at most 9).
+int story_get_fleet_level(Memory& m);
+void story_fill_fleet_from_txt(Game& game, int fleet, int story);
 int story_new_fleet(Game& game, const std::string& name, int owner, int story, float speed, int mode, int data);
 // CreateFleet (0x5d7d82)(name, owner, story, x, y, speed)
 int story_create_fleet(Game& game, const std::string& name, int owner, int story, int x, int y, float speed);

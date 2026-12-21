@@ -3,6 +3,7 @@
 #include <functional>
 #include <limits>
 
+#include "core/story_lib.h"
 #include "core/x87vec.h"
 
 #include "core/colony.h"
@@ -300,18 +301,6 @@ bool Scene::ray_pick(const float from[3], const float to[3], float hit[3])
         const float s = (bc + ac + ab) / 2.0f;
         return static_cast<float>(std::sqrt(static_cast<double>((s - ab) * (s - ac) * (s - bc) * s)));
     };
-    // IsPointInTriangle2D (0x402220): the point on the same side of all three edges
-    const auto in_tri = [](float px, float py, float ax, float ay, float bx, float by, float cx, float cy) {
-        const float d = (by - ay) * (px - ax) - (bx - ax) * (py - ay);
-        if (d == 0.0f)
-            return false; // (its flags word: the caller's byte is 0)
-        const auto same = [&](float e) { return 0.0f < d ? !(e <= 0.0f) : !(0.0f < e); };
-        if (!same((cy - ay) * (px - ax) - (cx - ax) * (py - ay)))
-            return false;
-        if (!same((by - cy) * (px - cx) - (bx - cx) * (py - cy)))
-            return false;
-        return same((cx - ax) * (by - ay) - (cy - ay) * (bx - ax));
-    };
     // IsTriangleVisible (0x4023a0): the hit inside the triangle, seen along the axis
     // in which the triangle is thinnest
     const auto visible = [&](const float* a, const float* b, const float* c, const float* h) {
@@ -321,11 +310,11 @@ bool Scene::ray_pick(const float from[3], const float to[3], float hit[3])
         };
         const float ex = ext(0), ey = ext(1), ez = ext(2);
         if (ex <= ey && ex <= ez)
-            return in_tri(a[1], a[2], b[1], b[2], c[1], c[2], h[1], h[2]);
+            return point_in_triangle(a[1], a[2], b[1], b[2], c[1], c[2], h[1], h[2]);
         if (ey <= ex && ey <= ez)
-            return in_tri(a[0], a[2], b[0], b[2], c[0], c[2], h[0], h[2]);
+            return point_in_triangle(a[0], a[2], b[0], b[2], c[0], c[2], h[0], h[2]);
         if (ez <= ex && ez <= ey)
-            return in_tri(a[0], a[1], b[0], b[1], c[0], c[1], h[0], h[1]);
+            return point_in_triangle(a[0], a[1], b[0], b[1], c[0], c[1], h[0], h[1]);
         return false;
     };
     std::function<void(const float*, const float*, Model*, uint32_t, int)> walk = [&](const float* M, const float* off, Model* model,

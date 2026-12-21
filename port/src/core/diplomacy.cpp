@@ -1558,6 +1558,8 @@ void diplomacy_commands(Game& game, StepCommands& cmds)
         }
 }
 
+void diplomacy_make_peace(Game& game, int a, int b) { Diplo(game).make_peace(a, b); }
+
 void diplomacy_set_nonaggression_pact(Game& game, int a, int b)
 {
     Diplo(game).make_peace(a, b);

@@ -28,7 +28,7 @@ int story_resolve_planet(Game& game, int id, int mode)
         if (g::Planet_Owner(m, p) == -id && player_knows(m, p))
             count++;
     if (count == 0 && id == 0 && mode != 1)
-        throw std::runtime_error("Story_ResolvePlanet: no planet of the player (the original throws)");
+        throw StoryCheckFailed("Story_ResolvePlanet: no planet of the player (the original throws)");
     const int pick = game.rng.draw(mode == 2 ? 2 : 5, 1, count);
     int found = maxp + 1;
     count = 0;

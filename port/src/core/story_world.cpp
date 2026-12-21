@@ -68,9 +68,12 @@ bool row_story_running(Game& game, int32_t story)
     return story == 0 || story_is_running(game, story, false);
 }
 
+
+} // namespace
+
 // Story_GetFleetLevel (0x5d3043): 1 + how many of 2, 4, 6, 9, 12, 15, 19, 24 the
 // player's planet count reaches, stopping at the first it does not (at most 9).
-int story_fleet_level(Memory& m)
+int story_get_fleet_level(Memory& m)
 {
     static constexpr int kSteps[8] = {2, 4, 6, 9, 12, 15, 19, 24};
     const int planets = m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(player(m)) * 4); // g_EmpirePlanetCount
@@ -80,8 +83,6 @@ int story_fleet_level(Memory& m)
     return level;
 }
 
-
-} // namespace
 
 int story_resolve_fleet(Game& game, int id, int mode)
 {
@@ -161,12 +162,12 @@ void story_check_auto_fleet(Game& game)
 }
 
 // Story_FillFleetFromFleetTxt (0x5d41d6)(fleet, story id)
-static void story_fill_fleet_from_txt(Game& game, int fleet, int story)
+void story_fill_fleet_from_txt(Game& game, int fleet, int story)
 {
     auto& m = game.mem;
     m.at<int32_t>(kFilledFromTxt) = 0;
     const int diff = difficulty(m);
-    const int level = story_fleet_level(m);
+    const int level = story_get_fleet_level(m);
     bool filled = false;
     for (int i = 0; i < m.at<int32_t>(kStoryFleetCount); i++) {
         const uint32_t r = kStoryFleet + static_cast<uint32_t>(i) * 0x54;
@@ -551,7 +552,7 @@ int story_pick_empire(Game& game, int a, int b, int c)
             e = (e & 7) + 1;
     }
     if (tries == 0)
-        throw std::runtime_error("SetEventStatus: no empire (check cnt, story.cpp line 0xfeb)");
+        throw StoryCheckFailed("SetEventStatus: no empire (check cnt, story.cpp line 0xfeb)");
     return e;
 }
 
