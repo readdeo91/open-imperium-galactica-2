@@ -100,6 +100,15 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   against 11) near the start of the save. Two replays agree; the reference differs.
   Not identified: map the blocks to `ReadWriteSaveData` calls (`scratchpad/savenp.py`).
 
+- **Loading from the main menu's Load (2026-12-21):** the user pressed Load on the main menu with only
+  `save12.sav` and `save13.sav` (both story saves, race choice 1) in `Saves`, and the game stopped at once
+  with `save.cpp` line 429, `GameInfoMut<GameInfoAlloc` (`ProcessSaveData`: the saved
+  `g_GameInfo_ActiveCount` is not below `g_GameInfo_ActiveMax`, 100). The recording
+  (`recordings/campaign1.bin`) has one tick, view 13, one left click. Both saves load and play 1,000
+  ticks from the command line (`ig2nt.exe load12` / `load13`, which skips the options screen and the
+  CD video `PlaySpecificCDEntryVideo` that the options Load plays first for race choice > 0). Not
+  known yet: which slot was chosen, and whether the old recorder DLL or the original install does the same.
+
 ## Names and memory not settled
 
 ### 9. What `g_Planet_BuildingSlotsAlloc` (0x99e5f4) counts
