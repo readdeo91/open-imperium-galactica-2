@@ -5081,7 +5081,11 @@ void space_battle_finish(Game& game, uint32_t battle)
 // (SpaceBattle_StartLeaving: +0x2008 = 1, the camera's) and pauses the game; the second,
 // once the zoom-out is over, frees the scene and, for an ended battle (+0x200a),
 // finishes it (SpaceBattle_Finish). The checker calls this when the recording's view
-// leaves 0xb: both calls have happened by then.
+// leaves 0xb: both calls have happened by then. The freed scene (+0x1f7c clear) is
+// set up again when the player comes back to the battle (campaign2, tick 96,871: the
+// options screen and back; without it +0x2008 stayed set and the scene was not
+// animated or its ships selected again, and a wing fired a battle frame late at
+// tick 97,164).
 void space_battle_leave_view(Game& game)
 {
     auto& m = game.mem;
@@ -5090,6 +5094,7 @@ void space_battle_leave_view(Game& game)
     if (!m.at<uint8_t>(battle + 0x1f7c))
         return;
     m.at<uint8_t>(battle + 0x2008) = 1;
+    space_battle_free_scene_state(game, battle);
     if (m.at<uint8_t>(battle + 0x200a)) {
         if (m.at<uint8_t>(0x99c582))
             throw std::logic_error("SpaceBattle_LeaveView: a network game's end (message 0x44d) is not ported");

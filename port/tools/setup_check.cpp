@@ -910,6 +910,14 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         std::printf("tick %d: the clock moved %d, none of the buttons' speeds\n", tick, step_speed);
                         return 1;
                     }
+                    // the battle screen (view 0xb) frees the speed buttons once its
+                    // entry glide is done (g_SpaceBattle_SpeedLocked 0, the options lock
+                    // back from g_SpaceBattle_SavedScreenLock13); with no screen here, a
+                    // speed pressed on it is that moment
+                    if (view == 0xb && m.at<int32_t>(0x99c690) != 0) {
+                        m.at<int32_t>(0x99c690) = 0;
+                        m.at<uint8_t>(0xbc9699) = m.at<uint8_t>(0xad2549); // g_UI_ScreenLocked_Options
+                    }
                     ig2::set_game_speed(game, setting, false);
                 }
                 // the player's pause button: a paused single-player game runs no step, so a

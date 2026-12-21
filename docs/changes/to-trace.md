@@ -1102,6 +1102,28 @@ No recording gives these commands, so each one was read in the asm only.
   end, not the nearest fleet found): the original's.
 - Story 117 and the one before it passed the race-name pointer as a data-image address;
   both now give race_name().
-- **Stop (2026-12-21):** tick 97,000 (59,507 steps): a stream-6 draw at 0x58005b (line
-  9052) the port does not make; the port's speed is 1 after the step, the original's 16.
+- Tick 97,000 (fixed): the player pressed x16 on a played battle's screen, and the
+  checker's speed change was refused because g_SpaceBattle_SpeedLocked was still 1. The
+  battle screen releases the lock once its entry glide is done. With no screen in the
+  checker, a speed pressed on view 0xb now clears the lock (and restores the options
+  lock from g_SpaceBattle_SavedScreenLock13) first.
+- Tick 97,164 (fixed): the player left the battle for the options screen (view 13) at
+  96,871 and came back at 96,899. The port's space_battle_leave_view stands for both of
+  SpaceBattle_LeaveView's calls, but it did not free the scene (+0x1f7c stayed set). So
+  the return skipped SpaceBattle_SetupScene: +0x2008 stayed 1, and the scene was not
+  animated or its ships selected again. A fighter wing then fired one battle frame late.
+  The leave now frees the scene state.
+- **Stop (2026-12-21):** tick 99,574 (59,974 steps), the player's invasion of planet 57
+  (owner 5). In the port, tank 35 fires its laser (weapon 8, roll 900..1300, 0x416c0c) at
+  building 1. In the original, tank 35 does not fire it and tank 36 does. The U lines show
+  why: the tanks' positions match exactly until the move order 0x22 to cell (77,95) runs
+  at sim 60,268. On the next step both versions re-plan unit 35's path (it is at its cell
+  goal). The original heads about (0.44, 0.90) toward a point near (-83, -895) until its
+  15-tick timer runs out at 60,273. The port's GrWar_FindPath gives cell (-104.06, -898.94).
+  Checked and matching the original: the 0x22 handler (colony.c), UpdateTankPosition, the
+  recheck conditions, the blocker rule (same goal and +0x1b8 <= 5 skip), the command
+  timing (P lines are always tick + 9), and the laser's range formula. Still to compare:
+  the rest of GrWar_FindPath (0x658220): the goal area, the path map and the building
+  footprints. Note: setup_check applies the U lines before the port's step for that
+  tick, so to compare positions, match a U line with the port's position one step later.
 
