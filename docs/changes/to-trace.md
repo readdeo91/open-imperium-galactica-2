@@ -112,7 +112,10 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   were then taken out of `Saves` (kept in `~/ig2-recordings/2026-12-21-all/`).
   With no saves at all it still stopped the same way (`campaign1-5.bin`: one click, view 13, the assert), so
   no save file is read. `run/game` was then cleaned (recordings, logs, `init/config`, the Wine registry key;
-  all kept in that folder, see its `CATALOG.md`). Next: the same click with the old recorder DLL.
+  all kept in that folder, see its `CATALOG.md`). Then a new Solarian campaign hung in the CD video
+  wait (`PlaySpecificCDEntryVideo`): `run/game/Anim` links to the Windows partition, which was not mounted
+  (read-write mount refused; mounted read-only, the campaign then started). Probably the same cause as the
+  menu Load stopping; not yet checked with the partition mounted.
 
 ## Names and memory not settled
 
