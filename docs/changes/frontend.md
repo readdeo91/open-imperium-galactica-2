@@ -2252,6 +2252,6 @@ screen on save14 (IG2_CHEAT, key 0).
 - `Scene::add_object` (Object_Create) keeps a reused slot's drawn place, as the
   original does; a new slot starts at 0 (the original's is heap garbage).
 - `g_Colony_MouseObject` is now set (Colony_UpdateScene's loop over the groups with
-  `unit_hit`, GrWar_CheckCoordinateCollision); it was -1 always. It sets the cursor
-  shape and decides right-click orders.
+  `unit_hit`, GrWar_CheckCoordinateCollision); it was -1 always. It picks the cursor
+  shape.
 - Checked: freegame s1200: 120294 steps, 0 with differences. Not checked on screen.
