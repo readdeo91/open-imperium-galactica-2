@@ -107,7 +107,9 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   (`recordings/campaign1.bin`) has one tick, view 13, one left click. Both saves load and play 1,000
   ticks from the command line (`ig2nt.exe load12` / `load13`, which skips the options screen and the
   CD video `PlaySpecificCDEntryVideo` that the options Load plays first for race choice > 0). Not
-  known yet: which slot was chosen, and whether the old recorder DLL or the original install does the same.
+  known yet: whether the old recorder DLL or the original install does the same. With only `save12.sav`
+  (save13 taken out) the menu's Load stopped the same way, so the revealed save is not the cause; all saves
+  were then taken out of `Saves` (kept in `~/ig2-recordings/2026-12-21-all/`).
 
 ## Names and memory not settled
 
