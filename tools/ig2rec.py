@@ -1663,8 +1663,9 @@ def cmd_rng_vectors(args):
 
 
 def unit_height_line(p, planet, index, known):
-    """`planet slot x y z` (the floats' bytes as hex) of a held ground group (not a
-    mine) whose +0x1d4/+0x1d8/+0x1dc changed since the last line for its slot. The
+    """`planet slot x y z speed` (the floats' bytes as hex) of a held ground group (not a
+    mine) whose +0x1d4/+0x1d8/+0x1dc or +0x150 changed since the last line for its slot.
+    Placing a group also sets +0x150, the speed on the slope it stands on. The
     colony screen places the groups it shows (InitializeColony3DScene,
     UpdateGroundWarObjects: the height under the scene's terrain, not the
     simulation's), and shots aim at that height; the checker takes the height where
@@ -1672,11 +1673,11 @@ def unit_height_line(p, planet, index, known):
     o = HELD.size
     if struct.unpack_from("<I", p, o + 0x188)[0] & 0x20000:
         return None
-    xyz = p[o + 0x1d4:o + 0x1e0]
+    xyz = p[o + 0x1d4:o + 0x1e0] + p[o + 0x150:o + 0x154]
     if known.get((planet, index)) == xyz:
         return None
     known[(planet, index)] = xyz
-    return "%d %d %s %s %s\n" % (planet, index, xyz[0:4].hex(), xyz[4:8].hex(), xyz[8:12].hex())
+    return "%d %d %s %s %s %s\n" % (planet, index, xyz[0:4].hex(), xyz[4:8].hex(), xyz[8:12].hex(), xyz[12:16].hex())
 
 
 def cmd_unit_heights(args):
@@ -1723,6 +1724,8 @@ def cmd_tick_vectors(args):
     z_known = {}  # planet -> slot -> the building height bytes last written
     mine_known = {}  # (planet, slot) -> (x, y, the mine height bytes) last written
     unit_known = {}  # (planet, slot) -> the group's x, y, z bytes last written (U lines)
+    ranges = sorted(CHECKER_SCREEN_RANGES)  # none overlap
+    range_ends = [r[1] for r in ranges]
     with open(args.output, "w") as out:
         for rtype, offset, p in iter_records(args.rec):
             if pending_t is not None and rtype != REC_HELD:
@@ -1793,7 +1796,10 @@ def cmd_tick_vectors(args):
                     off, ln = SCREEN_RUN.unpack_from(p, pos)
                     pos += SCREEN_RUN.size
                     lo = data_start + off
-                    for r_lo, r_hi, _ in CHECKER_SCREEN_RANGES:
+                    for k in range(bisect.bisect_right(range_ends, lo), len(ranges)):
+                        r_lo, r_hi, _ = ranges[k]
+                        if r_lo >= lo + ln:
+                            break
                         a, z = max(lo, r_lo), min(lo + ln, r_hi)
                         if a < z:
                             out.write("W %x %s\n" % (a, p[pos + a - lo:pos + z - lo].hex()))

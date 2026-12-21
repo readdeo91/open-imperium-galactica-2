@@ -1072,10 +1072,10 @@ No recording gives these commands, so each one was read in the asm only.
   change, but the checker never did, so RemoveUnitGroup made no blast and no wreck
   marker on the colony screen. `setup_check` now clears it on a tick whose view
   did not change.
-- **Open:** from the snapshot at tick 18,000, fleet 18's name and flag 8 at +0x53
-  differ: the original made it an AI empire's main fleet (AI daily, "%s fleet" name,
-  flag 8 in `ai_daily.cpp`), the port did not. No draw differed. It is somewhere
-  between ticks 12,000 and 18,000.
+- **Solved, no fault:** from the snapshot at tick 18,000, fleet 18's name and flag 8 at
+  +0x53 differ. The fleet is the player's (owner 1): it was renamed "Flag" on the
+  starmap. The text edit writes the fleet record directly, with no command, so the
+  vectors do not have it.
 - Story 124 (0x7c: an empire's fleet chasing a trader) and 315 (0x13b: a research
   setback) are ported, and the fleet radar event (Story_OnFleetInRadar 0x5dd5fd: the
   radar sets g_StoryTrig_RadarFleet / FleetInRadar and runs the stories).
@@ -1113,17 +1113,18 @@ No recording gives these commands, so each one was read in the asm only.
   the return skipped SpaceBattle_SetupScene: +0x2008 stayed 1, and the scene was not
   animated or its ships selected again. A fighter wing then fired one battle frame late.
   The leave now frees the scene state.
-- **Stop (2026-12-21):** tick 99,574 (59,974 steps), the player's invasion of planet 57
-  (owner 5). In the port, tank 35 fires its laser (weapon 8, roll 900..1300, 0x416c0c) at
-  building 1. In the original, tank 35 does not fire it and tank 36 does. The U lines show
-  why: the tanks' positions match exactly until the move order 0x22 to cell (77,95) runs
-  at sim 60,268. On the next step both versions re-plan unit 35's path (it is at its cell
-  goal). The original heads about (0.44, 0.90) toward a point near (-83, -895) until its
-  15-tick timer runs out at 60,273. The port's GrWar_FindPath gives cell (-104.06, -898.94).
-  Checked and matching the original: the 0x22 handler (colony.c), UpdateTankPosition, the
-  recheck conditions, the blocker rule (same goal and +0x1b8 <= 5 skip), the command
-  timing (P lines are always tick + 9), and the laser's range formula. Still to compare:
-  the rest of GrWar_FindPath (0x658220): the goal area, the path map and the building
-  footprints. Note: setup_check applies the U lines before the port's step for that
-  tick, so to compare positions, match a U line with the port's position one step later.
+- Tick 99,574 (fixed, checker and vectors, not the port's path search): the enemy
+  tanks of planet 57 turned at 0.7 in the port and 0.65 in the original, so they stood
+  elsewhere and blocked other cells for the player's tanks. The recorder's state save
+  at tick 96,000 sets every group's +0xe0 to 0.65 (GrWar_SerializeUnitGroup). The
+  checker repeats that at each snapshot (N line), but tick-vectors wrote only the
+  first 8 snapshots by default, to 42,000. Vectors of a long recording need
+  `--snapshots 100`. Opening the colony screen also places the groups again and sets
+  their +0x150 (the speed on the slope): 6 to 3 at tick 99,354. The U lines now carry
+  +0x150, and the checker takes it with the height.
+- tick-vectors searched the 798 screen ranges for every write; a sorted search makes
+  campaign2's vectors in 20 s instead of over 20 minutes, byte for byte the same.
+- `IG2_UNITDIFF=1` prints the ground groups whose place after a step is not the
+  original's. Off the colony screen the recorder looks at the groups only every 10th
+  tick, and those lines are a step apart, not real differences.
 
