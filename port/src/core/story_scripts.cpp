@@ -940,6 +940,46 @@ int story_space_battle_ended(const Memory& m, int32_t id)
     return battle_side_of_story(m, id);
 }
 
+// 316 (0x614847), story 0x13c: one of the player's planets (Story_ResolvePlanet(-player),
+// up to 9 tries for one with radar) gets message 0xc58 (race 3: 0x1040), radar
+// level 2 and 360 days (timer 0xc59); no such planet: the end. When the time is up the
+// planet still the player's gives message 0xc59; its radar level is then 1 if it is
+// the player's, else 0.
+void script_316(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_is_running(game, 0x13c, true))
+        return;
+    const auto radar = [&](int p) -> uint8_t& { return m.at<uint8_t>(0x96f58e + static_cast<uint32_t>(p) * 0x188); }; // g_Planet_RadarLevel
+    const auto owner = [&](int p) { return static_cast<int>(m.at<uint8_t>(0x96f540 + static_cast<uint32_t>(p) * 0x188)); }; // g_PlanetOwnerIDs
+    if (story_just_started(game, 0)) {
+        int tries = 10, p;
+        do {
+            p = story_resolve_planet(game, -player(m), 0);
+            tries--;
+        } while (tries != 0 && p != 0 && radar(p) == 0);
+        if (tries == 0 || p == 0) {
+            story_win_mission(game, 0, true);
+        } else {
+            story_new_message(game, m.at<int32_t>(0x712664) == 3 ? 0x1040 : 0xc58, 0); // g_SelectedRaceIndex
+            story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+            story_start_timer(game, 0xc59, 0x168);
+            story_add_planet_id(m, p, 0xc59);
+            story_fail_objective(game, 0xc59, -1);
+            radar(p) = 2;
+        }
+    }
+    if (timer_expired(m, 0xc59)) {
+        const int p = story_resolve_planet(game, 0xc59, 0);
+        if (owner(p) == player(m)) {
+            story_new_message(game, 0xc59, 0);
+            story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+        }
+        radar(p) = owner(p) == player(m) ? 1 : 0;
+        story_win_mission(game, 0, true);
+    }
+}
+
 // 403 (0x63d61a), story 0x193, the pirate planet's guards (started by story 816):
 // planet 0xfbf (owner 10) is guarded by up to 4 fleets 0xfbe..0xfc1. Daily: with the
 // planet taken, the guards still able (+0x5c) are sent at it (order 2, 1), and 60 days
@@ -1087,6 +1127,181 @@ void script_403(Game& game)
             story_add_units(game, 0xfbe + pick, 1, 3);
             // (GameLog "New ship at planet %d"; a cos/sin place 60 around it, unused)
         }
+    }
+}
+
+// Story_SpaceBattleStarted_Fleet (0x6422b0)(fleet): a space battle started this step
+// with the fleet as one of its two (0: any battle)
+bool story_battle_started_fleet(const Memory& m, int f)
+{
+    if (!trig(m, kTrigSpaceBattleStarted))
+        return false;
+    return f == 0 || m.at<int16_t>(0x98296e) == f || m.at<int16_t>(0x982974) == f; // g_SpaceBattle_Fleet1, 2
+}
+
+// 807 (0x620dac), story 0x327: message 0x1ab8; answer 4: 30 days on (timer 0x1f8e)
+// message 0x1ab9, answers 5 and 6 end it. Answer 3 to 0x1ab9: 360 days (timer 0x1f86)
+// and the planet (0x1f86, else the one nearest the player's capital, owner 0) is
+// shown with a date a year on (0x1f87, 360 days). Then: a player fleet within 20 of
+// the planet with at most 6 ships of types 5 and 6, 2 of 7 and 8, 20 tanks and no
+// other ship is met by fleet 0x1f86 (owner 10, speed 10, the last such fleet attacked);
+// no fleet near: message 0x1f87, too big: 0x1f88, and the end. Fleet 0x1f86 beaten:
+// message 0x1f8f, else 0x1f8a: answers 3 (var 0x1f86 = 1) and 4 change the relations
+// with empire 9 and end it (then pirate fleet 0x1f88 is sent out), 5 gives 60 days
+// (timer 0x1f8a) for a player fleet 0x1f8a (with message 0x1f8b and timer 0x1f8f, every
+// 30 days: the story ends when none of the player's fleets has design 0x1e79, 0x1e83
+// or 0x1e8d). A battle of such a fleet gives +10 space damage and +15 defence.
+void script_807(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_is_running(game, 0x327, true))
+        return;
+    bool pirates = false;
+    if (story_just_started(game, 0))
+        story_new_message(game, 0x1ab8, 0);
+    if (answered(m, 0x1ab8, 4))
+        story_start_timer(game, 0x1f8e, 0x1e);
+    if (answered(m, 0x1ab8, 5) || answered(m, 0x1ab8, 6))
+        story_win_mission(game, 0, true);
+    if (timer_expired(m, 0x1f8e))
+        story_new_message(game, 0x1ab9, 0);
+    if (answered(m, 0x1ab9, 3))
+        story_start_timer(game, 0x1f86, 0x168);
+    if (answered(m, 0x1ab9, 4))
+        story_win_mission(game, 0, true);
+    const auto px = [&](int p) { return m.at<float>(0x96f538 + static_cast<uint32_t>(p) * 0x188); }; // g_PlanetXCoordinates_Array
+    const auto py = [&](int p) { return m.at<float>(0x96f53c + static_cast<uint32_t>(p) * 0x188); };
+    const auto ftol = [](float v) { return static_cast<int>(v); };
+    if (timer_expired(m, 0x1f86)) {
+        int p = story_resolve_planet(game, 0x1f86, 1);
+        if (p == 0) {
+            const int home = story_resolve_planet(game, -player(m), 0);
+            p = get_nearest_object(game, ftol(px(home)), ftol(py(home)), 0);
+            story_add_planet_id(m, p, 0x1f86);
+        }
+        story_fail_objective(game, 0x1f86, -1);
+        story_new_message(game, 0x1f86, 0);
+        story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+        story_start_timer(game, 0x1f87, 0x168);
+        char date[64];
+        std::snprintf(date, sizeof date, "%d.%2d.%2d", m.at<int32_t>(0x990458) + 1, m.at<int32_t>(0x993284), m.at<int32_t>(0x993f08)); // year, month, day
+        story_update_objective(game, 0x1f87, {planet_name(game, p), date}, 1);
+    }
+    if (timer_expired(m, 0x1f87)) {
+        story_highlight_objective(game, 0x1f87);
+        const int p = story_resolve_planet(game, 0x1f86, 0);
+        bool near = false;
+        int chosen = 0;
+        for (int f = 1; f <= m.at<int32_t>(0x993a58); f++) { // g_FleetCount
+            const uint8_t* F = game.fleet(f);
+            if (F[0x15] != player(m))
+                continue;
+            float fx, fy;
+            std::memcpy(&fx, F + 0x30, 4);
+            std::memcpy(&fy, F + 0x34, 4);
+            const int dx = ftol(fx) - ftol(px(p)), dy = ftol(fy) - ftol(py(p)); // Distance2D_Int
+            if (ftol(std::sqrt(static_cast<float>(dx * dx + dy * dy))) >= 0x14)
+                continue;
+            near = true;
+            int small = 0, mid = 0, tanks = 0, other = 0;
+            for (int u = 1; u <= m.at<int32_t>(0x990004); u++) { // g_FleetUnitCount
+                int16_t holder, d;
+                std::memcpy(&holder, game.fleet_unit(u), 2);
+                std::memcpy(&d, game.fleet_unit(u) + 2, 2);
+                if (holder != f || d == 0x7fff)
+                    continue;
+                int32_t type;
+                std::memcpy(&type, unit_design(game, player(m), d) + 0x48, 4);
+                if (type == 5 || type == 6)
+                    small++;
+                else if (type == 7 || type == 8)
+                    mid++;
+                else
+                    other++;
+            }
+            for (int k = 1; k <= m.at<int32_t>(0x96df60); k++) { // g_TankStackCount
+                const uint32_t st = 0x999fa0 + static_cast<uint32_t>(k) * 8; // g_TankStacks
+                const int d = m.at<int16_t>(st + 2);
+                if (d != 0x7fff && m.at<int16_t>(st) == f && unit_design(game, player(m), d)[0x36] != 0)
+                    tanks += m.at<int32_t>(st + 4);
+            }
+            if (small <= 6 && mid <= 2 && tanks <= 0x14 && other == 0)
+                chosen = f;
+        }
+        if (!near) {
+            story_new_message(game, 0x1f87, 0);
+            story_win_mission(game, 0, true);
+        } else if (chosen == 0) {
+            story_new_message(game, 0x1f88, 0);
+            story_win_mission(game, 0, true);
+        } else {
+            const uint8_t* C = game.fleet(chosen);
+            float cx, cy;
+            std::memcpy(&cx, C + 0x30, 4);
+            std::memcpy(&cy, C + 0x34, 4);
+            const int f = story_create_fleet(game, game.keyed.get(5, 0x1f86), 10, 0x1f86, ftol(cx), ftol(cy), 10.0f);
+            fleet_set_order(game, f, 2, 2, std::bit_cast<uint32_t>(static_cast<float>(chosen)), 0);
+        }
+    }
+    if (story_space_battle_ended(m, 0x1f86) != 0) {
+        const int side = battle_side_of_story(m, 0x1f86);
+        const bool won = side != 0 && m.at<int32_t>(0x96e320) == // g_SpaceBattle_Winner (Story_SpaceBattleWon_StoryFleet)
+                                          m.at<int32_t>(m.at<uint32_t>(0xba426c) + 0x18 + static_cast<uint32_t>(side - 1) * 0x30);
+        if (won) {
+            story_new_message(game, 0x1f8f, 0);
+            story_win_mission(game, 0, true);
+        } else {
+            story_new_message(game, 0x1f8a, 0);
+        }
+        story_delete_fleet(game, 0x1f86); // FailStoryEvent
+    }
+    if (answered(m, 0x1f8a, 3)) {
+        story_set_diplomatic_state(game, player(m), 10, 10);
+        story_set_diplomatic_state(game, player(m), 9, 12);
+        story_set_var(m, 0x1f86, 1);
+        pirates = true;
+        story_win_mission(game, 0, true);
+    }
+    if (answered(m, 0x1f8a, 4)) {
+        story_set_diplomatic_state(game, player(m), 10, 10);
+        story_set_diplomatic_state(game, player(m), 9, 16);
+        pirates = true;
+        story_win_mission(game, 0, true);
+    }
+    if (answered(m, 0x1f8a, 5)) {
+        story_set_diplomatic_state(game, player(m), 10, 10);
+        story_set_diplomatic_state(game, player(m), 9, 12);
+        story_start_timer(game, 0x1f8a, 0x3c);
+    }
+    if (timer_expired(m, 0x1f8a)) {
+        const int f = story_new_fleet(game, game.keyed.get(5, 0x1f8a), player(m), 0x1f8a, 0.1f, 1, 0);
+        fleet_set_order(game, f, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(m.at<int32_t>(0xba2488))), 0); // g_StoryNewFleet_Planet
+        story_release_fleet(game, 0x1f8a); // TriggerStoryEvent
+        story_new_message(game, 0x1f8b, 0);
+        story_start_timer(game, 0x1f8f, 0x1e);
+    }
+    const auto special = [&] {
+        int f = story_find_design_in_fleets(game, player(m), 0x1e79);
+        if (f == 0)
+            f = story_find_design_in_fleets(game, player(m), 0x1e83);
+        if (f == 0)
+            f = story_find_design_in_fleets(game, player(m), 0x1e8d);
+        return f;
+    };
+    if (timer_expired(m, 0x1f8f)) {
+        if (special() == 0)
+            story_win_mission(game, 0, true);
+        else
+            story_start_timer(game, 0x1f8f, 0x1e);
+    }
+    if (story_battle_started_with(game, 0) && story_battle_started_fleet(m, special())) {
+        m.at<int32_t>(0xba141c) += 10; // g_StoryBonus_SpaceDamageBattle
+        m.at<int32_t>(0xba1428) += 15; // g_StoryBonus_SpaceDefenseBattle
+    }
+    if (pirates) {
+        const int f = story_new_fleet(game, game.keyed.get(5, 0x1f88), 10, 0x1f88, 0.0f, 1, 0);
+        story_fleet_flags(game, 0x1f88, false, true); // Story_SetFleetStoryMark
+        fleet_set_order(game, f, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(m.at<int32_t>(0xba2488))), 0);
     }
 }
 
@@ -2469,15 +2684,8 @@ void script_129(Game& game)
         story_new_message(game, 0x510, 0);
         story_start_timer(game, 0x50b, 0x14);
         story_set_var(m, 0x50e, 0);
-        // ActivateMission (0x5d8676)(0x50c, 0x50c): the fleet sent to the planet (order 1)
-        const int f = story_resolve_fleet(game, 0x50c, 0);
-        const int t = story_resolve_planet(game, 0x50c, 0);
-        if (f > 0 && t > 0)
-            fleet_set_order(game, f, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(t)), 0);
-        m.at<int32_t>(0xba24c0) = !(f > 0 && t > 0); // g_Story_LookupFailed
-        // TriggerStoryEvent (0x5d776f): the fleet's story id cleared
-        if (const int g2 = story_resolve_fleet(game, 0x50c, 0); g2 != 0)
-            std::memset(game.fleet(g2) + 0x16, 0, 2);
+        story_fleet_go_to_planet(game, 0x50c, 0x50c); // ActivateMission
+        story_release_fleet(game, 0x50c); // TriggerStoryEvent
     }
     if (timer_expired(m, 0x50b)) {
         game.rng.draw(5, 1, 20); // (line 0x668, not used)
@@ -3134,7 +3342,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {4, script_4}, {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {102, script_102}, {118, script_118}, {124, script_124}, {129, script_129}, {134, script_134}, {137, script_137}, {150, script_150}, {170, script_170}, {176, script_176}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {311, script_311}, {315, script_315}, {403, script_403}, {501, script_501}, {680, script_680}, {806, script_806}, {816, script_816}, {820, script_820}, {821, script_821}, {854, script_854},
+    {4, script_4}, {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {102, script_102}, {118, script_118}, {124, script_124}, {129, script_129}, {134, script_134}, {137, script_137}, {150, script_150}, {170, script_170}, {176, script_176}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {311, script_311}, {315, script_315}, {316, script_316}, {403, script_403}, {501, script_501}, {680, script_680}, {806, script_806}, {807, script_807}, {816, script_816}, {820, script_820}, {821, script_821}, {854, script_854},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 

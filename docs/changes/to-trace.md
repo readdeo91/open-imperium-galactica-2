@@ -1065,7 +1065,7 @@ No recording gives these commands, so each one was read in the asm only.
 - All 79 saves load in the port (`convert_save`: no "not ported").
 - Stories running in its saves: 4 6 118 124 176 179 199 242 305 311 315 316 400 401 403
   501 680 806 807 816 820 821 854 856 857 858, and 137 in play. Ported now: 4, 124,
-  129, 137, 176, 311, 315. Not yet: 305, 316, 807, 856, 857, 858.
+  129, 137, 176, 311, 315, 316, 807. Not yet: 305, 856, 857, 858.
 - **Tick 7,048, solved:** a stream-0 draw too few (a wreck marker's tick, 0x439fb0).
   The start state was saved just after a load, with `g_ViewSwitchPending` (0x990a61)
   still set. The main loop (0x4c2280) clears it on its next pass without a screen
@@ -1093,5 +1093,8 @@ No recording gives these commands, so each one was read in the asm only.
   arrival (+0x18 bit 1: special event 0x10, Fleet_Delete) in the fleet pass.
 - Story 129 (0x81: a hidden planet with a research) is ported, with ActivateMission,
   TriggerStoryEvent and Research_PrerequisitesDone.
-- **Stop (2026-12-21):** tick 58,869 (35,258 steps): story 807 (0x327) runs.
+- Story 807 (0x327: an escort fleet, the pirate fleet 0x1f86, the empire-9 relations) and
+  story 316 (0x13c: a planet with radar raised to 2 for 360 days) are ported. Story 316
+  loops while the planet picked has *no* radar (its first reading had it reversed).
+- **Stop (2026-12-21):** tick 82,771 (52,845 steps): story 856 (0x358) runs.
 
