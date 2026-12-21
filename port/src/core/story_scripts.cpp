@@ -18,6 +18,7 @@
 #include <bit>
 #include "core/fleets.h"
 #include "core/starmap_sim.h"
+#include "core/tutorial.h"
 
 #include <cstring>
 
@@ -1200,7 +1201,7 @@ void script_807(Game& game)
             std::memcpy(&fx, F + 0x30, 4);
             std::memcpy(&fy, F + 0x34, 4);
             const int dx = ftol(fx) - ftol(px(p)), dy = ftol(fy) - ftol(py(p)); // Distance2D_Int
-            if (ftol(std::sqrt(static_cast<float>(dx * dx + dy * dy))) >= 0x14)
+            if (static_cast<int>(std::sqrt(static_cast<double>(static_cast<float>(dx * dx + dy * dy)))) >= 0x14)
                 continue;
             near = true;
             int small = 0, mid = 0, tanks = 0, other = 0;
@@ -1302,6 +1303,264 @@ void script_807(Game& game)
         const int f = story_new_fleet(game, game.keyed.get(5, 0x1f88), 10, 0x1f88, 0.0f, 1, 0);
         story_fleet_flags(game, 0x1f88, false, true); // Story_SetFleetStoryMark
         fleet_set_order(game, f, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(m.at<int32_t>(0xba2488))), 0);
+    }
+}
+
+// 856 (0x63199f), story 0x358: planet 0x2170 is locked (message 0x2170, 130 days to
+// timer 0x2170); a colony made there is undone (owner 0; the player's: notice 0x2170).
+// Timer 0x2170: message 0x2171 and 330 days to 0x2171: message 0x2172. Its answers 2
+// (50,000) and 3 (30,000) set var 0x2170 and show objective 0x2171; 2, 3 and 4 start
+// 1,200 days (timer 0x2179): with empire 5 there, its fleet 0x2171 (speed 0.08) is sent
+// near the planet (rand(5, -10, 10) each way) with message 0x2179. Fleet 0x2171 attacks
+// the nearest player fleet within 40 (the order's target is the loop's end, fleets + 1:
+// the original's). A player fleet reaching the planet becomes 0x2172 (bit 1 of +0x18)
+// with message 0x2173 (var 0x2170 set; 0x2174 if its +0x58 is 0) or 0x2177. Message
+// 0x2173's answers 5..7 (5 and 6 offered from 5 and 20 at +0x58) set var 0x2173 and 15
+// days (0x2173): the fleet's tanks are lost by type (92, 80, 70, 50 in 100; at most 5
+// or 20 tanks with answers 5, 6); answer 3 (or 2 to 0x2177 with +0x58) 15 days to
+// 0x2175, the same and 5..10 ships lost (65 in 100 each); answer 3 to 0x2174 (or 2 to
+// 0x2177) 15 days to 0x2174, ships only (message 0x2175). After 0x2173 or 0x2175: with
+// +0x58 message 0x2176 / 0x2178 and design 0x2171 or 0x2172 (rand(5, 0, 1)) for the
+// player and the end; else message 0x216f. Answer 4 to 0x2173, 2 to 0x2174 or 3 to
+// 0x2177 lets the fleet go.
+void script_856(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_is_running(game, 0x358, true))
+        return;
+    const auto fl = [&](int f) { return game.fleet(f); };
+    const auto fi32 = [&](int f, int off) {
+        int32_t v;
+        std::memcpy(&v, fl(f) + off, 4);
+        return v;
+    };
+    const auto release = [&](int f) {
+        fl(f)[0x18] &= 0xfe;
+        std::memset(fl(f) + 0x16, 0, 2);
+    };
+    const auto must_fleet = [&](int id, int line) {
+        const int f = story_resolve_fleet(game, id, 0);
+        if (f == 0)
+            throw StoryCheckFailed("story 856: fleet 0x2172 is gone (check failed, line " + std::to_string(line) + ")");
+        return f;
+    };
+    const auto px = [&](int p) { return m.at<float>(0x96f538 + static_cast<uint32_t>(p) * 0x188); }; // g_PlanetXCoordinates_Array
+    const auto py = [&](int p) { return m.at<float>(0x96f53c + static_cast<uint32_t>(p) * 0x188); };
+    if (story_just_started(game, 0)) {
+        story_start_timer(game, 0x2170, 0x82);
+        story_new_message(game, 0x2170, 0);
+        planet_set_story_locks(game, 0x2170, true);
+    }
+    if (story_is_special_event(game, 10, 0, 0, 0) && m.at<int32_t>(0xba4238) == story_resolve_planet(game, 0x2170, 0)) { // g_StorySpecial_Data2
+        story_set_planet_owner(game, story_resolve_planet(game, 0x2170, 0), 0, -1);
+        if (m.at<int32_t>(0xba4234) == player(m)) // g_StorySpecial_Data1
+            ui_show_notice(game, game.keyed.get(5, 0x2170), 1);
+    }
+    if (timer_expired(m, 0x2170)) {
+        story_new_message(game, 0x2171, 0);
+        // PlayVideo(text 6, 0x2171): the screen's
+        story_start_timer(game, 0x2171, 0x14a);
+    }
+    if (timer_expired(m, 0x2171))
+        story_new_message(game, 0x2172, 0); // (two money checks before Story_DisableAnswer are `if (0)`)
+    bool paid = false;
+    if (answered(m, 0x2172, 2)) {
+        player_money(game, -50000.0);
+        paid = true;
+        story_set_var(m, 0x2170, 1);
+        story_start_timer(game, 0x2179, 0x4b0);
+    }
+    if (answered(m, 0x2172, 3)) {
+        player_money(game, -30000.0);
+        paid = true;
+        story_set_var(m, 0x2170, 1);
+        story_start_timer(game, 0x2179, 0x4b0);
+    }
+    if (answered(m, 0x2172, 4))
+        story_start_timer(game, 0x2179, 0x4b0);
+    if (paid) {
+        const int p = story_resolve_planet(game, 0x2170, 1);
+        story_fail_objective(game, 0x2170, -1);
+        story_update_objective(game, 0x2171, {planet_name(game, p)}, 1);
+    }
+    if (timer_expired(m, 0x2179) && m.at<uint8_t>(0x99c625) != 0) { // g_EmpireActiveFlags[5]
+        const int f = story_new_fleet(game, game.keyed.get(5, 0x2171), 5, 0x2171, std::bit_cast<float>(0x3da3d70au), 2, 0);
+        (void)f;
+        const int p = story_resolve_planet(game, 0x2170, 0);
+        const int rx = game.rng.draw(5, -10, 10); // (line 0x1760)
+        const int ry = game.rng.draw(5, -10, 10);
+        const int g2 = story_resolve_fleet(game, 0x2171, 0);
+        fleet_set_order(game, g2, 1, 0, std::bit_cast<uint32_t>(static_cast<float>(rx) + px(p)),
+                        std::bit_cast<uint32_t>(static_cast<float>(ry) + py(p)));
+        story_new_message(game, 0x2179, 0);
+    }
+    if (trig(m, 0xba24a8) && m.at<int32_t>(0xb84fb0) == 0 && m.at<int32_t>(0xba4250) == 0x2171 && // g_StoryTrig_FleetArrived, ArrivedMoveMode, ArrivedFleetStoryID
+        story_get_var(m, 0x2171) == 0)
+        story_set_var(m, 0x2171, 1);
+    // (a daily Story_GetVar(0x2171) whose value is not used)
+    if (const int f = story_resolve_fleet(game, 0x2171, 0); f != 0) {
+        int best = 1000;
+        const int p = story_resolve_planet(game, 0x2170, 0);
+        int i = 1;
+        for (; i <= m.at<int32_t>(0x993a58); i++) { // g_FleetCount
+            if (fl(i)[0x15] != player(m))
+                continue;
+            float fx, fy;
+            std::memcpy(&fx, fl(i) + 0x30, 4);
+            std::memcpy(&fy, fl(i) + 0x34, 4);
+            const int dx = static_cast<int>(static_cast<double>(fx) - px(p)); // Distance2D_Rounded
+            const int dy = static_cast<int>(static_cast<double>(fy) - py(p));
+            const float d = static_cast<float>(std::sqrt(static_cast<double>(static_cast<float>(dx * dx)) + static_cast<float>(dy * dy)));
+            if (static_cast<int>(d) < best)
+                best = static_cast<int>(d);
+        }
+        if (best < 0x28)
+            fleet_set_order(game, f, 2, 2, std::bit_cast<uint32_t>(static_cast<float>(i)), 0); // (the loop's end: the original's)
+    } else {
+        story_set_var(m, 0x2171, 0);
+    }
+    if (story_fleet_arrived_at_planet(game, 0, 0x2170) && fl(m.at<int32_t>(0xba33fc))[0x15] == player(m) && // g_StoryTrig_ArrivedFleet
+        story_get_var(m, 0x2172) == 0) {
+        const int f = m.at<int32_t>(0xba33fc);
+        const int16_t id = 0x2172;
+        std::memcpy(fl(f) + 0x16, &id, 2);
+        fl(f)[0x18] |= 1;
+        if (story_get_var(m, 0x2170) == 1)
+            story_new_message(game, fi32(f, 0x58) != 0 ? 0x2173 : 0x2174, 0);
+        else
+            story_new_message(game, 0x2177, 0);
+        story_set_var(m, 0x2172, 1);
+    }
+    if (trig(m, 0xba24b0) && m.at<int32_t>(0xba24bc) == 0x2173) { // g_StoryTrig_MessageStep
+        if (const int f = story_resolve_fleet(game, 0x2172, 0); f != 0) {
+            const auto disable = [&](int a) { // Story_DisableAnswer
+                const int n = m.at<int32_t>(0x9f8a18); // g_StoryMsg_DisabledAnswerCount
+                m.at<int32_t>(0x9f8ba0 + static_cast<uint32_t>(n) * 4) = a; // g_StoryMsg_DisabledAnswers
+                m.at<int32_t>(0x9f8a18) = n + 1;
+            };
+            if (fi32(f, 0x58) < 5)
+                disable(5);
+            if (fi32(f, 0x58) < 0x14)
+                disable(6);
+        }
+    }
+    for (int a = 5; a <= 7; a++)
+        if (answered(m, 0x2173, a)) {
+            story_set_var(m, 0x2173, a - 4);
+            story_start_timer(game, 0x2173, 0xf);
+        }
+    if (answered(m, 0x2173, 3))
+        story_start_timer(game, 0x2175, 0xf);
+    if (answered(m, 0x2173, 4) || answered(m, 0x2174, 2) || answered(m, 0x2177, 3)) {
+        story_set_var(m, 0x2172, 0);
+        if (const int f = story_resolve_fleet(game, 0x2172, 0); f != 0)
+            release(f);
+    }
+    if (answered(m, 0x2174, 3))
+        story_start_timer(game, 0x2174, 0xf);
+    if (answered(m, 0x2177, 2)) {
+        if (const int f = story_resolve_fleet(game, 0x2172, 0); f != 0) {
+            if (fi32(f, 0x58) != 0)
+                story_start_timer(game, 0x2175, 0xf);
+            story_start_timer(game, 0x2174, 0xf);
+        }
+    }
+    static constexpr int kLoss[5] = {0, 0x5c, 0x50, 0x46, 0x32}; // tank types 1..4
+    // the fleet's tanks lost (at most `limit`, -1: all); the number lost
+    const auto lose_tanks = [&](int f, int limit, int line) {
+        int total = 0;
+        for (int k = 1; k <= m.at<int32_t>(0x96df60); k++) { // g_TankStackCount
+            const uint32_t st = 0x999fa0 + static_cast<uint32_t>(k) * 8; // g_TankStacks
+            const int d = m.at<int16_t>(st + 2);
+            if (d == 0x7fff || m.at<int16_t>(st) != f)
+                continue;
+            const uint8_t* des = unit_design(game, fl(f)[0x15], d);
+            if (des[0x36] == 0)
+                continue;
+            int32_t type;
+            std::memcpy(&type, des + 0x44, 4);
+            if (type < 1 || type > 4)
+                throw StoryCheckFailed("story 856: a tank of type " + std::to_string(type) + " (assert)");
+            const int chance = kLoss[type];
+            int lost = 0;
+            int n = m.at<int32_t>(st + 4);
+            if (limit >= 0) {
+                n = std::min(n, limit);
+                limit -= n;
+            }
+            for (int j = 1; j <= n; j++)
+                if (game.rng.draw(5, 0, 99) < chance) // (line `line`)
+                    lost++;
+            (void)line;
+            tanks_delete(game, f, d, lost);
+            total += lost;
+        }
+        return total;
+    };
+    const auto lose_ships = [&](int f) {
+        const int n = game.rng.draw(5, 5, 10);
+        int lost = 0;
+        for (int u = 1; u <= m.at<int32_t>(0x990004); u++) { // g_FleetUnitCount
+            int16_t holder, d;
+            std::memcpy(&holder, game.fleet_unit(u), 2);
+            std::memcpy(&d, game.fleet_unit(u) + 2, 2);
+            if (d == 0x7fff || holder != f)
+                continue;
+            if (game.rng.draw(5, 0, 99) < 0x41 && lost < n) {
+                fleet_remove_unit(game, u);
+                lost++;
+            }
+        }
+        return lost;
+    };
+    const auto reward = [&] {
+        const int r = game.rng.draw(5, 0, 1);
+        story_get_or_add_race_design(game, player(m), r != 0 ? 0x2171 : 0x2172, 3);
+    };
+    if (timer_expired(m, 0x2173)) {
+        const int f = must_fleet(0x2172, 0x17d9);
+        release(f);
+        story_set_var(m, 0x2172, 0);
+        int limit = -1;
+        if (story_get_var(m, 0x2173) == 1)
+            limit = 5;
+        if (story_get_var(m, 0x2173) == 2)
+            limit = 0x14;
+        const int tanks = lose_tanks(f, limit, 0x17f7);
+        if (fi32(f, 0x58) != 0) {
+            // PlayVideo(text 6, 0x2176): the screen's
+            story_new_message(game, 0x2176, 0);
+            story_set_event_param(game, 1, tanks);
+            reward();
+            story_win_mission(game, 0, true);
+        } else {
+            story_new_message(game, 0x216f, 0);
+        }
+    }
+    if (timer_expired(m, 0x2174)) {
+        const int f = must_fleet(0x2172, 0x1810);
+        release(f);
+        story_set_var(m, 0x2172, 0);
+        const int ships = lose_ships(f);
+        story_new_message(game, 0x2175, 0);
+        story_set_event_param(game, 1, ships);
+    }
+    if (timer_expired(m, 0x2175)) {
+        const int f = must_fleet(0x2172, 0x1825);
+        release(f);
+        story_set_var(m, 0x2172, 0);
+        const int ships = lose_ships(f);
+        const int tanks = lose_tanks(f, -1, 0x183f);
+        if (fi32(f, 0x58) != 0) {
+            // PlayVideo(text 6, 0x2176): the screen's
+            story_new_message(game, 0x2178, 0);
+            story_set_event_param(game, 1, tanks);
+            story_set_event_param(game, 2, ships);
+            reward();
+            story_win_mission(game, 0, true);
+        } else {
+            story_new_message(game, 0x216f, 0);
+        }
     }
 }
 
@@ -2119,6 +2378,72 @@ void script_23(Game& game)
     }
 }
 
+// Empire_PickRandomAtPeace (0x5dabca)(skip1, skip2): of the active empires 1..8 other
+// than the player and the two skipped that the player is at peace with or better
+// (Diplomacy_IsBelowPeace 0x5d97cf: relation type <= 2), one by a weighted reservoir
+// draw (weight 10 if the player has discovered it, else 1; stream 5, 1..sum, taken
+// when <= the weight); 0 for none
+int empire_pick_random_at_peace(Game& game, int skip1, int skip2)
+{
+    auto& m = game.mem;
+    int pick = 0, sum = 0;
+    for (int e = 1; e <= 8; e++) {
+        if (e == player(m) || e == skip1 || e == skip2 || !m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e))) // g_EmpireActiveFlags
+            continue;
+        if (m.at<uint8_t>(0x9fc175 + static_cast<uint32_t>(player(m)) * 0x2d2 + static_cast<uint32_t>(e) * 0x26) <= 2) // g_DiplomacyMatrix_RelationType
+            continue;
+        const int w = m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(player(m)) * 0x13 + static_cast<uint32_t>(e)) != 0 ? 10 : 1; // g_EmpireDiscoveryMatrix
+        sum += w;
+        if (game.rng.draw(5, 1, sum) <= w) // Random_Range
+            pick = e;
+    }
+    return pick;
+}
+
+// 117 (0x5ec9fb), story 0x75: an empire at peace (not 5; var 0x493; it must exist, be
+// discovered and have no trade agreement with the player) offers one (message 0x493,
+// 40 days, the two races' names). Daily: an agreement made meanwhile ends it. Answer 2:
+// the agreement both ways, relations +8 with it and +3 with empire 9. Answer 3 or the
+// message expiring: -1 with empire 9.
+void script_117(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_is_running(game, 0x75, true))
+        return;
+    const auto trade = [&](int a, int b) -> uint8_t& {
+        return m.at<uint8_t>(0x9fc174 + static_cast<uint32_t>(a) * 0x2d2 + static_cast<uint32_t>(b) * 0x26); // g_DiplomacyMatrix_TradeAgreement
+    };
+    if (story_just_started(game, 0)) {
+        const int e = empire_pick_random_at_peace(game, 5, 0);
+        if (e == 0)
+            throw StoryCheckFailed("story 117: no empire at peace (check failed, line 0x3b5)");
+        if (m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(player(m)) * 0x13 + static_cast<uint32_t>(e)) == 0) // g_EmpireDiscoveryMatrix
+            throw StoryCheckFailed("story 117: the empire is not discovered (check failed, line 0x3b6)");
+        if (trade(player(m), e) != 0)
+            throw StoryCheckFailed("story 117: a trade agreement already (check failed, line 0x3b7)");
+        story_set_var(m, 0x493, e);
+        story_new_message(game, 0x493, 0x28);
+        story_set_message_param(game, 1, race_name(game, player(m))); // g_Empire_RaceNames_Array
+        story_set_message_param(game, 2, race_name(game, story_get_var(m, 0x493)));
+    }
+    if (trig(m, kTrigDaily) && trade(player(m), story_get_var(m, 0x493)) != 0) {
+        story_remove_messages(game, 0x493); // SetObjectDiscovered
+        story_win_mission(game, 0, true);
+    }
+    if (answered(m, 0x493, 2)) {
+        const int e = story_get_var(m, 0x493);
+        trade(e, player(m)) = 1;
+        trade(player(m), e) = 1;
+        story_set_diplomatic_state(game, player(m), story_get_var(m, 0x493), 8);
+        story_set_diplomatic_state(game, player(m), 9, 3);
+        story_win_mission(game, 0, true);
+    }
+    if (answered(m, 0x493, 3) || expired(m, 0x493)) {
+        story_set_diplomatic_state(game, player(m), 9, -1);
+        story_win_mission(game, 0, true);
+    }
+}
+
 // 118 (0x5ece35): a space battle the player won against empire 9 (with 0x12e
 // running, once per story var 0xbcd)
 void script_118(Game& game)
@@ -2912,7 +3237,7 @@ void script_102(Game& game)
         if (q == 0)
             throw StoryCheckFailed("story 102: no planet of the empire (check failed, st_rnd.cpp 0x129)");
         story_new_message(game, 0x3fd, 0x14);
-        story_set_message_param(game, 1, m.at<uint32_t>(0x9939c8 + static_cast<uint32_t>(e) * 4)); // g_Empire_RaceNames_Array
+        story_set_message_param(game, 1, race_name(game, e)); // g_Empire_RaceNames_Array
     }
     if (answered(2))
         story_start_timer(game, 0x405, 0x3c);
@@ -3342,7 +3667,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {4, script_4}, {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {102, script_102}, {118, script_118}, {124, script_124}, {129, script_129}, {134, script_134}, {137, script_137}, {150, script_150}, {170, script_170}, {176, script_176}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {311, script_311}, {315, script_315}, {316, script_316}, {403, script_403}, {501, script_501}, {680, script_680}, {806, script_806}, {807, script_807}, {816, script_816}, {820, script_820}, {821, script_821}, {854, script_854},
+    {4, script_4}, {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {102, script_102}, {117, script_117}, {118, script_118}, {124, script_124}, {129, script_129}, {134, script_134}, {137, script_137}, {150, script_150}, {170, script_170}, {176, script_176}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {311, script_311}, {315, script_315}, {316, script_316}, {403, script_403}, {501, script_501}, {680, script_680}, {806, script_806}, {807, script_807}, {816, script_816}, {820, script_820}, {821, script_821}, {854, script_854}, {856, script_856},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 

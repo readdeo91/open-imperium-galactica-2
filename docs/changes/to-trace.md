@@ -1065,7 +1065,7 @@ No recording gives these commands, so each one was read in the asm only.
 - All 79 saves load in the port (`convert_save`: no "not ported").
 - Stories running in its saves: 4 6 118 124 176 179 199 242 305 311 315 316 400 401 403
   501 680 806 807 816 820 821 854 856 857 858, and 137 in play. Ported now: 4, 124,
-  129, 137, 176, 311, 315, 316, 807. Not yet: 305, 856, 857, 858.
+  129, 137, 176, 311, 315, 316, 807, 856, 117. Not yet: 305, 857, 858.
 - **Tick 7,048, solved:** a stream-0 draw too few (a wreck marker's tick, 0x439fb0).
   The start state was saved just after a load, with `g_ViewSwitchPending` (0x990a61)
   still set. The main loop (0x4c2280) clears it on its next pass without a screen
@@ -1096,5 +1096,12 @@ No recording gives these commands, so each one was read in the asm only.
 - Story 807 (0x327: an escort fleet, the pirate fleet 0x1f86, the empire-9 relations) and
   story 316 (0x13c: a planet with radar raised to 2 for 360 days) are ported. Story 316
   loops while the planet picked has *no* radar (its first reading had it reversed).
-- **Stop (2026-12-21):** tick 82,771 (52,845 steps): story 856 (0x358) runs.
+- Story 856 (0x358: the locked planet, the empire-5 fleet and the tank and ship losses)
+  and story 117 (0x75: a trade agreement offer, with Empire_PickRandomAtPeace) are
+  ported. Story 856's fleet 0x2171 is ordered at fleet `g_FleetCount + 1` (the loop's
+  end, not the nearest fleet found): the original's.
+- Story 117 and the one before it passed the race-name pointer as a data-image address;
+  both now give race_name().
+- **Stop (2026-12-21):** tick 97,000 (59,507 steps): a stream-6 draw at 0x58005b (line
+  9052) the port does not make; the port's speed is 1 after the step, the original's 16.
 
