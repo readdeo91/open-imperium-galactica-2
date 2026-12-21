@@ -186,7 +186,7 @@ static void story_fill_fleet_from_txt(Game& game, int fleet, int story)
 
 // CreateFleet (0x5d7d82)(name, owner, story, x, y, speed): owner 0 only for story
 // 0x5e7 (GameAssert); a speed up to 1.0 is a fraction of 100.
-static int story_create_fleet(Game& game, const std::string& name, int owner, int story, int x, int y, float speed)
+int story_create_fleet(Game& game, const std::string& name, int owner, int story, int x, int y, float speed)
 {
     auto& m = game.mem;
     if (owner == 0 && story != 0x5e7)

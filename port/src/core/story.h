@@ -139,6 +139,8 @@ void story_add_ships(Game& game, int id, int design, int count);
 void story_add_units(Game& game, int id, int design, int count);
 void story_check_auto_fleet(Game& game);
 int story_new_fleet(Game& game, const std::string& name, int owner, int story, float speed, int mode, int data);
+// CreateFleet (0x5d7d82)(name, owner, story, x, y, speed)
+int story_create_fleet(Game& game, const std::string& name, int owner, int story, int x, int y, float speed);
 // Story_GiveRivalsFleets (0x5d88e8)(count): every other active empire gets a fleet
 // at one of its planets the player knows of (Story_ResolvePlanet(-e, 1)) with
 // `count` of its design g_AI_DesignTarget_Primary[e][13] (4 when none).

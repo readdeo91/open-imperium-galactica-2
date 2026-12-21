@@ -357,7 +357,10 @@ void Sim::radar_pass()
                 continue;
             if ((F[0x52] & 0x40) && e == player()) {
                 F[0x52] &= 0xbf;
-                game.not_ported("Story_OnFleetInRadar");
+                // Story_OnFleetInRadar (0x5dd5fd): g_StoryTrig_RadarFleet, g_StoryTrig_FleetInRadar
+                m.at<int32_t>(0xba4258) = f;
+                m.at<uint8_t>(0xba24b2) = 1;
+                update_story_state(game, true);
             }
             discover(e, game.fleet(f)[0x15]);
         }

@@ -1064,8 +1064,8 @@ No recording gives these commands, so each one was read in the asm only.
   `IG2_UNITS=$V/units.txt IG2_FLEETDIFF=1 IG2_TICKS=$V/tv.txt build/port/setup_check --state $V/s0 run/game`.
 - All 79 saves load in the port (`convert_save`: no "not ported").
 - Stories running in its saves: 4 6 118 124 176 179 199 242 305 311 315 316 400 401 403
-  501 680 806 807 816 820 821 854 856 857 858, and 137 in play. Ported now: 4, 137,
-  176. Not yet: 124, 305, 311, 315, 316, 807, 856, 857, 858.
+  501 680 806 807 816 820 821 854 856 857 858, and 137 in play. Ported now: 4, 124,
+  137, 176, 315. Not yet: 305, 311, 316, 807, 856, 857, 858.
 - **Tick 7,048, solved:** a stream-0 draw too few (a wreck marker's tick, 0x439fb0).
   The start state was saved just after a load, with `g_ViewSwitchPending` (0x990a61)
   still set. The main loop (0x4c2280) clears it on its next pass without a screen
@@ -1076,9 +1076,15 @@ No recording gives these commands, so each one was read in the asm only.
   differ: the original made it an AI empire's main fleet (AI daily, "%s fleet" name,
   flag 8 in `ai_daily.cpp`), the port did not. No draw differed. It is somewhere
   between ticks 12,000 and 18,000.
-- **Stop (2026-12-21):** tick 36,235 (21,626 steps): story 124 (0x7c) runs. It is an
-  empire's fleet (0x4d9, empire 10) chasing a trader (0x4da, empire 9). It needs
-  Empire_PickRandomBelowPeace, Story_FindNearestFleet, Story_SetFleetReportWhenSeen,
-  Story_SetFleetBlink, Story_ClearFleetStoryMark, Story_SetMessageSender and
-  Trader_NextStoryId.
+- Story 124 (0x7c: an empire's fleet chasing a trader) and 315 (0x13b: a research
+  setback) are ported, and the fleet radar event (Story_OnFleetInRadar 0x5dd5fd: the
+  radar sets g_StoryTrig_RadarFleet / FleetInRadar and runs the stories).
+- **Tick 44,038, solved (checker):** story 820's draws when its message is read
+  (Story_ResolvePlanet, FindPositionForNewPlanet) are recorded as screen-frame draws
+  (phase 1). The checker stepped them as recorded and then the port made them again
+  at the message's W line. Story-code draws of phase 1 are now held like those of
+  phase 0 and stepped only if the port has not made them.
+- **Stop (2026-12-21):** tick 46,368 (27,146 steps). In Starmap_UpdateSimulation's fleet
+  pass the original rolls an idle trader's stream-14 draw (0x5c666b) before a planet is
+  colonised (Planet_Colonize's stream-1 draws); the port colonises first. Being traced.
 

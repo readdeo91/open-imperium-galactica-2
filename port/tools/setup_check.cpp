@@ -663,9 +663,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 // the story code's draws as the battle screen closes (SpaceBattle_LeaveView
                 // runs UpdateStoryState): the port leaves the view at the step (below)
                 pending.push_back(d);
-            } else if (d.phase == 0 && d.caller >= 0x5d0000 && d.caller < 0x650000) {
-                // the story code's draws on a screen (a message answered): held until the
-                // answers have run (below), the port makes them then
+            } else if ((d.phase == 0 || d.phase == 1) && d.caller >= 0x5d0000 && d.caller < 0x650000) {
+                // the story code's draws on a screen (a message answered, or read in a
+                // screen frame: story 820's placement at campaign2's tick 44,037): held
+                // until the answers have run (below), the port makes them then
                 story_draws.push_back(d);
             } else {
                 // a landing pod back in orbit rolls its next drop height (GetRandom(0,
