@@ -110,6 +110,9 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   known yet: whether the old recorder DLL or the original install does the same. With only `save12.sav`
   (save13 taken out) the menu's Load stopped the same way, so the revealed save is not the cause; all saves
   were then taken out of `Saves` (kept in `~/ig2-recordings/2026-12-21-all/`).
+  With no saves at all it still stopped the same way (`campaign1-5.bin`: one click, view 13, the assert), so
+  no save file is read. `run/game` was then cleaned (recordings, logs, `init/config`, the Wine registry key;
+  all kept in that folder, see its `CATALOG.md`). Next: the same click with the old recorder DLL.
 
 ## Names and memory not settled
 
