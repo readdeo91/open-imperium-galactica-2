@@ -994,13 +994,33 @@ bool Sim::move_fleet(int f)
             }
             const int16_t o2 = field<int16_t>(F, 0x40);
             if (field<uint8_t>(F, 0x15) != 0xff && (o2 == 1 || o2 == 2) && field<int16_t>(F, 0x42) == 2 &&
-                (field<uint8_t>(game.fleet(static_cast<int>(field<float>(F, 0x44))), 0x53) & 4))
-                game.not_ported("a fleet goes through a wormhole");
+                (field<uint8_t>(game.fleet(static_cast<int>(field<float>(F, 0x44))), 0x53) & 4)) {
+                // through a wormhole: out at the other end, both ends known to the owner,
+                // and special event 0x14 (owner, 1, fleet, the wormhole count: the loop's
+                // index left at its end)
+                const float target = field<float>(F, 0x44);
+                const int n = m.at<int32_t>(0x990b14); // g_WormholeCount
+                for (int w = 1; w <= n; w++) {
+                    const uint32_t r = 0x99c4a0 + static_cast<uint32_t>(w) * 0x1c; // x1, y1, seen1, end1, x2, y2, seen2, end2
+                    for (uint32_t end : {0u, 0xcu}) {
+                        const uint32_t other = 0xcu - end;
+                        if (target != static_cast<float>(m.at<int16_t>(r + end + 0xa)))
+                            continue;
+                        m.at<uint8_t>(r + 8) = 1;
+                        m.at<uint8_t>(r + 0x14) = 1;
+                        nx = m.at<float>(r + other);
+                        ny = m.at<float>(r + other + 4);
+                        game.fleet(m.at<int16_t>(r + other + 0xa))[0x19 + field<uint8_t>(F, 0x15)] = 1;
+                        field<int32_t>(F, 0x7c) = 0;
+                    }
+                }
+                story_trigger_special(game, 0x14, field<uint8_t>(F, 0x15), 1, f, n);
+            }
             if (field<uint8_t>(F, 0x15) != 0xff && field<int16_t>(F, 0x40) == 2 && field<int16_t>(F, 0x42) == 2) {
                 const int e = static_cast<int>(field<float>(F, 0x44));
                 const uint8_t b = field<uint8_t>(game.fleet(e), 0x53);
                 if (b & 0x40)
-                    game.not_ported("Story_TriggerSpecialEvent 0x12 (attack on a story fleet)");
+                    story_trigger_special(game, 0x12, e, 2, f);
                 else if (!(b & 4)) {
                     start_fleet_battle(game, f, e, 0);
                     battle = true;
@@ -1008,7 +1028,7 @@ bool Sim::move_fleet(int f)
             }
             if (field<uint8_t>(F, 0x15) != 0xff && field<int16_t>(F, 0x40) == 2 && field<int16_t>(F, 0x42) == 1) {
                 if (field<uint8_t>(F, 0x53) & 0x40)
-                    game.not_ported("Story_TriggerSpecialEvent 0x12 (a story fleet attacks)");
+                    story_trigger_special(game, 0x12, f, 1, static_cast<int>(field<float>(F, 0x44)));
                 else {
                     // A planet attacked: a space battle with the nearest idle fleet of its
                     // owner, else with its orbit units and defences; with none of those (or

@@ -8,6 +8,7 @@
 #include "core/research.h"
 #include "core/colonies.h"
 #include "core/story.h"
+#include "core/story_lib.h"
 #include "core/trade.h"
 #include "core/tutorial.h"
 
@@ -56,10 +57,14 @@ void console_process_command(Game& game, const std::string& line)
         // other players (none in a single-player game)
     } else if (is("skirmish"))
         game.not_ported("Console skirmish: WriteConfigInt");
-    else if (pre("story") || pre("s "))
-        game.not_ported("Console story: Story_Start (the story scripts)");
+    else if (pre("story") || pre("s ")) { // a story started at once; after a '/', the debug step
+        const std::size_t slash = line.find('/');
+        if (slash != std::string::npos)
+            m.at<int32_t>(0xba42b0) = num(slash + 1); // g_Story_DebugStep
+        story_start(game, num(pre("s ") ? 2 : 5), true);
+    }
     else if (pre("win", 3))
-        game.not_ported("Console win: Story_WinMission (the story scripts)");
+        story_win_mission(game, num(3), true);
     else if (pre("m "))
         add_empire_money(game, player, 0, static_cast<double>(num(2)));
     else if (pre("csekk", 5) || pre("keccs", 5))
@@ -67,7 +72,7 @@ void console_process_command(Game& game, const std::string& line)
     else if (pre("kill", 3))
         handle_empire_defeat(game, num(4));
     else if (pre("dest", 3)) // "des": also "destroy" and "desynch" end here
-        game.not_ported("Console dest: Story_RemovePlanet");
+        story_remove_planet(game, cur_planet);
     else if (pre("vo1", 3))
         m.at<int32_t>(0x6c8120) = num(3); // g_Debug_RelationOverride1
     else if (pre("vo2", 3))
@@ -120,7 +125,7 @@ void console_process_command(Game& game, const std::string& line)
         toggle_byte(0x934da4); // g_Debug_ZoldSwap
         game.not_ported("Console zold: UIColour_BuildRamps");
     } else if (pre("sm "))
-        game.not_ported("Console sm: Story_NewMessage");
+        story_new_message(game, num(3), 0);
     else if (pre("kozepre", 7))
         game.not_ported("Console kozepre: SetEmpireFocus on the selection");
     else if (pre("ctut", 4)) {
@@ -211,9 +216,11 @@ void console_process_command(Game& game, const std::string& line)
     } else if (pre("setgfx", 6)) {
         ui_show_notice(game, "You have changed your race gfx", 7);
         m.at<int32_t>(0x6d2c68) = num(6);
-    } else if (pre("anim", 4))
-        game.not_ported("Console anim: PlayVideo");
-    else if (is("exception"))
+    } else if (pre("anim", 4)) { // a video's file, or its number in the story texts
+        const std::size_t at = line.find_first_not_of(' ', 4);
+        const int n = num(4);
+        story_play_video(game, n != 0 ? game.keyed.get(6, n) : at == std::string::npos ? "" : line.substr(at));
+    } else if (is("exception"))
         game.not_ported("Console exception: a write to address 0 (the crash handler's test)");
     else if (is("dbox"))
         toggle_int(0x9a3058);
@@ -231,7 +238,7 @@ void console_process_command(Game& game, const std::string& line)
     } else if (pre("destroy", 7))
         game.not_ported("Console destroy: the space battles' cheat (sync 0x76)");
     else if (pre("dcounter"))
-        game.not_ported("Console dcounter: Story_StartTimer");
+        story_start_timer(game, num(8), 1);
     else if (is("dcol"))
         planet_colonize(game, cur_planet, player, m.at<uint8_t>(0x96e438 + static_cast<uint32_t>(player)), 1, false, 0, 0);
     else if (is("ddelp")) {

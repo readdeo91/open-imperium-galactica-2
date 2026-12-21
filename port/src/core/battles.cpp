@@ -2,6 +2,8 @@
 #include "core/battles.h"
 #include "core/spacewar.h"
 #include "core/story.h"
+#include "core/colonies.h"
+#include "core/story_lib.h"
 
 #include "core/ai_daily.h"
 #include "core/diplomacy.h"
@@ -43,8 +45,6 @@ constexpr uint32_t kReport0 = 0xb800a8;    // g_SpaceBattle_Report0: two 0x30-by
 constexpr uint32_t kOrbitUnits = 0x96f61e; // g_Planet_OrbitUnits: short [planet * 0xc4 + i], i from 1
 constexpr uint32_t kOrbitCount = 0x96f634; // g_Planet_OrbitCount: int at planet * 0x188
 
-int32_t ftol(double v) { return static_cast<int32_t>(static_cast<int64_t>(v)); }
-
 uint8_t planet_owner(Game& game, int p)
 {
     return game.mem.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(p) * g::kPlanetRecordSize + 0x20);
@@ -52,7 +52,9 @@ uint8_t planet_owner(Game& game, int p)
 
 // Story_OnSpaceBattleStart (0x5dc5a9): clears the story's battle switches and
 // bonuses, then (outside two campaign set-ups) sets g_StoryTrig_SpaceBattleStarted
-// for UpdateStoryState.
+// for UpdateStoryState. The set-ups are story 0x6c's, by its flag 0x439: when set and
+// its fleet 0x43a attacks its fleet 0x439, no battle, both stop and the pass after the
+// movement sees the arrival; when clear, the player attacking 0x43a has 0x439 with them.
 void story_on_space_battle_start(Game& game)
 {
     auto& m = game.mem;
@@ -64,12 +66,28 @@ void story_on_space_battle_start(Game& game)
     }
     m.at<int32_t>(0xba4370) = 0; // g_IsTutorialSpaceBattle
     const auto story_id = [&](uint32_t slot) { return field<int16_t>(game.fleet(m.at<int16_t>(slot)), 0x16); };
-    if (story_flag_get(game, 0x439) && story_id(0x98296e) == 0x43a && story_id(0x982974) == 0x439)
-        throw std::logic_error("Story_OnSpaceBattleStart: the story fleets 0x439 and 0x43a meet (not ported)");
-    // mission 0x6c running (g_MissionLookupTable_B6C): the campaign's ambush set-up
-    const uint32_t ids = m.at<uint32_t>(0xba2d00);
-    if (ids != 0)
-        throw std::logic_error("Story_OnSpaceBattleStart: a mission lookup table (not ported)");
+    if (story_flag_get(game, 0x439) && story_id(0x98296e) == 0x43a && story_id(0x982974) == 0x439) {
+        fleet_stop(game, story_resolve_fleet(game, 0x439, 0));
+        fleet_stop(game, story_resolve_fleet(game, 0x43a, 0));
+        m.at<int32_t>(0xba4250) = 0x43a;                                // g_StoryTrig_ArrivedFleetStoryID
+        m.at<int32_t>(0xba33fc) = story_resolve_fleet(game, 0x43a, 0); // g_StoryTrig_ArrivedFleet
+        m.at<int32_t>(0xb986c8) = story_resolve_fleet(game, 0x439, 0); // g_StoryTrig_ArrivedTarget
+        m.at<int32_t>(0xb84fb0) = 2;                                    // g_StoryTrig_ArrivedMoveMode
+        m.at<uint8_t>(0xba24a8) = 1;                                    // g_StoryTrig_FleetArrived
+        m.at<int32_t>(0xba33f4) = 1;                                    // g_StoryBattle_Skip
+        return;
+    }
+    if (story_is_running(game, 0x6c, true) && story_flag_is_clear(game, 0x439) &&
+        game.fleet(m.at<int16_t>(0x98296e))[0x15] == m.at<int32_t>(0x6d2c68) && story_id(0x982974) == 0x43a) {
+        const int f = story_resolve_fleet(game, 0x439, 0);
+        if (f != 0) {
+            add_fleet_to_space_war(game, f);
+            m.at<int32_t>(0xba42fc) = 1; // g_StoryBattle_FleetAdded_Unused
+            m.at<int32_t>(0xba142c) = 1; // g_StoryBattle_NoEnemyTactics
+            m.at<int32_t>(0xba1430) = 1; // g_StoryBattle_NoPlayerRetreat
+        }
+        return;
+    }
     m.at<uint8_t>(0xba24a9) = 1; // g_StoryTrig_SpaceBattleStarted
     update_story_state(game, true);
 }
@@ -178,13 +196,17 @@ void invasion_reveal_tank_tech(Game& game, int fleet, int planet)
 
 // Story_CheckForcedGroundBattle (0x5dcf0e): missions 0x328, 0x32e and 0x338 force a
 // played ground battle on their planets.
-void story_check_forced_ground_battle(Game& game)
+void story_check_forced_ground_battle(Game& game, int planet)
 {
     auto& m = game.mem;
     m.at<int32_t>(0xb84fac) = 0; // g_Story_GroundBattleMustPlay
-    for (uint32_t ids : {0xba29d0u, 0xba2a18u, 0xba2a90u}) // g_MissionLookupTable_B28 / B2E / B38
-        if (m.at<uint32_t>(ids) != 0)
-            throw std::logic_error("Story_CheckForcedGroundBattle: a mission lookup table (not ported)");
+    if (story_is_running(game, 0x328, true) && story_resolve_planet(game, 0x1f90, 0) == planet)
+        m.at<int32_t>(0xb84fac) = 1;
+    if (story_is_running(game, 0x32e, true) && story_resolve_planet(game, 0x1fcc, 0) == planet)
+        m.at<int32_t>(0xb84fac) = 1;
+    if (story_is_running(game, 0x338, true) && story_resolve_planet(game, 0x2031, 0) == planet &&
+        story_get_var(m, 0x2034) == 0)
+        m.at<int32_t>(0xb84fac) = 1;
 }
 
 // Story_OnGroundBattleStart (0x5dd160) / Story_OnGroundBattleEnd (0x5dd260): the
@@ -238,8 +260,18 @@ void start_planet_invasion(Game& game, int fleet, int planet)
     auto& m = game.mem;
     if (field<int32_t>(game.fleet(fleet), 0x5c) < 1)
         return;
-    if (planet_has_info_tag(game, planet, -8620))
-        throw std::logic_error("Invasion_FleetLostAtShield: the story's shielded planet (not ported)");
+    if (planet_has_info_tag(game, planet, -8620)) {
+        // Invasion_FleetLostAtShield (0x5d3c96): the fleet is lost; the first time the
+        // message 0x21b0. (Its parameter gets the message's id for an index, over the
+        // limit of 5, so the planet's name never shows: a bug, kept.)
+        fleet_delete(game, fleet);
+        if (story_get_var(m, 0x21ae) == 0) {
+            story_set_var(m, 0x21ae, 1);
+            story_new_message(game, 0x21b0, 0);
+            story_set_message_param(game, 0x21b0, planet_name(game, story_resolve_planet(game, 0x21ae, 0)));
+        }
+        return;
+    }
     invasion_reveal_tank_tech(game, fleet, planet);
     const uint32_t rec = g::kPlanetRecords + static_cast<uint32_t>(planet) * g::kPlanetRecordSize;
     // an overrun: (hull + 0.1) / (fortress + tank strength + 0.1) above 5 (the switch
@@ -248,7 +280,7 @@ void start_planet_invasion(Game& game, int fleet, int planet)
     const float r = static_cast<float>((static_cast<double>(field<int32_t>(game.fleet(fleet), 0x68)) + 0.1) /
                                        (static_cast<double>(defence) + 0.1));
     const bool overrun = m.at<int32_t>(0x9a3014) == 0 && r > 5.0f && m.at<int32_t>(0x9a3008) == 0;
-    story_check_forced_ground_battle(game);
+    story_check_forced_ground_battle(game, planet);
     const auto human = [&](int e) { return m.at<uint8_t>(0x992d34 + static_cast<uint32_t>(e)) == 1; };
     const int attacker = game.fleet(fleet)[0x15];
     const bool net = m.at<uint8_t>(0x99c582) != 0;

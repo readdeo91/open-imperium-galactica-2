@@ -2241,6 +2241,13 @@ void Colony::draw()
         prims_.set_panel(p2, panels, 89.0f, 403.0f, 77.0f, 17.0f, false, {0, b2 * 54.0f, b2 * 90.0f, 100},
                          {0, b2 * 90.0f, b2 * 130.0f, 70}, 0.005f, 0.005f);
     }
+    // the earthquake (g_Earthquake_PlanetID, _StartedPlanetID, _StartTick) starts to count
+    // when the colony screen first shows it
+    if (I(0x7f9a54) != I(0x809ac4)) {
+        if (I(0x809ac4) == 0)
+            I(0x826f48) = I(0x99c550); // g_CurrentTickCount
+        I(0x809ac4) = I(0x7f9a54);
+    }
     // the mouse buttons as the colony sees them
     const uint8_t left = B(0xa03b6a), right = B(0xa03b5d);
     const uint8_t right_prev = B(0x8249f9);

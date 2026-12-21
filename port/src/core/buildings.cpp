@@ -2,6 +2,7 @@
 #include "core/buildings.h"
 
 #include "core/game.h"
+#include "core/story.h"
 
 #include <stdexcept>
 
@@ -375,13 +376,14 @@ int planet_add_building(Game& game, int planet, int type, bool built, float x, f
                 b.raw[0x18] = 0;
                 done = true;
             } else if (has_info_tag(game, planet, 0x5fb)) {
-                throw std::logic_error("Planet_AddBuilding: Story_GetVar is not ported yet");
+                b.raw[0x18] = static_cast<uint8_t>(story_get_var(m, 0x5fb));
+                done = true;
             }
         }
         if (!done && t > 0x12) {
             if (t < 0x17 && has_info_tag(game, planet, 0x60f))
-                throw std::logic_error("Planet_AddBuilding: Story_GetVar is not ported yet");
-            if (t < 0x17 && has_info_tag(game, planet, 0x669))
+                b.raw[0x18] = static_cast<uint8_t>(story_get_var(m, 0x60f));
+            else if (t < 0x17 && has_info_tag(game, planet, 0x669))
                 b.raw[0x18] = 0x78;
         }
         if (b.raw[0] > 0x12 && b.raw[0] < 0x17 && has_info_tag(game, planet, static_cast<int16_t>(-0x673)))

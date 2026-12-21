@@ -33,10 +33,6 @@ namespace ig2 {
 namespace {
 
 
-[[noreturn]] void not_ported(int story, const char* what)
-{
-    throw std::logic_error("story " + std::to_string(story) + ": " + what + " (not ported)");
-}
 
 
 
@@ -2753,7 +2749,7 @@ void script_199(Game& game)
         return;
     const int32_t v = story_get_var(m, 0x7c7);
     if (race(m) != 1)
-        not_ported(199, "PlayVideo (story text 6, 0x7c7)");
+        story_play_video(game, game.keyed.get(6, 0x7c7));
     if (v == 3)
         story_win_mission(game, 0, true);
 }

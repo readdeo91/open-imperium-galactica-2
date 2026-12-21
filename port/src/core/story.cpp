@@ -7,6 +7,7 @@
 #include "core/research.h"
 #include "core/colonies.h"
 #include "core/ai_daily.h"
+#include "core/story_lib.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -232,6 +233,29 @@ void story_win_mission(Game& game, int32_t id, bool history)
             if (data > 0 && data <= m.at<int32_t>(0x6d2cf4)) // g_MaxPlanets_Global
                 m.at<uint8_t>(0x96f58e + static_cast<uint32_t>(data) * 0x188) = 0; // g_Planet_RadarLevel
             break;
+        case 5:
+            remove_spy_mission(game, data);
+            break;
+        case 0xb: { // story 0x348's half price over: the player's designs with +0x34 set, and
+                    // what is being built of them, cost twice as much again
+            const int pl = m.at<int32_t>(0x6d2c68);
+            const auto cheap = [&](int d) { return unit_design(game, pl, d)[0x34] != 0; };
+            for (int d = 0x28; d <= m.at<int32_t>(0x9828f0 + static_cast<uint32_t>(pl) * 4); d++) // g_EmpireNumUnitDesigns
+                if (cheap(d))
+                    for (int off : {0x24, 0x20}) {
+                        int32_t v;
+                        std::memcpy(&v, unit_design(game, pl, d) + off, 4);
+                        v *= 2;
+                        std::memcpy(unit_design(game, pl, d) + off, &v, 4);
+                    }
+            for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) { // g_MaxPlanets_Global
+                const uint32_t rec = 0x96f520 + static_cast<uint32_t>(p) * 0x188;
+                const int d = m.at<int16_t>(rec + 0x78); // g_Planet_ProductionQueue_Design
+                if (m.at<uint8_t>(rec + 0x20) == pl && d > 0 && cheap(d))
+                    m.at<int32_t>(rec + 0xa0) *= 2; // g_Planet_ProductionWorkLeft
+            }
+            break;
+        }
         case 0xd:
             if (m.at<int32_t>(0xba1468 + static_cast<uint32_t>(data) * 4) > 0) // g_Story_AvoidPlayerTargetCount
                 m.at<int32_t>(0xba1468 + static_cast<uint32_t>(data) * 4) -= 1;
@@ -242,9 +266,8 @@ void story_win_mission(Game& game, int32_t id, bool history)
         case 0xf:
             m.at<int32_t>(0xba13bc) = 0; // g_Story_LabShareEmpire
             break;
-        default:
-            throw std::logic_error("Story_WinMission: end action " + std::to_string(m.at<int32_t>(e)) +
-                                   " (not ported)");
+        default: // GameAssert in the original too (0xc)
+            throw std::logic_error("Story_WinMission: unknown end action " + std::to_string(m.at<int32_t>(e)));
         }
         m.at<int32_t>(e) = 0;
         m.at<int32_t>(e + 4) = 0;
@@ -539,8 +562,13 @@ void story_tick_timers(Game& game)
             update_story_state(game, true);
         }
     }
-    if (m.at<int32_t>(0x7f9a54) != 0 && m.at<int32_t>(0x809ac4) != 0) // an earthquake: by the wall clock
-        throw std::logic_error("Story_TickTimers: an earthquake's end (not ported)");
+    // an earthquake seen on the colony screen ends after 10 seconds of the wall clock:
+    // g_Earthquake_PlanetID, _StartedPlanetID, _StartTick, g_CurrentTickCount
+    if (m.at<int32_t>(0x7f9a54) != 0 && m.at<int32_t>(0x809ac4) != 0 &&
+        m.at<int32_t>(0x826f48) + 10000 < m.at<int32_t>(0x99c550)) {
+        m.at<int32_t>(0x7f9a54) = 0;
+        m.at<int32_t>(0x809ac4) = 0;
+    }
     const int32_t clock = m.at<int32_t>(0x993a14);  // g_Game_Clock
     int32_t& last = m.at<int32_t>(0xba4380);         // g_Story_LastPeriodicUpdateTick
     if (clock < last || last + 0x32 < clock) {
@@ -556,8 +584,22 @@ void story_msg_remove_expired(Game& game)
     const int32_t clock = m.at<int32_t>(0x993a14);
     for (int i = 0; i < m.at<int32_t>(0x9e09a8); i++) { // g_StoryMsg_Count
         const int32_t expiry = m.at<int32_t>(0x9dd470 + static_cast<uint32_t>(i) * 0x88); // g_StoryMsg_ExpiryTick
-        if (expiry < clock && expiry != 0 && !m.at<uint8_t>(0x9dd46c + static_cast<uint32_t>(i) * 0x88)) // g_StoryMsg_Done
-            throw std::logic_error("StoryMsg_RemoveExpired: an expired story message (not ported)");
+        if (expiry < clock && expiry != 0 && !m.at<uint8_t>(0x9dd46c + static_cast<uint32_t>(i) * 0x88) && // g_StoryMsg_Done
+            m.at<int32_t>(0x9dd468 + static_cast<uint32_t>(i) * 0x88) != m.at<int32_t>(0x9f8bf0)) { // g_MessageUI_MessageReceiverID
+            // Story_OnMessageExpired (0x5dd401)
+            m.at<int32_t>(0xba24bc) = m.at<int32_t>(0x9dd468 + static_cast<uint32_t>(i) * 0x88); // g_StoryTrig_MessageID
+            m.at<uint8_t>(0xba24af) = 1; // g_StoryTrig_MessageExpired
+            update_story_state(game, true);
+            // then the record i, whatever the pass left there; one message a call
+            const int last = --m.at<int32_t>(0x9e09a8);
+            for (int j = i; j < last; j++) {
+                const uint32_t uj = static_cast<uint32_t>(j);
+                std::memmove(&m.at<uint8_t>(0x9dd468 + uj * 0x88), &m.at<uint8_t>(0x9dd468 + (uj + 1) * 0x88), 0x88);
+                std::memmove(&m.at<uint8_t>(0x9f3d28 + uj * 0x54), &m.at<uint8_t>(0x9f3d28 + (uj + 1) * 0x54), 0x54);
+                m.at<int32_t>(0x9f601c + uj * 4) = m.at<int32_t>(0x9f601c + (uj + 1) * 4); // g_StoryMsg_SenderEmpire
+            }
+            return;
+        }
     }
 }
 
