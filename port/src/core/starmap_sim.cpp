@@ -955,7 +955,9 @@ bool Sim::move_fleet(int f)
                     terraformer_arrives(f, p, fo);
             }
         } else if (field<uint8_t>(F, 0x18) & 2) {
-            game.not_ported("Story_TriggerSpecialEvent 0x10, Fleet_Delete (a story fleet arrives)");
+            // a story fleet arrives (+0x18 bit 1): special event 0x10 (story id, fleet), and it goes
+            story_trigger_special(game, 0x10, field<int16_t>(F, 0x16), f);
+            fleet_delete(game, f);
         } else {
             if (order == 1 && kind == 1) {
                 const int p = static_cast<int>(field<float>(F, 0x44));

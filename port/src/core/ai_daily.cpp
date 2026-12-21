@@ -1,6 +1,7 @@
 #include "core/ai_daily.h"
 
 #include "core/ai.h"
+#include "core/designs.h"
 #include "core/empires.h"
 #include "core/fleets.h"
 #include "core/game.h"
@@ -953,7 +954,9 @@ void Ai::process_colonization(int e)
         }
     }
     if (!wants && (plan_units(e, 2, 1) > 0 || plan_queued(e, 2, 1) > 0 || plan_units(e, 3, 1) > 0 || plan_queued(e, 3, 1) > 0)) {
-        game.not_ported("AI_ProcessColonization: Design_DeleteUnits");
+        // no planet wanted: the colony and outpost ships go (and those planned)
+        design_delete_units(game, e, plan_design(e, 2, 1), 0, false);
+        design_delete_units(game, e, plan_design(e, 3, 1), 0, false);
         process_ai_agents(game, e, false);
     }
 }

@@ -1065,7 +1065,7 @@ No recording gives these commands, so each one was read in the asm only.
 - All 79 saves load in the port (`convert_save`: no "not ported").
 - Stories running in its saves: 4 6 118 124 176 179 199 242 305 311 315 316 400 401 403
   501 680 806 807 816 820 821 854 856 857 858, and 137 in play. Ported now: 4, 124,
-  137, 176, 315. Not yet: 305, 311, 316, 807, 856, 857, 858.
+  137, 176, 311, 315. Not yet: 129, 305, 316, 807, 856, 857, 858.
 - **Tick 7,048, solved:** a stream-0 draw too few (a wreck marker's tick, 0x439fb0).
   The start state was saved just after a load, with `g_ViewSwitchPending` (0x990a61)
   still set. The main loop (0x4c2280) clears it on its next pass without a screen
@@ -1084,7 +1084,13 @@ No recording gives these commands, so each one was read in the asm only.
   (phase 1). The checker stepped them as recorded and then the port made them again
   at the message's W line. Story-code draws of phase 1 are now held like those of
   phase 0 and stepped only if the port has not made them.
-- **Stop (2026-12-21):** tick 46,368 (27,146 steps). In Starmap_UpdateSimulation's fleet
-  pass the original rolls an idle trader's stream-14 draw (0x5c666b) before a planet is
-  colonised (Planet_Colonize's stream-1 draws); the port colonises first. Being traced.
+- **Tick 46,368, solved:** an AI empire's colony ship took another slot. At tick 43,413
+  AI_ProcessColonization's last branch (no planet wanted: Design_DeleteUnits of the
+  colony and outpost designs) was not ported; it is now. Design_DeleteUnits reads the
+  design of another empire's unit in the empire's own list (past its end for a higher
+  index); the port tests the owner first (no effect).
+- Story 311 (0x137: a trader with a raider after it) is ported, and a story fleet's
+  arrival (+0x18 bit 1: special event 0x10, Fleet_Delete) in the fleet pass.
+- **Stop (2026-12-21):** tick 56,525 (33,502 steps): story 129 (0x81) runs. It needs
+  ActivateMission, TriggerStoryEvent and Research_PrerequisitesDone.
 

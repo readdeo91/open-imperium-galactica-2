@@ -437,17 +437,18 @@ void design_delete_units(Game& game, int e, int design, int holder, bool mark)
         int16_t fleet, d;
         std::memcpy(&fleet, game.fleet_unit(i), 2);
         std::memcpy(&d, game.fleet_unit(i) + 2, 2);
-        if (d != 0x7fff && replaced(d) && game.fleet(fleet)[0x15] == e && (holder == 0 || fleet == holder))
+        // (the original reads the design of another empire's unit in e's list, past its
+        // end for a higher index; the owner test throws those out either way)
+        if (d != 0x7fff && game.fleet(fleet)[0x15] == e && replaced(d) && (holder == 0 || fleet == holder))
             fleet_remove_unit(game, i);
     }
     for (int s = 1; s <= m.at<int32_t>(0x96df60); s++) { // g_TankStackCount
         const uint32_t S = 0x999fa0 + static_cast<uint32_t>(s) * 8;
         const int d = m.at<int16_t>(S + 2);
-        if (d == 0x7fff || !replaced(d))
-            continue;
         const int h = m.at<int16_t>(S);
-        const int owner = stack_owner(game, h);
-        if (owner != e || (holder != 0 && h != holder))
+        if (d == 0x7fff || stack_owner(game, h) != e || !replaced(d))
+            continue;
+        if (holder != 0 && h != holder)
             continue;
         const int n = m.at<int32_t>(S + 4);
         tanks_remove(game, h, d, n);
