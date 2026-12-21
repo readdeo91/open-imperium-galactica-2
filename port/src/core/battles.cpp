@@ -43,7 +43,7 @@ constexpr uint32_t kReport0 = 0xb800a8;    // g_SpaceBattle_Report0: two 0x30-by
 constexpr uint32_t kOrbitUnits = 0x96f61e; // g_Planet_OrbitUnits: short [planet * 0xc4 + i], i from 1
 constexpr uint32_t kOrbitCount = 0x96f634; // g_Planet_OrbitCount: int at planet * 0x188
 
-int32_t ftol(double v) { return static_cast<int32_t>(v); }
+int32_t ftol(double v) { return static_cast<int32_t>(static_cast<int64_t>(v)); }
 
 uint8_t planet_owner(Game& game, int p)
 {

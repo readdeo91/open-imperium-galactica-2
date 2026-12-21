@@ -88,7 +88,7 @@ namespace ig2 {
 
 namespace {
 
-int32_t ftol(double v) { return static_cast<int32_t>(v); }
+int32_t ftol(double v) { return static_cast<int32_t>(static_cast<int64_t>(v)); }
 int sign(int v) { return v > 0 ? 1 : (v < 0 ? -1 : 0); }
 
 } // namespace

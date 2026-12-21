@@ -92,7 +92,7 @@ constexpr uint32_t kHoverLocked = 0xa03b6c, kBox2Snap = 0x934de8, kIntensity = 0
 constexpr uint32_t kDifficultyNames = 0x9a3370, kTechNames = 0x9d2284, kPopulationNames = 0x9a3320; // 20 bytes each
 constexpr uint32_t kUIImageName = 0x6ca208; // g_UIImage_FileName, 0x118 bytes an image
 
-inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+inline int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 // the sprite sets (record, points, number of points): MainMenu_BuildScene
 struct SpriteSet {

@@ -119,7 +119,7 @@ GroundUnit* grwar_unit(Game& game, int planet, int i)
 
 namespace {
 
-int ftol(double v) { return static_cast<int>(v); }
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); }
 
 } // namespace
 

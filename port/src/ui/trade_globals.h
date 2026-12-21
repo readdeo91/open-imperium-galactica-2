@@ -6,7 +6,7 @@
 
 namespace ig2::ui::trade {
 
-inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+inline int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 constexpr int kNone = 50000; // g_TradeUI_SelectedRow: no row
 

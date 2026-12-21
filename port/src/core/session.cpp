@@ -39,7 +39,7 @@ void fill32(Memory& m, uint32_t addr, int count, int32_t v)
     for (int i = 0; i < count; i++)
         m.at<int32_t>(addr + static_cast<uint32_t>(i) * 4) = v;
 }
-int ftol(double v) { return static_cast<int>(v); }
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); }
 
 } // namespace
 

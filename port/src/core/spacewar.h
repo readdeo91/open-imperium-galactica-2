@@ -11,6 +11,7 @@
 #include "core/game_fwd.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace ig2 {
 
@@ -80,6 +81,7 @@ void space_battle_set_weapon_mask(Game& game, uint32_t battle, int object, uint3
 void space_battle_enter_view(Game& game);
 // the battle screen's parts of it (spacewar.cpp)
 bool space_battle_setup_scene_state(Game& game);
+std::vector<uint32_t> lightning_bolts(Game& game, uint32_t battle); // the bolts to draw (bolt.h)
 void space_battle_scale_scene(Game& game, uint32_t battle, float f);
 void space_battle_free_scene_state(Game& game, uint32_t battle);
 void space_battle_add_object_lines(Game& game, uint32_t battle); // SpaceBattle_AddObjectLines

@@ -84,6 +84,9 @@ expected...` if that patch could not be made; every `replay: ...` message.
 
 ## Behaviour on errors
 
+- No state (`IG2REC_STATE`) is written before a session is set up (`g_GameInfo_ActiveMax` 0): in the
+  main menu's Load it made the game stop with its own assert `GameInfoMut<GameInfoAlloc` (fixed
+  2026-12-21).
 - An access violation in a replay or an autoplay game: the crash note, then the game
   ends (exit code 5).
 - Nothing moved for 180 s in a replay: a watchdog ends the game (exit code 6).

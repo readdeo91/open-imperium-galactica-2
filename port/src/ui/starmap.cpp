@@ -58,7 +58,7 @@ float& set_size(Memory& m, uint32_t rec) { return m.at<float>(rec + 0x14); }
 
 uint32_t planet(int p) { return kPlanets + static_cast<uint32_t>(p) * 0x188; }
 
-int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 // the surface type's model / sprite set: (surface - 1) % 8 as the original's signed
 // remainder (a surface of 0, asserted against, gives -1)

@@ -15,7 +15,7 @@ constexpr int kSeries = 0x37;            // 55 samples, the newest last
 
 int32_t ftol(double v)
 {
-    return static_cast<int32_t>(v);
+    return static_cast<int32_t>(static_cast<int64_t>(v));
 }
 
 // InfoUI_AddChartSample (0x4a97d0)(kind, empire index 0..7, set, value): the value

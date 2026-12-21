@@ -734,11 +734,20 @@ void story_after_fleet_moved(Game& game)
 
 void Sim::fleets_pass()
 {
-    // Fleets with ships in a running space battle are marked as in battle.
+    // Fleets with ships in a running space battle are marked as in battle (+0x52 bit 0).
     for (uint32_t i = 0; i < 10; i++) {
         const uint32_t b = 0xa9e6c8 + i * 0x2dec; // g_SpaceBattleDataArray
-        if (m.at<uint8_t>(b + 0x1f7e) && m.at<int32_t>(b + 0xc28) > 0)
-            game.not_ported("Starmap_UpdateSimulation: fleets of a running space battle");
+        if (!m.at<uint8_t>(b + 0x1f7e))
+            continue;
+        for (int k = 0; k < m.at<int32_t>(b + 0xc28); k++) {
+            const uint32_t o = m.at<uint32_t>(b + 0xc20) + static_cast<uint32_t>(k) * 600;
+            if (!m.at<uint8_t>(o) || m.at<int32_t>(o + 0x14) == 0)
+                continue;
+            for (int j = 0; j < m.at<int32_t>(o + 0x1b0); j++) {
+                const int unit = m.at<int32_t>(m.at<uint32_t>(o + 0x28) + static_cast<uint32_t>(j) * 4);
+                game.fleet(field<int16_t>(game.fleet_unit(unit), 0))[0x52] |= 1;
+            }
+        }
     }
     update_global_combat_status(game);
 

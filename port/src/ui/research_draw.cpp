@@ -27,7 +27,7 @@ namespace {
 constexpr uint32_t kItem = 0x982d38;
 uint32_t item(int i) { return kItem + static_cast<uint32_t>(i) * 0x114; }
 
-int ftol(double v) { return static_cast<int>(v); }
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); }
 
 // the transparency the screen sets: below 0.0001 none, above 0.99 all
 float clamp_t(float t)

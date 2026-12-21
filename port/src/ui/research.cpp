@@ -81,7 +81,7 @@ constexpr uint32_t kMouseX = 0xa03b7c, kMouseY = 0xa03b78;
 constexpr uint32_t kPressed = 0xa03b3b, kReleased = 0xa03b50, kLeftDown = 0xa03b6a, kRightDown = 0xa03b5d;
 constexpr uint32_t kHover = 0x990394; // g_UI_HoverElement
 
-int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 } // namespace
 

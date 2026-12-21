@@ -42,7 +42,7 @@ constexpr uint32_t kReports = 0x96e8f8;      // g_SpyReport_*: 0x30 bytes [n], n
 constexpr uint32_t kReportCount = 0x992cc4;
 constexpr uint32_t kSelectedSpy = 0x99bf98;  // g_SpyUI_SelectedSpy
 
-int32_t ftol(double x) { return static_cast<int32_t>(x); }
+int32_t ftol(double x) { return static_cast<int32_t>(static_cast<int64_t>(x)); }
 
 struct Spies {
     Game& game;

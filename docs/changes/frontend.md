@@ -1699,7 +1699,8 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
   - When an arrow is skipped, the next one starts from the unscaled point.
   - The texts' size offset is whatever size the bars, brackets or cross left. With none of them drawn, it is GetObjectProperties' third value (the object's +0xd4), which is set to 0 when the object is made; no other writer was found, so the port uses 0.
 - **Port detail**: the original draws each object's texts inside the loop and the list after it. The port draws the list first. Both are additive, so only the order of the additions changes.
-- **Not ported**: SpaceBattle_DrawCombatEffects (0x56e420) and the effect objects of the list +0x2de4 (their virtual draws). The core keeps no such objects; it logs a ship's beam effect as not ported.
+- **SpaceBattle_DrawCombatEffects (0x56e420)**, ported 2026-12-21: the lightning bolts (0x65ac70: a Hermite curve through the points, as a textured strip by 0x500240 with villam.bmp, and a flare at the end by 0x500a30 with flare.bmp, all added to the screen).
+- **Not ported**: the effect objects of the list +0x2de4 (their virtual draws). The core keeps no such objects.
 
 ## The mouse cursor
 

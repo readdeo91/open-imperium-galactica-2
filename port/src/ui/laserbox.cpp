@@ -13,7 +13,7 @@ namespace ig2::ui {
 
 namespace {
 
-int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 constexpr uint32_t kSparks = 0x8e60e8, kSparksEnd = 0x8f1c68; // g_UISpark_X .. (1500 of 0x20 bytes)
 constexpr uint32_t kOriginX = 0x8f6e78, kOriginY = 0x8f6e74; // g_UILaserBox_OriginX / Y

@@ -1,4 +1,5 @@
 #include <cstdio>
+#include "core/bolt.h"
 #include "core/spacewar.h"
 #include "core/fleets.h"
 #include "core/ai_daily.h"
@@ -34,12 +35,10 @@ using x87::view_matrix;
 
 namespace {
 
-// __ftol on the x87 (truncation toward zero; out of the int range: 0x80000000)
+// __ftol on the x87 (truncation toward zero)
 int32_t ftol(double v)
 {
-    if (!(v > -2147483649.0 && v < 2147483648.0))
-        return static_cast<int32_t>(0x80000000u);
-    return static_cast<int32_t>(v);
+    return static_cast<int32_t>(static_cast<int64_t>(v)); // the low word of the fistp qword
 }
 
 constexpr uint32_t kFormationCount = 0xabe5f0; // g_Formation_SlotCount
@@ -2520,7 +2519,12 @@ void process_ship_weaponry(Game& game, uint32_t battle, int empire, uint32_t pos
         m.at<float>(s + 0x60) = m.at<float>(source + 0x108);
     }
     if (m.at<int32_t>(0x7033f4 + static_cast<uint32_t>(m.at<int32_t>(s)) * 0x5c) == 0x15 && kind == 0)
-        unported_step("ProcessShipWeaponry (a beam's combat effects)");
+        // the seven bolts of the shot, from the ship to its target: one bright, three
+        // and three thinner ones that stray less (bolt.cpp)
+        for (uint32_t k = 0; k < 7; k++) {
+            const BoltShape shape = {12, 1.0f, k == 0 ? 1.0f : k < 4 ? 0.2f : 0.1f, 5.0f / 3.0f, k == 0 ? 4 : 3, k == 0};
+            m.at<uint32_t>(s + 0x8c + k * 4) = bolt_create(game, shape, source + 0x44, target + 0x44);
+        }
     if (kind == 4)
         m.at<uint8_t>(s + 0x64) = 1;
 }
@@ -2718,6 +2722,93 @@ bool shot_passes(Game& game, uint32_t s, const float* point)
 // a structure).
 void apply_damage_to_ship(Game& game, uint32_t battle, uint32_t o, int i, int hits, uint32_t killer);
 
+// a bolt's slot freed and cleared
+void drop_bolt(Game& game, uint32_t slot)
+{
+    bolt_free(game, game.mem.at<uint32_t>(slot));
+    game.mem.at<uint32_t>(slot) = 0;
+}
+
+// The lightning shot (weapon 0xc, fired by a ship at a ship), each step of its life: it
+// hurts every unit of its target by ftol(float(damage vs the class * shot +8) * +0xc)
+// and ends with it.
+void lightning_damage(Game& game, uint32_t battle, uint32_t s)
+{
+    auto& m = game.mem;
+    const uint32_t rec = m.at<uint32_t>(s + 0x6c), o = m.at<uint32_t>(s + 0x18);
+    for (int i = 0; i < m.at<int32_t>(o + 0x1b0); i++) {
+        const int raw = mul32(m.at<int32_t>(rec + 8 + static_cast<uint32_t>(m.at<int32_t>(o + 8)) * 4), m.at<int32_t>(s + 8));
+        const int hits = ftol(d(f32(static_cast<double>(raw))) * m.at<float>(s + 0xc));
+        apply_damage_to_ship(game, battle, o, i, hits, m.at<uint32_t>(s + 0x14));
+    }
+    if (!m.at<uint8_t>(o))
+        m.at<uint32_t>(s + 0x14) = 0;
+}
+
+// The same shot's bolts follow the two ships, and lightning jumps from the target to
+// every other ship and every wing, of either side, within a quarter of the shot's length
+// (the squares: at most ftol(length squared / 16)); it leaves those farther off. A jump
+// (+0x244 of a ship, +0x90 of a wing) starts at the first bolt's tenth point and keeps
+// the shot (+0x248, +0x94) and the point (+0x24c, +0x98); it hurts in the ship's and
+// the wing's own step.
+void lightning_spread(Game& game, uint32_t battle, uint32_t s)
+{
+    auto& m = game.mem;
+    const uint32_t from = m.at<uint32_t>(s + 0x14) + 0x44, target = m.at<uint32_t>(s + 0x18), to = target + 0x44;
+    for (uint32_t k = 0; k < 7; k++) {
+        bolt_set_endpoints(game, m.at<uint32_t>(s + 0x8c + k * 4), from, to);
+        bolt_update(game, m.at<uint32_t>(s + 0x8c + k * 4));
+    }
+    const float reach = static_cast<float>(ftol(vec3_distance_sq(&m.at<float>(from), &m.at<float>(to)) / 16.0f));
+    const auto jump = [&](uint32_t slot, uint32_t place, const BoltShape& shape) {
+        const float far = f32(vec3_distance_sq(&m.at<float>(place), &m.at<float>(to)));
+        if (m.at<uint32_t>(slot) != 0) {
+            if (far > reach) {
+                drop_bolt(game, slot);
+                m.at<uint32_t>(slot + 4) = 0;
+            }
+            return;
+        }
+        if (far > reach)
+            return;
+        const uint32_t b = bolt_create(game, shape, to, place);
+        m.at<uint32_t>(slot) = b;
+        m.at<uint32_t>(slot + 4) = s;
+        m.at<int32_t>(slot + 8) = 9;
+        bolt_set_endpoints(game, b, m.at<uint32_t>(m.at<uint32_t>(s + 0x8c) + 0x78) + 9 * 0x10, place);
+        bolt_update(game, b);
+    };
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o) && o != target)
+            jump(o + 0x244, o + 0x44, {10, 0.5f, 0.5f, 10.0f / 3.0f, 4, true});
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<uint8_t>(w))
+            jump(w + 0x90, w + 4, {10, 0.2f, 0.5f, 10.0f, 4, true});
+    }
+}
+
+// A ship's or a wing's lightning (slot +0x244 or +0x90) in its own step: gone with the
+// ship or the shot, else it follows the first bolt's point and hurts. True: it hurts.
+bool lightning_jump_step(Game& game, uint32_t alive, uint32_t slot, uint32_t place)
+{
+    auto& m = game.mem;
+    if (m.at<uint32_t>(slot) == 0 || m.at<uint32_t>(slot + 4) == 0)
+        return false;
+    const uint32_t s = m.at<uint32_t>(slot + 4);
+    if (!m.at<uint8_t>(alive) || m.at<uint32_t>(s + 0x14) == 0) {
+        drop_bolt(game, slot);
+        m.at<uint32_t>(slot + 4) = 0;
+        return false;
+    }
+    const uint32_t point = m.at<uint32_t>(m.at<uint32_t>(s + 0x8c) + 0x78) + m.at<uint32_t>(slot + 8) * 0x10;
+    bolt_set_endpoints(game, m.at<uint32_t>(slot), point, place);
+    bolt_update(game, m.at<uint32_t>(slot));
+    return true;
+}
+
 void move_type_shots(Game& game, uint32_t battle, uint32_t type, const std::vector<uint32_t>& asteroids)
 {
     auto& m = game.mem;
@@ -2824,16 +2915,21 @@ void move_type_shots(Game& game, uint32_t battle, uint32_t type, const std::vect
             }
         }
         if (m.at<int32_t>(s) == 0xc && m.at<int32_t>(s + 0x1c) == 0)
-            unported_step("ShotEffects_MoveTypeShots (a beam's damage)");
+            lightning_damage(game, battle, s);
         int life = m.at<int32_t>(rec + 0x4c);
         if (m.at<int32_t>(s + 0x1c) == 3)
             life *= 10;
         if (m.at<int32_t>(s + 0x10) > life)
             m.at<uint32_t>(s + 0x14) = 0;
+        if (m.at<int32_t>(s) == 0xc && m.at<int32_t>(s + 0x1c) == 0 && m.at<uint32_t>(s + 0x14) != 0)
+            lightning_spread(game, battle, s);
         if (m.at<uint8_t>(s + 0x65) && m.at<int32_t>(s + 0x1c) == 0 && m.at<uint32_t>(s + 0x14) != 0 &&
             (!m.at<uint8_t>(m.at<uint32_t>(s + 0x14)) || !m.at<uint8_t>(m.at<uint32_t>(s + 0x18))))
             m.at<uint32_t>(s + 0x14) = 0;
-        // an ended shot frees its sounds (none in the port: +0x74..+0x7c stay -1)
+        // an ended shot frees its sounds (none in the port: +0x74..+0x7c stay -1) and bolts
+        if (m.at<uint32_t>(s + 0x14) == 0 && m.at<int32_t>(s) == 0xc)
+            for (uint32_t i = 0; i < 7; i++)
+                drop_bolt(game, s + 0x8c + i * 4);
     }
 }
 
@@ -3214,8 +3310,13 @@ void fighter_group_update(Game& game, uint32_t battle)
             m.at<float>(w + 8) = f32(d(m.at<float>(w + 8)) + m.at<float>(w + 0x28));
             m.at<float>(w + 0xc) = f32(d(m.at<float>(w + 0x2c)) + m.at<float>(w + 0xc));
         }
-        if (m.at<uint32_t>(w + 0x90) != 0 && m.at<uint32_t>(w + 0x94) != 0)
-            unported_step("FighterGroup_Update (a wing's beam effect)");
+        if (lightning_jump_step(game, w, w + 0x90, w + 4)) {
+            // it kills an eighth of the damage vs class 1 over the wing's +0x84, 1 at least
+            int n = std::max(m.at<int32_t>(0x7037fc) / 8, 1); // g_SpaceWeapon_Damage_DestructorVsClass1
+            n = std::min(std::max(n / m.at<int32_t>(w + 0x84), 1), m.at<int32_t>(w + 0x80));
+            if (n != 0)
+                remove_ship_group(game, battle, w, n, 1, 1);
+        }
     }
 }
 
@@ -3272,7 +3373,7 @@ void remove_ship_group(Game& game, uint32_t battle, uint32_t wing, int n, int so
     if (left == 0) {
         m.at<uint8_t>(wing) = 0;
         if (m.at<uint32_t>(wing + 0x90) != 0) {
-            m.at<uint32_t>(wing + 0x90) = 0;
+            drop_bolt(game, wing + 0x90);
             m.at<uint32_t>(wing + 0x94) = 0;
         }
     }
@@ -3352,7 +3453,7 @@ void remove_ship_from_battle(Game& game, uint32_t battle, uint32_t o, int i, int
     if (m.at<int32_t>(o + 0x1b0) == 1 || !remove_units) {
         m.at<uint8_t>(o) = 0;
         if (m.at<uint32_t>(o + 0x244) != 0) {
-            m.at<uint32_t>(o + 0x244) = 0;
+            drop_bolt(game, o + 0x244);
             m.at<uint32_t>(o + 0x248) = 0;
         }
         if (count_kill)
@@ -4620,8 +4721,11 @@ void move_ships(Game& game, uint32_t battle)
             m.at<float>(o + 0x44) = f32(std::sin(q) * 0.01 + m.at<float>(o + 0x44));
         }
         place_object_model(game, battle, k);
-        if (m.at<uint32_t>(o + 0x244) != 0 && m.at<uint32_t>(o + 0x248) != 0)
-            unported_step("SpaceBattle_MoveShips (a ship's beam effect)");
+        if (lightning_jump_step(game, o, o + 0x244, o + 0x44))
+            for (int i = 0; i < m.at<int32_t>(o + 0x1b0); i++) { // half the damage vs its class, to every unit
+                const int hits = m.at<int32_t>(0x7037f8 + static_cast<uint32_t>(m.at<int32_t>(o + 8)) * 4) / 2; // g_SpaceWeapon_Damage_Destructor
+                apply_damage_to_ship(game, battle, o, i, hits, m.at<uint32_t>(m.at<uint32_t>(o + 0x248) + 0x14));
+            }
     }
 }
 
@@ -4829,6 +4933,33 @@ bool space_battle_setup_scene_state(Game& game)
 // (SpaceBattle_UpdateShotSprites) and each shot type's (SpaceBattle_UpdateTypeSprites,
 // the types 0x7020e0.. 0x78 apart up to 0x7033a0). The camera, the scene's objects and
 // the starmap's are the screen's.
+// The bolts to draw (SpaceBattle_DrawCombatEffects, 0x56e420): the seven of each
+// lightning shot, then the live ships' and the live wings'
+std::vector<uint32_t> lightning_bolts(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    std::vector<uint32_t> out;
+    const uint32_t type = 0x7020e0 + 0x15 * 0x78;
+    const uint32_t shots = m.at<uint32_t>(type + 0x74);
+    for (int k = 0; shots != 0 && k < m.at<int32_t>(type + 0x14); k++) {
+        const uint32_t s = shots + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<uint32_t>(s + 0x14) != 0 && m.at<int32_t>(s + 0x1c) == 0)
+            for (uint32_t i = 0; i < 7; i++)
+                out.push_back(m.at<uint32_t>(s + 0x8c + i * 4));
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc28); k++) {
+        const uint32_t o = object_at(game, battle, k);
+        if (m.at<uint8_t>(o) && m.at<uint32_t>(o + 0x244) != 0)
+            out.push_back(m.at<uint32_t>(o + 0x244));
+    }
+    for (int k = 0; k < m.at<int32_t>(battle + 0xc2c); k++) {
+        const uint32_t w = m.at<uint32_t>(battle + 0xc24) + static_cast<uint32_t>(k) * 0xa8;
+        if (m.at<uint8_t>(w) && m.at<uint32_t>(w + 0x90) != 0)
+            out.push_back(m.at<uint32_t>(w + 0x90));
+    }
+    return out;
+}
+
 void space_battle_scale_scene(Game& game, uint32_t battle, float f)
 {
     auto& m = game.mem;
@@ -4838,6 +4969,8 @@ void space_battle_scale_scene(Game& game, uint32_t battle, float f)
     update_shot_sprites(game, battle);
     for (uint32_t t = 0x7020e0, i = 0; t < 0x7033a0; t += 0x78, i++)
         update_type_sprites(game, battle, t, static_cast<int>(i));
+    for (uint32_t b : lightning_bolts(game, battle))
+        bolt_scale(game, b, f);
 }
 
 // SpaceBattle_FreeScene (0x58a890)'s battle part, once +0x1f7c is set: the scene's
@@ -4926,6 +5059,8 @@ void init_space_battle_data(Game& game, uint32_t battle)
             m.free(m.at<uint32_t>(slot));
         m.at<uint32_t>(slot) = 0;
     };
+    for (uint32_t b : lightning_bolts(game, battle)) // (left behind in the original)
+        bolt_free(game, b);
     for (uint32_t t = 0x7020e0; t < 0x7033a0; t += 0x78)
         if (m.at<uint8_t>(t)) {
             release(t + 0x3c);

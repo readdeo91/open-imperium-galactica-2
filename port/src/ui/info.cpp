@@ -67,7 +67,7 @@ constexpr uint32_t kHover = 0x990394, kHoverLocked = 0xa03b6c;
 constexpr uint32_t kDebugOld = 0x96df30; // g_Debug_InfoOld
 constexpr uint32_t kDemo = 0x99c68e;     // g_DemoMode
 
-int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 uint32_t row_rec(int row) { return kRow + static_cast<uint32_t>(row) * 0xb0; }
 

@@ -23,7 +23,7 @@ namespace ig2::ui {
 
 namespace {
 
-int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 constexpr float kHalfPi = 1.57075f; // 0x3fc90e56
 

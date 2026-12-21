@@ -24,7 +24,7 @@ uint32_t fbits(float f)
     return u;
 }
 
-int ftol(double v) { return static_cast<int>(v); } // the x87 value truncated toward zero
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // the x87 value truncated toward zero
 
 // Image addresses (per empire e unless said otherwise).
 constexpr uint32_t kRelation = 0x9fc175;       // g_DiplomacyMatrix_RelationType: byte [(e*19 + other)*38] (1 war)

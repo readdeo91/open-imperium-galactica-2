@@ -19,7 +19,7 @@ uint8_t& cell(Game& game, int x, int y, uint32_t grid = kGrid)
 // MSVC's x % 2 for the original's "& 0x80000001" sequences.
 int rem2(int v) { return v % 2; }
 
-int ftol(double v) { return static_cast<int>(v); } // truncation, like __ftol
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // truncation, like __ftol
 } // namespace
 
 void planet_buildings_resize(Game& game, int planet, int new_alloc)

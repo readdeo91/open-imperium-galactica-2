@@ -11,7 +11,7 @@ namespace ig2::ui {
 
 namespace {
 
-int ftol(long double v) { return static_cast<int>(v); } // __ftol: truncation
+int ftol(long double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 // one entry of DrawRotoSprite's list (the "UpdatePhysics" 0x49daf0 helper writes it):
 // two corners, each with its colour

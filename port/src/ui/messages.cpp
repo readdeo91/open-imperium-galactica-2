@@ -81,7 +81,7 @@ constexpr uint32_t kHover = 0x990394, kCheat = 0x99c68c, kDebug = 0x99c68d, kDem
 constexpr uint32_t kMouseX = 0xa03b7c, kMouseY = 0xa03b78, kPressed = 0xa03b3b, kLeft = 0xa03b6a, kRight = 0xa03b5d;
 constexpr uint32_t kTickCount = 0x99c550; // g_CurrentTickCount: the port's CRT_clock
 
-int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 uint32_t story(int i) { return kStory + static_cast<uint32_t>(i) * 0x88; }
 

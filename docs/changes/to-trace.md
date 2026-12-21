@@ -100,22 +100,15 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   against 11) near the start of the save. Two replays agree; the reference differs.
   Not identified: map the blocks to `ReadWriteSaveData` calls (`scratchpad/savenp.py`).
 
-- **Loading from the main menu's Load (2026-12-21):** the user pressed Load on the main menu with only
-  `save12.sav` and `save13.sav` (both story saves, race choice 1) in `Saves`, and the game stopped at once
-  with `save.cpp` line 429, `GameInfoMut<GameInfoAlloc` (`ProcessSaveData`: the saved
-  `g_GameInfo_ActiveCount` is not below `g_GameInfo_ActiveMax`, 100). The recording
-  (`recordings/campaign1.bin`) has one tick, view 13, one left click. Both saves load and play 1,000
-  ticks from the command line (`ig2nt.exe load12` / `load13`, which skips the options screen and the
-  CD video `PlaySpecificCDEntryVideo` that the options Load plays first for race choice > 0). Not
-  known yet: whether the old recorder DLL or the original install does the same. With only `save12.sav`
-  (save13 taken out) the menu's Load stopped the same way, so the revealed save is not the cause; all saves
-  were then taken out of `Saves` (kept in `~/ig2-recordings/2026-12-21-all/`).
-  With no saves at all it still stopped the same way (`campaign1-5.bin`: one click, view 13, the assert), so
-  no save file is read. `run/game` was then cleaned (recordings, logs, `init/config`, the Wine registry key;
-  all kept in that folder, see its `CATALOG.md`). Then a new Solarian campaign hung in the CD video
-  wait (`PlaySpecificCDEntryVideo`): `run/game/Anim` links to the Windows partition, which was not mounted
-  (read-write mount refused; mounted read-only, the campaign then started). Probably the same cause as the
-  menu Load stopping; not yet checked with the partition mounted.
+- **Loading from the main menu's Load (2026-12-21), solved: a fault of the recorder.** With
+  `IG2REC_STATE=1` (run.sh's default for played games since 2026-12-20) the recorder writes the
+  state with its first snapshot by calling `ProcessSaveData(2)`. The menu's Load runs a tick with
+  the active flag set but no session set up yet, so `g_GameInfo_ActiveCount` and
+  `g_GameInfo_ActiveMax` were both 0 and the assert (save.cpp line 429,
+  `GameInfoMut<GameInfoAlloc`) stopped the game. No save file and no CD video was involved. The
+  recorder now writes no state while the limit is 0. Checked on a copy of the game in Xvfb: the
+  old DLL stops with the assert at the click, the new one opens the Load screen, and save6
+  loads and plays from it. `run/game` has the new DLL (the old one: `binkw32.dll.2026-12-20`).
 
 ## Names and memory not settled
 
@@ -808,11 +801,15 @@ Still open:
     freegame vectors were regenerated for this (no other line changed; the
     regenerated `F` lines now also list the autosaves, which the checker skips).
     From tick 1,200 the full run has no difference and no fleet record differing.
-  - **Not ported, no recording has it: the beam weapon (0xc) in space battles.**
-    `ShotEffects_MoveTypeShots` attaches a 0x7c-byte effect object to every ship
-    within a distance of the beam (ship +0x244, the shot at +0x248, a counter of 9
-    at +0x24c). `SpaceBattle_MoveShips` and `FighterGroup_Update` then act on it
-    (their `unported_step`s). This needs a recording with the weapon to check it.
+  - **Ported 2026-12-21: the lightning weapon (0xc) in space battles** (`core/bolt.cpp`, and
+    `lightning_damage`, `lightning_spread`, `lightning_jump_step` in `spacewar.cpp`; the
+    drawing in `ui/space_battle_mouse.cpp`). A shot has seven bolts; each step it hurts every
+    unit of its target, and lightning jumps from the target to every other ship and wing, of
+    either side, within a quarter of the shot's length (ship +0x244, the shot at +0x248, the
+    bolt's point 9 at +0x24c; wings +0x90, +0x94, +0x98). It hurts them in
+    `SpaceBattle_MoveShips` and `FighterGroup_Update`. The campaign2 battle at tick 132,016
+    has it from 132,278 on: no difference. The drawing was looked at, not compared with the
+    original's picture.
   - **The player's saves.** Writing any save changes the game, not only the
     half-year autosave: the ground battles' save effects, the fleet lists resized
     and `CleanupGameResources` rebuilding the fleets' strengths (+0x68 is a sum of
@@ -1065,7 +1062,7 @@ No recording gives these commands, so each one was read in the asm only.
 - All 79 saves load in the port (`convert_save`: no "not ported").
 - Stories running in its saves: 4 6 118 124 176 179 199 242 305 311 315 316 400 401 403
   501 680 806 807 816 820 821 854 856 857 858, and 137 in play. Ported now: 4, 124,
-  129, 137, 176, 311, 315, 316, 807, 856, 117. Not yet: 305, 857, 858.
+  129, 137, 176, 311, 315, 316, 807, 856, 117, 305, 857, 858.
 - **Tick 7,048, solved:** a stream-0 draw too few (a wreck marker's tick, 0x439fb0).
   The start state was saved just after a load, with `g_ViewSwitchPending` (0x990a61)
   still set. The main loop (0x4c2280) clears it on its next pass without a screen
@@ -1149,3 +1146,13 @@ No recording gives these commands, so each one was read in the asm only.
   later. `IG2_PAGES_SOLVE=TICK` also solves the hash for one differing word.
   `IG2_FLEET_TRACE=TICK` prints each fleet's changes of owner, order and target. The
   planet pages 0x970000..0x979fff of campaign2 match at every tick to 123,420.
+- **The whole recording matches (2026-12-21): 84,245 simulation steps to tick 154,161, 0 with
+  differences.** The last two stops were story 305 (123,420) and the lightning weapon (132,278).
+- **Story 305** (0x131, the news of a trader's fleet) ran in it; **307** (0x133, the way through a
+  wormhole) is from the code only. 307's original clears the weighted pick inside its loop, so the
+  last fitting wormhole is taken, not a random one.
+- **Money over 2^31, solved:** the port showed $-2147483648 for the user's 10 billion. `__ftol` stores
+  64 bits and returns the low 32; the port's `ftol` helpers did an int conversion. All of them now go
+  through int64_t. The original's bar shows a positive number too (the low 32 bits, cut
+  to the bar's length).
+- `Starmap_UpdateSimulation`'s mark on the fleets of a running space battle (+0x52 bit 0) is ported.

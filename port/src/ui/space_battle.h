@@ -88,6 +88,11 @@ private:
     // DrawRotoSprite (0x4fdce0)(list, texture, count, Z, additive): each entry two
     // corners (x, y, z, rhw, colour, specular, u, v), drawn as a quad
     void draw_roto_sprite(const std::vector<std::array<TLVertex, 2>>& list, TextureRecord* tex, bool z, bool additive);
+    void draw_combat_effects();
+    void draw_bolt(uint32_t bolt);
+    // The textured strip through points (0x500240), `width` wide on the screen by depth
+    void draw_bolt_strip(const std::vector<std::array<float, 3>>& points, const std::vector<uint32_t>& colours, float width,
+                         float repeats, float slide);
     // the mouse (space_battle_mouse.cpp), each on the battle given
     void handle_clicks(uint32_t b);        // SpaceBattleUI_HandleClicks (0x588510)
     void handle_mouse(uint32_t b);         // SpaceBattle_HandleMouse (0x58c0a0)
@@ -136,6 +141,8 @@ private:
     std::vector<Handle> shot_types_;       // each shot type's object (the type record's +0x34)
     std::array<std::shared_ptr<Model>, 4> wing_models_; // +0x15e4.. (the vad models)
     std::map<std::string, std::shared_ptr<Model>> unit_models_; // LoadUnitModelXVB's cache
+    TextureRecord* lightning_ = nullptr;   // g_LightningTexture (villam.bmp)
+    TextureRecord* flare_ = nullptr;       // g_FlareTexture (flare.bmp)
     TextureRecord* szar_ = nullptr;        // +0x16d4 (szar.bmp)
 };
 

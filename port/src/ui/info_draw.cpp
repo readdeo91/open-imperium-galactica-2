@@ -36,7 +36,7 @@ constexpr uint32_t kPlayer = 0x6d2c68, kCheat = 0x99c68c, kMult = 0x6ca1f0, kLay
 constexpr uint32_t kTick = 0x98fff0; // g_GameTotalTickCount
 constexpr uint32_t kTopProblems = 0x96db08, kTopCount = 0x96deac; // g_Planet_TopProblems, count
 
-int ftol(double v) { return static_cast<int>(v); }
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); }
 uint32_t planet(int p) { return 0x96f520 + static_cast<uint32_t>(p) * 0x188; }
 
 std::string cstr(const uint8_t* p, std::size_t n)

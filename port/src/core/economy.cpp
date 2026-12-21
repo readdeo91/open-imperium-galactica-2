@@ -28,7 +28,7 @@ constexpr uint32_t kRecords = 0x96f520; // planet records, 0x188 bytes (+0x20 = 
 constexpr uint32_t kTypes = 0x6a2288;   // g_BuildingTypeData, 0x24 bytes per type
 constexpr int kMaxType = 0x37;          // the stack tables hold types 1..0x37
 
-int ftol(double v) { return static_cast<int>(v); }
+int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); }
 
 uint32_t rec(int p) { return kRecords + static_cast<uint32_t>(p) * 0x188; }
 uint32_t type_rec(int t) { return kTypes + static_cast<uint32_t>(t) * 0x24; }

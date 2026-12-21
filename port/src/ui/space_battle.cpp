@@ -25,7 +25,7 @@ namespace ig2::ui {
 
 namespace {
 
-inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+inline int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 float bits_float(uint32_t u)
 {
@@ -319,6 +319,8 @@ void SpaceBattle::setup_scene()
     // the textures: szar.bmp (+0x16d4), the explosions (animated.bmp, anim2.bmp,
     // smoke.bmp: 25 frames each), star.bmp, texcsor.bmp: the five sets' textures
     szar_ = assets_.load_texture("szar.bmp");
+    lightning_ = assets_.load_texture("villam.bmp"); // (the original loads them with the first bolt)
+    flare_ = assets_.load_texture("flare.bmp");
     TextureRecord* tex[5] = {assets_.load_texture("animated.bmp", 0x19), assets_.load_texture("anim2.bmp", 0x19),
                              assets_.load_texture("smoke.bmp", 0x19), assets_.load_texture("star.bmp"),
                              assets_.load_texture("texcsor.bmp")};
@@ -608,8 +610,8 @@ void SpaceBattle::free_scene()
 // 0.0004 out on the starmap, 1 in the battle): the draw camera, the scale (the
 // core's), g_Starmap_GlobalScale, the camera's distance and pivot, the group, the
 // galaxy core, the planets and the starmap's sprites (Starmap::battle_scale), the grid,
-// the battle's five effect sets and the background stars. The effects' scale
-// (CombatEffect_Scale) is not ported.
+// the battle's five effect sets and the background stars (the lightning bolts in the
+// core's space_battle_scale_scene).
 void SpaceBattle::scale_scene(float f)
 {
     Memory& m = game_.mem;

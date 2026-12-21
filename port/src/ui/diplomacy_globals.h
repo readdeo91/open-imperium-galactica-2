@@ -6,7 +6,7 @@
 
 namespace ig2::ui::diplomacy {
 
-inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+inline int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 // the game
 constexpr uint32_t kPlayer = 0x6d2c68, kViewMode = 0x99c008, kSetUpViewMode = 0x96e328;

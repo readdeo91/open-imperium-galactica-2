@@ -6,7 +6,7 @@
 
 namespace ig2::ui::design {
 
-inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+inline int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 // the screen's state
 constexpr uint32_t kSceneDrawn = 0x830e88, kPlayOpening = 0x6c7780, kEnterValue = 0x833a34;

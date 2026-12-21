@@ -1798,7 +1798,10 @@ static uint8_t *g_state_buf;
 
 static void write_state(void)
 {
-    if (!g_state || !U8(G_Multiplayer_GameActiveFlag))
+    /* not before a session is set up (InitializeGameSession): the main menu's tick has
+       the active flag, but ProcessSaveData's assert GameInfoMut<GameInfoAlloc is 0 < 0
+       there and stops the game */
+    if (!g_state || !U8(G_Multiplayer_GameActiveFlag) || !U32(G_GameInfo_ActiveMax))
         return;
     if (!g_state_buf) {
         g_state_buf = (uint8_t *)VirtualAlloc(0, STATE_BUF_SIZE, 0x3000, 4);

@@ -168,6 +168,7 @@
 #define FN_FindResource 0x403700u               /* (mesh): the loaded resource holding it, or 0 */
 #define G_Colony_SelectionKind 0x809ac0u        /* 0 the planet, 1 a ground group, 2 a building */
 #define FN_ProcessSaveData 0x526f1bu     /* (mode): the save's blocks; 2 = write */
+#define G_GameInfo_ActiveMax 0xa9d470u   /* 100 once a session is set up, 0 in the main menu */
 #define G_Save_BufferOffset 0xa9d4c4u
 #define G_Save_IsCompressed 0xa9d4e0u
 #define G_Save_NetSnapshot 0xa9d4e4u

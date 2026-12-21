@@ -34,7 +34,7 @@ namespace ig2::ui {
 
 namespace {
 
-inline int ftol(double v) { return static_cast<int>(v); } // __ftol: truncation
+inline int ftol(double v) { return static_cast<int>(static_cast<int64_t>(v)); } // __ftol: truncation
 
 constexpr uint32_t kHoverId = 0x993e68;     // g_UI_HoverElementID
 constexpr uint32_t kHoverLocked = 0xa03b6c; // g_UI_HoverLocked
@@ -2468,6 +2468,168 @@ void SpaceBattle::draw_roto_sprite(const std::vector<std::array<TLVertex, 2>>& l
     scene_.dev().draw(rs, t, tris.data(), static_cast<int>(tris.size()));
 }
 
+// 0x500240(points, width, segments, repeats, slide, texture): each point's side vector on
+// the screen is the unit normal of the mean of its two segments, on the first one's
+// side, times width x the focal scale at its depth; a segment is two triangles. Added
+// to the screen, Z tested, the texture along the strip.
+void SpaceBattle::draw_bolt_strip(const std::vector<std::array<float, 3>>& points, const std::vector<uint32_t>& colours,
+                                  float width, float repeats, float slide)
+{
+    const int n = static_cast<int>(points.size()) - 1;
+    if (n < 1)
+        return;
+    struct Point {
+        float x, y, z, scale, nx, ny;
+    };
+    const auto unit = [](float& x, float& y) {
+        const float len = std::sqrt(x * x + y * y);
+        if (len != 0.0f)
+            x /= len, y /= len;
+    };
+    std::vector<Point> p(points.size());
+    for (size_t i = 0; i < p.size(); i++) {
+        float v[3];
+        scene_.to_view(points[i].data(), v);
+        const float depth = v[2] - 0.0001f; // g_Render_DepthEpsilon
+        p[i].scale = -(scene_.focal / depth);
+        p[i].x = p[i].scale * v[0] + scene_.half_w;
+        p[i].y = p[i].scale * v[1] + scene_.half_h;
+        p[i].z = 1.0f - -(scene_.near_z / depth);
+    }
+    for (int i = 0; i <= n; i++) {
+        Point& q = p[static_cast<size_t>(i)];
+        float nx, ny;
+        if (i == 0 || i == n) {
+            const Point &a = p[static_cast<size_t>(i == 0 ? 0 : n - 1)], &b = p[static_cast<size_t>(i == 0 ? 1 : n)];
+            float dx = b.x - a.x, dy = b.y - a.y;
+            unit(dx, dy);
+            nx = dy, ny = -dx;
+        } else {
+            const Point &a = p[static_cast<size_t>(i - 1)], &b = p[static_cast<size_t>(i + 1)];
+            float ax = a.x - q.x, ay = a.y - q.y, bx = b.x - q.x, by = b.y - q.y;
+            unit(ax, ay);
+            unit(bx, by);
+            nx = (ax + bx) / 2.0f, ny = (ay + by) / 2.0f;
+            unit(nx, ny);
+            const float ex = nx - ay, ey = ny + ax;
+            if (ex * ex + ey * ey < 2.0f)
+                nx = -nx, ny = -ny;
+        }
+        q.nx = nx * (width * q.scale);
+        q.ny = ny * (width * q.scale);
+    }
+    std::vector<TLVertex> tris;
+    tris.reserve(static_cast<size_t>(n) * 6);
+    for (int i = 0; i < n; i++) {
+        TLVertex q[4];
+        for (int k = 0; k < 4; k++) {
+            const size_t at = static_cast<size_t>(i + k / 2);
+            const float side = k % 2 == 0 ? 1.0f : -1.0f;
+            q[k].x = p[at].x + side * p[at].nx;
+            q[k].y = p[at].y + side * p[at].ny;
+            q[k].z = p[at].z;
+            q[k].rhw = 1.0f - p[at].z;
+            q[k].diffuse = colours[at];
+            q[k].u = static_cast<float>(k % 2);
+            q[k].v = static_cast<float>(i + k / 2) / static_cast<float>(n) * repeats + slide;
+        }
+        for (int k : {0, 1, 2, 1, 2, 3})
+            tris.push_back(q[k]);
+    }
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kOne;
+    rs.dst = kOne;
+    rs.z_enable = true;
+    rs.z_write = false;
+    rs.linear = true;
+    rs.clamp = false;
+    scene_.dev().draw(rs, lightning_ && lightning_->loaded ? &lightning_->tex : nullptr, tris.data(), static_cast<int>(tris.size()));
+}
+
+// The bolts' virtual draw (0x65ac70): a curve through the points (Hermite, +0x18 pieces
+// a segment, each in its first point's colour; the tangents half the way from the point
+// before to the one after), as a strip +0x14 wide, and with +8 a flare +0x28 wide at the
+// end (0x500a30: a square facing the screen, added)
+void SpaceBattle::draw_bolt(uint32_t b)
+{
+    const Memory& m = game_.mem;
+    const int n = m.at<int32_t>(b + 0x74), pieces = m.at<int32_t>(b + 0x18);
+    if (n == 0)
+        return;
+    std::vector<std::array<float, 3>> p(static_cast<size_t>(n));
+    std::vector<uint32_t> c(static_cast<size_t>(n));
+    for (uint32_t i = 0; i < p.size(); i++) {
+        const uint32_t a = m.at<uint32_t>(b + 0x78) + i * 0x10;
+        p[i] = {m.at<float>(a), m.at<float>(a + 4), m.at<float>(a + 8)};
+        c[i] = m.at<uint32_t>(a + 0xc);
+    }
+    const std::array<float, 3> end = p.back();
+    if (pieces >= 2 && n >= 3) {
+        const size_t last = p.size() - 1;
+        std::vector<std::array<float, 3>> tan(p.size()), curve;
+        std::vector<uint32_t> colours;
+        for (size_t k = 0; k < 3; k++) {
+            for (size_t i = 1; i < last; i++)
+                tan[i][k] = ((p[i + 1][k] - p[i][k]) - (p[i][k] - p[i - 1][k])) * 0.5f + (p[i][k] - p[i - 1][k]);
+            tan[0][k] = (p[1][k] - p[0][k]) * 1.5f - tan[1][k] * 0.5f;
+            tan[last][k] = (p[last][k] - p[last - 1][k]) * 1.5f - tan[last - 1][k] * 0.5f;
+        }
+        for (size_t i = 0; i < last; i++)
+            for (int j = 0; j < pieces; j++) {
+                const float t = static_cast<float>(j) / static_cast<float>(pieces), t2 = t * t, t3 = t2 * t;
+                std::array<float, 3> v;
+                for (size_t k = 0; k < 3; k++)
+                    v[k] = (t3 - t2) * tan[i + 1][k] + (t3 - (t2 + t2) + t) * tan[i][k] + (t2 * 3.0f - (t3 + t3)) * p[i + 1][k] +
+                           (t3 + t3 - t2 * 3.0f + 1.0f) * p[i][k];
+                curve.push_back(v);
+                colours.push_back(c[i]);
+            }
+        curve.push_back(p[last]);
+        colours.push_back(c[last]);
+        p.swap(curve);
+        c.swap(colours);
+    }
+    draw_bolt_strip(p, c, m.at<float>(b + 0x14), m.at<float>(b + 0x1c), m.at<float>(b + 0x38));
+    if (!m.at<uint8_t>(b + 8))
+        return;
+    float v[3];
+    scene_.to_view(end.data(), v);
+    if (!(v[2] < 0.0f))
+        return;
+    const float depth = v[2] - 0.0001f, scale = -(scene_.focal / depth), r = scale * m.at<float>(b + 0x28);
+    const float x = scale * v[0] + scene_.half_w, y = scale * v[1] + scene_.half_h, z = 1.0f - -(scene_.near_z / depth);
+    TLVertex q[4];
+    for (int k = 0; k < 4; k++) {
+        q[k].x = k < 2 ? x - r : x + r;
+        q[k].y = k % 2 == 0 ? y - r : y + r;
+        q[k].z = z;
+        q[k].rhw = 1.0f - z;
+        q[k].diffuse = 0x80ffffff;
+        q[k].u = k < 2 ? 0.0f : 1.0f;
+        q[k].v = static_cast<float>(k % 2);
+    }
+    const TLVertex tris[6] = {q[0], q[1], q[2], q[1], q[2], q[3]};
+    RenderState rs;
+    rs.blend = true;
+    rs.src = kOne;
+    rs.dst = kOne;
+    rs.z_enable = true;
+    rs.z_write = false;
+    rs.linear = true;
+    rs.clamp = false;
+    scene_.dev().draw(rs, flare_ && flare_->loaded ? &flare_->tex : nullptr, tris, 6);
+}
+
+// SpaceBattle_DrawCombatEffects (0x56e420), with the scene up
+void SpaceBattle::draw_combat_effects()
+{
+    if (!game_.mem.at<uint8_t>(battle() + 0x1f7c))
+        return;
+    for (uint32_t b : lightning_bolts(game_, battle()))
+        draw_bolt(b);
+}
+
 // SpaceBattle_DrawHud (0x56e510), the callback of +0x1bd0 (the five effect sets'
 // object), with the scene up (+0x1f7c). The colours: with z1 = 1 - g_Starmap_ZoomOut-
 // Level, a = ftol(255 - z1 x 127) and a2 = ftol(255 - z1 x 191) as alphas: red
@@ -2495,8 +2657,8 @@ void SpaceBattle::draw_roto_sprite(const std::vector<std::array<TLVertex, 2>>& l
 //   6). s is whatever the bars, brackets or cross left; with none of them it is the
 //   third value of GetObjectProperties (the object's +0xd4, set 0 when the object is
 //   made, no writer found): 0 here. DrawRotoSprite with szar.bmp, additive, Z on.
-// - SpaceBattle_DrawCombatEffects (0x56e420) and the effect objects of the list
-//   +0x2de4 (their virtual draw): not ported (the core keeps no such objects).
+// - SpaceBattle_DrawCombatEffects (0x56e420): the lightning (draw_bolt). The effect
+//   objects of the list +0x2de4 (their virtual draw): not ported.
 // - In the editor or while a formation is being chosen (+0x2dd5): each own ship's
 //   way points (+0x74, 16 bytes each, +0x2c of them) as (z, x, y) (the original's
 //   order) of (cell - the grid's size / 2) x the cell's size (+0x804, +0x808, +0x80c);
@@ -2679,7 +2841,7 @@ void SpaceBattle::draw_hud()
         if (l.show_text)
             text_.draw(game_.text.get(0xb, 1, 0x1d).c_str(), l.tx, l.ty, 10, 2, 0xc, 6);
     }
-    // SpaceBattle_DrawCombatEffects and the +0x2de4 list: not ported
+    draw_combat_effects(); // (the +0x2de4 list: not ported)
     if (m.at<uint8_t>(0xad2564) || m.at<uint8_t>(b + 0x2dd5)) {
         for (int k = 0; k < I(b + 0xc28); k++) {
             const uint32_t o = static_cast<uint32_t>(I(b + 0xc20)) + static_cast<uint32_t>(k) * 0x258;

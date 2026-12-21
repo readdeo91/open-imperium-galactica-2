@@ -44,7 +44,7 @@ constexpr uint32_t kSeer = 0xba3400;      // g_Story_SeerShowsAllFleets
 constexpr uint32_t kFleetCount = 0x993a58; // g_FleetCount
 
 // __ftol of an x87 value: toward zero (long double is the x87 format here)
-int ftol(long double v) { return static_cast<int>(v); }
+int ftol(long double v) { return static_cast<int>(static_cast<int64_t>(v)); }
 
 int32_t imul(int32_t a, int32_t b) { return static_cast<int32_t>(static_cast<uint32_t>(a) * static_cast<uint32_t>(b)); }
 
