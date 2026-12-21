@@ -21,6 +21,43 @@
 
 namespace ig2 {
 
+void diplomacy_add_special(Game& game, int id, int empire)
+{
+    auto& m = game.mem;
+    const int known = m.at<int32_t>(0x83451c); // g_DiploSpecial_Count
+    int index = 0;
+    while (index < known && m.at<int32_t>(0x8a78c0 + static_cast<uint32_t>(index) * 0x48) != id)
+        index++;
+    if (index >= known) // LogError "Unknown special in diplomacy"
+        return;
+    int32_t& count = m.at<int32_t>(0x8a7700); // g_DiploSpecialActive_Count
+    int k = 0;
+    while (k < count && m.at<int32_t>(0x833ad8 + static_cast<uint32_t>(k) * 0xc) != 0)
+        k++;
+    if (k >= count)
+        k = count++;
+    const uint32_t r = 0x833ad8 + static_cast<uint32_t>(k) * 0xc; // g_DiploSpecialActive_Id, _Empire, _Index
+    m.at<int32_t>(r) = id;
+    m.at<int32_t>(r + 4) = empire;
+    m.at<int32_t>(r + 8) = index;
+}
+
+void diplomacy_remove_special(Game& game, int id, int empire)
+{
+    auto& m = game.mem;
+    int32_t& count = m.at<int32_t>(0x8a7700);
+    for (int k = 0; k < count; k++) {
+        const uint32_t r = 0x833ad8 + static_cast<uint32_t>(k) * 0xc;
+        if (m.at<int32_t>(r) != id || m.at<int32_t>(r + 4) != empire)
+            continue;
+        m.at<int32_t>(r) = 0;
+        while (count != 0 && m.at<int32_t>(0x833ad8 + static_cast<uint32_t>(count - 1) * 0xc) == 0)
+            count--;
+        return;
+    }
+    // LogError: not active
+}
+
 void diplomacy_load_specials(Game& game)
 {
     auto& m = game.mem;
@@ -747,7 +784,7 @@ bool Diplo::judge_offer(int from, int to, int category, int kind1, int value1, i
             return true;
     } else if (category == 4) {
         m.at<uint8_t>(0x8ab59d) = 1; // g_DiplomaticAction_Flag
-        game.not_ported("Story_OnDiplomacyAnswer (a story offer answered)");
+        story_on_diplomacy_answer(game, m.at<int32_t>(0x8a78c0 + static_cast<uint32_t>(kind1) * 0x48), to); // g_DiploSpecial_Id
     } else if (category == 2) {
         if (kind1 == 3 && status(value1, to) != 5)
             return false;
@@ -1519,6 +1556,14 @@ void diplomacy_commands(Game& game, StepCommands& cmds)
             m.at<uint8_t>(event(c->empire) + 0x16) = 0;
             m.at<uint8_t>(event(c->empire) + 0xc) = 0;
         }
+}
+
+void diplomacy_set_nonaggression_pact(Game& game, int a, int b)
+{
+    Diplo(game).make_peace(a, b);
+    auto& m = game.mem;
+    m.at<uint8_t>(0x9fc175 + static_cast<uint32_t>(a) * 0x2d2 + static_cast<uint32_t>(b) * 0x26) = 4; // g_DiplomacyMatrix_RelationType
+    m.at<uint8_t>(0x9fc175 + static_cast<uint32_t>(b) * 0x2d2 + static_cast<uint32_t>(a) * 0x26) = 4;
 }
 
 } // namespace ig2

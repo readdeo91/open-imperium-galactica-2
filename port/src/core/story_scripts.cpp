@@ -9,6 +9,8 @@
 #include "core/trade.h"
 #include "core/colonies.h"
 #include "core/designs.h"
+#include "core/diplomacy.h"
+#include "core/endgame.h"
 #include "core/notify.h"
 #include "core/ai_daily.h"
 #include "core/buildings.h"
@@ -3658,6 +3660,340 @@ void script_401(Game& game)
     story_start_timer(game, 0xfab, story_get_value(game, group + 1));
 }
 
+// Story_SetMessageSender (0x4d28a0): the newest message's empire: 1..8, 13 or 14, else 1
+void story_message_sender(Memory& m, int empire)
+{
+    const bool known = (empire >= 1 && empire <= 8) || empire == 13 || empire == 14;
+    m.at<int32_t>(0x9f601c + static_cast<uint32_t>(m.at<int32_t>(0x9f8c18)) * 4) = known ? empire : 1; // g_StoryMsg_SenderEmpire
+}
+
+// Story_AddSpecialDiplomacy (0x5d75da)(id, empire, -1): the option `id` of special.eng
+// in the empire's diplomacy menu, and an end action 3 for story id / 10
+void story_add_special_diplomacy(Game& game, int id, int empire)
+{
+    diplomacy_add_special(game, id, empire);
+    story_add_end_action(game, 3, static_cast<int32_t>(static_cast<uint32_t>(empire) << 16 | static_cast<uint16_t>(id)), id / 10);
+}
+
+// Empire_FindStrongestOther (0x5da9d7) / Empire_FindStrongestKnown (0x5daa56)(skip1,
+// skip2): the active empire 1..8 with the most g_EmpireMilitaryStrength, not the
+// player's or a skipped one (known: discovered by the player); 0 for none
+int empire_find_strongest(Game& game, int skip1, int skip2, bool known)
+{
+    auto& m = game.mem;
+    const auto strength = [&](int e) { return m.at<float>(0x99c588 + static_cast<uint32_t>(e) * 4); }; // g_EmpireMilitaryStrength_Array
+    int best = 0;
+    for (int e = 1; e <= 8; e++) {
+        if (e == player(m) || e == skip1 || e == skip2 || !m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e))) // g_EmpireActiveFlags
+            continue;
+        if (known && !m.at<uint8_t>(0x96e78c + static_cast<uint32_t>(player(m)) * 0x13 + static_cast<uint32_t>(e))) // g_EmpireDiscoveryMatrix
+            continue;
+        if (best == 0 || strength(e) > strength(best))
+            best = e;
+    }
+    return best;
+}
+
+// 857 (0x633492), story 0x359: the strongest empire the player knows (not the strongest
+// of all, nor 5; var 0x2183) sells its help for 2,000,000: message 0x217d, objective
+// 0x217b and an option in its diplomacy menu. None such: the story ends (var 0x218d 0).
+// After 130 days, too little money: message 0x217a; 100 days later, then every 3: the
+// empire gone, message 0x2183 and 300 days more; allied with it (relation 5), message
+// 0x217e. The option used: paid. Its last planet taken by the player: message 0x217c.
+// The 300 days over: 0x217b. Each ends the story.
+void script_857(Game& game)
+{
+    auto& m = game.mem;
+    constexpr int kPrice = 2000000;
+    if (story_just_started(game, 0)) {
+        const int e = empire_find_strongest(game, 5, empire_find_strongest(game, 0, 0, false), true); // Empire_FindStrongestKnownExceptTop
+        story_set_var(m, 0x218d, e != 0);
+        if (e == 0)
+            throw StoryCheckFailed("story 857: no empire (check failed, st_elem.cpp 0x1875)");
+        story_set_var(m, 0x2183, e);
+        story_new_message(game, 0x217d, 0);
+        story_message_sender(m, e);
+        story_set_event_param(game, 1, kPrice);
+        story_set_message_param(game, 2, race_name(game, e));
+        story_start_timer(game, 0x217a, 0x82);
+        story_add_special_diplomacy(game, 0x217b, story_get_var(m, 0x2183));
+        story_update_objective(game, 0x217b, {race_name(game, e)}, 1);
+    }
+    if (timer_expired(m, 0x217a)) {
+        if (get_empire_money(game, player(m), 0) < static_cast<double>(kPrice)) {
+            story_new_message(game, 0x217a, 0);
+            story_set_message_param(game, 1, race_name(game, story_get_var(m, 0x2183)));
+        }
+        story_start_timer(game, 0x217b, 100);
+    }
+    if (trig(m, 0xba24b5) && m.at<int32_t>(0xba4248) == 0x217b) { // g_StoryTrig_DiplomacyAnswer, DiploAnswerID
+        player_money(game, -static_cast<double>(kPrice)); // (story.cpp line 0xe01)
+        // PlayVideo(text 6, 0x217c): the screen's
+        story_win_mission(game, 0, true);
+    }
+    if (timer_expired(m, 0x217b)) {
+        const int e = story_get_var(m, 0x2183);
+        if (!m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e))) {
+            story_new_message(game, 0x2183, 0);
+            story_start_timer(game, 0x217c, 300);
+            story_highlight_objective(game, 0x217b);
+        } else if (m.at<uint8_t>(0x9fc175 + static_cast<uint32_t>(player(m)) * 0x2d2 + static_cast<uint32_t>(e) * 0x26) == 5) {
+            // PlayVideo(text 6, 0x217e): the screen's
+            story_new_message(game, 0x217e, 0);
+            story_win_mission(game, 0, true);
+        } else {
+            story_start_timer(game, 0x217b, 3);
+        }
+    }
+    if (story_ground_battle_ended_at(game, 0, 0) &&
+        game.fleet(m.at<int32_t>(0xb85924))[0x15] == player(m) && // g_StoryTrig_GroundFleet
+        m.at<int32_t>(0xba138c) == story_get_var(m, 0x2183) &&    // g_StoryTrig_GroundOwnerAtEnd
+        story_resolve_planet(game, -story_get_var(m, 0x2183), 0) == 0) {
+        story_new_message(game, 0x217c, 0);
+        // PlayVideo(text 6, 0x217c): the screen's
+        story_win_mission(game, 0, true);
+    }
+    if (timer_expired(m, 0x217c)) {
+        story_new_message(game, 0x217b, 0);
+        // PlayVideo(text 6, 0x217b): the screen's
+        story_win_mission(game, 0, true);
+    }
+}
+
+// 858 (0x633b7f), story 0x35a, the human campaign's last: empire 5 (it must live, and
+// story 857 must have found its empire: var 0x218d). Its known planet with the fewest
+// people (story planet 0x2184) gets a fleet (0x2185) and is the objective, message
+// 0x2184; none: the story ends. The player taking it: message 0x2185, a nonaggression
+// pact offered (menu option 0x2185) to every other empire (var 0x218e + empire) and, 30
+// days later, message 0x2186. Each empire asked signs it at once when not yet that far.
+// Empire 5 gone after that: message 0x218d and, a day later, the game is won.
+void script_858(Game& game)
+{
+    auto& m = game.mem;
+    constexpr int kEnemy = 5;
+    const auto rec = [](int p) { return g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188; };
+    const auto active = [&](int e) { return m.at<uint8_t>(0x99c620 + static_cast<uint32_t>(e)) != 0; };
+    const auto other = [&](int e) { return active(e) && e != player(m) && e != kEnemy; };
+    if (story_just_started(game, 0)) {
+        if (!active(kEnemy))
+            throw StoryCheckFailed("story 858: empire 5 is gone (check failed, st_elem.cpp 0x18de)");
+        if (story_get_var(m, 0x218d) == 0)
+            throw StoryCheckFailed("story 858: story 857 found no empire (check failed, st_elem.cpp 0x18df)");
+        int target = 0;
+        for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) { // g_MaxPlanets_Global
+            if (m.at<uint8_t>(rec(p) + 0x20) != kEnemy ||
+                m.at<int16_t>(0x96f5f8 + static_cast<uint32_t>(player(m)) * 2 + static_cast<uint32_t>(p) * 0x188) < 0) // g_Empire_PlanetKnowledge_Map
+                continue;
+            if (target == 0 || m.at<int32_t>(rec(target) + 0x28) > m.at<int32_t>(rec(p) + 0x28)) // g_Planet_Population
+                target = p;
+        }
+        if (target == 0) {
+            story_win_mission(game, 0, true);
+        } else {
+            story_add_planet_id(m, target, 0x2184);
+            int second = 0, tries = 50;
+            do {
+                second = story_resolve_planet(game, -kEnemy, 0);
+                tries--;
+            } while (tries != 0 && second == target);
+            story_add_planet_id(m, second, 0x2185);
+            story_new_message(game, 0x2184, 0);
+            story_set_message_param(game, 1, rec(target));
+            story_update_objective(game, 0x2185, {planet_name(game, target)}, 1);
+            story_fail_objective(game, 0x2184, -1);
+            story_new_fleet(game, game.keyed.get(5, 0x2185), kEnemy, 0x2185, std::bit_cast<float>(0x3db851ecu), 2, target);
+        }
+    }
+    if (story_ground_battle_ended_at(game, 0, 0x2184) && game.fleet(m.at<int32_t>(0xb85924))[0x15] == player(m) &&
+        m.at<uint8_t>(0xba424c) && story_get_var(m, 0x2186) == 0) { // g_StoryTrig_GroundAttackerWon
+        story_set_var(m, 0x2186, 1);
+        story_highlight_objective(game, 0x2185);
+        planet_remove_info_tag(game, story_resolve_planet(game, 0x2184, 0), -0x2184, false);
+        story_new_message(game, 0x2185, 0);
+        // PlayVideo(text 6, 0x2185): the screen's
+        bool any = false;
+        for (int e = 1; e <= 8; e++) {
+            if (other(e)) {
+                story_add_special_diplomacy(game, 0x2185, e);
+                story_set_var(m, e + 0x218e, 1);
+                any = true;
+            } else {
+                story_set_var(m, e + 0x218e, 0);
+            }
+        }
+        story_set_var(m, 0x2197, 1);
+        if (any)
+            story_update_objective(game, 0x2186, {}, 1);
+        story_start_timer(game, 0x2184, 30);
+    }
+    if (timer_expired(m, 0x2184)) {
+        story_set_var(m, 0x218c, 1);
+        if (active(kEnemy))
+            story_new_message(game, 0x2186, 0); // after PlayVideo(text 6, 0x2187), the screen's
+    }
+    if (trig(m, 0xba24b5) && m.at<int32_t>(0xba4248) == 0x2185) { // g_StoryTrig_DiplomacyAnswer, DiploAnswerID
+        const int e = m.at<int32_t>(0xba2478);                       // g_StoryTrig_DiploAnswerEmpire
+        story_set_var(m, e + 0x218e, 0);
+        diplomacy_remove_special(game, 0x2185, e);
+        if (m.at<uint8_t>(0x9fc175 + static_cast<uint32_t>(player(m)) * 0x2d2 + static_cast<uint32_t>(e) * 0x26) < 4)
+            diplomacy_set_nonaggression_pact(game, player(m), e);
+    }
+    if (trig(m, kTrigDaily) && story_get_var(m, 0x2197) != 0) {
+        bool all_asked = true;
+        for (int e = 1; e <= 8; e++)
+            if (other(e) && story_get_var(m, e + 0x218e) != 0)
+                all_asked = false;
+        if (all_asked) {
+            story_set_var(m, 0x2197, 0);
+            story_highlight_objective(game, 0x2186);
+            // with an empire that signed: PlayVideo(text 6, 0x2186), the screen's
+        }
+    }
+    if (trig(m, kTrigDaily) && story_get_var(m, 0x218c) != 0 && !active(kEnemy)) {
+        story_new_message(game, 0x218d, 0);
+        story_set_var(m, 0x218c, 0);
+        story_start_timer(game, 0x218d, 1);
+        story_set_var(m, 0xfdb, 1);
+    }
+    if (timer_expired(m, 0x218d)) {
+        game_win(game, true);
+        story_win_mission(game, 0, true);
+    }
+}
+
+// StoryTriggerEarthquake (0x5dc3f1)(planet): the colony screen of the planet is asked
+// for, and shakes when it opens
+void story_trigger_earthquake(Game& game, int planet)
+{
+    auto& m = game.mem;
+    if (planet == 0)
+        throw std::logic_error("StoryTriggerEarthquake: no planet (GameAssert, story.cpp line 0x121c)");
+    m.at<int32_t>(0x98fd50) = 3;      // g_RequestedViewMode
+    m.at<int32_t>(0x96df64) = planet; // g_Starmap_TargetPlanetID
+    m.at<int32_t>(0x809ac4) = 0;      // g_Earthquake_StartedPlanetID
+    m.at<int32_t>(0x7f9a54) = planet; // g_Earthquake_PlanetID
+}
+
+// the message ids of stories 153..156 for the third race are 3000 higher
+int race_message(const Memory& m, int id)
+{
+    return race(m) == 3 ? id + 3000 : id;
+}
+
+// 152 (0x5f70c4), story 0x98: an earthquake on a planet of the player (message 0x5f1):
+// each building with 40 in 100 gets 20..75% of its hit points as damage, at most one
+// short of all of them
+void script_152(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_just_started(game, 0))
+        return;
+    story_new_message(game, 0x5f1, 0);
+    const int p = story_resolve_planet(game, -player(m), 0);
+    story_add_planet_id(m, p, 0x5f1);
+    story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+    for (int b = 1; b <= m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4); b++) { // g_Planet_BuildingSlotsUsed
+        BuildingRecord& r = game.buildings.at(static_cast<std::size_t>(p)).at(static_cast<std::size_t>(b));
+        if (r.type() == 0 || game.rng.draw(5, 0, 100) >= 0x28) // (st_rnd.cpp line 0xf37)
+            continue;
+        const int most = g::BuildingType_HitPoints(m, r.type());
+        const int percent = game.rng.draw(5, 0x14, 0x4b); // (line 0xf3a)
+        int32_t damage = r.get<int32_t>(4) + most * percent / 100;
+        if (damage >= most)
+            damage = most - 1;
+        r.set<int32_t>(4, damage);
+    }
+    story_trigger_earthquake(game, p);
+    story_win_mission(game, 0, true);
+}
+
+// 153 (0x5f72db), story 0x99: every 60 days (first after 10), once the player has item
+// 133 and the planet picked has a building of type 0x35: message 0x5fb, those buildings'
+// +0x18 falls to 10..80% (kept in var 0x5fb), and the planet gets info tag 0x5fb
+void script_153(Game& game)
+{
+    auto& m = game.mem;
+    if (story_just_started(game, 0))
+        story_start_timer(game, 0x5fb, 10);
+    if (!timer_expired(m, 0x5fb))
+        return;
+    int p = 0;
+    if (m.at<uint8_t>(0x98bce1 + static_cast<uint32_t>(player(m))) == 5) { // g_Item_EmpireStatus_Item133
+        p = story_resolve_planet(game, -player(m), 0);
+        if (story_find_building(game, p, 0x35) == 0)
+            p = 0;
+    }
+    if (p == 0) {
+        story_start_timer(game, 0x5fb, 0x3c);
+        return;
+    }
+    story_new_message(game, race_message(m, 0x5fb), 0);
+    const int percent = game.rng.draw(5, 10, 0x50); // (st_rnd.cpp line 0xf63)
+    story_set_var(m, 0x5fb, percent);
+    story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+    for (int b = 1; b <= m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4); b++) {
+        BuildingRecord& r = game.buildings.at(static_cast<std::size_t>(p)).at(static_cast<std::size_t>(b));
+        if (r.type() == 0x35)
+            r.raw[0x18] = static_cast<uint8_t>(r.raw[0x18] * percent / 100);
+    }
+    planet_add_info_tag(game, p, 0x5fb, true);
+    story_add_planet_id(m, p, 0x5fb);
+    story_win_mission(game, 0, true);
+}
+
+// 155 (0x5f7563), story 0x9b: with 6..39 planets, one of the player's whose base
+// production is at most 100% (30 tries) loses half of it; message 0x60f when it has a
+// building of type 0x13..0x16, else 0x610. A planet with info tag 0x669 is left alone.
+void script_155(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_just_started(game, 0))
+        return;
+    const int planets = m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(player(m)) * 4); // g_EmpirePlanetCount
+    if (planets <= 5 || planets >= 0x28) {
+        story_win_mission(game, 0, false);
+        return;
+    }
+    int p = 0, tries = 30;
+    do {
+        p = story_resolve_planet(game, -player(m), 0);
+        tries--;
+    } while (tries != 0 && g::Planet_BaseProductionPercent(m, p) > 100);
+    if (!planet_has_info_tag(game, p, 0x669)) {
+        g::Planet_BaseProductionPercent(m, p) /= 2;
+        bool found = false;
+        for (int b = 1; b <= m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4); b++) {
+            const int type = game.buildings.at(static_cast<std::size_t>(p)).at(static_cast<std::size_t>(b)).type();
+            if (type >= 0x13 && type <= 0x16)
+                found = true;
+        }
+        story_new_message(game, race_message(m, found ? 0x60f : 0x610), 0);
+        story_add_planet_id(m, p, 0x60f);
+        story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+    }
+    story_win_mission(game, 0, true);
+}
+
+// 156 (0x5f77be), story 0x9c: a planet of the player: message 0x619, the +0x18 of its
+// buildings of type 0x35 to 0, info tag 0x619
+void script_156(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_just_started(game, 0))
+        return;
+    story_new_message(game, race_message(m, 0x619), 0);
+    const int p = story_resolve_planet(game, -player(m), 0);
+    story_add_planet_id(m, p, 0x619);
+    for (int b = 1; b <= m.at<int32_t>(0x99e2d0 + static_cast<uint32_t>(p) * 4); b++) {
+        BuildingRecord& r = game.buildings.at(static_cast<std::size_t>(p)).at(static_cast<std::size_t>(b));
+        if (r.type() == 0x35)
+            r.raw[0x18] = 0;
+    }
+    story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+    planet_add_info_tag(game, p, 0x619, true);
+    story_win_mission(game, 0, true);
+}
+
 using Script = void (*)(Game&);
 struct Entry {
     int32_t id;
@@ -3667,7 +4003,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {4, script_4}, {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {102, script_102}, {117, script_117}, {118, script_118}, {124, script_124}, {129, script_129}, {134, script_134}, {137, script_137}, {150, script_150}, {170, script_170}, {176, script_176}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {311, script_311}, {315, script_315}, {316, script_316}, {403, script_403}, {501, script_501}, {680, script_680}, {806, script_806}, {807, script_807}, {816, script_816}, {820, script_820}, {821, script_821}, {854, script_854}, {856, script_856},
+    {4, script_4}, {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {102, script_102}, {117, script_117}, {118, script_118}, {124, script_124}, {129, script_129}, {134, script_134}, {137, script_137}, {150, script_150}, {152, script_152}, {153, script_153}, {155, script_155}, {156, script_156}, {170, script_170}, {176, script_176}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {311, script_311}, {315, script_315}, {316, script_316}, {403, script_403}, {501, script_501}, {680, script_680}, {806, script_806}, {807, script_807}, {816, script_816}, {820, script_820}, {821, script_821}, {854, script_854}, {856, script_856}, {857, script_857}, {858, script_858},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 

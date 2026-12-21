@@ -2,6 +2,8 @@
 
 #include "core/game.h"
 #include "core/globals.h"
+#include "core/designs.h"
+#include "core/diplomacy.h"
 #include "core/research.h"
 #include "core/colonies.h"
 #include "core/ai_daily.h"
@@ -196,6 +198,10 @@ void story_win_mission(Game& game, int32_t id, bool history)
             planet_remove_info_tag(game, static_cast<int>(static_cast<uint32_t>(data) >> 16),
                                    -static_cast<int>(static_cast<uint16_t>(data)), false);
             break;
+        case 3: // a diplomacy menu option (data: empire << 16 | special id)
+            diplomacy_remove_special(game, static_cast<uint16_t>(data),
+                                     static_cast<int>(static_cast<uint32_t>(data) >> 16));
+            break;
         case 4: // an objective's info line
             game_info_remove(game, data);
             break;
@@ -206,6 +212,19 @@ void story_win_mission(Game& game, int32_t id, bool history)
         case 10: // a story message
             story_remove_message(game, data);
             break;
+        case 7: { // UnitDesign_HideStoryDesign: the empire's design of the story no longer shown
+            const int e2 = static_cast<int>(static_cast<uint32_t>(data) >> 16);
+            for (int d = 0x28; d <= m.at<int32_t>(0x9828f0 + static_cast<uint32_t>(e2) * 4); d++) { // g_EmpireNumUnitDesigns
+                uint8_t* r = unit_design(game, e2, d);
+                int32_t story;
+                std::memcpy(&story, r + 0x80, 4);
+                if (story == static_cast<uint16_t>(data)) {
+                    r[0x18] = 0;
+                    break;
+                }
+            }
+            break;
+        }
         case 8: // the planet's locks off (it adds an end action 8 again, which stays)
             planet_set_story_locks(game, -data, false);
             break;
@@ -549,6 +568,16 @@ void story_on_message_answered(Game& game, int message, int answer)
     m.at<int32_t>(0xb835f0) = answer;  // g_StoryTrig_MessageValue
     m.at<uint8_t>(0xba24ae) = 1;       // g_StoryTrig_MessageAnswered
     // (Mission_Log "Message selected: %d, %d")
+    update_story_state(game, true);
+}
+
+void story_on_diplomacy_answer(Game& game, int id, int empire)
+{
+    auto& m = game.mem;
+    m.at<int32_t>(0xba4248) = id;     // g_StoryTrig_DiploAnswerID
+    m.at<int32_t>(0xba2478) = empire; // g_StoryTrig_DiploAnswerEmpire
+    m.at<int32_t>(0xba2498) = 0;      // g_StoryTrig_DiploAnswerExtra_AlwaysZero
+    m.at<uint8_t>(0xba24b5) = 1;      // g_StoryTrig_DiplomacyAnswer
     update_story_state(game, true);
 }
 

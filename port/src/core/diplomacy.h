@@ -23,6 +23,14 @@ struct DiploSpecial {
 // title, two texts, then n pairs of lines.
 void diplomacy_load_specials(Game& game);
 
+// Diplomacy_AddSpecial (0x490420)(special id, empire): a story's option in the
+// diplomacy menu of that empire, into the first free active entry (nothing for an id
+// special.eng does not have). Diplomacy_RemoveStoryOption (0x4904c0) takes it off.
+void diplomacy_add_special(Game& game, int id, int empire);
+void diplomacy_remove_special(Game& game, int id, int empire);
+// Diplomacy_SetNonaggressionPact (0x5d9704): Diplomacy_MakePeace, then relation 4 both ways.
+void diplomacy_set_nonaggression_pact(Game& game, int a, int b);
+
 // InitMessageSystem (0x489490): the specials, the 23 diplomatic event slots, and
 // per empire birthday month and emperor age (and three unused numbers) from the C
 // runtime's rand() after srand(time(0)): they differ in every game.

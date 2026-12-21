@@ -136,6 +136,8 @@ recording takes minutes: run it in the background and wait. Useful switches (all
 | `IG2_DRAWS_AT=t` | every draw of tick t, the original's and the port's side by side |
 | `IG2_WATCH_INT=addr,...`, `IG2_WATCH_DOUBLE=...` | each change of those globals, with the tick |
 | `IG2_SNAP_DIFF=lo:hi[:tick]`, `IG2_PEEK=addr[:len]` | differing words of a memory range at the snapshots |
+| `IG2_PAGES=FILE` (from `ig2rec.py pages REC 970000:97a000 -o FILE`) | the ticks where a 4 KB page of .data stops or starts being the original's (planets: 0x970000..0x979fff); `IG2_PAGES_SOLVE=TICK` also names the word when only one differs |
+| `IG2_FLEET_TRACE=TICK` | each fleet's change of owner, order and target from that tick |
 | `IG2_FLEETDIFF=1` | the fleet records that differ at each fleet snapshot |
 | `IG2_DUMP=FILE`, `IG2_DUMP_AT=t,...` | the port's memory image, for `tools/imagediff.py` (differences grouped by global name) |
 | `IG2_BATTLE_DUMP=FILE[:FROM:TO]` | the space battle each tick, for `tools/battle_diff.py` against a recording's battle copies |

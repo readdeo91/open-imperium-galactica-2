@@ -1127,4 +1127,25 @@ No recording gives these commands, so each one was read in the asm only.
 - `IG2_UNITDIFF=1` prints the ground groups whose place after a step is not the
   original's. Off the colony screen the recorder looks at the groups only every 10th
   tick, and those lines are a step apart, not real differences.
-
+- Tick 103,426 (fixed): stories 152, 153, 155 and 156 ported (152, the earthquake, runs
+  in campaign2; the other three were read from the code and have not run).
+- Tick 113,161 (fixed): stories 857 and 858, the human campaign's last two, with what
+  they need: Diplomacy_AddSpecial / RemoveStoryOption, Story_OnDiplomacyAnswer, the end
+  actions 3 and 7, Diplomacy_SetNonaggressionPact. 857's start matches; its answers and
+  858 have not run in a recording.
+- Tick 122,412 (fixed, a bug of the port): a space battle at another moment than the
+  original's. It began at tick 115,873, where planet 57 revolted to empire 7 inside the
+  economy pass. The original reads the planet's owner again at each use, the port kept
+  the owner from before the revolt: the planet's auto-build and taxes counted for the
+  old owner in that pass, and empire 7 built elsewhere.
+- Morale 10 too high for one economy pass (fixed, a bug of the port; ticks 52,808,
+  79,242, 88,351): exp(log(x) * 1.5) of a square number is truncated, and the double
+  log gave 215,999.99999999962 for 3,600. The original's log leaves an extended value on
+  the x87 stack. Long doubles give the original's truncated value for every x to 40,000
+  (the inverse: to 4,000,000), compared with the exe's own code run in a 32-bit process.
+- `ig2rec.py pages REC LO:HI -o FILE` writes the recorder's page hashes, and
+  `IG2_PAGES=FILE` prints the ticks where a page of the port's stops or starts being the
+  original's. This finds the tick of a difference that a draw shows thousands of ticks
+  later. `IG2_PAGES_SOLVE=TICK` also solves the hash for one differing word.
+  `IG2_FLEET_TRACE=TICK` prints each fleet's changes of owner, order and target. The
+  planet pages 0x970000..0x979fff of campaign2 match at every tick to 123,420.

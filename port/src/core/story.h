@@ -258,5 +258,8 @@ void story_msg_remove_expired(Game& game);
 void story_on_message_answered(Game& game, int message, int answer);
 void story_on_message_step(Game& game, int message, int step);
 void story_on_message_viewed(Game& game, int message);
+// Story_OnDiplomacyAnswer (0x5dda46)(special id, empire): the player used a story's
+// option in the diplomacy menu.
+void story_on_diplomacy_answer(Game& game, int id, int empire);
 
 } // namespace ig2

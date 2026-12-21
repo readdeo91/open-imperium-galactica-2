@@ -1700,6 +1700,22 @@ def cmd_unit_heights(args):
     print("%s: %d lines in %d ticks" % (args.output, lines, ticks))
 
 
+def cmd_pages(args):
+    """The .data page hashes (FNV-1a over 32-bit words) of an address range, as `G tick
+    address hash` at each tick that changed one, for setup_check's IG2_PAGES. Streamed."""
+    lo, hi = (int(x, 16) for x in args.range.split(":"))
+    lines = 0
+    rec = Recording(args.rec)
+    with open(args.output, "w") as out:
+        for t in iter_ticks(rec):
+            for page, h in t.changed:
+                a = rec.header.data_start + page * rec.header.page_size
+                if lo <= a < hi:
+                    out.write("G %d %x %08x\n" % (t.tick, a, h))
+                    lines += 1
+    print("%s: %d lines" % (args.output, lines))
+
+
 def cmd_tick_vectors(args):
     """The simulation ticks of a recording, as text for the port's tick_check. Per
     tick, in recording order: `D phase kind stream lo hi state caller line` for each
@@ -2375,6 +2391,12 @@ def main(argv=None):
     p.add_argument("--snapshots-from", type=int, default=0)
     p.add_argument("--snapshots-every", type=int, default=1)
     p.set_defaults(fn=cmd_tick_vectors)
+
+    p = sub.add_parser("pages", help="the hashes of the 4 KB .data pages of a range (setup_check's IG2_PAGES)")
+    p.add_argument("rec")
+    p.add_argument("range", help="LO:HI, hexadecimal addresses")
+    p.add_argument("-o", "--output", required=True)
+    p.set_defaults(fn=cmd_pages)
 
     p = sub.add_parser("unit-heights", help="the colony screen's ground group places (tick-vectors' U lines, with ticks)")
     p.add_argument("rec")

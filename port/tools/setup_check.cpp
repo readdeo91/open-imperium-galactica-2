@@ -23,9 +23,12 @@
 #include "core/tick.h"
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <array>
+#include <map>
 #include <stdexcept>
 #include <fstream>
 #include <iterator>
@@ -976,6 +979,71 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             game.rng.log = nullptr;
             // IG2_UNITDIFF=1: the ground groups whose place after the step is not the
             // original's (the U lines before the T line are taken after its step)
+            // IG2_PAGES=FILE (ig2rec.py pages): the ticks where a 4 KB page starts or stops
+            // being the original's
+            if (const char* pf = std::getenv("IG2_PAGES")) {
+                static std::ifstream in(pf);
+                static std::map<uint32_t, uint32_t> want_hash;
+                static std::map<uint32_t, bool> equal;
+                static int next_tick = -1;
+                static uint32_t next_page = 0, next_hash = 0;
+                const auto read = [&] {
+                    std::string g;
+                    if (!(in >> g >> std::dec >> next_tick >> std::hex >> next_page >> next_hash))
+                        next_tick = INT_MAX;
+                };
+                if (next_tick < 0)
+                    read();
+                for (; next_tick <= tick; read())
+                    want_hash[next_page] = next_hash;
+                for (const auto& [page, h] : want_hash) {
+                    uint32_t got = 2166136261u;
+                    for (uint32_t a = page; a < page + 0x1000; a += 4)
+                        got = (got ^ m.at<uint32_t>(a)) * 16777619u;
+                    const bool same = got == h;
+                    const auto was = equal.find(page);
+                    const bool now_new = was == equal.end(), it_was_equal = !now_new && was->second;
+                    if (now_new || it_was_equal != same)
+                        std::printf("  page %x tick %d: %s\n", page, tick, same ? "the original's" : "differs");
+                    // one word alone different: the hash gives the original's value for each
+                    // place it could be; those near the port's are printed (IG2_PAGES_SOLVE)
+                    if (!same && std::getenv("IG2_PAGES_SOLVE") && tick >= std::atoi(std::getenv("IG2_PAGES_SOLVE")) &&
+                        (it_was_equal || now_new)) {
+                        std::array<uint32_t, 1025> before{};
+                        before[0] = 2166136261u;
+                        for (uint32_t i = 0; i < 1024; i++)
+                            before[i + 1] = (before[i] ^ m.at<uint32_t>(page + i * 4)) * 16777619u;
+                        uint32_t after = h;
+                        for (uint32_t i = 1024; i-- > 0;) {
+                            const uint32_t have = m.at<uint32_t>(page + i * 4), mixed = after * 0x359c449bu; // the prime's inverse
+                            const uint32_t w = mixed ^ before[i];
+                            if (w - have + 0x8000u < 0x10000u || (w ^ have) < 0x100u || ((w ^ have) & 0xffffffu) == 0)
+                                std::printf("    %x: original %08x port %08x?\n", page + i * 4, w, have);
+                            after = mixed ^ have;
+                        }
+                    }
+                    equal[page] = same;
+                }
+            }
+            if (const char* ft = std::getenv("IG2_FLEET_TRACE")) { // FROM: each fleet slot's new owner, order and target after the steps from there on
+                static std::map<int, std::array<int, 4>> seen;
+                for (int i = 1; i <= m.at<int32_t>(0x993a58); i++) { // g_FleetCount
+                    const uint8_t* f = game.fleet(i);
+                    int16_t order, kind;
+                    float target, x, y;
+                    std::memcpy(&order, f + 0x40, 2);
+                    std::memcpy(&kind, f + 0x42, 2);
+                    std::memcpy(&target, f + 0x44, 4);
+                    std::memcpy(&x, f + 0x30, 4);
+                    std::memcpy(&y, f + 0x34, 4);
+                    const std::array<int, 4> now{f[0x15], order, kind, static_cast<int>(target)};
+                    auto& was = seen[i];
+                    if (was != now && tick >= std::atoi(ft))
+                        std::printf("trace tick %d fleet %d: owner %d->%d order %d->%d kind %d target %d at %.3f %.3f\n", tick, i, was[0], now[0],
+                                    was[1], now[1], now[2], now[3], x, y);
+                    was = now;
+                }
+            }
             if (std::getenv("IG2_UNITDIFF"))
                 for (const UnitPlace& h : unit_after) {
                     if (h.planet < 1 || static_cast<std::size_t>(h.planet) > game.ground_units.size())

@@ -56,18 +56,25 @@ int problem_of(const Memory& m, int k, int num, int den)
     return problem_curve(m, k, static_cast<double>(num) / static_cast<double>(den));
 }
 
-// exp(log((float)x) * 1.5) for x > 0, else 0 (the problems' weight into morale).
+// exp(log((float)x) * 1.5) for x > 0, else 0 (the problems' weight into morale). log()
+// comes back on the x87 stack in extended precision and only the product is stored as a
+// double; the truncated sum shows it when x is a square (3600: 216000.00000000003, a
+// double log gives 215999.99999999962). Long doubles truncate as the original's own code
+// does for every x to 40,000, and for the inverse below to 4,000,000 (where long double
+// is the x87's; elsewhere 65 and 29 of them are one off).
 double weigh(int x)
 {
     if (x <= 0)
         return 0.0;
-    return std::exp(std::log(static_cast<double>(static_cast<float>(x))) * 1.5);
+    return static_cast<double>(std::exp(static_cast<long double>(static_cast<double>(std::log(static_cast<long double>(static_cast<float>(x))) * 1.5L))));
 }
 
 // The morale curve over a weighted problem sum: (100 - curve) * 10.
 int morale_of(const Memory& m, int sum)
 {
-    const double d = sum == 0 ? 0.0 : std::exp(std::log(static_cast<double>(static_cast<float>(sum))) / 1.5);
+    const double d = sum == 0 ? 0.0
+                              : static_cast<double>(std::exp(static_cast<long double>(
+                                    static_cast<double>(std::log(static_cast<long double>(static_cast<float>(sum))) / 1.5L))));
     const int v = ftol(d) + 10000;
     const int c = v == 0 ? 0 : problem_curve(m, 0, static_cast<double>(v) / 10000.0);
     return (100 - c) * 10;
@@ -251,7 +258,7 @@ void recalculate_empire_economy(Game& game, bool full, int only)
 
     for (int p = 1; p <= max_planets; p++) {
         const uint32_t R = rec(p);
-        const int owner = m.at<uint8_t>(R + 0x20);
+        int owner = m.at<uint8_t>(R + 0x20);
         if (owner == 0 || (only != 0 && only != p))
             continue;
         auto& list = game.buildings.at(static_cast<std::size_t>(p));
@@ -427,6 +434,10 @@ void recalculate_empire_economy(Game& game, bool full, int only)
                     recalculate_empire_economy(game, false, p);
                 }
             }
+
+            // A revolt gives the planet to another empire: from here on the original
+            // reads the owner again at each use (its auto-build and taxes are the new one's).
+            owner = m.at<uint8_t>(R + 0x20);
 
             // The planet's problems 1..19 (0 where nothing feeds them).
             std::array<int32_t, 20> val{};
