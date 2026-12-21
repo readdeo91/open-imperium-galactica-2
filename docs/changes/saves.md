@@ -26,6 +26,9 @@
 | 2026-12-12 | `save1.sav`, `save2.sav` | copied to `kept-save1-20261212.sav` / `kept-save2-20261212.sav`, replaced by the slot 1 and 2 recordings' saves for regression replays, then put back (checked byte for byte) | the run folder's own saves differ from the recordings' |
 | 2026-12-12 | `save24.sav` (again) | overwritten at 12:34 by a mistaken replay (a new-game script for a load, so the game played on its own and autosaved); restored from `t167997-slot24.sav` by the slot 6 chain; the overwritten file kept as `kept-save24-20261212-b.sav` | |
 | 2026-12-12 | `save24.sav` | restored from `.../t167997-slot24.sav` in the same folder | an old-version script was refused and the game ran as an ordinary game, which overwrote the autosave |
+| 2026-12-21 | all saves | the whole folder (26 files) and `run/game/recordings` copied to `~/ig2-recordings/2026-12-21-all/` (catalogue `CATALOG.md`, `SHA256SUMS` checked), then every save removed from `run/game/Saves` | the user starts a new set of manual saves; replays need their start save copied back from there |
+| 2026-12-21 | `save12.sav` | put back from that archive, unchanged | the user keeps the rich, all-research Solarian story start |
+| 2026-12-21 | `save13.sav` (new) | `save12.sav` through `tools/save_reveal.py` (empire 1 meets empires 2–8, 88 more planets discovered; 1 owned and 29 hidden left), save name changed in the header to "story rich research revealed"; `convert_save` reads it | asked for by the user: the campaign start with the planets discovered |
 
 The originals stay in `~/ig2-recordings/`; nothing in the Windows-partition install
 was touched.
