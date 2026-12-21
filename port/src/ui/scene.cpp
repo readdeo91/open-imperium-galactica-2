@@ -154,13 +154,22 @@ std::shared_ptr<Model> Scene::create_empty_model()
 }
 
 // Object_Create (0x403ef0): the parent's first free slot (an object with no model
-// that is hidden: one UnregisterObject left), else a new one at the end
+// that is hidden: one UnregisterObject left), else a new one at the end. It sets
+// every field but the drawn place (+0xc0..+0xcc): a reused slot keeps the place its
+// last object was drawn at until the new object is drawn. A hidden object is never
+// drawn, so it keeps that place for good: an unbuilt fortress's turret guns (hidden
+// while flag 4 of +0x18c is set) are hit by the colony screen's mouse tests at the
+// old object's place, all over the screen when that was near the camera. A new slot
+// (realloc'd, so the original's place is whatever the heap held) starts at 0 here.
 Handle Scene::add_object(Model* parent, Object&& o)
 {
     for (std::size_t i = 0; i < parent->objects.size(); i++) {
         Object& slot = parent->objects[i];
         if (!slot.model && slot.hidden) {
+            float kept[3];
+            std::memcpy(kept, slot.drawn, sizeof kept);
             slot = std::move(o);
+            std::memcpy(slot.drawn, kept, sizeof kept);
             return {parent, static_cast<int>(i)};
         }
     }

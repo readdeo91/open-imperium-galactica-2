@@ -2241,3 +2241,17 @@ screen on save14 (IG2_CHEAT, key 0).
     spy screen's draw for a caught spy, story 22's arrival target, SetSpecialEmpireStatus,
     StoryCheckSpyCaught, CountAvailableMissions and Research_SetStatus ported).
   - freegame s1200: 120294 steps, 0 with differences.
+
+## The colony screen's unit under the mouse, and reused scene slots (2026-12-21)
+
+- **The bug the user saw:** with a Heavy Fortress under construction, every click on
+  the colony screen selected one of its turrets. Its turrets exist from placement
+  ("not placed yet", +0x18c flag 4), their guns are hidden, and a hidden object's
+  drawn place (+0xc0) is never written: the gun keeps what its scene slot held. The
+  mouse tests do not leave unplaced turrets out ([ig2source bugs.md](../../../ig2source/docs/bugs.md#colony)).
+- `Scene::add_object` (Object_Create) keeps a reused slot's drawn place, as the
+  original does; a new slot starts at 0 (the original's is heap garbage).
+- `g_Colony_MouseObject` is now set (Colony_UpdateScene's loop over the groups with
+  `unit_hit`, GrWar_CheckCoordinateCollision); it was -1 always. It sets the cursor
+  shape and decides right-click orders.
+- Checked: freegame s1200: 120294 steps, 0 with differences. Not checked on screen.

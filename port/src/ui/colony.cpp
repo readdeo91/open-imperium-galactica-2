@@ -1865,9 +1865,20 @@ void Colony::update_scene()
     if (I(0x99ec70) != 0 && cur == I(0x99ec74))
         B(0x78923f + pd) = 1;
     const bool visible_now = B(0x78923f + pd) != 0;
-    // Colony_UpdatePreviewObject: not ported. The group under the mouse
-    // (GrWar_CheckCoordinateCollision on the units' objects, not ported): none
+    // Colony_UpdatePreviewObject: not ported.
+    // g_Colony_MouseObject: the first live group (flag 2 clear) whose circle on screen
+    // holds the mouse (GrWar_CheckCoordinateCollision), whoever owns it, -1 for none.
+    // Turrets not placed yet (+0x18c flag 4) are not left out: their hidden guns keep
+    // the place their scene slot was last drawn at (Scene::add_object).
     I(0x824be0) = -1; // g_Colony_MouseObject
+    {
+        const float mx = static_cast<float>(I(0xa03b7c)), my = static_cast<float>(I(0xa03b78)); // g_LastMouseX / Y
+        for (int i = 0; i < group_count(); i++)
+            if (GroundUnit* g = group(i); g && !(g->get<uint32_t>(0x188) & 2) && unit_hit(*g, mx, my)) {
+                I(0x824be0) = i;
+                break;
+            }
+    }
     {
         // g_Colony_OwnObjectSelected: the first selected group is the player's
         B(0x8249e0) = 0;
