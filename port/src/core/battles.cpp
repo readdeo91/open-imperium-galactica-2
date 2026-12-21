@@ -19,6 +19,21 @@
 #include <vector>
 
 namespace ig2 {
+
+// StoryFlag_Get (0x5d930a): the value of story flag `id` (0 when there is none, and
+// g_Story_LookupFailed says which).
+uint8_t story_flag_get(Game& game, int id)
+{
+    auto& m = game.mem;
+    int i = 1;
+    while (i <= m.at<int32_t>(0xba33f0) && m.at<int32_t>(0xb83610 + static_cast<uint32_t>(i) * 8) != id) // g_StoryFlag_Count, _ID
+        i++;
+    if (i > m.at<int32_t>(0xba33f0))
+        i = 0;
+    m.at<int32_t>(0xba24c0) = i < 1; // g_Story_LookupFailed
+    return i < 1 ? 0 : m.at<uint8_t>(0xb83614 + static_cast<uint32_t>(i) * 8); // g_StoryFlag_Value
+}
+
 namespace {
 
 template <class T> T& field(uint8_t* rec, int off) { return *reinterpret_cast<T*>(rec + off); }
@@ -33,20 +48,6 @@ int32_t ftol(double v) { return static_cast<int32_t>(v); }
 uint8_t planet_owner(Game& game, int p)
 {
     return game.mem.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(p) * g::kPlanetRecordSize + 0x20);
-}
-
-// StoryFlag_Get (0x5d930a): the value of story flag `id` (0 when there is none, and
-// g_Story_LookupFailed says which).
-uint8_t story_flag_get(Game& game, int id)
-{
-    auto& m = game.mem;
-    int i = 1;
-    while (i <= m.at<int32_t>(0xba33f0) && m.at<int32_t>(0xb83610 + static_cast<uint32_t>(i) * 8) != id) // g_StoryFlag_Count, _ID
-        i++;
-    if (i > m.at<int32_t>(0xba33f0))
-        i = 0;
-    m.at<int32_t>(0xba24c0) = i < 1; // g_Story_LookupFailed
-    return i < 1 ? 0 : m.at<uint8_t>(0xb83614 + static_cast<uint32_t>(i) * 8); // g_StoryFlag_Value
 }
 
 // Story_OnSpaceBattleStart (0x5dc5a9): clears the story's battle switches and

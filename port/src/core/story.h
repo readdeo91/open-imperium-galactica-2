@@ -168,6 +168,8 @@ int story_player_firepower(Game& game);
 // empire's units of the design (design > 40: a story id, the design from 40 on whose
 // +0x80 it is); 0 for none.
 int story_find_design_in_fleets(Game& game, int empire, int design);
+// StoryFlag_Get (0x5d930a), in battles.cpp
+uint8_t story_flag_get(Game& game, int id);
 // GetStoryValue (0x5db705)(story, empire): every ship and tank of a design of the
 // story (design +0x80 / 10) not already the empire's moves to one new fleet of the
 // empire (Story_NewFleet mode -1, then put where the first one's fleet is), as the

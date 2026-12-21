@@ -225,6 +225,9 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - 400 and 401: the campaign's own stories.
   - 6: a planet turns rebel. 10: grow a new colony in time. 118, 179 (0xb3),
     181 (0xb5), 199 and 242 (0xf2).
+  - From the campaign2 recording (2026-12-21): 4 (the virus ship), 137 (0x89, an
+    unexplored planet that gives a research) and 176 (0xb0, mercenaries for 3,000 a
+    year).
   - Each branch whose helper is missing throws "story N: ... (not ported)". Missing
     helpers include RandomPick_Offer, PlayVideo, TriggerStoryEvent, the story-fleet
     arrivals (g_StoryTrig_FleetArrived) and GetMissionCounter.
@@ -1052,3 +1055,30 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x6f, a network battle start.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
+
+## The campaign2 recording (2026-12-21): the user's Solarian campaign, slot 1
+
+- `recordings/campaign2.bin` (format 11, 154,161 ticks, snapshots every 6,000) and its
+  74 saves are archived in `~/ig2-recordings/2026-12-21-campaign2/`. Vectors are in
+  `run/vectors/campaign2/` (`s0` = tick 1, `units.txt`, `tv.txt`). Run:
+  `IG2_UNITS=$V/units.txt IG2_FLEETDIFF=1 IG2_TICKS=$V/tv.txt build/port/setup_check --state $V/s0 run/game`.
+- All 79 saves load in the port (`convert_save`: no "not ported").
+- Stories running in its saves: 4 6 118 124 176 179 199 242 305 311 315 316 400 401 403
+  501 680 806 807 816 820 821 854 856 857 858, and 137 in play. Ported now: 4, 137,
+  176. Not yet: 124, 305, 311, 315, 316, 807, 856, 857, 858.
+- **Tick 7,048, solved:** a stream-0 draw too few (a wreck marker's tick, 0x439fb0).
+  The start state was saved just after a load, with `g_ViewSwitchPending` (0x990a61)
+  still set. The main loop (0x4c2280) clears it on its next pass without a screen
+  change, but the checker never did, so RemoveUnitGroup made no blast and no wreck
+  marker on the colony screen. `setup_check` now clears it on a tick whose view
+  did not change.
+- **Open:** from the snapshot at tick 18,000, fleet 18's name and flag 8 at +0x53
+  differ: the original made it an AI empire's main fleet (AI daily, "%s fleet" name,
+  flag 8 in `ai_daily.cpp`), the port did not. No draw differed. It is somewhere
+  between ticks 12,000 and 18,000.
+- **Stop (2026-12-21):** tick 36,235 (21,626 steps): story 124 (0x7c) runs. It is an
+  empire's fleet (0x4d9, empire 10) chasing a trader (0x4da, empire 9). It needs
+  Empire_PickRandomBelowPeace, Story_FindNearestFleet, Story_SetFleetReportWhenSeen,
+  Story_SetFleetBlink, Story_ClearFleetStoryMark, Story_SetMessageSender and
+  Trader_NextStoryId.
+

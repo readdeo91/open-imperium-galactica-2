@@ -819,6 +819,13 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     colony_kept_view = -1;
                 }
             }
+            // g_ViewSwitchPending: the main loop (0x4c2280) sets it on a screen change and
+            // clears it on its next pass without one. A start state saved just after a
+            // load has it set; left so, the colony screen's blasts and wreck markers
+            // (ApplyDamageToUnit, RemoveUnitGroup) would never be made (campaign2, tick
+            // 7,048: a stream-0 draw too few)
+            if (game.screen_view >= 0 && view == game.screen_view)
+                m.at<uint8_t>(0x990a61) = 0;
             game.screen_view = view; // the colony screen's markers; the battle screen's scene
             if (view == 0xb)
                 ig2::space_battle_enter_view(game);
