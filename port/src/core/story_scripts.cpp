@@ -2382,6 +2382,128 @@ void script_315(Game& game)
     }
 }
 
+// Research_PrerequisitesDone (0x642640)(item, empire (-1: the player)): the item is
+// known to the empire but not yet researched (status 1..3) and its prerequisites
+// (+0x2d, +0x2e, +0x2f; 0 for none) are researched (status 5)
+bool research_prerequisites_done(Game& game, int item, int e)
+{
+    auto& m = game.mem;
+    if (e == -1)
+        e = player(m);
+    const uint32_t it = 0x982d38 + static_cast<uint32_t>(item) * 0x114; // g_Item_Name
+    const int s = m.at<uint8_t>(it + static_cast<uint32_t>(e) + 0x45);
+    if (s == 0 || s > 3)
+        return false;
+    for (uint32_t k = 0x2d; k <= 0x2f; k++) {
+        const int pre = m.at<uint8_t>(it + k);
+        if (pre != 0 && m.at<uint8_t>(0x982d7d + static_cast<uint32_t>(pre) * 0x114 + static_cast<uint32_t>(e)) != 5) // g_EmpireResearchStatus_Base
+            return false;
+    }
+    return true;
+}
+
+// 129 (0x5eec8e), story 0x81: a hidden planet is revealed (0x50b) with a research to
+// be had (var 0x50b, none: the story ends). Message 0x50b (20 days) gives its place
+// (x + 300, y + 300 and a third figure, each with rand(5, 0, 99) / 100 added).
+// Answer 2: 3,000 paid, the objective failed and 400 days (timer 0x50f) for the
+// player. Answer 3 or the message expiring ends it, as does the planet taken (daily).
+// A player fleet reaching the planet: var 0x50b set to 1 (the research lost: the
+// original's), message 0x510, the planet's tag gone, fleet 0x50c sent there, and 20
+// days on (timer 0x50b) message 0x50d (time out) or 0x50c and 15 days later 0x50f with
+// the research (or another; none: text 0x50b).
+void script_129(Game& game)
+{
+    auto& m = game.mem;
+    if (!story_is_running(game, 0x81, true))
+        return;
+    if (story_just_started(game, 0)) {
+        const int p = story_reveal_nearest_hidden_planet(game);
+        story_add_planet_id(m, p, 0x50b);
+        const int item = count_available_missions(game, -1, 0);
+        story_set_var(m, 0x50b, item);
+        story_set_var(m, 0x512, 0);
+        if (item == 0) {
+            story_win_mission(game, 0, true);
+        } else {
+            story_new_message(game, 0x50b, 0x14);
+            story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188);
+            const auto fmt = [](double v) {
+                char b[64];
+                std::snprintf(b, sizeof b, "%.2f", v);
+                return std::string(b);
+            };
+            const float k300 = m.at<float>(0x67e644);
+            int r = game.rng.draw(5, 0, 99); // (line 0x60a)
+            story_set_message_param(game, 2, fmt(static_cast<double>(r) / 100.0 + (static_cast<double>(m.at<float>(0x96f538 + static_cast<uint32_t>(p) * 0x188)) + k300)));
+            r = game.rng.draw(5, 0, 99); // (line 0x60c)
+            story_set_message_param(game, 3, fmt(static_cast<double>(r) / 100.0 + (static_cast<double>(m.at<float>(0x96f53c + static_cast<uint32_t>(p) * 0x188)) + k300)));
+            const int whole = game.rng.draw(5, 0, 600); // (line 0x60e)
+            r = game.rng.draw(5, 0, 99);
+            story_set_message_param(game, 4, fmt(static_cast<double>(r) / 100.0 + static_cast<double>(whole)));
+            story_set_var(m, 0x50d, 1);
+            story_set_var(m, 0x50e, 1);
+            story_set_var(m, 0x50f, 0);
+        }
+    }
+    if (answered(m, 0x50b, 2)) {
+        player_money(game, -3000.0);
+        story_fail_objective(game, 0x50b, -1);
+        story_start_timer(game, 0x50f, 400);
+        story_set_var(m, 0x50d, 0);
+    }
+    if (answered(m, 0x50b, 3) || expired(m, 0x50b))
+        story_win_mission(game, 0, true);
+    if (trig(m, kTrigDaily) && story_get_var(m, 0x50e) != 0 &&
+        m.at<uint8_t>(0x96f540 + static_cast<uint32_t>(story_resolve_planet(game, 0x50b, 0)) * 0x188) != 0) { // g_PlanetOwnerIDs
+        if (story_get_var(m, 0x50d) != 0)
+            story_remove_messages(game, 0x50b); // SetObjectDiscovered
+        story_win_mission(game, 0, true);
+    }
+    if (timer_expired(m, 0x50f))
+        story_set_var(m, 0x50f, 1);
+    if (story_fleet_arrived_at_planet(game, 0, 0x50b) && game.fleet(m.at<int32_t>(0xba33fc))[0x15] == player(m) && // g_StoryTrig_ArrivedFleet
+        story_get_var(m, 0x512) == 0) {
+        story_set_var(m, 0x512, 1);
+        planet_remove_info_tag(game, story_resolve_planet(game, 0x50b, 0), -0x50b, false);
+        story_set_var(m, 0x50b, 1);
+        story_new_message(game, 0x510, 0);
+        story_start_timer(game, 0x50b, 0x14);
+        story_set_var(m, 0x50e, 0);
+        // ActivateMission (0x5d8676)(0x50c, 0x50c): the fleet sent to the planet (order 1)
+        const int f = story_resolve_fleet(game, 0x50c, 0);
+        const int t = story_resolve_planet(game, 0x50c, 0);
+        if (f > 0 && t > 0)
+            fleet_set_order(game, f, 1, 1, std::bit_cast<uint32_t>(static_cast<float>(t)), 0);
+        m.at<int32_t>(0xba24c0) = !(f > 0 && t > 0); // g_Story_LookupFailed
+        // TriggerStoryEvent (0x5d776f): the fleet's story id cleared
+        if (const int g2 = story_resolve_fleet(game, 0x50c, 0); g2 != 0)
+            std::memset(game.fleet(g2) + 0x16, 0, 2);
+    }
+    if (timer_expired(m, 0x50b)) {
+        game.rng.draw(5, 1, 20); // (line 0x668, not used)
+        if (story_get_var(m, 0x50f) == 1) { // StoryVar_Equals
+            story_new_message(game, 0x50d, 0);
+            story_win_mission(game, 0, true);
+        } else {
+            story_new_message(game, 0x50c, 0);
+            // PlayVideo(text 6, 0x50c): the screen's
+            story_start_timer(game, 0x50c, 0xf);
+        }
+    }
+    if (timer_expired(m, 0x50c)) {
+        story_new_message(game, 0x50f, 0);
+        if (!research_prerequisites_done(game, story_get_var(m, 0x50b), -1))
+            story_set_var(m, 0x50b, count_available_missions(game, -1, 0));
+        if (const int item = story_get_var(m, 0x50b); item != 0) {
+            research_set_status(game, item, 5, player(m));
+            story_set_message_param(game, 1, 0x982d38 + static_cast<uint32_t>(item) * 0x114); // g_Item_Name
+        } else {
+            story_set_message_param(game, 1, game.keyed.get(5, 0x50b));
+        }
+        story_win_mission(game, 0, true);
+    }
+}
+
 // 176 (0x5f9e9d), story 0xb0: an offer of a fleet for 3,000 a year (message 0x6e1,
 // after rand(5, 0x6a4..0x898) days; the race of an empire SetEventStatus picks as its
 // parameter), then the yearly pay (0x6e2, or paid without asking once answered 4).
@@ -3012,7 +3134,7 @@ struct Entry {
 // the scripts in the order the pass runs them: the modules (Begin, Rnd, Brnd, Fable,
 // Scen, Line, Elem; skipped in a network game), Net, then UpdateStoryState's own
 constexpr Entry kModules[] = {
-    {4, script_4}, {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {102, script_102}, {118, script_118}, {124, script_124}, {134, script_134}, {137, script_137}, {150, script_150}, {170, script_170}, {176, script_176}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {311, script_311}, {315, script_315}, {403, script_403}, {501, script_501}, {680, script_680}, {806, script_806}, {816, script_816}, {820, script_820}, {821, script_821}, {854, script_854},
+    {4, script_4}, {6, script_6}, {10, script_10}, {22, script_22}, {23, script_23}, {102, script_102}, {118, script_118}, {124, script_124}, {129, script_129}, {134, script_134}, {137, script_137}, {150, script_150}, {170, script_170}, {176, script_176}, {179, script_179}, {181, script_181}, {199, script_199}, {242, script_242}, {311, script_311}, {315, script_315}, {403, script_403}, {501, script_501}, {680, script_680}, {806, script_806}, {816, script_816}, {820, script_820}, {821, script_821}, {854, script_854},
 };
 constexpr Entry kOwn[] = {{400, script_400}, {401, script_401}};
 
