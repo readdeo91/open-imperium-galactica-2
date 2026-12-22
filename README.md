@@ -9,6 +9,7 @@ and the game's data files are not part of it.
 is recorded, how the port is checked against it and how a difference is traced, with
 every tool. [docs/records-and-replays.md](docs/records-and-replays.md) tells how the recorder and
 replayer got where they are, and what is open.
+[docs/to-reproduce.md](docs/to-reproduce.md) is the checklist of what still has to be played and recorded.
 [docs/changes/](docs/changes/README.md) lists everything they change: in the running
 game, in saves and files, and the formats, tools and tests, with where replays stand.
 

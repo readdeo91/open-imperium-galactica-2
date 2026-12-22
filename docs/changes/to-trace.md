@@ -5,6 +5,9 @@ what is known, and how to go at it. When one is solved, move what was found into
 file it belongs to (game.md, saves.md, ig2source `docs/bugs.md`, ...) and delete the
 entry here. Started 2026-12-12.
 
+What somebody has to play in the original to settle these is in
+[to-reproduce.md](../to-reproduce.md).
+
 ## Replays
 
 ### 1. Ground state differences between a reference and its replays (highest priority)
