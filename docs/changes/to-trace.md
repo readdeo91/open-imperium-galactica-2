@@ -1093,6 +1093,8 @@ No recording gives these commands, so each one was read in the asm only.
   `g_Net_SpaceBattleActive`, set in network games only. It now goes by the battle's own
   running flag (+0x1f7e). Checked with a replay of silveda2's first 800 ticks. Recordings of
   games someone played before 2026-12-22 14:00 have no battle copies.
+- Open, small: in that replay object 2's +0xe8 (its turn matrix) is one last bit off the
+  port's at battle step 5; +0x12c is an unset stack word. No draw or hit differs from it.
 
 ## The silveda1 recording (2026-12-22): story 807 again, from campaign2's save3
 
