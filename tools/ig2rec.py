@@ -85,7 +85,7 @@ SOUND_FUNCTIONS = {0x522220: "PlayMusicTrack", 0x55dea0: "PlaySoundEffect", 0x55
                    0x55e520: "PlayWavFile", 0x55e760: "PlaySoundEffectFile", 0x55f080: "PlayClickSound",
                    0x55f840: "SoundEffect_Stop", 0x560960: "MessageVoice_Stop", 0x560c50: "MessageVoice_Play",
                    0x562500: "StartSoundBufferPlayback", 0x56c1e0: "PlayRaceSpeech", 0x56c820: "SoundFile_Play",
-                   0x56c8a0: "Speech_PlayFile", 0x5721f0: "PlayExplosionSound"}
+                   0x56c8a0: "Speech_PlayFile", 0x5721f0: "SpaceBattle_EmitExplosionFlash"}
 WM_NAMES = {0x0f: "WM_PAINT", 0x10: "WM_CLOSE", 0x12: "WM_QUIT", 0x1c: "WM_ACTIVATEAPP", 0x100: "WM_KEYDOWN",
             0x101: "WM_KEYUP", 0x102: "WM_CHAR", 0x104: "WM_SYSKEYDOWN", 0x105: "WM_SYSKEYUP", 0x113: "WM_TIMER",
             0x200: "WM_MOUSEMOVE", 0x201: "WM_LBUTTONDOWN", 0x202: "WM_LBUTTONUP", 0x203: "WM_LBUTTONDBLCLK",
@@ -873,6 +873,12 @@ CHECKER_SCREEN_RANGES += [(0x9dd46c + i * 0x88, 0x9dd46e + i * 0x88, "story mess
 # (g_StoryMsg_AnswerCount 0x9f3d28 + i * 0x54, the answers from +4); the checker calls
 # it when a count goes up (slot12: story 179's mercenary fleet bought).
 CHECKER_SCREEN_RANGES += [(0x9f3d28 + i * 0x54, 0x9f3d28 + (i + 1) * 0x54, "story message %d answers" % i) for i in range(100)]
+# A story design (a hired ship) dismissed in the fleet panel's unit menu raises story event
+# 0x19 (fleet, design) from the screen (Starmap_HandleMouse, 0x5b2f..), no command: the
+# script removes the ship at once, and only an emptied fleet's deletion is a command 0x1b
+# (shinari2, tick 92,659: Rafgar Grunt). The checker calls it when the event's record
+# (g_StorySpecial_Type, _Data1 the fleet, _Data2 the design) is written with that type.
+CHECKER_SCREEN_RANGES += [(0xba33f8, 0xba33fc, "story event type"), (0xba4234, 0xba423c, "story event fleet and design")]
 CHECKER_SCREEN_RANGES += [(0x96f4f0, 0x96f4f1, "transfer window open"), (0x99bee8, 0x99bef0, "transfer window fleets"),
                           (0x96e3bc, 0x96e3bd, "transfer window with a planet")]
 # SpaceBattle_CheckEnd (0x580360) skips its turn, one in 100 steps, while the battle screen's

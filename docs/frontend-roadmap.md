@@ -251,7 +251,7 @@ This is shared with the core work on `spacewar.cpp`, `grwar.cpp` and
     kind 1); the minimap's unit dots; UnitGroup_UpdateSmokeAndPulse (in the core);
     clicking a unit (SelectUnitTarget, GrWar_CheckCoordinateCollision); the camera
     following a unit; the landing pods' clicks and the waiting unit's design name (not exercised:
-    no save has them); a spied planet's red footprints; the placement grid (UpdateGroundWar); the landing zone's outline (ProcessObjectPoolUpdates); the damaged units' smoke (the +0x1bc effect list, DrawParticleSystem); the units' shadows and path marks (Colony_DrawBattleAndFlare, GrWar_DrawBattle, UnitGroup_DrawModelAndPathMarks, GrWar_DrawUnitModel); the lens flare (Colony_MarkSunPixel, Colony_DrawLensFlare).
+    no save has them); a spied planet's red footprints; the placement grid (Colony_DrawPlacementGrid); the landing zone's outline (ColonyGround_GenerateOutline); the damaged units' smoke (the +0x1bc effect list, DrawParticleSystem); the units' shadows and path marks (Colony_DrawBattleAndFlare, GrWar_DrawBattle, UnitGroup_DrawModelAndPathMarks, GrWar_DrawUnitModel); the lens flare (Colony_MarkSunPixel, Colony_DrawLensFlare).
   - Still to port, on the screen:
     - the projectiles and effects (the battle's +0 effect list and the other kinds
       of the +0x1bc list); the wreck markers' draw (0x439cf0: the core keeps only

@@ -2347,7 +2347,7 @@ namespace {
 // +0x48 above 0, and every emitter writes 0 there).
 void crt_skip(Game& game, int n) { game.crt.skip(n); }
 
-// PlayExplosionSound (0x5721f0)(kind, size, at), thiscall on the battle: a flash (no
+// SpaceBattle_EmitExplosionFlash (0x5721f0)(kind, size, at), thiscall on the battle: a flash (no
 // sound, despite its name) in one of the scene's five explosion lists, with a random
 // drift: three rand(), with a scene (+0x1f7c) only
 void explosion_flash(Game& game, uint32_t battle)

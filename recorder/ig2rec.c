@@ -2392,7 +2392,7 @@ SOUND_HOOK(StartSoundBufferPlayback)
 SOUND_HOOK(PlayRaceSpeech)
 SOUND_HOOK(SoundFile_Play)
 SOUND_HOOK(Speech_PlayFile)
-SOUND_HOOK(PlayExplosionSound)
+SOUND_HOOK(SpaceBattle_EmitExplosionFlash)
 #undef SOUND_HOOK
 
 static const HookSpec g_hooks[] = {
@@ -2461,7 +2461,7 @@ static const HookSpec g_hooks[] = {
     {"PlayRaceSpeech", FN_PlayRaceSpeech, 7, {0x8b, 0x54, 0x24, 0x04, 0x83, 0xec, 0x08}, on_PlayRaceSpeech},
     {"SoundFile_Play", FN_SoundFile_Play, 5, {0xa0, 0xd9, 0xf6, 0x81, 0x00}, on_SoundFile_Play},
     {"Speech_PlayFile", FN_Speech_PlayFile, 5, {0xa0, 0xd9, 0xf6, 0x81, 0x00}, on_Speech_PlayFile},
-    {"PlayExplosionSound", FN_PlayExplosionSound, 5, {0x83, 0xec, 0x20, 0x53, 0x55}, on_PlayExplosionSound},
+    {"SpaceBattle_EmitExplosionFlash", FN_SpaceBattle_EmitExplosionFlash, 5, {0x83, 0xec, 0x20, 0x53, 0x55}, on_SpaceBattle_EmitExplosionFlash},
 #undef PROLOGUE_ALIGN
 #undef SOUND_ON
 };

@@ -1074,6 +1074,27 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The shinari2 recording (2026-12-22): the Shinari campaign to its victory
+
+From the rich slot 11, 132,305 ticks, 32 game years, storyline 550. **76,733 steps, 0 with
+differences.** Archived in `~/ig2-recordings/2026-12-22-shinari2/`, vectors in `run/vectors/shinari2`.
+
+- Tick 92,839 (the checker's fault): the original's speed fell to 1 and the port's did not. The
+  hired ship of story 242 (fleet 43) had been dismissed in the fleet panel at tick 92,659. The
+  panel raises story event 0x19 (fleet, design), which removes the ship; the checker did not pass
+  it on, so the port's ship lived and held up another fleet for a tick. `ig2rec.py` now writes
+  the event's record (0xba33f8, 0xba4234, 0xba4238) and setup_check runs the event.
+- **Still open:** the star map raises events 0x11 and 0x12 as well (`ui/starmap_mouse.cpp`). The
+  checker does not pass those on; no recording has needed them so far.
+- Tick 122,738 (fixed, a bug of the port): stories 861 and 862 took the Kra'hen's name through the
+  original's pointer (g_Empire_RaceNames_Krahen), which points into the original's own heap. The
+  port stopped with an exception. Both now use `race_name(game, 5)`; only 861's is seen.
+- Two stories end at their own check, in the original too: 22 (the treasure map) finds no planet
+  the player has not seen, because slot 11 has them revealed; and 139.
+- **The victory is the third kind:** in the step after the last tick only the Solarians are left
+  (2 planets), allied with the player since message 8613 ("Help the Solarians"), so
+  Game_CheckVictory wins with only allies left. Seen in the port with a made-up tick after the last.
+
 ## The krahen-force recording (2026-12-22): the campaign won by force
 
 From krahen3's last autosave (slot 24), 5,329 ticks. **3,855 steps, 0 with differences, without a
@@ -1114,7 +1135,7 @@ differences.** Archived in `~/ig2-recordings/2026-12-22-krahen3/`, vectors in `r
   sound, 40 in 100 steps at random), its debris (6 each, only while one of the 40 slots is free; a
   piece flies 80 steps), a hit (4 and 3, and 1 for the sound), and `PlayRaceSpeech`, the captains'
   cries (1, at most one in 30 frames, and a phrase rests about 110 frames).
-- `PlayExplosionSound` (0x5721f0) makes a flash, not a sound; ig2source's name is wrong.
+- `SpaceBattle_EmitExplosionFlash` (0x5721f0, before 2026-12-22 PlayExplosionSound) makes a flash, not a sound.
 - With `IG2_DBG_CRT` what is left in the battle view is the screen's: `SpaceBattle_ScaleScene` once
   as a battle closes (36 per missile trail), one a frame while paused, and the answers to
   the player's orders (`PlayRaceSpeech` from the mouse; the port moves only its clock there).

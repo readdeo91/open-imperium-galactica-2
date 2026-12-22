@@ -64,7 +64,7 @@
 #define FN_PlayRaceSpeech 0x56c1e0u
 #define FN_SoundFile_Play 0x56c820u
 #define FN_Speech_PlayFile 0x56c8a0u
-#define FN_PlayExplosionSound 0x5721f0u
+#define FN_SpaceBattle_EmitExplosionFlash 0x5721f0u
 #define SITE_FrameStart 0x4c1281u /* every 10 ms screen frame */
 #define SITE_StepDone 0x4c16c0u   /* right after the tick pass's Net_AdvanceStep returns */
 #define SITE_FatalMessage 0x523096u /* Log_Write's fatal path: call [MessageBoxA] ("...Generate exception?") */

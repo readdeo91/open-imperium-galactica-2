@@ -809,7 +809,7 @@ bool Ai::can_colonize_planet(int e, int p)
     return false;
 }
 
-// FindEmpireBestFleetForMission (0x51f4a0)(x, y, e): the empire's fleet with
+// FindNearestColonizerFleet (0x51f4a0)(x, y, e): the empire's fleet with
 // colonizers (+0x4c) not already colonizing (+0x52 bit 3) nearest by 2|dx| + |dy|
 // (each truncated); 0 when none.
 int Ai::find_best_fleet_for_mission(int x, int y, int e)
@@ -831,7 +831,7 @@ int Ai::find_best_fleet_for_mission(int x, int y, int e)
     return best;
 }
 
-// DispatchTransportFleet (0x51f560)(x, y, e): FindEmpireBestFleetForMission for
+// FindNearestTerraformerFleet (0x51f560)(x, y, e): FindNearestColonizerFleet for
 // terraformers: the empire's fleet with terraformers (+0x4e) not already
 // terraforming (+0x52 bit 4) nearest by 2|dx| + |dy|; 0 when none. (Named for
 // transports, but it looks for terraformers.)
@@ -992,7 +992,7 @@ void Ai::pick_research(int e)
     }
 }
 
-// DispatchInvasionFleet (0x51f080)(fleet, planet): the fleet's first terraformer
+// DispatchTerraformerFleet (0x51f080)(fleet, planet): the fleet's first terraformer
 // (design +0x35) goes to terraform the planet, always in a new fleet "Terraformer"
 // (even when it is the fleet's only ship; the old fleet is kept, empty or not). The
 // new fleet gets +0x52 bit 4 and the empire one terraformer less

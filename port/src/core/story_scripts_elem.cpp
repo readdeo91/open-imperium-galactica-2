@@ -3051,7 +3051,7 @@ void script_861(Game& game)
             throw StoryCheckFailed("check");
         }
         story_new_message(game, 0x21a5, 0x78);
-        story_set_message_param(game, 1, text_at(m, m.at<int32_t>(g_Empire_RaceNames_Krahen)));
+        story_set_message_param(game, 1, race_name(game, 5));
     }
     if (message_answered(m, 0x21a5, 2)) {
         story_set_var(m, 0x21a3, 1);
@@ -3391,7 +3391,7 @@ void script_864(Game& game)
     if (timer_expired(m, 0x21c0)) {
         if (!(get_empire_money(game, player(m), 0) <= 100000.0)) {
             story_new_message(game, 0x21c1, 0);
-            story_set_message_param(game, 1, text_at(m, m.at<int32_t>(g_Empire_RaceNames_Krahen)));
+            story_set_message_param(game, 1, race_name(game, 5));
         } else {
             story_start_timer(game, 0x210c, 0x34);
         }

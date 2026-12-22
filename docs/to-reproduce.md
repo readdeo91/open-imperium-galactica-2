@@ -52,10 +52,9 @@ Add `load6` at the end to start from save 6. Then:
   - [ ] Storyline 720 (four pirate groups): a **new** Kra'hen campaign from the main menu; the
         game takes the storyline not played last. Refuse the people who offer themselves this
         time, and kill or torture the pirate captain.
-- [ ] **2. The Shinari campaign**, from slot 11 (`load11`, "shinari-start rich": 10 billion
-      credits, all research, ten top spies, planets revealed). Its opening missions, people for
-      hire and storylines (530, 550). Record it as `shinari2.bin`; `shinari1.bin` is only the
-      start of the game up to that save.
+- [x] **2. The Shinari campaign**, from slot 11: `shinari2.bin`, won, storyline 550. Not in it:
+      the other storyline (530), and the treasure map (story 22), which needs a planet you have
+      not seen, so a game without the planets revealed.
 - [ ] **3. A new Solarian campaign from the main menu.** It should give the other storyline
       (560, Prof. Zaschkin). Answer differently from last time: refuse people, let the
       terrorists go, ask Silveda for money.
@@ -69,7 +68,7 @@ Add `load6` at the end to start from save 6. Then:
 ### Messages and spies
 - [ ] Leave an offer unanswered until it runs out.
 - [ ] Open a story message that has a star map in it (at 1024x768 if you can).
-- [ ] Do a spy mission that a story gives (stories 127, 802, 824, 850, 852, 861).
+- [x] Do a spy mission that a story gives: `shinari2.bin` (127, 802, 852, 861).
 
 ### Planets and colonies
 - [ ] Start a colony's self-destruct and stop it before it runs out.
@@ -99,6 +98,7 @@ Add `load6` at the end to start from save 6. Then:
 - [x] The same, but refuse the surrender: `krahen-refuse.bin`.
 - [x] Win by force: refuse, take the last planet, and let the days run until the victory:
       `krahen-force.bin`.
+- [x] Win with only an ally left: `shinari2.bin`.
 - [ ] Load a save from late in a long game, and play on for half an hour or more.
 
 ## Only with the console
@@ -117,6 +117,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `shinari2.bin`, 2026-12-22 | the Shinari campaign from slot 11 to the victory, 32 game years: storyline 550 with 502, 802, 816, 852, 860, 861 and 862, story spy missions, the hired captains (176, 177, 184), a hired ship bought and dismissed (242), the Hypergun and the Black Hole generator, 45 space battles, and the win with only the allied Solarians left; it showed one fault in the port (story 861), now fixed, and the port matches all of it |
 | `krahen-force.bin`, 2026-12-22 | from krahen3's last autosave: the surrender refused, the last rival left without a planet for 100 days, defeated, and the campaign won by force; the port matches all of it |
 | `krahen-refuse.bin`, 2026-12-22 | from krahen3's last autosave: the last rival's surrender refused (story 405), its last planet taken, 5 space battles; ends 4 days later, before the victory; the port matches all of it |
 | `krahen3.bin`, 2026-12-22 | the Kra'hen campaign from slot 10 to the victory, 32 game years: storyline 710 with its chapters 842, 841, 830, 831, 832, 817, 834, 835 and 837, half of 815, two warriors hired (222, 227), the slave-master (233), the Seer's supernova (231) and radar (238), the pirate captain enslaved (236), eight random events with their Kra'hen messages, 64 space battles on the screen, the last rival's surrender accepted (405); it showed two faults in the port, now fixed, and the port matches all of it |

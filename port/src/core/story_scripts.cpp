@@ -251,13 +251,13 @@ void script_10(Game& game)
 }
 
 // 22 (0x5e7dc7), story 0xdd: of the story planets 500 .. 500 + var 500 - 1 the player
-// has not seen, the nearest to the player's (message 0xdd, the Kra'hen's 0x2405); the
+// has not seen, the nearest to the player's (message 0xdd, the Shinari's 0x2405); the
 // player's first fleet there, or the player colonizing it, earns 20,000 (message 0xdf,
 // 0x2407) when nobody else holds it; another empire colonizing it ends the story
 void script_22(Game& game)
 {
     auto& m = game.mem;
-    const bool krahen = m.at<int32_t>(0x712664) == 2; // g_SelectedRaceIndex
+    const bool shinari = m.at<int32_t>(0x712664) == 2; // g_SelectedRaceIndex
     if (story_just_started(game, 0)) {
         const int n = story_get_var(m, 500);
         if (story_resolve_fleet(game, -player(m), 1) == 0)
@@ -280,7 +280,7 @@ void script_22(Game& game)
         if (best == 0)
             throw StoryCheckFailed("story 22: no unseen planet (check failed, st_begin.cpp 0x8e1)");
         story_add_planet_id(m, best, 0xdd);
-        story_new_message(game, krahen ? 0x2405 : 0xdd, 0);
+        story_new_message(game, shinari ? 0x2405 : 0xdd, 0);
         story_set_message_param(game, 1, game.keyed.get(0x1d, best_k + 1));
     }
     const bool special10 = story_is_special_event(game, 10, 0, 0, 0);
@@ -299,7 +299,7 @@ void script_22(Game& game)
     const int p = story_resolve_planet(game, 0xdd, 0);
     const int owner = m.at<uint8_t>(g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188 + 0x20);
     if (owner == 0 || owner == player(m)) {
-        story_new_message(game, krahen ? 0x2407 : 0xdf, 0);
+        story_new_message(game, shinari ? 0x2407 : 0xdf, 0);
         player_money(game, 20000.0); // (line 0xe01)
         story_set_message_param(game, 1, g::kPlanetRecords + static_cast<uint32_t>(p) * 0x188); // its name
     }

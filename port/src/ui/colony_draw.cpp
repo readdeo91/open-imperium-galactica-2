@@ -195,7 +195,7 @@ void Colony::draw_selection_highlight()
 
 void Colony::build_landing_zone()
 {
-    // ProcessObjectPoolUpdates (0x40b010; the name is wrong; its log calls it
+    // ColonyGround_GenerateOutline (0x40b010; its log calls it
     // GrWar::GenerateKorvonal, "outline"), on the planet's g_ColonyGround_Records
     // entry: the proximity grid is built if missing; the old lists are dropped; then
     // every cell (4..191, 4..191) that is near a building or taken
@@ -305,7 +305,7 @@ void Colony::draw_landing_zone()
 
 void Colony::draw_placement_grid()
 {
-    // UpdateGroundWar (0x44d290; the name is wrong): while placing a building, unless
+    // Colony_DrawPlacementGrid (0x44d290): while placing a building, unless
     // the mouse is off the ground: the cells around the mouse's cell, the building's
     // footprint and one more on each side, each cell's square 10 below the ground, red
     // (0x80be0000) where g_Colony_OccupancyGrid is taken, grey (0x8082889b) where free;
@@ -1108,7 +1108,7 @@ void Colony::draw_selection_info(int x, int y)
 
 int Colony::selection_item_shown()
 {
-    // GetEmpireRaceName_Localized (0x4312f0; the name is wrong): the selected units'
+    // Colony_GetSelectionItemShown (0x4312f0): the selected units'
     // +0x1d0 bits counted (bit 4 never: the index skips it), and one of the bits found
     // shown in turn, a new one every 120 frames: its equipment item (0 for none). An
     // index above 0x11 leaves the caller's variable as it was (uninitialised there);

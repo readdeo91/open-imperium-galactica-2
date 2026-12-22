@@ -332,6 +332,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     std::optional<uint32_t> redeploy_from;
     // story message answers seen in W lines: (record, its answer count before them)
     std::vector<std::pair<int, int32_t>> answers_pending;
+    bool dismissed_pending = false; // story event 0x19 raised by the fleet panel (W lines)
     std::vector<RecDraw> story_draws; // the story code's draws between ticks
     // the spy screen's draws before it sends the player's 0x4a (fate, empire, slot) for
     // a caught spy (ProcessSpyUIAction, spy.cpp 0x30b and 0x310; the recording has no
@@ -390,7 +391,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             }
             continue;
         }
-        if (line[0] != 'W' && line[0] != 'D' && !story_draws.empty() && answers_pending.empty()) {
+        if (line[0] != 'W' && line[0] != 'D' && !story_draws.empty() && answers_pending.empty() && !dismissed_pending) {
             // no answer: the draws were the screen's own story calls; stepped as recorded,
             // unless the port has made them already (a message read)
             for (const RecDraw& d : story_draws) {
@@ -399,7 +400,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             }
             story_draws.clear();
         }
-        if (line[0] != 'W' && line[0] != 'D' && !answers_pending.empty()) {
+        if (line[0] != 'W' && line[0] != 'D' && (!answers_pending.empty() || dismissed_pending)) {
             // the streams as before the held draws
             std::vector<std::pair<int, uint32_t>> after;
             for (const RecDraw& d : story_draws) {
@@ -439,6 +440,16 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                         if (!keep)
                             return 1;
                     }
+                }
+            }
+            if (dismissed_pending) { // Story_TriggerSpecialEvent(0x19, the fleet, the design)
+                dismissed_pending = false;
+                try {
+                    ig2::story_trigger_special(game, 0x19, m.at<int32_t>(0xba4234), m.at<int32_t>(0xba4238));
+                } catch (const std::exception& e) {
+                    std::printf("tick %d (after %d steps): %s\n", last_tick, sim, e.what());
+                    if (!keep)
+                        return 1;
                 }
             }
             for (const auto& [stream, st] : after)
@@ -617,6 +628,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 std::sscanf(q, "%2x", &v);
                 m.at<uint8_t>(at) = static_cast<uint8_t>(v);
             }
+            // a hired ship dismissed in the fleet panel: story event 0x19's record written
+            // (g_StorySpecial_Type, _Data1 and _Data2), run at the next line that is not a W
+            if ((from >= 0xba33f8 && from < 0xba33fc) || (from >= 0xba4234 && from < 0xba423c))
+                dismissed_pending = m.at<int32_t>(0xba33f8) == 0x19;
             if (story_msg && !was_viewed && m.at<uint8_t>(story_rec + 5)) {
                 try {
                     ig2::story_on_message_viewed(game, m.at<int32_t>(story_rec)); // Story_OnMessageViewed

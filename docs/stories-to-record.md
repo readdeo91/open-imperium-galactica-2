@@ -26,8 +26,12 @@ storyline 710. All research was done from the start, so 841 and 831 (research or
 krahen-refuse and krahen-force go back to its last autosave and refuse the surrender; krahen-force
 wins by force.
 
-So nothing of a Shinari campaign, of the storylines 560 (Solarian) and 720 (Kra'hen), or of a
-scenario has ever been recorded. All the free games are without stories.
+One play as the Shinari: shinari2 (`shinari2.bin`), from the rich slot 11 to the victory, with the
+storyline 550. All research was done and the planets revealed from the start, so the treasure map
+(22) could not start: it needs a planet not seen yet.
+
+So nothing of the storylines 560 (Solarian), 530 (Shinari) and 720 (Kra'hen), or of a scenario
+has ever been recorded. All the free games are without stories.
 
 **One answer is missing everywhere: no answer.** Most offers run out if left unread or
 unanswered for some weeks or months. No recording lets one run out.
@@ -52,7 +56,7 @@ Ported from the machine code, not yet seen in a recording, and what shows it:
 | A message that runs out | any offer is left unanswered |
 | A fleet through a wormhole | only after story 239, which needs the console |
 | A colony whose last building goes | every building of a colony is demolished |
-| A story's own spy missions | stories 127, 802, 824, 850, 852, 861 |
+| A story's own spy missions | stories 824, 850 (127, 802, 852 and 861: shinari2) |
 | Ground battles the story makes you fight on somebody else's planet | stories 808, 814, 824 |
 | Two special battle set-ups for the transport in distress | story 108 |
 | A shield that destroys the fleet attacking the planet | story 862 |
@@ -71,8 +75,6 @@ are its messages, with the Hungarian title in brackets.
 Solarian and Shinari. The game picks one of each step at random; 1 or 5 comes instead of 6, and 24 instead of 22.
 
 - [ ] **1** – Pirates have a base planet nearby. Take it, or wait too long.
-  - 11 “Pirate trouble to deal with” (Megoldandó kalóz kérdés)
-  - 12 “Successful raid on the pirate planet” (A kalózbolygó sikeres megszállása)
   - 13 “Failure to take quick counteraction” (Nem sikerült gyors ellencsapást mérnünk)
 - [ ] **5** – An alien fleet closes in on one of your planets: win the battle, lose it, or lose the planet (story 51 follows it).
   - 51 “Unidentified ships closing in” (Ismeretlen űrhajók közelednek)
@@ -88,12 +90,11 @@ Solarian and Shinari. The game picks one of each step at random; 1 or 5 comes in
 ### Opening missions, Shinari only
 
 - [ ] **7** – Traders look for a supplier: a contract to deliver ships.
-  - 71 “News about a forthcoming call” (Hírek az elkövetkező látogatásról)
-  - 72 “New offer” (Új javaslat)
-    - Choose: **Agreed** / **I'm not interested**
+  - 72 “New offer” (Új javaslat) (shinari2), not chosen:
+    - Choose: **I'm not interested**
   - 75 “Contract obligations fulfilled” (Szerződési kötelezettségek teljesítve)
-  - 73 “New offer: Spaceships wanted” (Új javaslat: űrhajó szükségeltetik)
-    - Choose: **Agreed** / **I'm not interested**
+  - 73 “New offer: Spaceships wanted” (Új javaslat: űrhajó szükségeltetik) (shinari2), not chosen:
+    - Choose: **I'm not interested**
   - 74 “Breach of contract” (Szerződésszegés)
 - [ ] **8** – A bankrupt shipyard's ships for sale, until they run out.
   - 81 “Cheap ships available now” (Olcsó űrhajók vásárolhatók)
@@ -112,10 +113,7 @@ Solarian and Shinari. The game picks one of each step at random; 1 or 5 comes in
   - 193 “Successful cover up operation” (Sikeres felderítő hadművelet)
 - [ ] **20** – The astronomers found an unknown race's ship list: spy missions fetch the list and then one invention.
   - 201 “New discovery” (Új felfedezés)
-  - 202 “Get the invention list” (Szerezze meg a találmányok listáját)
   - 203 “Get one of the inventions” (Szerezzen meg egy találmányt)
-  - 206 “Maybe next time...” (Talán majd legközelebb...)
-  - 207 “No invention to steal” (Nincs megszerzendő találmány)
   - 204 “Requested data delivered” (A szükséges adatok leszállítva)
   - 205 “Invention got” (Megvan a találmány)
 
@@ -124,16 +122,13 @@ Solarian and Shinari. The game picks one of each step at random; 1 or 5 comes in
 Solarian and Shinari.
 
 - [ ] **177** – Maxton Claivet, a fleet commander for hire; asks for a raise later.
-  - 1771 “Fleet commander offering services” (Flottaparancsnok szolgálatba állna)
-    - Choose: **Agreed** / **I'm not interested**
+  - 1771 “Fleet commander offering services” (Flottaparancsnok szolgálatba állna) (shinari2), not chosen:
+    - Choose: **I'm not interested**
   - 1774 “Asking for a raise” (Béremelést kér)
     - Choose: **All right** / **I won't give you a raise** / **Offer a long-term contract**
   - 1775 “My latest messages were not answered” (A múltkori üzenetemre nem jött válasz)
-  - 1776 “Captain Melbis” (Melbis kapitány)
   - 1777 “Asking for next years wages” (Következő évi bérét kéri)
     - Choose: **All right** / **I do not need your services** / **Offer a long-term contract**
-  - 1772 “Asking for next years wages” (Következő évi bérét kéri)
-    - Choose: **All right** / **I do not need your services**
 - [ ] **182** – Methanda Steel, an advisor for hire, paid yearly.
   - 1821 “Offering my services” (Felajánlom Önnek szolgálataimat)
     - Choose: **All right** / **I'm not interested**
@@ -153,10 +148,10 @@ Solarian and Shinari.
   - 1784 “There is no time to waste” (Nincs vesztegetni való időnk)
   - 1783 “Time is up, we can't wait any longer” (Lejárt az idő. Nem maradhatunk tovább)
 - [ ] **184** – Maraxus Keltoran, a mercenary with a fleet, paid yearly.
-  - 1841 “Offering my services” (Felajánlom Önnek szolgálataimat)
-    - Choose: **Agreed** / **I can only pay 12 months in advance** / **I'm not interested**
-  - 1842 “Shall we continue?” (Folytassuk?)
-    - Choose: **Here is your 50.000 credits** / **I do not need your services** / **Offer a long-term contract**
+  - 1841 “Offering my services” (Felajánlom Önnek szolgálataimat) (shinari2), not chosen:
+    - Choose: **Agreed** / **I'm not interested**
+  - 1842 “Shall we continue?” (Folytassuk?) (shinari2), not chosen:
+    - Choose: **Offer a long-term contract**
   - 1843 “My request was not addressed” (Az igényeimet nem továbbították)
 - [ ] **180** – Torin Torc, a training officer, wants a command.
   - 1801 “Training officer who wants to prove...” (Egy bizonyítani akar zöldfülű...)
@@ -238,9 +233,7 @@ Solarian and Shinari.
 - [ ] **301** – The brother of somebody you killed sends a mercenary fleet.
   - 3011 “Revenge” (Bosszú) [Solarian, Shinari]
   - 4011 “Revenge” (Bosszú) [Kra'hen]
-- [ ] **302** – A trader sold faulty suits: hunt down his ship.
-  - 3021 “Faulty nuclear suit causes disaster” (A selejtes nukleáris védőruha végzetes) [Solarian, Shinari]
-  - 3022 “The trader bites the dust” (A kereskedő fűbe harap) [Solarian, Shinari]
+- [x] **302** – A trader sold faulty suits: hunt down his ship. (shinari2)
 - [ ] **304** – Hunt down the smuggler's trade ship.
   - 4042 “Smuggler eliminated” (A csempészhajó megsemmisítve) [Kra'hen]
 - [ ] **313** – Longer days on one planet.
@@ -269,19 +262,17 @@ Solarian and Shinari.
   - 1391 “Independent colony found” (Független kolóniára bukkantunk)
   - 1394 “Success in negotiations” (A tárgyalások sikeresek voltak)
 - [ ] **171** – Junon Tenori sells the Hypergun.
-  - 1711 “Invention for sale: Hypergun” (Eladó találmány: Hiperágyú)
-    - Choose: **Agreed** / **I don't have enough money** / **I'm not interested**
-  - 1712 “I have returned as agreed” (Visszatértem, ahogy megegyeztünk)
-    - Choose: **Yes** / **No**
+  - 1711 “Invention for sale: Hypergun” (Eladó találmány: Hiperágyú) (shinari2), not chosen:
+    - Choose: **Agreed** / **I'm not interested**
+  - 1712 “I have returned as agreed” (Visszatértem, ahogy megegyeztünk) (shinari2), not chosen:
+    - Choose: **No**
   - 1713 “About the latest invention purchased” (A legutóbb megvásárolt találmányról) [Solarian]
-  - 4713 “About the latest invention purchased” (A legutóbb megvásárolt találmányról) [Shinari]
 - [ ] **172** – Junon Tenori sells the Black Hole generator.
-  - 1721 “Invention for sale: A Black Hole creator” (Eladó találmány: Fekete lyuk gép)
-    - Choose: **Agreed** / **I don't have enough money** / **I'm not interested**
+  - 1721 “Invention for sale: A Black Hole creator” (Eladó találmány: Fekete lyuk gép) (shinari2), not chosen:
+    - Choose: **I don't have enough money** / **I'm not interested**
   - 1722 “I have returned as agreed” (Visszatértem, ahogy megegyeztünk)
     - Choose: **Yes** / **No**
   - 1723 “About the latest invention purchased” (A legutóbb megvásárolt találmányról) [Solarian]
-  - 4723 “About the latest invention purchased” (A legutóbb megvásárolt találmányról) [Shinari]
 - [ ] **173** – Junon Tenori sells the Tenori hyperdrive.
   - 1731 “Invention for sale: Tenori-drive” (Eladó találmány: Tenori-hajtómű)
     - Choose: **Tell me about it** / **I'm not interested**
@@ -293,7 +284,6 @@ Solarian and Shinari.
 - [ ] **192** – Maelik sells ships and tanks at a 20% discount for a time.
   - 8130 “I will ship you anything you need” (Mindent megkap amire csak szüksége van)
     - Choose: **Agreed** / **I'm not interested**
-  - 8131 “Trade agreement ended with League” (A Szövetségi ker. egyezmény megszűnt)
 - [ ] **308** – Sta Kirin sells the position of something, 2,000.
   - 3081 “I can give you valuable information” (Értékes információkkal szolgálhatok)
     - Choose: **Agree** / **Refuse**
@@ -341,8 +331,6 @@ Solarian and Shinari.
 ### Random events, Shinari only
 
 - [ ] **127** – Nidawi Gatt, a refugee, wants to meet your agent (a spy mission).
-  - 1271 “Important message” (Fontos üzenet)
-  - 1272 “Report on rendezvous with Nidawi Gatt” (Jelentés Nidawi Gatt találkozójáról)
   - 1273 “Agent not returned” (Az ügynök nem tért vissza)
   - 1274 “Report on latest mission” (Jelentés a legutóbbi küldetésről)
 - [ ] **132** – A traveller sells a planet's coordinates, 1,000.
@@ -350,10 +338,9 @@ Solarian and Shinari.
     - Choose: **Agreed** / **I'm not interested**
   - 1322 “We have a report about the planet” (A bolygóval kapcsolatos jelentés)
 - [ ] **133** – The same for 3,000, with another buyer interested.
-  - 1331 “The coordinates of a planet - for cheap” (Bolygó koordináta olcsón)
-    - Choose: **Agreed** / **I will pay you double the money!** / **I'm not interested**
+  - 1331 “The coordinates of a planet - for cheap” (Bolygó koordináta olcsón) (shinari2), not chosen:
+    - Choose: **Agreed** / **I'm not interested**
   - 1333 “Ancient civilization found on the planet” (Ősi civilizációt találtunk a bolygón)
-  - 1332 “We have a report about the planet” (A bolygóval kapcsolatos jelentés)
 - [ ] **138** – A planet with intelligent life: recruit its people as agents.
   - 1381 “New planet discovered” (Új bolygót fedeztünk fel)
   - 1382 “Report about the aliens on the planet” (Jelentés a bolygón talált idegenekről)
@@ -410,10 +397,10 @@ Solarian and Shinari.
   - 8090 “You have attacked an unarmed ship” (Egy fegyvertelen hajót támadott meg)
   - 8092 “Didn't find enough data on the Cha'Kargs” (Nem találtam elég adatot a Cha'kargról)
 - [ ] **810** – Another empire offers joint research, then an agent wants to spy on them.
-  - 6601 “Research cooperation offered” (Kutatási együttműködést ajánlunk)
-    - Choose: **Agreed** / **I'm not interested**
-  - 6701 “Requesting a special mission” (Speciális küldetésre jelentkezem)
-    - Choose: **All right** / **Denied!**
+  - 6601 “Research cooperation offered” (Kutatási együttműködést ajánlunk) (shinari2), not chosen:
+    - Choose: **I'm not interested**
+  - 6701 “Requesting a special mission” (Speciális küldetésre jelentkezem) (shinari2), not chosen:
+    - Choose: **Denied!**
   - 6011 “Cooperation ends” (Az együttműködésnek vége)
   - 6711 “We have declared war” (Háborút indítunk)
   - 6602 “End of the cooperation” (Az együttműködésnek vége)
@@ -421,26 +408,20 @@ Solarian and Shinari.
   - 6603 “End of the cooperation” (Az együttműködésnek vége)
   - 6702 “Mission successful” (A küldetés sikeresen végrehajtva)
     - Choose: **All right** / **No**
-  - 6703 “I couldn't find proof for my theory” (Nem találtam bizonyítékot a teóriámra)
-    - Choose: **All right** / **No**
+  - 6703 “I couldn't find proof for my theory” (Nem találtam bizonyítékot a teóriámra) (shinari2), not chosen:
+    - Choose: **All right**
   - 6709 “We have declared war” (Háborút indítunk)
 - [ ] **802** – Volcano: a spy mission finds Prof. Zaschkin, a fleet fetches him, research stops the eruption, or it erupts.
   - 8020 “Volcanic activity increased recently” (Mostanában erősebb a vulkanikus aktivitás) [Solarian]
-  - 9020 “Volcanic activity increased recently” (Mostanában erősebb a vulkanikus aktivitás) [Shinari]
   - 8021 “Urgent call: Volcaninc activity” (Sürgős hívás: vulkanikus aktivitás) [Solarian]
   - 9021 “Urgent call: Volcaninc activity” (Sürgős hívás: vulkanikus aktivitás) [Shinari]
   - 8022 “Chance to invite Prof. Zaschkin” (Meg lehetne hívni Zaschkin professzort) [Solarian]
-  - 9022 “Chance to invite Prof. Zaschkin” (Zaschkin professzort meg lehetne hívni) [Shinari]
   - 8024 “Prof. Zaschkin rescued” (Zaschkin professzor megmenekült) [Solarian]
-  - 9024 “Prof. Zaschkin rescued” (Zaschkin professzor megmenekült) [Shinari]
   - 8023 “Volcanic erruption now inevitable” (A vulkánkitörés elkerülhetetlen) [Solarian]
   - 9023 “Volcanic erruption now inevitable” (A vulkánkitörés elkerülhetetlen) [Shinari]
   - 8028 “About my recent findings” (A legutóbbi felfedezéseimről) [Solarian]
-  - 9028 “About my recent findings” (A legfrissebb felfedezéseimről) [Shinari]
   - 8224 “Research completed” (A kutatás befejeződött) [Solarian]
-  - 9224 “Research completed” (A kutatás befejeződött) [Shinari]
   - 8029 “Volcanic activity decreased” (A vulkanikus aktivitás csökkent) [Solarian]
-  - 9029 “Volcanic activity decreased” (A vulkanikus aktivitás csökkent) [Shinari]
   - 8228 “The volcano has errupted” (Kitört a vulkán) [Solarian]
   - 9228 “The volcano has errupted” (A vulkán kitört) [Shinari]
   - 8227 “The volcano has errupted” (Kitört a vulkán) [Solarian]
@@ -462,17 +443,13 @@ Solarian and Shinari.
   - 8038 “Important news” (Fontos hírek)
   - 5031 “Some info on the unknown race” (Néhány adat az ismeretlen fajról)
 - [ ] **550** – Main storyline: joint research, then the traders' serious problem.
-  - 6601 “Research cooperation offered” (Kutatási együttműködést ajánlunk)
+  - 6601 “Research cooperation offered” (Kutatási együttműködést ajánlunk) (shinari2), not chosen:
+    - Choose: **I'm not interested**
+  - 5532 “Well done!” (Ügyes!) (shinari2), not chosen:
     - Choose: **Agreed** / **I'm not interested**
-  - 5021 “Report about recent pirate activity” (Jelentés a legutolsó kalóz mozgásokról)
-  - 5532 “Well done!” (Ügyes!)
-    - Choose: **Agreed** / **I'm not interested**
-  - 5540 “A serious problem requires your help” (Komoly problémánkban a segítségét kérjük)
-    - Choose: **All right** / **I can't help you**
-- [ ] **502** – Three news messages about the Solarians and their crystals.
-  - 8590 “News about the Solarian Empire” (Hírek az emberi birodalomról)
-  - 8594 “About the Solarian crystals” (Az emberek kristályairól)
-  - 8595 “They offer a reward for the crystals” (Jutalmat ajánlanak a kristályokért)
+  - 5540 “A serious problem requires your help” (Komoly problémánkban a segítségét kérjük) (shinari2), not chosen:
+    - Choose: **I can't help you**
+- [x] **502** – Three news messages about the Solarians and their crystals. (shinari2)
 - [ ] **801** – The Zauls' sun becomes a supernova: carry them to a new planet with transports in time.
   - 5001 “S.O.S.”
     - Choose: **I'd like to help** / **I cannot help you right now**
@@ -524,8 +501,7 @@ Solarian and Shinari.
   - 5328 “The problem with ground forces” (A szárazföldi alakulat problémája)
   - 5329 “Report on the latest damages” (Jelentés a veszteségekről)
 - [x] **817** – A Kul fleet attacks; survive (objective only, no message). (krahen3)
-- [ ] **813** – The traders' cheap weapons end.
-  - 8131 “Trade agreement ended with League” (A Szövetségi ker. egyezmény megszűnt)
+- [x] **813** – The traders' cheap weapons end. (shinari2)
 - [ ] **814** – Rescue the trader leader's daughter from a planet by a ground battle. (In Hungarian it cannot start, see the end.)
   - 8140 “You have rescued my daughter” (Ön megmentette a lányom életét)
     - Choose: **I want your daughter to be my financial advisor** / **I'd like to have trade discounts** / **I don't want anything in return**
@@ -533,31 +509,25 @@ Solarian and Shinari.
   - 8142 “We have weakened the forces on the planet” (Meggyengítettük a bolygó haderejét)
 - [ ] **852** – The joint research breaks down; an agent wants to look for proof.
   - 6011 “Cooperation ends” (Az együttműködésnek vége)
-  - 6429 “We have to stop the research cooperation” (Le kell állítanunk a közös kutatásokat)
-  - 6701 “Requesting a special mission” (Speciális küldetésre jelentkezem)
-    - Choose: **All right** / **Denied!**
-  - 6703 “I couldn't find proof for my theory” (Nem találtam bizonyítékot a teóriámra)
-    - Choose: **All right** / **No**
+  - 6701 “Requesting a special mission” (Speciális küldetésre jelentkezem) (shinari2), not chosen:
+    - Choose: **Denied!**
+  - 6703 “I couldn't find proof for my theory” (Nem találtam bizonyítékot a teóriámra) (shinari2), not chosen:
+    - Choose: **All right**
   - 6709 “We have declared war” (Háborút indítunk)
   - 6708 “We caught your spy” (A kéme a kezünkben van)
 - [ ] **860** – Food for the Solarians: trade away 15 to 50% of your farms' output.
-  - 8600 “Recent changes in the stock exchange” (A módosítások a cserekereskedelemben)
-  - 8601 “Unusual trade offer” (Szokatlan kereskedelmi ajánlat)
+  - 8601 “Unusual trade offer” (Szokatlan kereskedelmi ajánlat) (shinari2), not chosen:
+    - Choose: **I'm not interested**
     - Choose: **Agreed** / **I'm not interested**
-    - Choose: **Agreed** / **I'm not interested**
-    - Choose: **Trade 15% of the food farms production** / **Trade 25% of the food farms production** / **Trade 35% of the food farms production** / **Trade 50% of the food farms production**
-  - 8604 “End of shipping” (Szállítás befejezve)
+    - Choose: **Trade 15% of the food farms production** / **Trade 25% of the food farms production** / **Trade 35% of the food farms production**
 - [ ] **861** – Spies look for a crystal; sell the news, then side with Solarians or Kra'hen.
-  - 8610 “Announcement” (Bejelentés)
-  - 8611 “The value of our knowledge” (A tudásunk ára)
-    - Choose: **Sell the information** / **We should wait**
+  - 8611 “The value of our knowledge” (A tudásunk ára) (shinari2), not chosen:
+    - Choose: **We should wait**
     - Choose: **Sell the information** / **We should wait**
   - 8612 “It is too late to sell the info” (Túl késő eladni az információt)
-  - 8613 “News about the Kra'Hen race” (Hírek a Kra'Hen fajról)
-    - Choose: **Help the Solarians** / **Help the Kra 'Hen**
+  - 8613 “News about the Kra'Hen race” (Hírek a Kra'Hen fajról) (shinari2), not chosen:
+    - Choose: **Help the Kra 'Hen**
 - [ ] **862** – Lure a Kra'hen fleet away from a planet whose shield destroys any fleet that attacks.
-  - 8620 “We need your help” (A segítségére van szükségünk)
-  - 8621 “Thank you for your help” (Köszönjük a segítségét)
   - 8624 “We've told you. You try, you die” (Megmondtuk. Ha megpróbálja, meghal)
 - [ ] **863** – Allied with the Solarians: collect 500,000, take the planets you are told to, win.
   - 8630 “We must unite our forces” (Egyesíteni kell az erőinket)
@@ -576,7 +546,6 @@ Solarian and Shinari.
   - 8645 “Bad news” (Rossz hírek)
   - 8646 “You helped the (name)” (Ön segítette a (név))
 - [ ] **865** – Watches the Solarian–Kra'hen war: who falls first.
-  - 8623 “We have won!” (Győztünk!)
   - 8622 “Humans lost the war against the Kra'hen” (Az emberek vesztette a Kra'henek ellen)
 - [ ] **866** – The end of the Kra'hen alliance.
   - 8646 “You helped the (name)” (Ön segítette a (név))
@@ -713,7 +682,7 @@ Only what no recording shows: messages that never came and answers never given.
     - Choose: **Yes** / **No**
 - [ ] **176** – Ranik Fulsom
   - 1761 “Offering my services to you” (Felajánlom Önnek szolgálataimat), not chosen: **I'm not interested**
-  - 1762 “Requesting payment” (Fizetésre vár), not chosen: **I do not need your services** / **Offer a long-term contract**
+  - 1762 “Requesting payment” (Fizetésre vár), not chosen: **I do not need your services**
   - 1763 “Breach of our agreement” (Megszegte a megállapodásunkat)
 - [ ] **179** – Eris Lucan
   - 1791 “Offering my service and my fleet” (Felajánlom szolgálataimat és flottámat), not chosen: **We don't need you** / **I'm not interested**

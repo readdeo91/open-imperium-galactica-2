@@ -1030,7 +1030,7 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - **Colony_DrawInfoPanel** (0x45d810): the take-over banner (single player), the workers and energy balance, the demolish / repair / on-off sprites of the selected building, then the starmap's Starmap_BuildPlanetProblemList, PlanetInfo_DrawTexts and SelectionInfo_Draw (now public on the starmap and shared).
 - **Colony_DrawSelectionInfo** (0x4649d0): a selected building's lines (its name or mafia name, the damage bar, working with its efficiency and output by kind with the 5000 / 7000 info-tag cases, idle, or being built with its progress bar); a selection of one building's turrets shows that building; editing the planet's name with a selection ends the edit.
 - **Scene**: ClipAndDrawTriangles moved from the starmap into the scene, shared.
-- **Not ported yet** (logged): the battle and lens flare callback (Colony_DrawBattleAndFlare), the placement footprint (UpdateGroundWar), the red footprints of a spied planet, g_ColonyViewData's triangles, the groups' minimap dots and selection overlays, the rain, the network banners, the ground groups' selection lines, and the preview pass.
+- **Not ported yet** (logged): the battle and lens flare callback (Colony_DrawBattleAndFlare), the placement footprint (Colony_DrawPlacementGrid), the red footprints of a spied planet, g_ColonyViewData's triangles, the groups' minimap dots and selection overlays, the rain, the network banners, the ground groups' selection lines, and the preview pass.
 - **Checked** on save14 (F3): the building names, the minimap's view lines, the build list opened from its button, the placement panel, a selected building's buttons.
 
 ## The research screen (view 4)
@@ -1413,7 +1413,7 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 - **Colony_DrawSelectionInfo, kind 1** (ground units, not one building's turrets):
   - one unit: its design's name (a turret's or mine's text instead), the chassis at the bottom, the owner's race, the health bar, the orders' lines;
   - several: their count and the first one's owner;
-  - then the equipment shown in turn, a new one every 120 frames (GetEmpireRaceName_Localized 0x4312f0, a wrong name: it picks an item).
+  - then the equipment shown in turn, a new one every 120 frames (Colony_GetSelectionItemShown 0x4312f0).
 - **Checked**: quick 12002 steps and full 120294 steps, 0 with differences, no fleet differences. On check98240, after a: the rings shrink in and pulse, the counts show over the tanks, the minimap has green dots, the box reads "20 kiválasztva".
 
 ## Clicking a ground unit
@@ -1426,7 +1426,7 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 
 ## The colony camera following a unit
 
-- **File**: `ui/colony.cpp` (UpdateGroundWar's camera, grwar.c 0x451000 onward).
+- **File**: `ui/colony.cpp` (the camera, grwar.c 0x451000 onward).
 - With g_ColonyCam_Follow on (c's fourth preset), the camera sits 90 units above and 130 behind the first selected live unit. It turns toward the unit's heading by at most 0.025 a frame (g_ColonyCam_FollowAngle). The free camera is skipped.
 - With no unit selected, the follow switches off.
 - **Port difference**: where every selected unit is in a pod or not placed, the original reads past the unit list. The port leaves the camera where it was.
@@ -1454,7 +1454,7 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 ## The placement grid
 
 - **Files**: `ui/colony_draw.cpp`, `ui/scene.cpp`, `ui/scene.h`, `ui/colony.h`.
-- **UpdateGroundWar (0x44d290; the name is wrong)**, from Colony_DrawHud while a building is being placed, unless the mouse is off the ground:
+- **Colony_DrawPlacementGrid (0x44d290)**, from Colony_DrawHud while a building is being placed, unless the mouse is off the ground:
   - the cells around the mouse's cell (the building's cells plus one on each side; odd sizes shift half a cell) each get a square 10 below the ground, red (0x80be0000) where g_Colony_OccupancyGrid is taken, grey (0x8082889b) where free;
   - the live units' cells count as taken for the time (+8, then -8, as Colony_FindPlacementSpot does);
   - the place found (g_Colony_PlaceSpotX / Y) is outlined 1 below the ground in 0x80e6e600, a line a cell, the far edges first.
@@ -1465,7 +1465,7 @@ The draw callbacks ColonyUI_Draw registers on the scene's empty objects, in `ui/
 
 - **Files**: `ui/colony_draw.cpp`, `ui/colony.cpp`, `ui/colony.h`.
 - **Colony_DrawHud (0x45cb9b..0x45cc3a)**: on another's planet, while one of the units there waits in orbit (+0x18b bit 8), the planet's ground record's 14 lists are built if they are not (+0xa8) and drawn, each with its landzN.bmp, a triangle at a time, mode 3.
-- **ProcessObjectPoolUpdates (0x40b010; its log calls it GrWar::GenerateKorvonal)** builds them:
+- **ColonyGround_GenerateOutline (0x40b010; its log calls it GrWar::GenerateKorvonal)** builds them:
   - the proximity grid is built if it is missing (the core's colony_build_proximity_map), as in the original;
   - every cell (4..191 each way) near a building or taken (g_Colony_OccupancyGrid) gets its eight neighbours' test as a mask; a cell with all eight is skipped; the switch's table (48 masks) gives the edge piece 1-14, and other masks are logged and skipped;
   - **ColonyGround_AddCellQuad** adds the cell's quad (41.78 wide, 3 below the ground, colour 0x80ff0000) to that piece's list. Its corners' heights are read at the wrong corners, as in the original.

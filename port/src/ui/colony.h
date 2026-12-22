@@ -118,7 +118,7 @@ private:
     bool selection_is_one_buildings_turrets();
     // Colony_DrawSelectionInfo's kind 1 for ground units (0x4649d0's second half)
     void draw_unit_selection_info(int x, int y);
-    // GetEmpireRaceName_Localized (0x4312f0): the equipment item shown for the selection
+    // Colony_GetSelectionItemShown (0x4312f0): the equipment item shown for the selection
     int selection_item_shown();
     // Colony_GetObjectIDAtMousePosition (0x44a730)(x, y): the ground units' click and
     // orders; returns the building slot under the mouse (0 for none)
@@ -201,11 +201,11 @@ private:
     std::map<int, std::vector<Scene::Particle>> smoke_; // by planet
     TextureRecord* smoke_texture_ = nullptr;      // ColonyEffects_Load's +0x1cc: g_Str_RedCloud_BMP2
     TextureRecord* landz_textures_[14] = {};      // ColonyEffects_LoadLandZTextures: landz1..14.bmp
-    // g_ColonyGround_Records' +0x38 / +0x70 lists, per planet (ProcessObjectPoolUpdates)
+    // g_ColonyGround_Records' +0x38 / +0x70 lists, per planet (ColonyGround_GenerateOutline)
     std::map<int, std::array<std::vector<TLVertex>, 14>> landing_zone_;
     // Colony_DrawRedFootprint (0x41bc80)
     void draw_red_footprint(int x, int y, int w, int h);
-    // UpdateGroundWar (0x44d290): the placement grid
+    // Colony_DrawPlacementGrid (0x44d290): the placement grid
     void draw_placement_grid();
     // Colony_DrawBattleAndFlare (0x45cac0), g_Colony_BattleDrawObject's callback
     void draw_battle_and_flare();
@@ -220,7 +220,7 @@ private:
     void add_smoke(const GroundSmoke& e); // CreateVisualEffect (0x428f70)
     void update_smoke();                  // GrWar_UpdateEffects' (0x420400..) part
     void draw_effect_lists();             // Colony_DrawEffectLists (0x40a450)
-    // ProcessObjectPoolUpdates (0x40b010) and Colony_DrawHud's landing zone
+    // ColonyGround_GenerateOutline (0x40b010) and Colony_DrawHud's landing zone
     void build_landing_zone();
     void draw_landing_zone();
     // the planet record's +0x14c..+0x158 (g_PlanetData_ConfigPtr1..4): friend.bmp,
