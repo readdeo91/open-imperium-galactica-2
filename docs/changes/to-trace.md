@@ -962,10 +962,13 @@ campaign on screen. No recording opens it. Two things in it need the original:
 Net_ExitToMainScreen path), Net_ExitToMainScreen and the high scores
 (Scenario_LoadHighScores, Scenario_SaveHighScores, HighScore_Qualifies,
 HighScore_Add). The menu's name entry (field 0x99) adds the score. On screen this was
-checked with IG2_INPUT's `win` action only: no recording wins or loses a game.
+checked with IG2_INPUT's `win` action only: no recording loses a game or
+wins a scenario. campaign2-end wins a campaign (below).
 - Game_CheckVictory's two Game_Win calls and the defeat now return to the main menu
   (view 0xf) where they used to stop the port. A recording that ends in a win would
-  check the frame on which the view changes and what the core does in between.
+  check the frame on which the view changes and what the core does in between. In
+  campaign2-end the port calls Game_Win in the same step as the original (tick 55,303);
+  the recording has nothing after it but the menu.
 - The crc is the port's reading of Checksum_XorBytesIntoRing (the bytes of the ten
   scores and names XORed round a ring of three ints). No original registry with
   scores has been compared, so a score the original wrote may fail the port's crc
@@ -1078,6 +1081,10 @@ No recording gives these commands, so each one was read in the asm only.
 - 55,303 ticks, archived in `~/ig2-recordings/2026-12-22-campaign2-end/`, vectors in
   `run/vectors/campaign2-end/`. **The whole recording matches: 31,670 steps, 0 with
   differences.**
+- It ends with the campaign won: story 858's timer 0x218d calls Game_Win in the step of tick
+  55,303, `human_win.bik` starts, three Esc, the main menu. A campaign offers no high
+  score (g_Scenario_FileName is empty). Run one step past the vectors, the port calls
+  Game_Win from the same story in the same step.
 - Ported for it: the player's commands 0x130 (FireSpecialWeapon, already there for the
   computer) and 0x12d (DetonateObject 0x429940, from the machine code, with its rand()
   counts: 700 or 1,400 for the fireball on any screen, 73 for each blast on the colony

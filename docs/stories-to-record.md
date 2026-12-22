@@ -11,7 +11,7 @@ port does it as the original does.
 **What was recorded:** two plays, both Solarian, both with the storyline 680 ("It is time
 to crush the pirates"):
 - slot 12 (`slot12-state.bin`): the first part, up to the main pirate planet;
-- campaign2 and campaign2-end: up to the last crystal, not to the victory.
+- campaign2 and campaign2-end: the whole storyline, to the victory.
 
 So nothing of a Shinari or Kra'hen campaign, of the Solarian storyline 560, or of a
 scenario has ever been recorded. All the free games are without stories.
@@ -796,8 +796,6 @@ Only what no recording shows: messages that never came and answers never given.
   - 8574 “Our diplomats have got the crystal” (A diplomaták megszerezték a kristályt)
   - 8572 “The enemy was obliterated” (Az ellenség kiirtva)
   - 8571 “Third crystal found” (Megtalálták a harmadik kristályt)
-- [ ] **858** – The last crystal
-  - 8589 “Our victory is complete” (A győzelmünk teljes)
 
 ## Scenarios
 

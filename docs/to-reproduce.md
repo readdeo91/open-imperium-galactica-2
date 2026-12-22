@@ -25,21 +25,17 @@ Add `load6` at the end to start from save 6. Then:
 
 ## Play sessions, most useful first
 
-- [ ] **1. Finish the Solarian campaign.** Continue from the autosave of 2026-12-22 (load the
-      Auto Save in the game's load menu). Get the last crystal and win.
-      It gives the victory (858), the win screen, the high score, and perhaps the last
-      rival's surrender (405).
-- [ ] **2. A Kra'hen campaign from the main menu.** Nothing of it was ever recorded: its
+- [ ] **1. A Kra'hen campaign from the main menu.** Nothing of it was ever recorded: its
       seven warriors for hire, its Seer events and its storylines (710, 720).
-- [ ] **3. A Shinari campaign from the main menu.** Its opening missions, people for hire and
+- [ ] **2. A Shinari campaign from the main menu.** Its opening missions, people for hire and
       storylines (530, 550).
-- [ ] **4. A new Solarian campaign from the main menu.** It should give the other storyline
+- [ ] **3. A new Solarian campaign from the main menu.** It should give the other storyline
       (560, Prof. Zaschkin). Answer differently from last time: refuse people, let the
       terrorists go, ask Silveda for money.
-- [ ] **5. The four scenarios with scripts:** Protect the Toluen, Light Heart, Swarm!,
+- [ ] **4. The four scenarios with scripts:** Protect the Toluen, Light Heart, Swarm!,
       Neighbors. A few minutes of each checks the start; a win or a loss checks the end.
-- [ ] **6. One other scenario** from the scenario list.
-- [ ] **7. The tutorial**, all parts.
+- [ ] **5. One other scenario** from the scenario list.
+- [ ] **6. The tutorial**, all parts.
 
 ## Things to do in any game
 
@@ -68,7 +64,10 @@ Add `load6` at the end to start from save 6. Then:
 
 ### Screens and the end of a game
 - [ ] Open the research, design, help and options screens during a game, and play on.
-- [ ] Win a game, and lose one. Enter a name in the high scores.
+- [ ] Lose a game.
+- [ ] Win a scenario and enter a name in the high scores. (A campaign has no high score.)
+- [ ] Win a campaign the other way: with one rival left, not allied, accept its surrender
+      (story 405).
 - [ ] Load a save from late in a long game, and play on for half an hour or more.
 
 ## Only with the console
@@ -90,4 +89,4 @@ tells how to turn the console on.
 | `freegame-state.bin`, 2026-12-13 | a long free game; the port matches all of it |
 | `slot12-state.bin`, 2026-12-13 | a Solarian story play; the port matches up to its last battle |
 | `campaign2.bin`, 2026-12-21 | a Solarian story play to the last crystal; the port matches all of it |
-| `campaign2-end.bin`, 2026-12-22 | goes on from there, no win yet: 31 air and laser strikes, 13 Detonators and Devastators set off by hand, a colony demolished to its last building, a self-destruct run out, repairs, the software pirates (story 314); the port matches all of it |
+| `campaign2-end.bin`, 2026-12-22 | goes on from there to the victory (story 858): 31 air and laser strikes, 13 Detonators and Devastators set off by hand, a colony demolished to its last building, a self-destruct run out, repairs, the software pirates (story 314); the port matches all of it |
