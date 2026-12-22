@@ -23,8 +23,8 @@ Add `load6` at the end to start from save 6. Then:
 - It is fine to stop at any time. Two hours take about 4 GB.
 - Afterwards, tell Claude the recording's name, what you did, and anything that looked wrong.
 
-- The game's videos are on the Windows drive (`run/game/Anim` links to it). If the drive is not
-  mounted the game skips them without a word; everything else is the same.
+- The game skips a video it cannot find without a word; everything else is the same. The
+  videos are in `run/game/Anim` (a copy since 2026-12-22, before that a link to the Windows drive).
 
 ## Play sessions, most useful first
 

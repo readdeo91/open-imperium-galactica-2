@@ -4,7 +4,7 @@
 #
 # Usage: tools/make_gamedir.sh "<game install dir>" [working dir, default run/game] [--logs]
 #
-# - Everything is copied except Anim/ (192 MB of videos, only read), which is a symlink.
+# - Everything is copied except Anim/ (1.5 GB of videos, only read), which is a symlink.
 # - The game's binkw32.dll is copied as binkw32_real.dll and build/binkw32.dll (the
 #   recorder, which forwards every Bink call to it) takes its place.
 # - --logs also writes init/config with nolog=0 and singlelog=1, so the game writes its

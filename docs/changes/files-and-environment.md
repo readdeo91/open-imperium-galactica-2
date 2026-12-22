@@ -4,7 +4,8 @@
 
 Made by `tools/make_gamedir.sh "<install dir>"` from the installed game:
 
-- every file copied, except `Anim/` (192 MB of videos, only read), which is a symlink;
+- every file copied, except `Anim/` (1.5 GB of videos, only read), which is a symlink. In the user's `run/game`
+  it is a copy since 2026-12-22: the link's drive was not mounted after a restart;
 - the game's `binkw32.dll` copied as `binkw32_real.dll`, and `build/binkw32.dll` (the
   recorder) copied in as `binkw32.dll`; run it again after every `make`;
 - its own `Saves/`, `ig2.ini` (written once by `tools/run.sh setup`) and logs;
