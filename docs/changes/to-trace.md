@@ -222,7 +222,8 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
     steps) and freegame (120,294 steps) without a difference.
   - **Not checked against the original:** the 163 themselves; none runs in a recording.
     `story_check` ran about half of their lines (random play, sanitizers) without a
-    crash. A recording of any of them is worth checking.
+    crash. Every event and choice without a recording is listed in
+    [stories-to-record.md](../stories-to-record.md).
   - Still missing: the network stories 1001..1006 (a running one stops the game); videos
     and speech are only logged.
 - **The engine's hooks around the stories (2026-12-22)**, read in the asm, not seen in a
