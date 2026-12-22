@@ -1076,6 +1076,16 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The silveda-nofight2 recording (2026-12-22): Silveda's challenge refused
+
+- 834 ticks from slot 8 (2347-01-01), archived in
+  `~/ig2-recordings/2026-12-22-silveda-nofight2/`, vectors in `run/vectors/silveda-nofight2/`.
+  **It matches at once: 438 steps, 0 with differences.** Story 807's answer 4 to 6841 and
+  the story's end by it ran for the first time.
+- In campaign2 message 6840 arrives at tick 58,869 (middle of September 2346) and 6841 at
+  62,611 (middle of October 2346); the player only read 6841 in March 2347. So slot 8 has it in the
+  inbox already, and slot 9 (2346-07-01) comes before both.
+
 ## Slot 3 comes after the answer to 6841 (2026-12-22)
 
 - campaign2 answers message 6841 at tick 69,715 and writes save3 at 70,007, so 6841's answer 4
@@ -1092,8 +1102,8 @@ No recording gives these commands, so each one was read in the asm only.
 - Ran for the first time: story 807's answer 4 to 8074 (the relations, fleet 0x1f88, the
   story's end). The battle (371 steps copied, 56 orders given) differs only in the copies
   in which an order arrives.
-- Of story 807 only the pirate captain's first offer (6840: two answers) and answer 4 to 6841
-  are still from the code only.
+- Of story 807 only the pirate captain's first offer (6840: two answers) is still from the
+  code only (answer 4 to 6841 ran in silveda-nofight2).
 
 ## The silveda2-2 recording (2026-12-22): the battle with Silveda lost
 
@@ -1145,7 +1155,7 @@ No recording gives these commands, so each one was read in the asm only.
   port reaches `game_lose`.
 - Ran for the first time: 8071; stories 117 (answer 3) and 118 (1191, 1181); story 856's
   answers 3 to 8562, 4 and 7 to 8563, and 8569.
-- Still from the code only: 807's answer 4 to 6841 (answer 4 to 8074 ran in silveda-leave).
+- (807's answers 4 to 8074 and 4 to 6841 ran later, in silveda-leave and silveda-nofight2.)
 
 ## The silveda2 recording (2026-12-22): Silveda as fleet leader, and eight years on
 

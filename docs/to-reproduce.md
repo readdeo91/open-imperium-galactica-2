@@ -26,10 +26,8 @@ Add `load6` at the end to start from save 6. Then:
 ## Play sessions, most useful first
 
 - [ ] **Silveda again (story 807).** One recording per ending:
-  - [ ] "Nem akarok harcolni" (I don't want to fight): ends the story at once. **From slot 8**
-        (`load8`, the autosave of 2347-01-01), not slot 3: slot 3 was saved just after
-        "Rendben" was answered. Play about 67 days, to 2347-03-09; her message "Válasz a
-        barbár egyezségre" comes. Click "De..." first, then the two answers show.
+  - [x] "Nem akarok harcolni" (I don't want to fight): ends the story at once:
+        `silveda-nofight2.bin`, from slot 8 (2347-01-01, her message already there).
   - [x] "Rendben", the allowed fleet (at most 2 corvettes, 6 destroyers, 20 fighters) at the
         meeting place, the battle won, "Légy a feleségem!": `silveda1.bin`.
   - [x] The same win, but "Hagyd el a birodalmam." (promise to leave my empire):
@@ -106,6 +104,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `silveda-nofight2.bin`, 2026-12-22 | from slot 8: Silveda's challenge refused, the story ends at once (story 807); the port matches all of it |
 | `silveda-leave.bin`, 2026-12-22 | from slot 7: Silveda beaten and told to leave the empire (story 807); the port matches all of it |
 | `silveda2-2.bin`, 2026-12-22 | from slot 7: the battle with Silveda lost (story 807), the mercenary refused (242), the crystal's place asked for free (856); the port matches all of it |
 | `krahen1.bin`, 2026-12-22 | the Solarian game of slot 7 (not Kra'hen) to a defeat: no fleet for Silveda (story 807), the lost trader ships (118), a trade agreement refused (117), the first crystal with 30,000 paid, waiting and all fighters (856), 19 space battles with their details, every planet lost, the game over 100 days after the last one; it showed three faults in the port, now fixed, and the port matches all of it |

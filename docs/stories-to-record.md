@@ -8,7 +8,7 @@ every answer given), and from the story scripts (`port/src/core/story_scripts*.c
 the answer menus (`uzenetek.dat`). A recording of anything below can show whether the
 port does it as the original does.
 
-**What was recorded:** two plays and five more tries from their saves, all Solarian, with the storyline 680 ("It is time
+**What was recorded:** two plays and six more tries from their saves, all Solarian, with the storyline 680 ("It is time
 to crush the pirates"):
 - slot 12 (`slot12-state.bin`): the first part, up to the main pirate planet;
 - campaign2 and campaign2-end: the whole storyline, to the victory;
@@ -17,7 +17,8 @@ to crush the pirates"):
 - krahen1 (its name is wrong: also Solarian): from silveda1's save of 2349, no fleet sent
   to Silveda, other answers, and the game lost;
 - silveda2-2 and silveda-leave: from the same save, the battle with Silveda lost, and won
-  with the promise that she leaves.
+  with the promise that she leaves;
+- silveda-nofight2: from campaign2's autosave of 2347-01-01, her challenge refused.
 
 So nothing of a Shinari or Kra'hen campaign, of the Solarian storyline 560, or of a
 scenario has ever been recorded. All the free games are without stories.
@@ -765,9 +766,8 @@ Only what no recording shows: messages that never came and answers never given.
   - 8063 “New target for the mafia” (Új célpont a maffiának)
   - 8068 “Planet lost” (A bolygó elveszett)
   - 8062 “The mafia has taken compete control” (A maffia teljesen átvette a hatalmat)
-- [ ] **807** – Silveda, the lady pirate (recorded: too many ships; won and married; won and fleet leader; won and told to leave; no fleet sent; battle lost)
+- [ ] **807** – Silveda, the lady pirate (recorded: too many ships; won and married; won and fleet leader; won and told to leave; no fleet sent; battle lost; challenge refused)
   - 6840 “Beneficial offer to end the war” (Pénzajánlat a béke reményében), not chosen: **You want peace?**; then **I'll marry her... For 50,000 credits** / **I'm not interested**
-  - 6841 “Reply to that barbaric agreement” (Válasz a barbár egyezségre), not chosen: **I don't want to fight**
 - [ ] **816** – Prof. Zaschkin's pirate base
   - 5614 “Planet evacuation started” (A bolygó evakuálása megkezdődött)
   - 5615 “We have found Prof. Zaschkin” (Zaschkin professzor nálunk van)
