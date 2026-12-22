@@ -43,9 +43,10 @@ Add `load6` at the end to start from save 6. Then:
   - [ ] The same offer, "Nem érdekel." Low value: the game's code does the same for both
         answers. **From slot 9** (`load9`, the autosave of 2346-07-01); the offer comes about
         73 days on, in the middle of September. Click "Békét akar?" first.
-- [ ] **1. A Kra'hen campaign from the main menu** (start without `loadN`; the file
-      `krahen1.bin` is not one, it went on from slot 7). Nothing of it was ever recorded: its
-      seven warriors for hire, its Seer events and its storylines (710, 720).
+- [ ] **1. The Kra'hen campaign, from slot 10** (`load10`, "krahen-start rich": 10 billion
+      credits, all research, planets revealed). `krahen2.bin` has only its start from the main
+      menu (274 ticks); the seven warriors for hire, the Seer events and the storylines
+      (710, 720) are still to come.
 - [ ] **2. A Shinari campaign from the main menu.** Its opening missions, people for hire and
       storylines (530, 550).
 - [ ] **3. A new Solarian campaign from the main menu.** It should give the other storyline

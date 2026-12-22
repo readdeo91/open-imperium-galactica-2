@@ -719,7 +719,7 @@ Only what no recording shows: messages that never came and answers never given.
   - 1293 “No positive report, sorry” (Sajnáljuk, semmi érdemleges)
   - 1292 “Found some plans” (Találtunk néhány tervet)
   - 1295 “Some intresting data about the plans” (Néhány érdekes adat a tervekről)
-- [ ] **137** – An unexplored planet with plans (it started but ended at once)
+- [ ] **137** – An unexplored planet with plans (it started but ended at once: it needs a free, undiscovered planet within 150 of an own one, so not from a save with the planets revealed)
   - 1371 “Strange signals received” (Különös jelzéseket fogtunk) [Solarian]
   - 4371 “Strange signals received” (Különös jeleket fogtunk) [Kra'hen]
   - 5371 “Strange signals received” (Különös jelzéseket fogtunk) [Shinari]

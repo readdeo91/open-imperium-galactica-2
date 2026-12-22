@@ -3,7 +3,7 @@
 without the other empires learning anything about the player.
 
     tools/save_reveal.py run/game/Saves/save8.sav            # edits in place, keeps a .bak
-    tools/save_reveal.py IN.sav -o OUT.sav
+    tools/save_reveal.py IN.sav -o OUT.sav [--planets-only]
 
 What it changes (ig2source docs/network-and-saves.md, starmap.md, diplomacy.md):
 - the "who has met whom" table, g_EmpireDiscoveryMatrix (19 x 19 bytes, [a][b] = a
@@ -70,6 +70,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("save")
     ap.add_argument("-o", "--output", help="write here (default: in place, keeping SAVE.bak)")
+    ap.add_argument("--planets-only", action="store_true",
+                    help="leave the met-empires table alone, so first contacts still happen in play")
     ap.add_argument("--dry-run", action="store_true", help="only say what would change")
     args = ap.parse_args()
 
@@ -90,7 +92,7 @@ def main():
     ma = blocks[mi][0]
     met = []
     for e in range(1, 9):
-        if e != player and raw[ma + player * ROW + e] == 0:
+        if not args.planets_only and e != player and raw[ma + player * ROW + e] == 0:
             raw[ma + player * ROW + e] = 1
             met.append(e)
 
