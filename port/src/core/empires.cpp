@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "core/fleets.h"
+#include "core/story.h"
 #include "core/game.h"
 
 namespace ig2 {
@@ -120,8 +121,10 @@ void game_check_victory(Game& game)
         const float rival = m.at<float>(0x99c588 + static_cast<uint32_t>(last) * 4);
         const float own = m.at<float>(0x99c588 + static_cast<uint32_t>(player) * 4);
         if (static_cast<float>(rival + rival) < own &&
-            m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(last) * 4) * 2 < m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(player) * 4))
-            throw std::logic_error("Game_CheckVictory: Story_Start 0x195 (the last rival) is not ported");
+            m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(last) * 4) * 2 < m.at<int32_t>(0x99c5d4 + static_cast<uint32_t>(player) * 4)) {
+            m.at<int32_t>(0xba1464) = last; // g_Story_LastRivalEmpireID
+            story_start(game, 0x195, false);
+        }
     }
 }
 

@@ -411,6 +411,10 @@ int planet_add_building(Game& game, int planet, int type, bool built, float x, f
 
 int place_building_on_planet(Game& game, int planet, int type, bool built, int damage_percent, int x, int y)
 {
+    // Story 9's accepted offer asks for planet 0 (its bug: the price taken for the empire):
+    // the original builds in the unused record 0, reading the memory before the lists.
+    if (planet < 1)
+        return 0;
     if (!colony_find_building_spot(game, planet, type, x, y))
         return 0;
     return planet_add_building(game, planet, type, built, static_cast<float>(x), static_cast<float>(y), damage_percent);

@@ -154,6 +154,10 @@ target_link_libraries(rng_check PRIVATE ig2core)
 add_executable(setup_check tools/setup_check.cpp)
 target_link_libraries(setup_check PRIVATE ig2core)
 
+# Runs each story script from a recorded state, for crashes (tools/story_check.cpp).
+add_executable(story_check tools/story_check.cpp)
+target_link_libraries(story_check PRIVATE ig2core)
+
 # Converts the original's saves to the port's (tools/convert_save.cpp).
 add_executable(convert_save tools/convert_save.cpp)
 target_link_libraries(convert_save PRIVATE ig2core)

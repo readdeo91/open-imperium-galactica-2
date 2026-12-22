@@ -106,6 +106,7 @@ struct Spies {
     void message(const char* what) { game.not_ported(what); }
 
     void service_spy(int e, int s);
+    uint8_t story_decides(int what, int e, int s, int mi, int tgt, int p1, int p2);
     void encounter(int e, int s);
     void mission_end(int e, int s);
     void handle_captured_spy(int target, int fate, int own, int slot);
@@ -203,6 +204,29 @@ void Spies::handle_captured_spy(int captor, int fate, int own, int slot)
         keep_selected_spy(player());
 }
 
+// StoryScript_story_01 (0x5ddbe6) / _02 (0x5ddcc8): a story's own mission (14..25, its story
+// id from g_SpyMission_StoryIds) at its encounter (1: caught?) or its end (2: success?). The
+// story answers in g_StoryActiveDialogueAnswerID; no answer is 0.
+uint8_t Spies::story_decides(int what, int e, int s, int mi, int tgt, int p1, int p2)
+{
+    if (mi < 14 || mi > 25)
+        throw std::logic_error("StoryScript_story_0" + std::to_string(what) + ": not a story's mission (GameAssert)");
+    m.at<int32_t>(0xba24c4) = m.at<int32_t>(0x711e80 + static_cast<uint32_t>(mi) * 4); // g_StorySpy_MissionStoryId
+    m.at<int32_t>(0xba4270) = tgt; // g_StorySpy_OtherEmpire_Unused
+    m.at<int32_t>(0xba1388) = p1;  // g_StorySpy_MissionParam1_Unused
+    m.at<int32_t>(0xb8360c) = p2;  // g_StorySpy_MissionParam2_Unused
+    m.at<int32_t>(0xba24a0) = e;   // g_StorySpy_Empire
+    m.at<int32_t>(0xb835f4) = s;   // g_StorySpy_Slot
+    m.at<uint8_t>(0xba24b7) = 1;   // g_StoryTrig_SpyEvent
+    m.at<int32_t>(0xb85920) = what; // g_StoryDesignCategory
+    int32_t& answer = m.at<int32_t>(0xba4224); // g_StoryActiveDialogueAnswerID
+    answer = -1;
+    update_story_state(game, true);
+    if (answer < 0)
+        answer = 0;
+    return static_cast<uint8_t>(answer);
+}
+
 // The encounter with the target's counter-intelligence (state 3, in the mission's
 // last 50 ticks before the time left).
 void Spies::encounter(int e, int s)
@@ -216,8 +240,14 @@ void Spies::encounter(int e, int s)
             count++;
             flags[o] = 1;
         }
-    if (mis<uint8_t>(mi, 0x19)) // g_SpyMission_IsStory
-        throw std::logic_error("StoryScript_story_01 (a story spy mission's encounter) is not ported yet");
+    if (mis<uint8_t>(mi, 0x19)) { // g_SpyMission_IsStory
+        if (story_decides(1, e, s, mi, tgt, param1(e, s), param2(e, s))) {
+            state(e, s) = static_cast<int16_t>(m.at<int32_t>(0x6d34e4)); // g_Spy_OutcomeState_Killed
+            if (e == player())
+                log(1, s, 1, 0, state(e, s), mission(e, s), target(e, s), param1(e, s), param2(e, s), 0, 0);
+        }
+        return; // (the encounter time stays)
+    }
     if (!mis<uint8_t>(mi, 0x18)) // g_SpyMission_HasEnemyTarget
         return;
 
@@ -328,8 +358,16 @@ void Spies::mission_end(int e, int s)
     const int tgt = target(e, s);
     const int mi = mission(e, s);
     int A = 0, B = 0, C = 0, D = 0, code = 0;
-    if (mis<uint8_t>(mi, 0x19))
-        throw std::logic_error("StoryScript_story_02 (a story spy mission's end) is not ported yet");
+    if (mis<uint8_t>(mi, 0x19)) {
+        const uint8_t done = story_decides(2, e, s, mi, tgt, p1, p2);
+        const int most = done ? mis<int32_t>(mi, 8) : 400; // g_SpyMission_Experience
+        experience(e, s) += game.rng.draw(4, done ? most / 2 : 200, most);
+        state(e, s) = static_cast<int16_t>(m.at<int32_t>(0x6d34f0)); // g_Spy_OutcomeState_Ready
+        if (e == player())
+            log(1, s, 4, done, state(e, s), mi, tgt, p1, p2, A, B);
+        grievance(e, tgt) += 500;
+        return; // (the spy's mission number stays)
+    }
 
     const int dbl = double_agent_for(e, s);
     float f = race(e) == 3 ? 2.0f : 1.0f;

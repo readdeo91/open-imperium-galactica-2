@@ -60,6 +60,8 @@ void update_story_state(Game& game, bool again);
 
 // The scripts of the pass in their order (core/story_scripts.cpp).
 void story_run_scripts(Game& game);
+// the numbers of the stories with a script
+std::vector<int> story_script_ids();
 
 // The story engine's helpers the scripts call. The mission lists are
 // Game::story_lists (by id & 0xff); the image keeps their counts and heap markers.

@@ -3452,6 +3452,16 @@ constexpr Entry kOwn[] = {
 
 } // namespace
 
+std::vector<int> story_script_ids()
+{
+    std::vector<int> ids;
+    for (const auto& e : kModules)
+        ids.push_back(e.id);
+    for (const auto& e : kOwn)
+        ids.push_back(e.id);
+    return ids;
+}
+
 void story_run_scripts(Game& game)
 {
     auto& m = game.mem;

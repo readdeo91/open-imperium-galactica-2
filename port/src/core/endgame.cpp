@@ -52,7 +52,7 @@ int high_score_crc(const HighScores& h)
 
 std::string key(const std::string& scenario, const char* what, int i)
 {
-    char n[8];
+    char n[16];
     std::snprintf(n, sizeof n, "%02d", i);
     return scenario + what + n;
 }

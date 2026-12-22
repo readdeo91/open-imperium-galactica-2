@@ -837,7 +837,7 @@ void recalculate_empire_economy(Game& game, bool full, int only)
             }
             if (owner == player)
                 add_game_message(game, 5, planet_name(game, p), true, false);
-            throw std::logic_error("Planet_ChangeOwner is not ported yet");
+            planet_change_owner(game, p, 0);
         }
     }
 
