@@ -73,6 +73,8 @@ void init_space_battle_data(Game& game, uint32_t battle);
 void space_battle_finish(Game& game, uint32_t battle);
 void space_battle_update_status(Game& game, uint32_t battle); // SpaceBattle_UpdateStatus (0x58d7b0): see spacewar.cpp
 void space_battle_leave_view(Game& game);
+// one frame of the battle screen's speech rests (the end of the screen's frame function)
+void space_battle_speech_frame(Game& game);
 
 // SpaceBattle_SetWeaponMask (0x588de0)(object, and, or), thiscall on the battle: a live
 // object's weapon mask +0x1bc = (+0x1bc & and) | or (network message 0x44f, the battle

@@ -1566,9 +1566,7 @@ void SpaceBattle::tick()
                 fade = 0.0f;
         }
     }
-    // the speech cooldown (g_SpaceBattleSpeech): the speech is not ported
-    if (++I(0xad2580) > 10)
-        I(0xad2580) = 0;
+    space_battle_speech_frame(game_);
     if (0 < I(0xad3848)) // g_Starmap_OrderMessageTimer
         I(0xad3848) -= 1;
 }

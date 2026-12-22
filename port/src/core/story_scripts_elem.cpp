@@ -2133,7 +2133,8 @@ void script_837(Game& game)
         }
         if (n * 3 > n2 * 2) {
             show_notification(game, game.keyed.get(5, 0x20b3), 1, true, false);
-            fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x20b2), player(m), 0x20b2, 0.0f, 1, 0), 1, 1,
+            const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x20b2), player(m), 0x20b2, 0.0f, 1, 0); // before the target is read
+            fleet_set_order(game, new_fleet, 1, 1,
                             order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
             story_play_video(game, game.keyed.get(6, 0x20b2));
             story_new_message(game, 0x20b2, 0);

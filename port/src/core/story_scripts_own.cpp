@@ -225,7 +225,8 @@ void script_905(Game& game)
 {
     auto& m = game.mem;
     if (story_just_started(game, 0)) {
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x1f88), 0xa, 0x1f88, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x1f88), 0xa, 0x1f88, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_win_mission(game, 0, true);
     }

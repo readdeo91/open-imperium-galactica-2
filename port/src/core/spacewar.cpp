@@ -2347,6 +2347,66 @@ namespace {
 // +0x48 above 0, and every emitter writes 0 there).
 void crt_skip(Game& game, int n) { game.crt.skip(n); }
 
+// PlayExplosionSound (0x5721f0)(kind, size, at), thiscall on the battle: a flash (no
+// sound, despite its name) in one of the scene's five explosion lists, with a random
+// drift: three rand(), with a scene (+0x1f7c) only
+void explosion_flash(Game& game, uint32_t battle)
+{
+    if (game.mem.at<uint8_t>(battle + 0x1f7c))
+        crt_skip(game, 3);
+}
+
+// one of the six explosion sounds, with a scene only
+void explosion_sound(Game& game, uint32_t battle)
+{
+    if (game.mem.at<uint8_t>(battle + 0x1f7c))
+        crt_skip(game, 1);
+}
+
+// PlayRaceSpeech (0x56c1e0)(voice, phrase) on the battle's speeches, said by a step:
+// with a scene and 30 frames (g_CombatTickCount) after the last one. The player's
+// empire picks the voices 1..3, 4..6 (4, 5) or 7..9 (3, 7, 8); a phrase at rest is
+// silent, any other draws which of its recordings plays (rand(), every phrase has
+// more than one). Language 3 has none. Playing it is the screen's.
+void battle_speech(Game& game, uint32_t battle, int voice, int phrase)
+{
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(battle + 0x1f7c) || m.at<int32_t>(0xad2578) <= m.at<int32_t>(0xad2574) + 0x1e)
+        return;
+    m.at<int32_t>(0xad2574) = m.at<int32_t>(0xad2578); // g_LastCombatSpeechTick = g_CombatTickCount
+    if (m.at<int32_t>(0x6d2c60) == 3) // g_Language
+        return;
+    const int player = m.at<int32_t>(0x6d2c68);
+    if (player == 4 || player == 5)
+        voice += 3;
+    else if (player == 3 || player == 7 || player == 8)
+        voice += 6;
+    int8_t& rest = game.battle_speech_rest.at(static_cast<std::size_t>(voice)).at(static_cast<std::size_t>(phrase));
+    if (rest != 0)
+        return;
+    rest = 10;
+    crt_skip(game, 1);
+}
+
+// SpaceBattle_SpawnDebris (0x570b80)(at, speed, size), thiscall on the battle: with a
+// scene, the first of the 40 debris slots (+0x2058, 0x1c each: +0x18 the steps it has
+// flown, 0 free) starts flying, its speed three rand() and its signs three more; none
+// free, nothing
+void spawn_debris(Game& game, uint32_t battle)
+{
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(battle + 0x1f7c))
+        return;
+    for (uint32_t i = 0; i < 40; i++) {
+        int32_t& flown = m.at<int32_t>(battle + 0x2070 + i * 0x1c);
+        if (flown == 0) {
+            crt_skip(game, 6);
+            flown++;
+            return;
+        }
+    }
+}
+
 // SpaceBattle_EmitExhaust (0x586ce0): with a scene (+0x1f7c), each live object
 // (+0x1d7 clear) emits engine particles by its layout (g_SpaceBattle_Exhaust_Layout
 // 0x6feb70, by +4 * 12 + +8, 0x3c each): layout 1 two, 2 four, 3 eight, 4 three, 5
@@ -3345,11 +3405,19 @@ void update_shot_sprites(Game& game, uint32_t battle)
     }
 }
 
-// SpaceBattle_AnimateDebris (0x57b840): the 40 debris pieces of the scene, only with one
+// SpaceBattle_AnimateDebris (0x57b840): the 40 debris pieces of the scene, only with
+// one, fly for 80 steps (their count +0x18 decides which slots are free, and so the
+// rand() calls of SpaceBattle_SpawnDebris); moving and fading them is the screen's
 void animate_debris(Game& game, uint32_t battle)
 {
-    (void)game;
-    (void)battle; // the screen's
+    auto& m = game.mem;
+    if (!m.at<uint8_t>(battle + 0x1f7c))
+        return;
+    for (uint32_t i = 0; i < 40; i++) {
+        int32_t& flown = m.at<int32_t>(battle + 0x2070 + i * 0x1c);
+        if (flown != 0 && ++flown > 0x50)
+            flown = 0;
+    }
 }
 
 // RemoveShipGroupFromSpaceBattle (0x57c7b0)(wing, n, sound, remove_units), thiscall on
@@ -3360,8 +3428,9 @@ void animate_debris(Game& game, uint32_t battle)
 // empires is rebuilt.
 void remove_ship_group(Game& game, uint32_t battle, uint32_t wing, int n, int sound, int remove_units)
 {
-    (void)sound;
     auto& m = game.mem;
+    if (sound)
+        explosion_flash(game, battle);
     if (remove_units) {
         const int fleet = m.at<int32_t>(wing + 0x7c);
         if (fleet < 0)
@@ -3575,18 +3644,34 @@ void process_retreat(Game& game, uint32_t battle, int empire)
         mark();
     }
     if (m.at<uint8_t>(battle + 0x2de0) || m.at<uint8_t>(battle + 0x2de1)) {
+        bool leaves = false;
         for (int k = 0; k < m.at<int32_t>(battle + 0x1420); k++) {
             const uint32_t e = battle + 0xe9c + static_cast<uint32_t>(k) * 0x30;
             const int fleet = m.at<int32_t>(e + 4);
             if (game.fleet(fleet)[0x15] == static_cast<uint8_t>(empire) && m.at<int32_t>(e) != 2) {
                 fleet_step_toward_home(game, fleet);
                 m.at<int32_t>(e) = 2;
+                leaves = true;
             }
         }
+        if (leaves)
+            battle_speech(game, battle, 1, empire == m.at<int32_t>(battle + 0xc3c) ? 3 : 10);
     }
 }
 
 } // namespace
+
+void space_battle_speech_frame(Game& game)
+{
+    int32_t& frames = game.mem.at<int32_t>(0xad2580); // g_SpaceBattleSpeech_CooldownTick
+    if (++frames <= 10)
+        return;
+    frames = 0;
+    for (auto& voice : game.battle_speech_rest)
+        for (int8_t& rest : voice)
+            if (rest > 0)
+                rest--;
+}
 
 // ApplyDamageToShip (0x57bd30)(object, i, hits, killer), thiscall on the battle. Unless
 // the battle's +0xc54 is set (then nothing is taken), the shield (+0x20 taken of +0x24)
@@ -3597,7 +3682,6 @@ void process_retreat(Game& game, uint32_t battle, int empire)
 //  - more ships: left < 0 or damage > hull kills them all (ship 0 each time);
 //    otherwise hits / (hull / +0x1b4) ships die: one is ship i; several are ship
 //    0 each; none, while damage / hull is above 1.5 / count, still kills ship i.
-// The remaining branches only play the screen's sounds (C runtime rand()).
 void apply_damage_to_ship(Game& game, uint32_t battle, uint32_t o, int i, int hits, uint32_t killer)
 {
     (void)killer;
@@ -3619,7 +3703,10 @@ void apply_damage_to_ship(Game& game, uint32_t battle, uint32_t o, int i, int hi
     const float left = f32(static_cast<double>(hull - m.at<int32_t>(o + 0x18)));
     const int count = m.at<int32_t>(o + 0x1b0);
     if (count == 1) {
+        const int voice = m.at<int32_t>(o + 0x19c) % 3 + 1;
         if (left < 0.0f) {
+            if (m.at<int32_t>(o + 8) < 8) // its captain's last words
+                battle_speech(game, battle, voice, m.at<int32_t>(o + 0x14) == m.at<int32_t>(battle + 0xc3c) ? 7 : 9);
             remove_ship_from_battle(game, battle, o, i, 1, 1);
             return;
         }
@@ -3630,7 +3717,8 @@ void apply_damage_to_ship(Game& game, uint32_t battle, uint32_t o, int i, int hi
             return;
         if (!(d(f32(static_cast<double>(dmg))) / f32(static_cast<double>(hull)) > 0.9))
             return;
-        game.rng.draw(6, 0, 2); // a cry on the screen
+        if (game.rng.draw(6, 0, 2) == 0)
+            battle_speech(game, battle, voice, 6); // a cry for help
         return;
     }
     if (left < 0.0f || m.at<int32_t>(o + 0x18) > hull) {
@@ -3697,7 +3785,8 @@ void projectile_hit_target(Game& game, uint32_t battle, uint32_t s)
     if (hits < 1)
         hits = 1;
     if (!m.at<uint8_t>(rec + 0x5a)) {
-        // the explosion: four rand() for its place and size, the screen's
+        crt_skip(game, 4); // the explosion's place and size
+        explosion_flash(game, battle);
     } else {
         m.at<float>(s + 0x3c) = 0.0f;
         m.at<float>(s + 0x40) = 0.0f;
@@ -3736,7 +3825,8 @@ void projectile_hit_target(Game& game, uint32_t battle, uint32_t s)
         m.at<uint8_t>(src + 0x88) = 1;
     }
     apply_damage_to_ship(game, battle, o, ship, hits, m.at<int32_t>(s + 0x1c) == 0 ? src : 0);
-    // the hit's sound and rand(): the screen's
+    if (m.at<uint8_t>(battle + 0x1f7c) && m.at<uint8_t>(0x6eff10) && !m.at<uint8_t>(rec + 0x5a)) // g_SoundEnabled
+        crt_skip(game, 1); // the hit's sound, one of two
     if (!m.at<uint8_t>(rec + 0x5a))
         m.at<uint32_t>(s + 0x14) = 0;
 }
@@ -4757,13 +4847,44 @@ void ship_update_and_explosions(Game& game, uint32_t battle)
             }
         }
         // a destroyed ship's explosion: +0x17c counts the steps; its flashes, sounds and
-        // debris (PlayExplosionSound, SpaceBattle_SpawnDebris) are the scene's, with
-        // rand() only. A ship destroyed while retreating (+0x1d4) keeps counting; any
-        // other is done after 45 steps (+0x17c back to 0).
+        // debris are the scene's, but their rand() calls are made here (each place is
+        // three). A ship destroyed while retreating (+0x1d4) flashes until step 20 and
+        // keeps counting; any other flashes now and then (40 of 100) until step 9 and
+        // between 26 and 45, always at 16 and 17, and is done after 45 (+0x17c back to 0).
         if (!m.at<uint8_t>(o) && m.at<int32_t>(o + 0x17c) > 0) {
             const int n = ++m.at<int32_t>(o + 0x17c);
-            if (!m.at<uint8_t>(o + 0x1d4) && n > 0x2d)
-                m.at<int32_t>(o + 0x17c) = 0;
+            const auto burst = [&] {
+                explosion_flash(game, battle);
+                explosion_sound(game, battle);
+                for (int i = 0; i < 2; i++) {
+                    crt_skip(game, 1); // the piece's size
+                    spawn_debris(game, battle);
+                }
+            };
+            if (m.at<uint8_t>(o + 0x1d4)) {
+                if (n < 0x14) {
+                    explosion_flash(game, battle);
+                    explosion_sound(game, battle);
+                }
+            } else if (n < 10) {
+                if (game.crt.rand() % 100 < 40) {
+                    crt_skip(game, 3);
+                    burst();
+                }
+            } else {
+                if (n == 0x10 || n == 0x11) {
+                    crt_skip(game, 3);
+                    burst();
+                }
+                if (n == 0x14)
+                    explosion_sound(game, battle); // the big one, one of three
+                if (n >= 0x1a && n <= 0x2d && game.crt.rand() % 100 < 40) {
+                    crt_skip(game, 5); // one unused, the place, which list of flashes
+                    burst();
+                }
+                if (n > 0x2d)
+                    m.at<int32_t>(o + 0x17c) = 0;
+            }
         }
     }
 }

@@ -55,7 +55,8 @@ void script_220(Game& game)
     }
     if ((message_answered(m, 0x898, 2)) || (message_answered(m, 0x899, 2))) {
         player_money(game, static_cast<double>(-n));
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x898), player(m), 0x898, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x898), player(m), 0x898, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x898);
         story_set_var(m, 0x8a1, 1);
@@ -100,7 +101,8 @@ void script_221(Game& game)
     }
     if ((message_answered(m, 0x8a2, 2)) || (message_answered(m, 0x8a3, 2))) {
         player_money(game, static_cast<double>(-n));
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x8a2), player(m), 0x8a2, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x8a2), player(m), 0x8a2, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x8a2);
         story_set_var(m, 0x8ab, 1);
@@ -138,7 +140,8 @@ void script_222(Game& game)
         }
     }
     if (message_answered(m, 0x8ac, 2)) {
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x8ac), player(m), 0x8ac, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x8ac), player(m), 0x8ac, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x8ac);
         story_set_var(m, 0x8b5, 1);
@@ -182,7 +185,8 @@ void script_223(Game& game)
     }
     if ((message_answered(m, 0x8b6, 2)) || (message_answered(m, 0x8b7, 2))) {
         player_money(game, static_cast<double>(-n));
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x8b6), player(m), 0x8b6, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x8b6), player(m), 0x8b6, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x8b6);
         story_set_var(m, 0x8bf, 1);
@@ -227,7 +231,8 @@ void script_224(Game& game)
     }
     if ((message_answered(m, 0x8c0, 2)) || (message_answered(m, 0x8c1, 2))) {
         player_money(game, static_cast<double>(-n));
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x8c0), player(m), 0x8c0, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x8c0), player(m), 0x8c0, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x8c0);
         story_set_var(m, 0x8c9, 1);
@@ -268,7 +273,8 @@ void script_226(Game& game)
         }
     }
     if (message_answered(m, 0x8d4, 2)) {
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x8d4), player(m), 0x8d4, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x8d4), player(m), 0x8d4, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x8d4);
         story_set_var(m, 0x8dd, 1);
@@ -309,7 +315,8 @@ void script_227(Game& game)
     }
     if ((message_answered(m, 0x8de, 2)) || (message_answered(m, 0x8df, 2))) {
         player_money(game, static_cast<double>(-n));
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x8de), player(m), 0x8de, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x8de), player(m), 0x8de, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x8de);
         story_set_var(m, 0x8e7, 1);
@@ -372,7 +379,8 @@ void script_228(Game& game)
     }
     if ((message_answered(m, 0x8e8, 2)) || (message_answered(m, 0x8e9, 2))) {
         player_money(game, static_cast<double>(-n));
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x8e8), player(m), 0x8e8, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x8e8), player(m), 0x8e8, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x8e8);
         story_set_var(m, 0x8f1, 1);
@@ -417,7 +425,8 @@ void script_229(Game& game)
     }
     if ((message_answered(m, 0x8f2, 2)) || (message_answered(m, 0x8f3, 2))) {
         player_money(game, static_cast<double>(-n));
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x8f2), player(m), 0x8f2, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x8f2), player(m), 0x8f2, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x8f2);
         story_set_var(m, 0x8fb, 1);

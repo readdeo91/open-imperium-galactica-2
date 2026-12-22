@@ -3352,7 +3352,8 @@ static void grwar_update_group_arrival(Game& game, int planet, int slot, PodDraw
                 // GetRandom(2, 0, 19) (stream 2 in a screen frame: the checker steps the
                 // stream and hands over the value); under 6 the pod explodes with it
                 if (!draws.live && draws.pickups.empty())
-                    throw std::logic_error("GrWar_UpdateGroupArrival: a pickup without its recorded draw (stream 2)");
+                    throw std::logic_error("GrWar_UpdateGroupArrival: a pickup without its recorded draw (stream 2): planet " +
+                                               std::to_string(planet) + " group " + std::to_string(slot));
                 const int r = draws.live ? game.rng.draw(2, 0, 19) : draws.pickups.front();
                 if (!draws.live)
                     draws.pickups.pop_front();
@@ -3398,7 +3399,8 @@ static void grwar_update_group_arrival(Game& game, int planet, int slot, PodDraw
     if (f & 8)
         g.set<uint32_t>(0x188, g.get<uint32_t>(0x188) | 2);
     if (!draws.live && draws.resets.empty())
-        throw std::logic_error("GrWar_UpdateGroupArrival: a pod back in orbit without its recorded draw (stream 0)");
+        throw std::logic_error("GrWar_UpdateGroupArrival: a pod back in orbit without its recorded draw (stream 0): planet " +
+                               std::to_string(planet) + " group " + std::to_string(slot));
     const int r = draws.live ? game.rng.draw(0, 0, 499) : draws.resets.front();
     if (!draws.live)
         draws.resets.pop_front();

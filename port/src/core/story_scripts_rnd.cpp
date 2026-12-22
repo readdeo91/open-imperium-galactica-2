@@ -2252,7 +2252,8 @@ void script_178(Game& game)
     }
     if (message_answered(m, 0x6f5, 6)) {
         player_money(game, -20000.0);
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x6f5), 0xa, 0x6f5, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x6f5), 0xa, 0x6f5, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_set_var(m, 0x6fd, 1);
     }
@@ -2522,7 +2523,8 @@ void script_182(Game& game)
         }
     }
     if (message_answered(m, 0x71d, 2)) {
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x71d), player(m), 0x71d, 0.0f, 1, 0), 1, 1,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x71d), player(m), 0x71d, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 1,
                         order_arg(static_cast<double>(m.at<int32_t>(g_StoryNewFleet_Planet))), 0);
         story_release_fleet(game, 0x71d);
         player_money(game, static_cast<double>(-n2));
@@ -2721,14 +2723,16 @@ void script_184(Game& game)
     }
 L600140:;
     if (message_answered(m, 0x731, 2)) {
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x731), player(m), 0x731, 0.0f, 1, 0), 1, 0,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x731), player(m), 0x731, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 0,
                         order_arg(at<float>(m, g_PlanetXCoordinates_Array, m.at<int32_t>(g_StoryNewFleet_Planet) * 0x188)),
                         order_arg(at<float>(m, g_PlanetYCoordinates_Array, m.at<int32_t>(g_StoryNewFleet_Planet) * 0x188)));
         player_money(game, static_cast<double>(n5 * -2));
         story_start_timer(game, 0x731, 0x2d0);
     }
     if (message_answered(m, 0x731, 3)) {
-        fleet_set_order(game, story_new_fleet(game, game.keyed.get(5, 0x731), player(m), 0x731, 0.0f, 1, 0), 1, 0,
+        const int new_fleet = story_new_fleet(game, game.keyed.get(5, 0x731), player(m), 0x731, 0.0f, 1, 0); // before the target is read
+        fleet_set_order(game, new_fleet, 1, 0,
                         order_arg(at<float>(m, g_PlanetXCoordinates_Array, m.at<int32_t>(g_StoryNewFleet_Planet) * 0x188)),
                         order_arg(at<float>(m, g_PlanetYCoordinates_Array, m.at<int32_t>(g_StoryNewFleet_Planet) * 0x188)));
         player_money(game, static_cast<double>(-n5));

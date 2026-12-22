@@ -43,10 +43,12 @@ Add `load6` at the end to start from save 6. Then:
   - [ ] The same offer, "Nem érdekel." Low value: the game's code does the same for both
         answers. **From slot 9** (`load9`, the autosave of 2346-07-01); the offer comes about
         73 days on, in the middle of September. Click "Békét akar?" first.
-- [ ] **1. The Kra'hen campaign, from slot 10** (`load10`, "krahen-start rich": 10 billion
-      credits, all research, planets revealed). `krahen2.bin` has only its start from the main
-      menu (274 ticks); the seven warriors for hire, the Seer events and the storylines
-      (710, 720) are still to come.
+- [ ] **1. The Kra'hen campaign:**
+  - [x] Storyline 710, from slot 10 ("krahen-start rich": 10 billion credits, all research,
+        planets revealed) to the victory: `krahen3.bin`.
+  - [ ] Storyline 720 (four pirate groups): a **new** Kra'hen campaign from the main menu; the
+        game takes the storyline not played last. Refuse the people who offer themselves this
+        time, and kill or torture the pirate captain.
 - [ ] **2. A Shinari campaign from the main menu.** Its opening missions, people for hire and
       storylines (530, 550).
 - [ ] **3. A new Solarian campaign from the main menu.** It should give the other storyline
@@ -87,8 +89,9 @@ Add `load6` at the end to start from save 6. Then:
 - [ ] Open the research, design, help and options screens during a game, and play on.
 - [x] Lose a game: `krahen1.bin`.
 - [ ] Win a scenario and enter a name in the high scores. (A campaign has no high score.)
-- [ ] Win a campaign the other way: with one rival left, not allied, accept its surrender
-      (story 405).
+- [x] Win a campaign the other way: with one rival left, not allied, accept its surrender
+      (story 405): `krahen3.bin`.
+- [ ] The same, but refuse the surrender.
 - [ ] Load a save from late in a long game, and play on for half an hour or more.
 
 ## Only with the console
@@ -107,6 +110,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `krahen3.bin`, 2026-12-22 | the Kra'hen campaign from slot 10 to the victory, 32 game years: storyline 710 with its chapters 842, 841, 830, 831, 832, 817, 834, 835 and 837, half of 815, two warriors hired (222, 227), the slave-master (233), the Seer's supernova (231) and radar (238), the pirate captain enslaved (236), eight random events with their Kra'hen messages, 64 space battles on the screen, the last rival's surrender accepted (405); it showed two faults in the port, now fixed, and the port matches all of it |
 | `captain-money.bin`, 2026-12-22 | from slot 9: a ground battle, the pirate captain asked for 50,000 credits, which ends the story (story 807); the port matches all of it |
 | `silveda-nofight2.bin`, 2026-12-22 | from slot 8: Silveda's challenge refused, the story ends at once (story 807); the port matches all of it |
 | `silveda-leave.bin`, 2026-12-22 | from slot 7: Silveda beaten and told to leave the empire (story 807); the port matches all of it |

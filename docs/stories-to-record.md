@@ -8,7 +8,7 @@ every answer given), and from the story scripts (`port/src/core/story_scripts*.c
 the answer menus (`uzenetek.dat`). A recording of anything below can show whether the
 port does it as the original does.
 
-**What was recorded:** two plays and seven more tries from their saves, all Solarian, with the storyline 680 ("It is time
+**What was recorded:** as the Solarian, two plays and seven more tries from their saves, with the storyline 680 ("It is time
 to crush the pirates"):
 - slot 12 (`slot12-state.bin`): the first part, up to the main pirate planet;
 - campaign2 and campaign2-end: the whole storyline, to the victory;
@@ -21,7 +21,10 @@ to crush the pirates"):
 - silveda-nofight2: from campaign2's autosave of 2347-01-01, her challenge refused;
 - captain-money: from campaign2's autosave of 2346-07-01, her father asked for 50,000 credits.
 
-So nothing of a Shinari or Kra'hen campaign, of the Solarian storyline 560, or of a
+One play as the Kra'hen: krahen3 (`krahen3.bin`), from the rich slot 10 to the victory, with the
+storyline 710. All research was done from the start, so 841 and 831 (research orders) ended at once.
+
+So nothing of a Shinari campaign, of the storylines 560 (Solarian) and 720 (Kra'hen), or of a
 scenario has ever been recorded. All the free games are without stories.
 
 **One answer is missing everywhere: no answer.** Most offers run out if left unread or
@@ -55,7 +58,6 @@ Ported from the machine code, not yet seen in a recording, and what shows it:
 | Half-price ship designs that end | story 840 |
 | A building's output cut by a shortage | story 155 |
 | The earthquake's shaking, start and end | story 152, with that planet's colony screen open |
-| The last rival's surrender | story 405 |
 
 ## Events that never ran
 
@@ -183,8 +185,8 @@ Solarian and Shinari.
   - 2211 “I have returned as I promised” (Visszatértem, ahogy megígértem)
     - Choose: **Accepted** / **Come back later** / **Refused**
 - [ ] **222** – Sa'Lon, sent by the God-Emperor.
-  - 2220 “Warrior seeks new battles” (A harcos új csatába indulna)
-    - Choose: **Accept** / **Refuse**
+  - 2220 “Warrior seeks new battles” (A harcos új csatába indulna) (krahen3), not chosen:
+    - Choose: **Refuse**
 - [ ] **223** – Nol, a rogue with a small fleet, 27,000.
   - 2230 “I offer my skills to you” (Felajánlom Önnek szakértelmem)
     - Choose: **Accepted** / **Come back later** / **Refused**
@@ -200,10 +202,10 @@ Solarian and Shinari.
     - Choose: **Accept** / **Refuse**
     - Choose: **Get out!** / **Guards!**
 - [ ] **227** – Ug'Ra and one destroyer, 10,000.
-  - 2270 “I offer my superior ship, and my service” (Felajánlom kiváló hajóm és szolgálatom)
-    - Choose: **Accepted** / **Come back later** / **Refused**
-  - 2271 “I have returned as I promised” (Visszatértem, ahogy megígértem)
-    - Choose: **Accepted** / **Come back later** / **Refused**
+  - 2270 “I offer my superior ship, and my service” (Felajánlom kiváló hajóm és szolgálatom) (krahen3), not chosen:
+    - Choose: **Accepted** / **Refused**
+  - 2271 “I have returned as I promised” (Visszatértem, ahogy megígértem) (krahen3), not chosen:
+    - Choose: **Refused**
 
 ### Random events, any race
 
@@ -221,35 +223,27 @@ Solarian and Shinari.
   - 1516 “Small losses on the endangered colony” (Kisebb veszteségek a veszélyeztetetteknél)
   - 1515 “Colony saved by defenses” (A kolóniát megvédték a védelmi erők) [Solarian, Shinari]
   - 4515 “Colony saved by defenses” (A kolóniát megvédték a védelmi erők) [Kra'hen]
-- [ ] **155** – A raw material shortage halves production on one of your planets (only with 6 to 39 planets).
+- [ ] **155** – A raw material shortage halves production on one of your planets (only with 6 to 39 planets; the Kra'hen message 4552 is recorded in krahen3).
   - 1551 “Shortage of raw materials” (Nyersanyaghiány)
   - 1552 “Shortage of raw materials” (Nyersanyaghiány)
 - [ ] **161** – Volcanic activity changes one planet's power and building costs.
   - 1611 “Volcanic activity increases” (Növekvő vulkáni aktivitás) [Solarian, Shinari]
-  - 4611 “Volcanic activity increases” (Növekvő vulkáni aktivitás) [Kra'hen]
 - [ ] **163** – Your current research finishes early.
   - 1631 “Breakthrough in current research” (Áttörés az aktuális kutatásban) [Solarian, Shinari]
   - 4631 “Breakthrough in current research” (Áttörés az aktuális kutatásban) [Kra'hen]
 - [ ] **164** – New minerals: +20% production on one planet.
   - 1641 “Mineral quarry found” (Ásványbányát találtunk) [Solarian, Shinari]
-  - 4641 “Mineral quarry found” (Ásványbányát találtunk) [Kra'hen]
 - [ ] **301** – The brother of somebody you killed sends a mercenary fleet.
   - 3011 “Revenge” (Bosszú) [Solarian, Shinari]
   - 4011 “Revenge” (Bosszú) [Kra'hen]
 - [ ] **302** – A trader sold faulty suits: hunt down his ship.
   - 3021 “Faulty nuclear suit causes disaster” (A selejtes nukleáris védőruha végzetes) [Solarian, Shinari]
-  - 4021 “Faulty nuclear suit causes disaster” (A selejtes nukleáris védőruha végzetes) [Kra'hen]
   - 3022 “The trader bites the dust” (A kereskedő fűbe harap) [Solarian, Shinari]
-  - 4022 “The trader bites the dust” (A kereskedő fűbe harap) [Kra'hen]
 - [ ] **304** – Hunt down the smuggler's trade ship.
-  - 4041 “We located the smuggler” (Beazonosítottuk a csempészhajót) [Kra'hen]
   - 4042 “Smuggler eliminated” (A csempészhajó megsemmisítve) [Kra'hen]
 - [ ] **313** – Longer days on one planet.
   - 3130 “Change in the daylight hours” (A nappalok váltakozása) [Solarian, Shinari]
-  - 4130 “Change in the daylight hours” (A nappalok váltakozása) [Kra'hen]
-- [ ] **314** – Hackers empty the banks, until they are caught (recorded as the Solarian; only the Kra'hen messages are missing).
-  - 4140 “Software pirates entered our systems” (Szoftver kalózok törtek be) [Kra'hen]
-  - 4141 “Software pirates caught” (A szoftver kalózokat elkaptuk) [Kra'hen]
+- [x] **314** – Hackers empty the banks, until they are caught (campaign2-end; the Kra'hen messages: krahen3).
 
 ### Random events, Solarian and Shinari
 
@@ -369,16 +363,14 @@ Solarian and Shinari.
 ### Random events, Kra'hen only
 
 - [ ] **231** – The Seer wants to set off a supernova in an enemy system (story 2311 follows).
-  - 2310 “Disturbances in the Cosmic Force” (Zavart észlelek a Kozmikus Erőben)
-    - Choose: **Agree** / **Refuse**
-  - 2312 “Arrived at destination” (Odaértünk a célponthoz)
-- [ ] **2311** – The second half of story 231. No message.
+  - 2310 “Disturbances in the Cosmic Force” (Zavart észlelek a Kozmikus Erőben) (krahen3), not chosen:
+    - Choose: **Refuse**
+- [x] **2311** – The second half of story 231: the planet blows up. No message. (krahen3)
 - [ ] **232** – The Seer's vision shows planets on the map.
   - 2320 “My recent vision” (A legutóbbi látomásom)
 - [ ] **233** – A slave-master: +15% production, lower morale.
-  - 2330 “I offer my expertise to you, Imperator” (Uralkodóm. Felajánlom a szakértelmem)
-    - Choose: **Accepted** / **Refused**
-  - 2331 “I must return to my Tribe, Imperator” (Vissza kell térnem a törzsemhez Uram)
+  - 2330 “I offer my expertise to you, Imperator” (Uralkodóm. Felajánlom a szakértelmem) (krahen3), not chosen:
+    - Choose: **Refused**
 - [ ] **234** – The Ritual of Offering: sacrifice 10, 20 or 30% of the people.
   - 2340 “Ritual of Offering” (Áldozati szertartás)
     - Choose: **Offer 10% of the population** / **Offer 20% of the population** / **Offer 30% of the population**
@@ -389,8 +381,8 @@ Solarian and Shinari.
     - Choose: **Offer 15% of the population** / **Offer 25% of the population** / **Offer 35% of the population**
   - 2351 “My vision of the Immaculate Seer” (Szeplőtlen Próféta szólt hozzám)
 - [ ] **236** – A captured pirate captain: what to do with him.
-  - 2360 “A pirate leader has been captured” (Elkaptuk a kalóz vezért)
-    - Choose: **Kill him!** / **Torture him!** / **Make him a slave of our slaves!**
+  - 2360 “A pirate leader has been captured” (Elkaptuk a kalóz vezért) (krahen3), not chosen:
+    - Choose: **Kill him!** / **Torture him!**
   - 2361 “About this pirate leader” (Ami ezt a kalóz vezért illeti)
     - Choose: **Use him to control pirate fleets and planets** / **Send him to the Emperor-God as our gift** / **Show him what real pain is!**
   - 2362 “My vision from the Immaculate Seer” (Szeplőtlen Próféta szólt hozzám)
@@ -399,9 +391,8 @@ Solarian and Shinari.
   - 2370 “Unusual movement of the Cosmic Force” (Szokatlan mozgások a Kozmikus Erőben)
   - 2371 “The movement of the Cosmic Force ceased” (A Kozmikus Erő rendellenessége megszűnt)
 - [ ] **238** – The Seer raises the radar range for a time.
-  - 2380 “Increase of the Cosmic Radiance” (Növekedő Kozmikus Sugárzás)
-    - Choose: **Yes** / **There is no need for that!**
-  - 2381 “Power of the Cosmic Radiance decreased” (A Kozmikus Sugárzás ereje csökkent)
+  - 2380 “Increase of the Cosmic Radiance” (Növekedő Kozmikus Sugárzás) (krahen3), not chosen:
+    - Choose: **There is no need for that!**
 
 ### Solarian storyline 560 (you played 680)
 
@@ -530,7 +521,7 @@ Solarian and Shinari.
   - 5322 “Latest report on my recent mission” (A legfrissebb jelentésem a küldetésről)
   - 5328 “The problem with ground forces” (A szárazföldi alakulat problémája)
   - 5329 “Report on the latest damages” (Jelentés a veszteségekről)
-- [ ] **817** – A Kul fleet attacks; survive (objective only, no message).
+- [x] **817** – A Kul fleet attacks; survive (objective only, no message). (krahen3)
 - [ ] **813** – The traders' cheap weapons end.
   - 8131 “Trade agreement ended with League” (A Szövetségi ker. egyezmény megszűnt)
 - [ ] **814** – Rescue the trader leader's daughter from a planet by a ground battle. (In Hungarian it cannot start, see the end.)
@@ -594,10 +585,6 @@ Solarian and Shinari.
 ### Kra'hen storylines 710 and 720
 
 - [ ] **710** – Main storyline: the lost Chief of Staff, the Kul, the crystals.
-  - 8330 “The truth is revealed” (Az igazság napvilágra jutott)
-  - 7250 “Prepare for the Kul invasion” (Készüljön a kul invázióra)
-  - 8599 “We captured a Solarian ship” (Elfogtunk egy emberi hajót)
-  - 8350 “New objectives” (Új feladat)
   - 8360 “I heard you acquired the crystal” (Hallom megszerezte a kristályt)
 - [ ] **720** – Main storyline: four pirate groups, a Solarian ship, the crystals.
   - 7310 “Pirates have united their forces nearby” (A kalózok a közelben egyesítették erőiket)
@@ -606,25 +593,14 @@ Solarian and Shinari.
   - 8599 “We captured a Solarian ship” (Elfogtunk egy emberi hajót)
   - 7240 “About the Brotherhood of Tears” (A Könnyek Testvériségéről)
   - 8360 “I heard you acquired the crystal” (Hallom megszerezte a kristályt)
-- [ ] **837** – The God-Emperor's Executor fleet joins you.
-  - 8370 “My Executor fleet is on it's way” (A Végrehajtó flottám úton van)
+- [x] **837** – The God-Emperor's Executor fleet joins you. (krahen3)
 - [ ] **842** – Colonise two planets.
-  - 8420 “Orders to extend our empire” (Parancsok a birodalom növelésére)
-  - 8421 “I see you take my orders seriously” (Látom komolyan veszi a parancsaimat)
   - 8429 “I am disappointed” (Csalódott vagyok)
 - [ ] **815** – Exploration fleets vanish in a triangle of planets; find out why.
-  - 8151 “Data about the strange triangle” (Adatok a különös háromszögről)
-  - 8152 “Fleet disappeared again, but...” (A flotta újra eltűnt, de...)
-  - 8153 “How is this possible” (Hogyan lehetséges ez...)
   - 5920 “Secret of the triangle” (A háromszög rejtélye)
 - [ ] **830** – Train troops on the Zauls, then destroy their main planet.
-  - 8309 “Supernova endangers our race” (Szupernova veszélyezteti a fajunk)
-  - 8308 “New Zaul planet detected” (Új zaul bolygót fedeztek fel)
-  - 8300 “New troops need training” (Az új csapatoknak gyakorlatozni kell)
   - 8301 “We have destroyed the planet” (Megsemmisítettük a bolygót)
-  - 8307 “We have destroyed the planet” (Megsemmisítettük a bolygót)
   - 8306 “We have destroyed the planet” (Megsemmisítettük a bolygót)
-  - 8302 “Training is over” (A gyakorlatnak vége)
   - 8303 “Our new troops failed!” (Csapataink kudarcot vallottak!)
 - [ ] **831** – Research a tank turret in the time given.
   - 8310 “My new orders” (Az új parancsaim)
@@ -634,21 +610,15 @@ Solarian and Shinari.
   - 8314 “New team appointed for research” (Új csoportot bíztak meg a kutatással)
   - 8315 “I am disappointed” (Csalódott vagyok)
 - [ ] **832** – Destroy the Cha'Karg empire.
-  - 8320 “The time for revenge has come” (Eljött a bosszú ideje)
   - 8321 “You fail to carry out my orders?” (Kudarcot vallottál?)
 - [ ] **834** – Stop the Solarians getting the crystal in the asteroids.
-  - 8340 “About the Brotherhood of Tears” (A könnyek Testvériségéről)
   - 8341 “I thought my orders were clear” (A parancsaim egyértelműek, szerintem)
-  - 8342 “Congratulations!” (Gratulálok!)
 - [ ] **835** – Conquer an empire and find the crystal there.
-  - 8352 “This was their last planet” (Ez volt az utolsó bolygójuk)
-  - 8353 “The crystal was found” (A kristályt megtaláltuk)
   - 8351 “You can't deal with them?” (Nem bír velük?)
 - [ ] **836** – Hold the crystal's planet.
   - 8361 “You failed to protect the planet?!” (Nem volt képes megvédeni a bolygót?!)
   - 8362 “The humans united all of the crystals” (Az emberek összerakták kristályokat)
 - [ ] **841** – Research a new destroyer at half price in 280 days.
-  - 8410 “New ship designs” (Új hajótervek)
   - 8412 “The completed designs” (A végleges tervek)
 - [ ] **839** – Destroy a pirate fleet before it reports you.
   - 8390 “Pirate fleet reported” (Kalózflottát jeleztek)
@@ -677,8 +647,8 @@ Solarian and Shinari.
 Any race, once one empire is left and you are more than twice as strong.
 
 - [ ] **405** – The last empire left asks to surrender. Accepting wins the campaign.
-  - 9200 “Surrender plea message” (Megadási kérelem)
-    - Choose: **Accept** / **Refuse**
+  - 9200 “Surrender plea message” (Megadási kérelem) (krahen3), not chosen:
+    - Choose: **Refuse**
 
 ## Events that ran, but not to every end
 
@@ -757,8 +727,7 @@ Only what no recording shows: messages that never came and answers never given.
 - [ ] **315** – The researchers' strike (it started but the message never came)
   - 3150 “Researchers on strike” (A kutatók sztrájkolnak)
   - 3151 “Development resumed as normal today” (A fejlesztés a szokott módon folyik)
-- [ ] **316** – Ion storm
-  - 4160 “Ion storm damaged our radars” (Ion vihar rongálta meg a radarunkat) [Kra'hen]
+- [x] **316** – Ion storm (the Kra'hen message: krahen3)
 - [ ] **501** – The Brotherhood of Tears
   - 8551 “News about the Brotherhood of Tears” (Hírek a Könnyek Testvériségéről)
   - 8553 “News about the Brotherhood of Tears” (Hírek a Könnyek Testvériségéről)

@@ -858,10 +858,8 @@ Still open:
     calls per step for their trail in the original, which the port does not count.
     Kinds 1 and 2 count theirs. The checker sets the CRT state from each tick's C
     line, so this shows only with `IG2_DBG_CRT`.
-  - The remaining `rand()` users of a played space battle's step: a destroyed ship's
-    explosion (`Ship_UpdateAndExplosions`, `SpaceBattle_SpawnDebris` with its 40
-    debris slots, `PlayExplosionSound`), `Projectile_HitTarget`,
-    `ApplyDamageToShip`, `PlayRaceSpeech`; none came up in this battle's last steps.
+  - ~~The remaining `rand()` users of a played space battle's step~~ Done with krahen3
+    (2026-12-22): the explosions, the 40 debris slots, the hits and the captains' cries.
   - ~~The colony screen's part of `GrWar_Tick`~~ Done: `grwar_tick` has it
     (`grwar_ai_update`, `grwar_update_projectiles`, the tactic table cleared without a
     ground war), and the checker now sets `g_CurrentViewMode` to 3 for every colony
@@ -1075,6 +1073,32 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x6f, a network battle start.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
+
+## The krahen3 recording (2026-12-22): the Kra'hen campaign to its victory
+
+From the rich slot 10, 197,492 ticks, 32 game years, storyline 710. **107,661 steps, 0 with
+differences.** Archived in `~/ig2-recordings/2026-12-22-krahen3/`, vectors in `run/vectors/krahen3`.
+
+- Tick 15,113 (fixed, a bug of the port): the warrior hired by message 2220 (story 222) flew to
+  planet 0 instead of 18. `fleet_set_order(story_new_fleet(...), ..., g_StoryNewFleet_Planet)` read
+  the planet before the fleet was made: C++ leaves the order of arguments open. The 15 places in the
+  story scripts now make the fleet first.
+- Tick 48,849 (the checker's fault): a story's draw while the battle screen closes was
+  counted twice.
+- Tick 162,018 (fixed, a bug of the port): the 20 landing groups on planet 58 fell from other
+  heights. The battle's last step had 8 `rand()` calls fewer in the port, and the heights come
+  after them. Now counted in the step: a destroyed ship's explosion (three per flash, one per
+  sound, 40 in 100 steps at random), its debris (6 each, only while one of the 40 slots is free; a
+  piece flies 80 steps), a hit (4 and 3, and 1 for the sound), and `PlayRaceSpeech`, the captains'
+  cries (1, at most one in 30 frames, and a phrase rests about 110 frames).
+- `PlayExplosionSound` (0x5721f0) makes a flash, not a sound; ig2source's name is wrong.
+- With `IG2_DBG_CRT` what is left in the battle view is the screen's: `SpaceBattle_ScaleScene` once
+  as a battle closes (36 per missile trail), one a frame while paused, and the answers to
+  the player's orders (`PlayRaceSpeech` from the mouse; the port moves only its clock there).
+- The win: message 9200 answered with 2 (Accept), story 405's timer 0xfd3 a day later calls
+  Game_Win in the step after tick 197,492. The recording ends inside that step (the recorder's
+  sound log has `brutal_win.bik`); with a made-up tick after it the port calls Game_Win there too.
+- 4552 is the Kra'hen message of story 155, which the checklist did not have.
 
 ## The captain-money recording (2026-12-22): the pirate captain asked for a dowry
 

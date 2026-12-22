@@ -300,6 +300,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
     if (const char* d = std::getenv("IG2_AUTOSAVE_DIR"))
         game.save_dir = d;
     int last_tick = 0;
+    std::optional<uint32_t> last_frame_rand;
     ig2::StepCommands step_commands; // the P lines since the last T line
     std::optional<uint32_t> tone_saved; // stream 9 while GetDiplomaticRelationship draws
     ig2::PodDraws pod_draws; // the landing pods' drop heights rolled by the frames since the last W line
@@ -558,7 +559,12 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 std::memcpy(&want, &bits, 4);
                 int frames = 0;
                 while (m.at<float>(0x830440) < want && frames++ < 100000)
-                    ig2::grwar_screen_frame(game, pod_draws);
+                    try {
+                        ig2::grwar_screen_frame(game, pod_draws);
+                    } catch (const std::logic_error& e) {
+                        std::printf("tick %d (after %d steps), a screen frame: %s\n", last_tick, sim, e.what());
+                        return 1;
+                    }
                 frames_since_w = 0;
                 if (m.at<float>(0x830440) != want)
                     std::printf("tick %d: the screen frame counter is %g, the port's %g\n", last_tick, want,
@@ -669,7 +675,7 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 spy_ui_drawn = true;
             if (d.phase == 2 || d.phase == 3) { // the simulation step's and the commands step's: the port makes them
                 pending.push_back(d);
-            } else if (d.phase == 1 && game.screen_view == 0xb && d.caller >= 0x5d0000 && d.caller < 0x650000) {
+            } else if ((d.phase == 0 || d.phase == 1) && game.screen_view == 0xb && d.caller >= 0x5d0000 && d.caller < 0x650000) {
                 // the story code's draws as the battle screen closes (SpaceBattle_LeaveView
                 // runs UpdateStoryState): the port leaves the view at the step (below)
                 pending.push_back(d);
@@ -730,6 +736,18 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                 prev_c = static_cast<uint32_t>(st);
             }
             game.crt.set_state(static_cast<uint32_t>(st)); // the screen frames' rand() calls: not the port's
+            last_frame_rand.reset(); // the state at the last screen frame before the step
+            for (const char* q = std::strchr(line + 2, ' '); q; q = std::strchr(q + 1, ' ')) {
+                unsigned long f = 0;
+                if (std::sscanf(q, " %lx", &f) != 1)
+                    continue;
+                last_frame_rand = static_cast<uint32_t>(f);
+                if (game.screen_view == 0xb) { // the battle screen's frame clocks, for its speech
+                    if (game.mem.at<uint8_t>(game.mem.at<uint32_t>(0x6f1490) + 0x1f7c))
+                        game.mem.at<int32_t>(0xad2578)++; // g_CombatTickCount
+                    space_battle_speech_frame(game);
+                }
+            }
         } else if (line[0] == 'T') {
             apply_mine_heights(game, mine_heights);
             {
@@ -805,8 +823,15 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             // GrWar_UpdateProjectiles for the shown planet (not ported), so the port's
             // view stays as the start state left it. Only the paused tick takes it.
             // the battle screen closed (SpaceBattle_LeaveView): an ended battle finishes
-            if (game.screen_view == 0xb && view != 0xb)
+            if (game.screen_view == 0xb && view != 0xb) {
+                // in the last screen frame, before the step: a landing that starts here
+                // (new_ground_unit's drop heights) takes rand() from that frame on
+                const uint32_t at_step = game.crt.state();
+                if (last_frame_rand)
+                    game.crt.set_state(*last_frame_rand);
                 ig2::space_battle_leave_view(game);
+                game.crt.set_state(at_step);
+            }
             // A new screen. The main loop (0x4c1e..) takes a requested view's planet
             // (g_Starmap_TargetPlanetID) as g_CurrentPlanetID. Only then is the planet
             // known here: a colony screen opened that way (a ground battle's) becomes
@@ -1032,6 +1057,17 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     }
                     equal[page] = same;
                 }
+            }
+            if (const char* fb = std::getenv("IG2_FLEET_BIN")) { // FILE: tick, slot and record of every fleet after each tick's steps from IG2_FLEET_TRACE's tick on
+                static std::FILE* out = std::fopen(fb, "wb");
+                const char* from = std::getenv("IG2_FLEET_TRACE");
+                if (out && (!from || tick >= std::atoi(from)))
+                    for (int32_t i = 1; i <= m.at<int32_t>(0x993a58); i++) { // g_FleetCount
+                        const int32_t head[2] = {tick, i};
+                        std::fwrite(head, 4, 2, out);
+                        std::fwrite(game.fleet(i), 1, 0x84, out);
+                    }
+                std::fflush(out);
             }
             if (const char* ft = std::getenv("IG2_FLEET_TRACE")) { // FROM: each fleet slot's new owner, order and target after the steps from there on
                 static std::map<int, std::array<int, 4>> seen;

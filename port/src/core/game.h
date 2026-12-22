@@ -78,6 +78,9 @@ struct Game {
     // The screen showing, when a checker knows it (its tick vectors' view) and keeps
     // g_CurrentViewMode as the start state left it; -1: g_CurrentViewMode.
     int screen_view = -1;
+    // g_SpaceBattleSpeech (0xad2514): each phrase's rest (+8) by voice 1..9 and phrase
+    // 1..10: 10 when spoken, one less every 11 frames of the battle screen
+    std::array<std::array<int8_t, 11>, 10> battle_speech_rest{};
     std::vector<std::string> mafia_names; // g_MafiaBuildingNames (64 CStrings)
     std::vector<struct DiploSpecial> diplo_specials;
     std::vector<uint8_t> message_animations; // g_MessageAnimations_Buffer
