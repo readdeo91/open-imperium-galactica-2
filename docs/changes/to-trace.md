@@ -1076,6 +1076,18 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The silveda-leave recording (2026-12-22): Silveda told to leave the empire
+
+- 2,524 ticks from slot 7 (2349-01-01), archived in
+  `~/ig2-recordings/2026-12-22-silveda-leave/`, vectors in `run/vectors/silveda-leave/`.
+  **The whole recording matches at once: 1,729 steps, 0 with differences**, nothing changed
+  in the port or the checker.
+- Ran for the first time: story 807's answer 4 to 8074 (the relations, fleet 0x1f88, the
+  story's end). The battle (371 steps copied, 56 orders given) differs only in the copies
+  in which an order arrives.
+- Of story 807 only the pirate captain's first offer (6840: two answers) and answer 4 to 6841
+  are still from the code only.
+
 ## The silveda2-2 recording (2026-12-22): the battle with Silveda lost
 
 - 8,471 ticks from slot 7 (2349-01-01), archived in `~/ig2-recordings/2026-12-22-silveda2-2/`,
@@ -1126,7 +1138,7 @@ No recording gives these commands, so each one was read in the asm only.
   port reaches `game_lose`.
 - Ran for the first time: 8071; stories 117 (answer 3) and 118 (1191, 1181); story 856's
   answers 3 to 8562, 4 and 7 to 8563, and 8569.
-- Still from the code only: 807's answer 4 to 8074, answer 4 to 6841.
+- Still from the code only: 807's answer 4 to 6841 (answer 4 to 8074 ran in silveda-leave).
 
 ## The silveda2 recording (2026-12-22): Silveda as fleet leader, and eight years on
 
