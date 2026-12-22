@@ -207,24 +207,40 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   - UpdateStoryState_Tail: the trigger flags; "just started" lasting one pass; the end
     queue, the pending starts and the research-done queue, each worked off with a pass
     of its own.
-  - The helpers Story_Start, Story_IsRunning, Story_JustStarted, Story_WinMission (end
-    actions 0, 1, 2, 4, 6, 9, 10, 0xd, 0xe, 0xf), Story_AddEndAction, the timers, Story_GetVar,
+  - The helpers Story_Start, Story_IsRunning, Story_JustStarted, Story_WinMission (every
+    end action; 0xc is an assert), Story_AddEndAction, the timers, Story_GetVar,
     Story_IsSpecialEvent and Story_GetValue.
   - The mission, pending, end-queue and history lists live in `Game::story_lists`.
     The image keeps their counts and heap markers.
-- **The scripts** are translated one by one (`core/story_scripts.cpp`). These are the
-  stories that run in the story save (slot 11/12, the Solarian campaign start) up to
-  where the checker gets:
+- **Every single-player story has its script (2026-12-22).** 42 were ported by hand as the
+  recordings reached them (`core/story_scripts.cpp`, listed below). The other 163 are
+  translated by `tools/storydec.py` from the original's machine code
+  (`core/story_scripts_*.cpp`, one file per original module), with what it cannot
+  translate filled in by hand: records built on the stack (185, 230, 231, 310, 801), the
+  ground units of 808 and 850, a switch (839), the Hungarian adjectives (824, 835).
+  - Checked: the tool's versions of 39 of the hand-ported scripts replay campaign2 (84,245
+    steps) and freegame (120,294 steps) without a difference.
+  - **Not checked against the original:** the 163 themselves; none runs in a recording.
+    `story_check` ran about half of their lines (random play, sanitizers) without a
+    crash. A recording of any of them is worth checking.
+  - Still missing: the network stories 1001..1006 (a running one stops the game); videos
+    and speech are only logged.
+- **The engine's hooks around the stories (2026-12-22)**, read in the asm, not seen in a
+  recording: a fleet through a wormhole, special events 0x12 and 0x14, expired messages,
+  the forced ground battles (0x328, 0x32e, 0x338), story 0x6c's two battle set-ups, the
+  shielded planet, an earthquake's start and end, a building's strength from story values
+  0x5fb and 0x60f, a story's own spy missions (StoryScript_story_01 / _02), a colony
+  whose last building goes (Planet_ChangeOwner to 0), the last rival (story 0x195).
+  - Guess to check: the success value a killed story spy's report shows is stale stack in
+    the original; the port gives 0.
+- **The scripts ported by hand** are the stories that run in the story save (slot 11/12, the
+  Solarian campaign start) and in campaign2:
   - 400 and 401: the campaign's own stories.
   - 6: a planet turns rebel. 10: grow a new colony in time. 118, 179 (0xb3),
     181 (0xb5), 199 and 242 (0xf2).
   - From the campaign2 recording (2026-12-21): 4 (the virus ship), 137 (0x89, an
     unexplored planet that gives a research) and 176 (0xb0, mercenaries for 3,000 a
     year).
-  - Each branch whose helper is missing throws "story N: ... (not ported)". Missing
-    helpers include RandomPick_Offer, PlayVideo, TriggerStoryEvent, the story-fleet
-    arrivals (g_StoryTrig_FleetArrived) and GetMissionCounter.
-  - A running story with no script stops the game.
 - **The world helpers** are in `core/story_world.cpp` (2026-12-19, read in the asm):
   - Planets: Story_ResolvePlanet, the starting buildings and tanks, owner changes,
     Story_UnhidePlanet, Planet_AddInfoTag, FindBuildingByType.
@@ -372,8 +388,8 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 - **Later in that recording** these stories draw too: 23, 854, and the spy checks
   (StoryCheckSpyCaught). Story 242's design offer draws at tick 30,729.
 - `Story_TickTimers` forgets an earthquake 10,000 ms of wall clock
-  (`g_CurrentTickCount`) after it began, which a recording cannot replay exactly; it
-  throws for now.
+  (`g_CurrentTickCount`) after the colony screen first showed it (ported), which a
+  recording cannot replay exactly.
 
 ### 20. Loading the original's saves (`core/original_save.h`, `tools/convert_save`)
 

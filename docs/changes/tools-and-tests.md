@@ -78,3 +78,27 @@ recorded build, timestamp 0x3f563b54), so `setup_check` compares any global with
 recording's first snapshot. `tools/ig2rec.py setup-vectors` writes that snapshot to
 `OUTPUT.data`. As of 2026-12-12 the set-up matches the original through
 `InitGameSubsystems` (3,331 draws); `PlaceBuildingOnPlanet` calls are queued, not placed.
+
+### `tools/storydec.py`: machine code to the port's C++ (2026-12-22)
+
+`tools/storydec.py --func FILE.asm NAMES.csv` prints one function (the output of
+`tools/ig2dis.py START END` as FILE.asm) as C++ in the port's form: loops and conditions
+rebuilt, ig2source's names, and the calls mapped to the port's functions by
+`tools/storydec_calls.py`. Lines starting `//!` name what it could not read (a register
+from outside, a string instruction). `--globals CSV FILES` writes the address constants the
+files use (`core/story_globals.h`). It assumes the unoptimised code of the story modules
+(locals on `ebp`); optimised functions come out only in part.
+
+### `build/port/story_check`: the stories without a recording (2026-12-22)
+
+```bash
+build/port/story_check run/vectors/freegame/s102000 run/game 124 1 3000   # story, seed, steps
+build/port/story_check --all run/vectors/campaign2/s0 run/game 5 3000     # all, 5 seeds
+```
+
+Each story starts from the state in its own process; messages are answered and fleets sent
+at random, battles resolved automatically. It finds crashes and code that is missing, not
+differences from the original. Build with
+`-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize=alignment,vptr -fno-sanitize-recover=undefined"`
+to find memory errors as well. About 25 stories stop at step 0 by design: they assert that
+their map's planet or fleet exists (360..375 the scenarios', others the campaign's).

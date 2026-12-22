@@ -175,9 +175,12 @@ Unit tests: `make port-test`.
   screens (`port/src/ui/`, `port/src/app/`) keep their state in the same memory image,
   so the simulation reads what it expects. Where a screen does something the
   simulation also does, it calls the core's code.
-- A story script is one function per story id in `core/story_scripts.cpp`
-  (`kModules`), ported from its decompiled segments, with the helpers there
-  (`story_add_ships`, `story_fleet_arrived_at_planet`, …).
+- A story script is one function per story id, listed in `core/story_scripts.cpp`
+  (`kModules`, `kOwn`), with the helpers in `core/story_lib.h`. The files
+  `story_scripts_*.cpp` came from `tools/storydec.py`; they are ordinary source now, so
+  fix a wrong script there.
+- When a script is wrong or incomplete compared with a recording, read its machine code
+  (`tools/ig2dis.py`): the decompilation hides many call arguments.
 - Stubs that are still missing are listed in [changes/to-trace.md](changes/to-trace.md).
 
 ## 6. Checking it still matches, and recording what was done
@@ -209,8 +212,10 @@ paths named one by one (`run/` and scratch files stay out).
 | `tools/compare_runs.py`, `tools/replay_parallel.sh` | replays of the original against each other |
 | `tools/save_reveal.py`, `tools/save_watch.sh` | edit a save to know every planet; copy every save as it is written |
 | `tools/profile.py` | name the hot spots of an `IG2REC_PROFILE` run |
+| `tools/storydec.py` | translate a function's machine code into the port's C++ (made for the story scripts) |
 | `tools/ghidra/` | headless Ghidra: apply ig2source's names, decompile at an address |
 | `build/port/setup_check` | the checker |
+| `build/port/story_check` | start every story from a recorded state and play on at random, for crashes |
 | `build/port/rng_check`, `save_compare`, `convert_save` | the random table, port saves, the original's saves |
 | ig2source `rename.py` | give names, with their evidence |
 

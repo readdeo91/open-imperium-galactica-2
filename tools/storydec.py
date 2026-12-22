@@ -98,7 +98,7 @@ FTOL, THROW = 0x661cf4, 0x664ef0
 REG8 = {'al': 'eax', 'cl': 'ecx', 'dl': 'edx', 'bl': 'ebx', 'ah': None}
 REG32 = ('eax', 'ecx', 'edx', 'ebx', 'esi', 'edi')
 REG16 = {'ax': 'eax', 'cx': 'ecx', 'dx': 'edx'}
-STR = {'StringDestructor', 'StringConstructor', 'StringAssign', 'StringCopy', 'StringCopyLiteral', 'StringCopyString',
+STR = {'StringDestructor', 'StringConstructor', 'StringAssign', 'StringCopy', 'String_AppendCStr', 'String_AppendString',
        'StringConcatenate', 'AppendString', 'String_FromCStr', 'StrTab_GetString'}
 
 def voff(n): return (int(n[1:]) + 1) * 4 if n[0] == 'p' else -int(n[1:], 16)
@@ -562,7 +562,7 @@ class Dec:
             if this == ('esp',):       # a string passed by value: the slot made for it
                 self.st[-1] = v; r['eax'] = r['ecx'] = r['edx'] = None; return
             s = dest(this)
-            if name in ('StringCopyLiteral', 'StringCopyString') and s: v = ('s+', ('cstr', s), v)    # String_Append
+            if name in ('String_AppendCStr', 'String_AppendString') and s: v = ('s+', ('cstr', s), v)    # String_Append
         if s is None and self.st and self.st[-1] == ('esp',):    # built in the callee's slot
             self.st[-4] = v; r['eax'] = r['ecx'] = r['edx'] = None; return
         if s is None:
