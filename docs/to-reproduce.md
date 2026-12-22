@@ -20,6 +20,9 @@ Add `load6` at the end to start from save 6. Then:
 
 - Save in the game before and after anything that matters. The recorder keeps a copy of
   each save.
+- **A choice in a message cannot be put off once the message is open,** and some messages open by
+  themselves. Most only wait in the list: save the game before clicking one, or never click it to
+  let it run out. For the ones that open by themselves, load an earlier save to choose again.
 - It is fine to stop at any time. Two hours take about 4 GB.
 - Afterwards, tell Claude the recording's name, what you did, and anything that looked wrong.
 
@@ -55,11 +58,13 @@ Add `load6` at the end to start from save 6. Then:
 - [x] **2. The Shinari campaign**, from slot 11: `shinari2.bin`, won, storyline 550. Not in it:
       the other storyline (530), and the treasure map (story 22), which needs a planet you have
       not seen, so a game without the planets revealed.
-- [ ] **3. A new Solarian campaign**, from slot 12 (`load12`, "solarian2 rich": 10 billion
-      credits, all research, ten top spies, planets not revealed). Record it as `solarian4.bin`;
-      `solarian3.bin` is only the start up to that save. It should give the other storyline
-      (560, Prof. Zaschkin). Answer differently from last time: refuse people, let the
-      terrorists go, ask Silveda for money.
+- [ ] **3. The Solarian campaign:**
+  - [x] Storyline 560 (Prof. Zaschkin), from slot 12 to the victory: `solarian4.bin`.
+  - [ ] The same storyline with the volcano ignored. **From slot 15** (`load15`, solarian4's
+        autosave of 2336-07-01). After about 46 days "Mostanában erősebb a vulkanikus aktivitás"
+        (8020) comes: **do not open it**, and send no spy or fleet for the professor. It runs
+        out after 120 days. Play on until pirate fleets attack instead of the kidnapping
+        (about 5 years), and destroy them.
 - [ ] **4. The four scenarios with scripts:** Protect the Toluen, Light Heart, Swarm!,
       Neighbors. A few minutes of each checks the start; a win or a loss checks the end.
 - [ ] **5. One other scenario** from the scenario list.
@@ -68,7 +73,7 @@ Add `load6` at the end to start from save 6. Then:
 ## Things to do in any game
 
 ### Messages and spies
-- [ ] Leave an offer unanswered until it runs out.
+- [x] Leave an offer unanswered until it runs out: `solarian4.bin` (1722, never opened).
 - [ ] Open a story message that has a star map in it (at 1024x768 if you can).
 - [x] Do a spy mission that a story gives: `shinari2.bin` (127, 802, 852, 861).
 
@@ -119,6 +124,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `solarian4.bin`, 2026-12-23 | the Solarian campaign from slot 12 to the victory: storyline 560 with the volcano (802), Prof. Zaschkin freed (816), the giga-bomb used (402), the Cha'Karg (809), a research cooperation (810) and the crystals (855 to 858), a transport's mayday answered (108), an offer that ran out unread, 17 space battles; the port matches all of it |
 | `shinari2.bin`, 2026-12-22 | the Shinari campaign from slot 11 to the victory, 32 game years: storyline 550 with 502, 802, 816, 852, 860, 861 and 862, story spy missions, the hired captains (176, 177, 184), a hired ship bought and dismissed (242), the Hypergun and the Black Hole generator, 45 space battles, and the win with only the allied Solarians left; it showed one fault in the port (story 861), now fixed, and the port matches all of it |
 | `krahen-force.bin`, 2026-12-22 | from krahen3's last autosave: the surrender refused, the last rival left without a planet for 100 days, defeated, and the campaign won by force; the port matches all of it |
 | `krahen-refuse.bin`, 2026-12-22 | from krahen3's last autosave: the last rival's surrender refused (story 405), its last planet taken, 5 space battles; ends 4 days later, before the victory; the port matches all of it |

@@ -878,6 +878,8 @@ CHECKER_SCREEN_RANGES += [(0x9f3d28 + i * 0x54, 0x9f3d28 + (i + 1) * 0x54, "stor
 # script removes the ship at once, and only an emptied fleet's deletion is a command 0x1b
 # (shinari2, tick 92,659: Rafgar Grunt). The checker calls it when the event's record
 # (g_StorySpecial_Type, _Data1 the fleet, _Data2 the design) is written with that type.
+# The starmap's commands 0x11 and 0x12 (0x5b2028) raise their events the same way: 0x12 sends
+# the giga-bomb to the planet in _Data1 (solarian4, planet 44, gone 60 days later).
 CHECKER_SCREEN_RANGES += [(0xba33f8, 0xba33fc, "story event type"), (0xba4234, 0xba423c, "story event fleet and design")]
 CHECKER_SCREEN_RANGES += [(0x96f4f0, 0x96f4f1, "transfer window open"), (0x99bee8, 0x99bef0, "transfer window fleets"),
                           (0x96e3bc, 0x96e3bd, "transfer window with a planet")]

@@ -8,7 +8,7 @@ every answer given), and from the story scripts (`port/src/core/story_scripts*.c
 the answer menus (`uzenetek.dat`). A recording of anything below can show whether the
 port does it as the original does.
 
-**What was recorded:** as the Solarian, two plays and seven more tries from their saves, with the storyline 680 ("It is time
+**What was recorded:** as the Solarian, three plays and seven more tries from their saves, with the storyline 680 ("It is time
 to crush the pirates"):
 - slot 12 (`slot12-state.bin`): the first part, up to the main pirate planet;
 - campaign2 and campaign2-end: the whole storyline, to the victory;
@@ -30,16 +30,27 @@ One play as the Shinari: shinari2 (`shinari2.bin`), from the rich slot 11 to the
 storyline 550. All research was done and the planets revealed from the start, so the treasure map
 (22) could not start: it needs a planet not seen yet.
 
-So nothing of the storylines 560 (Solarian), 530 (Shinari) and 720 (Kra'hen), or of a scenario
-has ever been recorded. All the free games are without stories.
+A third play as the Solarian: solarian4 (`solarian4.bin`), from the rich slot 12 to the victory, with
+the storyline 560. All research was done from the start; the planets were not revealed.
 
-**One answer is missing everywhere: no answer.** Most offers run out if left unread or
-unanswered for some weeks or months. No recording lets one run out.
+So nothing of the storylines 530 (Shinari) and 720 (Kra'hen), or of a scenario has ever been
+recorded. All the free games are without stories.
+
+**Leaving a message without an answer.** Seen once: 1722 ran out unread in solarian4, 50 days
+after it came. How the game does it (g_MsgIndex_IsAutomatic, 0x9e3105):
+
+- An offer that is **opened** cannot be left again without an answer. To let it run out, do not
+  click it in the list.
+- 27 offers are "automatic": the messages screen comes up by itself with the offer open, so they
+  must be answered at once. They are 1685, 1751, 1801, 1892, 1897, 1898, 1906, 2340, 2350, 5510,
+  5512, 5610, 5920, 5921, 8140, 8309, 8561–8564, 8567, 8580, 8613, 8637, 8639, 8641 and 9200.
+- The other 182 wait in the list. The game can be saved, and the offer left, until it is clicked.
+- An automatic message also opens by itself, if it is still undone, when the screen is entered.
 
 ## How to get them
 
 - **Another race or storyline.** The game takes the storyline not played last with that
-  race, so a new Solarian game should give 560.
+  race.
 - **The console, in the original.** Make a file `init/config` in the game folder with the
   line `debugmode=1`, start a campaign, press Enter, type `story 101` and press Enter.
   `jump 30` moves the story timers 30 days on. The recorder does not note console
@@ -53,14 +64,12 @@ Ported from the machine code, not yet seen in a recording, and what shows it:
 
 | Code | Seen when |
 |---|---|
-| A message that runs out | any offer is left unanswered |
 | A fleet through a wormhole | only after story 239, which needs the console |
 | A colony whose last building goes | every building of a colony is demolished |
 | A story's own spy missions | stories 824, 850 (127, 802, 852 and 861: shinari2) |
 | Ground battles the story makes you fight on somebody else's planet | stories 808, 814, 824 |
 | Two special battle set-ups for the transport in distress | story 108 |
 | A shield that destroys the fleet attacking the planet | story 862 |
-| The giga-bomb's attack | story 402 |
 | Half-price ship designs that end | story 840 |
 | A building's output cut by a shortage | story 155 |
 | The earthquake's shaking, start and end | story 152, with that planet's colony screen open |
@@ -83,9 +92,7 @@ Solarian and Shinari. The game picks one of each step at random; 1 or 5 comes in
   - 54 “We lost a planet, and probably the war” (Oda a bolygó, lehet, hogy a háború is)
 - [ ] **51** – The second half of story 5. No message of its own.
 - [ ] **24** – A trader's ship breaks down in your space: help it, or let it repair itself.
-  - 241 “Help! My ship has broken down!” (Segítség! Elromlott a hajóm!)
   - 243 “I've managed to repair my ship” (Sikerült megjavítanom a hajóm)
-  - 242 “Thank you!” (Köszönöm!)
 
 ### Opening missions, Shinari only
 
@@ -222,14 +229,12 @@ Solarian and Shinari.
   - 4515 “Colony saved by defenses” (A kolóniát megvédték a védelmi erők) [Kra'hen]
 - [ ] **155** – A raw material shortage halves production on one of your planets (only with 6 to 39 planets; the Kra'hen message 4552 is recorded in krahen3).
   - 1551 “Shortage of raw materials” (Nyersanyaghiány)
-  - 1552 “Shortage of raw materials” (Nyersanyaghiány)
 - [ ] **161** – Volcanic activity changes one planet's power and building costs.
   - 1611 “Volcanic activity increases” (Növekvő vulkáni aktivitás) [Solarian, Shinari]
 - [ ] **163** – Your current research finishes early.
   - 1631 “Breakthrough in current research” (Áttörés az aktuális kutatásban) [Solarian, Shinari]
   - 4631 “Breakthrough in current research” (Áttörés az aktuális kutatásban) [Kra'hen]
-- [ ] **164** – New minerals: +20% production on one planet.
-  - 1641 “Mineral quarry found” (Ásványbányát találtunk) [Solarian, Shinari]
+- [x] **164** – New minerals: +20% production on one planet. (solarian4)
 - [ ] **301** – The brother of somebody you killed sends a mercenary fleet.
   - 3011 “Revenge” (Bosszú) [Solarian, Shinari]
   - 4011 “Revenge” (Bosszú) [Kra'hen]
@@ -250,8 +255,6 @@ Solarian and Shinari.
   - 1012 “Goal reached” (Elértük a célt)
   - 1016 “Message from the Trader's League” (Üzenet a Ker. Ligától)
 - [ ] **108** – A transport under attack sends a mayday: rescue it in battle in time, or not.
-  - 1081 “S.O.S. message” (S.O.S. üzenet)
-  - 1082 “Thanks for your help” (Köszönöm a segítséget)
   - 1083 “Thank you for your quick action” (Köszönet a gyors intézkedésért)
 - [ ] **116** – The president of the traders wants your war with an empire to end.
   - 1161 “Mutually beneficial opportunity” (Kölcsönösen előnyös lehetőség)
@@ -259,18 +262,15 @@ Solarian and Shinari.
 - [ ] **139** – An independent colony is found: get it to join.
   - 1398 “Colony still hostile” (A kolónia még ellenségesen lép fel)
   - 1397 “Colony joins us” (A kolónia csatlakozik hozzánk)
-  - 1391 “Independent colony found” (Független kolóniára bukkantunk)
   - 1394 “Success in negotiations” (A tárgyalások sikeresek voltak)
 - [ ] **171** – Junon Tenori sells the Hypergun.
   - 1711 “Invention for sale: Hypergun” (Eladó találmány: Hiperágyú) (shinari2), not chosen:
     - Choose: **Agreed** / **I'm not interested**
-  - 1712 “I have returned as agreed” (Visszatértem, ahogy megegyeztünk) (shinari2), not chosen:
-    - Choose: **No**
   - 1713 “About the latest invention purchased” (A legutóbb megvásárolt találmányról) [Solarian]
 - [ ] **172** – Junon Tenori sells the Black Hole generator.
   - 1721 “Invention for sale: A Black Hole creator” (Eladó találmány: Fekete lyuk gép) (shinari2), not chosen:
-    - Choose: **I don't have enough money** / **I'm not interested**
-  - 1722 “I have returned as agreed” (Visszatértem, ahogy megegyeztünk)
+    - Choose: **I'm not interested**
+  - 1722 “I have returned as agreed” (Visszatértem, ahogy megegyeztünk) (ran out unread in solarian4), not chosen:
     - Choose: **Yes** / **No**
   - 1723 “About the latest invention purchased” (A legutóbb megvásárolt találmányról) [Solarian]
 - [ ] **173** – Junon Tenori sells the Tenori hyperdrive.
@@ -385,23 +385,15 @@ Solarian and Shinari.
 
 ### Solarian storyline 560 (you played 680)
 
-- [ ] **560** – Main storyline: Prof. Zaschkin is kidnapped by organised pirates.
-  - 5610 “Prof. Zaschkin was kidnapped from us” (Zaschkin professzort elrabolták tőlünk)
+- [ ] **560** – Main storyline: Prof. Zaschkin is kidnapped by organised pirates (solarian4: the volcano planet helped, the professor freed in time, 5610 and 5612). Left: the volcano (802) ignored, which gives 5611 and the pirate fleets of 804 instead.
   - 5611 “A well organized pirate group” (Egy jól szervezett kalóz csoport)
-  - 5612 “About my activities on this planet” (E bolygón végzett tevékenységeimről)
-  - 5613 “Planet occupied. Details follow” (A bolygót elfoglaltuk. Részletesen.)
-  - 5617 “We have safely transported the Prof” (Biztonságban visszajuttattuk a Prof.-ot)
-  - 5691 “Unidentified ship on radars” (Ismeretlen jármű a radarjainkon)
-- [ ] **402** – One use of the giga-bomb: the planet attacked is gone 60 days later, unless it is emptied first. No message.
-- [ ] **809** – A strange unarmed ship. Attack it and the Cha'Karg declare war.
-  - 8090 “You have attacked an unarmed ship” (Egy fegyvertelen hajót támadott meg)
-  - 8092 “Didn't find enough data on the Cha'Kargs” (Nem találtam elég adatot a Cha'kargról)
+- [x] **402** – One use of the giga-bomb: the planet attacked is gone 60 days later, unless it is emptied first. No message. (solarian4)
+- [x] **809** – A strange unarmed ship. Attack it and the Cha'Karg declare war. (solarian4)
 - [ ] **810** – Another empire offers joint research, then an agent wants to spy on them.
   - 6601 “Research cooperation offered” (Kutatási együttműködést ajánlunk) (shinari2), not chosen:
     - Choose: **I'm not interested**
   - 6701 “Requesting a special mission” (Speciális küldetésre jelentkezem) (shinari2), not chosen:
     - Choose: **Denied!**
-  - 6011 “Cooperation ends” (Az együttműködésnek vége)
   - 6711 “We have declared war” (Háborút indítunk)
   - 6602 “End of the cooperation” (Az együttműködésnek vége)
     - Choose: **I think we should continue!** / **I honor your Ruler's decision**
@@ -412,19 +404,14 @@ Solarian and Shinari.
     - Choose: **All right**
   - 6709 “We have declared war” (Háborút indítunk)
 - [ ] **802** – Volcano: a spy mission finds Prof. Zaschkin, a fleet fetches him, research stops the eruption, or it erupts.
-  - 8020 “Volcanic activity increased recently” (Mostanában erősebb a vulkanikus aktivitás) [Solarian]
   - 8021 “Urgent call: Volcaninc activity” (Sürgős hívás: vulkanikus aktivitás) [Solarian]
   - 9021 “Urgent call: Volcaninc activity” (Sürgős hívás: vulkanikus aktivitás) [Shinari]
-  - 8022 “Chance to invite Prof. Zaschkin” (Meg lehetne hívni Zaschkin professzort) [Solarian]
-  - 8024 “Prof. Zaschkin rescued” (Zaschkin professzor megmenekült) [Solarian]
   - 8023 “Volcanic erruption now inevitable” (A vulkánkitörés elkerülhetetlen) [Solarian]
   - 9023 “Volcanic erruption now inevitable” (A vulkánkitörés elkerülhetetlen) [Shinari]
-  - 8028 “About my recent findings” (A legutóbbi felfedezéseimről) [Solarian]
   - 8224 “Research completed” (A kutatás befejeződött) [Solarian]
   - 8029 “Volcanic activity decreased” (A vulkanikus aktivitás csökkent) [Solarian]
   - 8228 “The volcano has errupted” (Kitört a vulkán) [Solarian]
   - 9228 “The volcano has errupted” (A vulkán kitört) [Shinari]
-  - 8227 “The volcano has errupted” (Kitört a vulkán) [Solarian]
   - 9227 “The volcano has errupted” (A vulkán kitört) [Shinari]
   - 8226 “The Professor agreed to cooperate” (A prof. egyetért az együttműködéssel) [Solarian]
   - 9226 “The Professor agreed to cooperate” (A prof. egyetért az együttműködéssel) [Shinari]
@@ -508,7 +495,6 @@ Solarian and Shinari.
   - 8141 “My daughter is dead?” (Meghalt a lányom?)
   - 8142 “We have weakened the forces on the planet” (Meggyengítettük a bolygó haderejét)
 - [ ] **852** – The joint research breaks down; an agent wants to look for proof.
-  - 6011 “Cooperation ends” (Az együttműködésnek vége)
   - 6701 “Requesting a special mission” (Speciális küldetésre jelentkezem) (shinari2), not chosen:
     - Choose: **Denied!**
   - 6703 “I couldn't find proof for my theory” (Nem találtam bizonyítékot a teóriámra) (shinari2), not chosen:
@@ -632,7 +618,6 @@ Only what no recording shows: messages that never came and answers never given.
   - 64 “Pirate stronghold destroyed” (Kalóz erődítmény megsemmisítve)
   - 63 “The opinions of the merchants” (A kereskedők véleménye)
 - [ ] **10** – Colonise a planet (done in time)
-  - 113 “Colonizing failed” (A küldetés sikertelenül végződött)
   - 104 “Colony building failed” (A kolóniaépítés sikertelen)
 - [ ] **22** – The treasure map
   - 9221 “Treasure map found” (Kincses térképet találtunk) [Shinari]
@@ -687,10 +672,10 @@ Only what no recording shows: messages that never came and answers never given.
 - [ ] **179** – Eris Lucan
   - 1791 “Offering my service and my fleet” (Felajánlom szolgálataimat és flottámat), not chosen: **We don't need you** / **I'm not interested**
 - [ ] **181** – Admiral Gairon
-  - 1811 “Offering my services” (Felajánlom Önnek szolgálataimat), not chosen: **All right** / **I'm not interested**; then **I'm not interested**
+  - 1811 “Offering my services” (Felajánlom Önnek szolgálataimat), not chosen: **All right** / **I'm not interested** (both after asking where he served: recorded)
   - 1813 “My message was not answered” (A üzenetemre nem jött válasz)
-- [ ] **305** – Information for sale (bought)
-  - 3051 “Do you want some information?” (Szüksége van információkra?), not chosen: **Come back later** / **I am not intrested**
+- [ ] **305** – Information for sale (bought; refused in solarian4)
+  - 3051 “Do you want some information?” (Szüksége van információkra?), not chosen: **Come back later**
 - [ ] **311** – Morgan Kam'r in trouble (not rescued)
   - 3095 “Thanks for your help” (Köszönöm a segítségét)
     - Choose: **Agreed** / **I'm not interested**
@@ -699,8 +684,6 @@ Only what no recording shows: messages that never came and answers never given.
   - 3151 “Development resumed as normal today” (A fejlesztés a szokott módon folyik)
 - [x] **316** – Ion storm (the Kra'hen message: krahen3)
 - [ ] **501** – The Brotherhood of Tears
-  - 8551 “News about the Brotherhood of Tears” (Hírek a Könnyek Testvériségéről)
-  - 8553 “News about the Brotherhood of Tears” (Hírek a Könnyek Testvériségéről)
   - 8556 “Research results of the "TEARS"” (Kutatási eredmények a "Könnyek"-ről)
 - [ ] **806** – The mafia (the police caught them)
   - 8063 “New target for the mafia” (Új célpont a maffiának)
@@ -708,9 +691,7 @@ Only what no recording shows: messages that never came and answers never given.
   - 8062 “The mafia has taken compete control” (A maffia teljesen átvette a hatalmat)
 - [ ] **807** – Silveda, the lady pirate (recorded: too many ships; won and married; won and fleet leader; won and told to leave; no fleet sent; battle lost; challenge refused)
   - 6840 “Beneficial offer to end the war” (Pénzajánlat a béke reményében), not chosen: **I'm not interested** (the same code as the 50,000 credits)
-- [ ] **816** – Prof. Zaschkin's pirate base
-  - 5614 “Planet evacuation started” (A bolygó evakuálása megkezdődött)
-  - 5615 “We have found Prof. Zaschkin” (Zaschkin professzor nálunk van)
+- [x] **816** – Prof. Zaschkin's pirate base (the base taken: solarian4)
 - [ ] **854** – The drug dealing on a planet
   - 8543 “The drug dealing has stopped” (A drogárusítás megszűnt)
   - 8541 “New riot” (Új lázadás)
@@ -725,10 +706,8 @@ Only what no recording shows: messages that never came and answers never given.
   - 8565 “Report of the casulties” (Jelentés az áldozatokról)
 - [ ] **857** – The second crystal, held by an empire (ended by paying 2,000,000 in the diplomacy screen)
   - 8570 “Two possibilities at the moment” (Jelen pillanatban két lehetőség van)
-  - 8579 “Unfortunate outcome” (Szerencsétlen végkifejlet)
   - 8574 “Our diplomats have got the crystal” (A diplomaták megszerezték a kristályt)
   - 8572 “The enemy was obliterated” (Az ellenség kiirtva)
-  - 8571 “Third crystal found” (Megtalálták a harmadik kristályt)
 
 ## Scenarios
 
@@ -742,6 +721,9 @@ Their scripts exist, but nothing starts them in a normal game: 11, 21, 131, 136,
 153, 156, 165, 169, 174, 183, 186, 188, 189, 191, 228–230, 239, 303, 307, 360, 363–368,
 372, 373, 375, 805, 811, 818, 868, 902–918 and 2301. Most can still be started with the console.
 The network stories 1001–1006 are not ported.
+
+Four messages of storyline 560 cannot come either: 5613, 5614, 5615 and 5617 need story 816's timer
+0x1ff7, and nothing in the exe starts it (the number is only compared, at 0x6253ca and 0x6253d8).
 
 ## Choices that do nothing in the original
 

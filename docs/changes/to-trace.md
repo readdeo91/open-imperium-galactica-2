@@ -1074,6 +1074,22 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The solarian4 recording (2026-12-23): the Solarian campaign, storyline 560, to its victory
+
+From the rich slot 12, 100,526 ticks. **62,855 steps, 0 with differences, without a change to the
+port.** Archived in `~/ig2-recordings/2026-12-23-solarian4/`, vectors in `run/vectors/solarian4`.
+
+- Tick 64,994 (the checker's fault): a trader's choice of a planet (stream 14) had one planet more in
+  the port. At tick 64,782 the player sent the giga-bomb to planet 44: the star map's command 0x12
+  raises story event 0x12 without a game command. Story 402 takes the planet away 60 days later. The
+  checker now passes events 0x11, 0x12 and 0x19 on alike (for 0x11 it also removes the unit).
+- The first message that ran out: 1722, never opened, 50 days (StoryMsg_RemoveExpired). Which offers
+  can be left and which open by themselves is in stories-to-record.md.
+- Storyline 560's messages 5613, 5614, 5615 and 5617 cannot come: nothing starts timer 0x1ff7. An
+  oversight of the original, kept.
+- The victory is story 858's, as in campaign2-end, in the step after the last tick (seen with a made-up
+  tick after the last). Empires 2 to 7 were gone; empire 8 still had 7 planets, the player 84.
+
 ## The shinari2 recording (2026-12-22): the Shinari campaign to its victory
 
 From the rich slot 11, 132,305 ticks, 32 game years, storyline 550. **76,733 steps, 0 with
@@ -1084,8 +1100,8 @@ differences.** Archived in `~/ig2-recordings/2026-12-22-shinari2/`, vectors in `
   panel raises story event 0x19 (fleet, design), which removes the ship; the checker did not pass
   it on, so the port's ship lived and held up another fleet for a tick. `ig2rec.py` now writes
   the event's record (0xba33f8, 0xba4234, 0xba4238) and setup_check runs the event.
-- **Still open:** the star map raises events 0x11 and 0x12 as well (`ui/starmap_mouse.cpp`). The
-  checker does not pass those on; no recording has needed them so far.
+- The star map raises events 0x11 and 0x12 as well (`ui/starmap_mouse.cpp`); the checker passes
+  them on since solarian4, which has a 0x12. 0x11 is not in any recording yet.
 - Tick 122,738 (fixed, a bug of the port): stories 861 and 862 took the Kra'hen's name through the
   original's pointer (g_Empire_RaceNames_Krahen), which points into the original's own heap. The
   port stopped with an exception. Both now use `race_name(game, 5)`; only 861's is seen.
