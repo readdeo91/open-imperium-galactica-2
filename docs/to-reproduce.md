@@ -25,6 +25,17 @@ Add `load6` at the end to start from save 6. Then:
 
 ## Play sessions, most useful first
 
+- [ ] **Silveda again (story 807), from slot 3 "Silveda"** (`load3`, 2347-03-09: seconds
+      before the answer to "Reply to that barbaric agreement"; copy in the campaign2 archive).
+      One recording per ending:
+  - [ ] "Nem akarok harcolni" (I don't want to fight): ends the story at once.
+  - [ ] "Rendben", then the right fleet at Magellan 7 on the date shown (about 2349-03-09):
+        at most 2 corvettes, 6 destroyers and 20 fighters, no other ship. Win, save before
+        opening "You won. Take your prize", and give each of its three answers.
+  - [ ] The same, but lose the battle; and once with no fleet there at all.
+  - Not reachable from slot 3: the pirate captain's first offer (6840: 50,000 credits, not
+    interested). It came about 72 days after the autosave of 2346-07-01
+    (`campaign2-saves/t57723-slot24.sav`).
 - [ ] **1. A Kra'hen campaign from the main menu.** Nothing of it was ever recorded: its
       seven warriors for hire, its Seer events and its storylines (710, 720).
 - [ ] **2. A Shinari campaign from the main menu.** Its opening missions, people for hire and
