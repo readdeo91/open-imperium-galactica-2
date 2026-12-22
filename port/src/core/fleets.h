@@ -70,6 +70,10 @@ void fleet_delete(Game& game, int fleet);
 // Transfer_Close (0x5ade20): the transfer window closing (the screen's); deletes the
 // player's empty side in a single-player game.
 void transfer_close(Game& game);
+// The transfer window is up (view 2, g_Transfer_Open) with the fleet on one of its
+// sides (g_Transfer_SideA/B): Fleet_RemoveUnit and Starmap_UpdateSimulation then
+// leave an emptied fleet of the player's to Transfer_Close.
+bool transfer_shows(Game& game, int fleet);
 // Starmap_RestorePanelCamera (0x5b3f20): the camera glides back from a panel
 void starmap_restore_panel_camera(Game& game);
 // the transfer screen closed for good because its fleet or planet is gone

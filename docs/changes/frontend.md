@@ -2256,3 +2256,21 @@ screen on save14 (IG2_CHEAT, key 0).
   `unit_hit`, GrWar_CheckCoordinateCollision); it was -1 always. It picks the cursor
   shape.
 - Checked: freegame s1200: 120294 steps, 0 with differences. Not checked on screen.
+
+## The simulation's own commands: the player's empty fleets, cancelled offers (2026-12-23)
+
+- **The bug:** in a game the port plays by itself, the player's emptied fleets never
+  went away. `Fleet_RemoveUnit` and `Starmap_UpdateSimulation` delete a computer
+  player's empty fleet at once, but a human's only by command 0x1b, which they send
+  (`SyncMultiplayerState(0x1b, player, 4, &fleet, 0)`) and which runs at the next step,
+  in single player too. The port logged those sends as not ported.
+- **Files:** `core/game.h` (`Game::send_ints`), `core/fleets.{h,cpp}`
+  (`transfer_shows`), `core/ai_daily.cpp`, `core/starmap_sim.cpp`, `core/diplomacy.cpp`.
+- **Change:** the three sends of the simulation go to `Game::send_command` (the front
+  end's outbox): 0x1b from both places, and 0x41 (the event's sender, +0x38) from
+  `Diplomacy_DailyUpdate` when a waiting offer no longer applies (asm 0x48ff7b). Both
+  0x1b sends skip a fleet the transfer window shows (view 2, `g_Transfer_Open`, either
+  side; asm 0x5c6826), which the port did not check; `Transfer_Close` deletes that
+  one. Without `send_command` (the checks) nothing is sent: their commands come from
+  the recording, these included.
+- **Checked:** freegame s1200: 120294 steps, 0 with differences. Not checked on screen.

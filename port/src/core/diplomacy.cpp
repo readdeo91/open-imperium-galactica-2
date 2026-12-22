@@ -1470,8 +1470,7 @@ void diplomacy_daily_update(Game& game)
             continue;
         m.at<uint8_t>(E + 0x58) = 1;
         m.at<uint8_t>(E + 0x17) = 0;
-        if (m.at<uint8_t>(0x99c581)) // g_Multiplayer_GameActiveFlag
-            game.not_ported("Diplomacy_DailyUpdate: SyncMultiplayerState 0x41");
+        game.send_ints(0x41, m.at<int32_t>(0x6d2c68), {v(0x38)}); // (from), by g_Player_EmpireID
     }
 }
 

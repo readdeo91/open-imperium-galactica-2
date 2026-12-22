@@ -156,15 +156,14 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 
 ## The port's simulation tick
 
-### 13. Single-player games queue network messages
+### 13. (solved 2026-12-23: the queued sends are the next step's commands)
 
-- `g_Multiplayer_GameActiveFlag` (0x99c581) is 1 in the s50 single-player recording,
-  so `SyncMultiplayerState` (misc.c 88440) appends its messages to the network
-  buffer there too (`Multiplayer_AddDataToBuffer`). Who reads that buffer in a
-  single-player game, and whether a queued 0x1b (empty fleet: `UpdateStarmapVisuals`
-  deletes it) or 0x41 (a cancelled diplomatic offer) ever acts, is not traced. The
-  port logs these sends as not ported (first at tick 8,534: an AI fleet emptied by
-  `Fleet_RemoveUnit` that belongs to the player's empire).
+- In single player the outgoing buffer is the command queue: `Net_AdvanceStep` runs
+  the next step's commands from it, so a 0x1b or 0x41 the simulation queues does act,
+  one step later. That is how the player's emptied fleet goes (a human's fleet is not
+  deleted where it empties). The recordings carry these commands, so the checks
+  always ran them; the port's own game now sends them (frontend.md, "The
+  simulation's own commands").
 
 ### 14. The half-year autosave's other side effects
 

@@ -804,8 +804,10 @@ void Sim::fleets_pass()
         if (field<int32_t>(F, 0x54) < 1) {
             const bool keep = (field<uint8_t>(F, 0x53) & 0x44) != 0;
             const uint8_t o = field<uint8_t>(F, 0x15);
-            if (!keep && o == player() && m.at<uint8_t>(0x99c581)) // g_Multiplayer_GameActiveFlag
-                game.not_ported("SyncMultiplayerState 0x1b (the player's empty fleet)");
+            // (asm 0x5c6812) the player's: command 0x1b deletes it at the next step,
+            // unless the transfer window shows it
+            if (!keep && o == player() && !transfer_shows(game, f))
+                game.send_ints(0x1b, player(), {f});
             if (!keep && m.at<uint8_t>(0x992d34 + o) != 1)
                 fleet_delete(game, f);
         }

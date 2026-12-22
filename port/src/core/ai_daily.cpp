@@ -206,9 +206,10 @@ void fleet_remove_unit(Game& game, int u)
     if (f == a.m.at<int32_t>(0x990c24))                                     // g_Starmap_CurrentFleet
         a.m.at<uint8_t>(0x982d2c) = 1;                                      // g_UI_PlayerFleetsChanged
     if (field<int32_t>(F, 0x54) <= 0 && !(field<uint8_t>(F, 0x53) & 0x44)) {
-        if (field<uint8_t>(F, 0x15) == a.player())
-            if (a.m.at<uint8_t>(0x99c581)) // g_Multiplayer_GameActiveFlag
-                game.not_ported("Fleet_RemoveUnit: SyncMultiplayerState for the player's emptied fleet");
+        // The player's emptied fleet goes by command 0x1b at the next step (a human's
+        // fleet is not deleted here), unless the transfer window shows it.
+        if (field<uint8_t>(F, 0x15) == a.player() && !transfer_shows(game, f))
+            game.send_ints(0x1b, a.player(), {f});
         if (a.controller(field<uint8_t>(F, 0x15)) != 1)
             fleet_delete(game, f);
     }

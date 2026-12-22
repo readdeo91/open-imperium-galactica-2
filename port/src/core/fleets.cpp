@@ -749,6 +749,13 @@ int find_nearest_fleet_to_planet(Game& game, int planet, float max_dist, bool sa
 // command). The starmap's current fleet moves to the side that still has ships, and
 // in a single-player game an empty side of the player's (left by a split, 0x14) is
 // deleted at once.
+bool transfer_shows(Game& game, int fleet)
+{
+    auto& m = game.mem;
+    return m.at<int32_t>(0x99c008) == 2 && m.at<uint8_t>(0x96f4f0) && // g_CurrentViewMode, g_Transfer_Open
+           (m.at<int32_t>(0x99beec) == fleet || m.at<int32_t>(0x99bee8) == fleet);
+}
+
 void transfer_close(Game& game)
 {
     auto& m = game.mem;
