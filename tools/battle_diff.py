@@ -16,7 +16,11 @@ pointers and are skipped, as are the battle record's (screen state, not compared
 Words that already differ at the first step compared (the scene's set-up, which the port
 does not make) are the baseline: only words that differ later are reported, unless
 --baseline-too.
-Streams both files; memory stays small.
+--battles compares every battle of the recording (the Nth against the port's Nth; a step count
+that goes back starts the next battle) and prints one line each: the steps compared, the first
+step with a real difference and the words that differ most. Floats less than 1e-4 of their
+size (or 1e-4) apart are left out there, and the words of SCENE.
+Streams both files; memory stays small (except without --battles, a long PORT.dump).
 """
 import argparse
 import os
@@ -31,6 +35,7 @@ KIND_RECORD, KIND_OBJECTS, KIND_SHOTS, KIND_WINGS = 7, 8, 9, 10
 # bits of words nothing in the simulation reads: (kind, byte offset in the entry) -> mask
 # of the bits to leave out
 IGNORE = {
+    ('shot', 0x38): 0xffffffff,  # the position's fourth word (copied as 16 bytes)
     ('shot', 0x58): 0xffffffff,  # the direction's fourth word (copied as 16 bytes)
     # Shot_UpdateSound's (0x57cb90) own state: the sound pending flag (+0x67, a byte in
     # the +0x64 word), the channels (+0x74..+0x7c) and its volume counters (+0x80, +0x84); the port plays
@@ -42,13 +47,14 @@ IGNORE = {
 }
 
 
-def original_steps(path, lo, hi):
-    """Yields (step, {('obj', 0) | ('shot', type): bytes}) per tick start, first one per step."""
+def original_steps(path, lo, hi, again=False):
+    """Yields (step, {('obj', 0) | ('shot', type): bytes}) per tick start, first one per step
+    (again: a later battle's same step counts too)."""
     cur, step, seen = {}, None, set()
     for rt, _off, p in R.iter_records(path):
         if rt == R.REC_TICK:
             if step is not None and step not in seen and lo <= step <= hi:
-                seen.add(step)
+                seen = {step} if again else seen | {step}
                 yield step, cur
             cur, step = {}, None
         elif rt == R.REC_HEAP_COPY:
@@ -66,7 +72,7 @@ def original_steps(path, lo, hi):
         yield step, cur
 
 
-def port_steps(path, lo, hi):
+def port_steps(path, lo, hi, again=False):
     cur, step, seen = {}, None, set()
     with open(path, 'rb') as f:
         while True:
@@ -77,7 +83,7 @@ def port_steps(path, lo, hi):
             b = f.read(n)
             if kind == KIND_RECORD:
                 if step is not None and step not in seen and lo <= step <= hi:
-                    seen.add(step)
+                    seen = {step} if again else seen | {step}
                     yield step, cur
                 cur, step = {}, st
             elif kind == KIND_OBJECTS:
@@ -104,6 +110,63 @@ def differences(o, p, size, what, key, base):
     return out
 
 
+def all_steps(gen):
+    """The generator's steps with the battle's number: (battle, step, copies)."""
+    battle, last = 0, None
+    for step, cur in gen:
+        if last is not None and step < last:
+            battle += 1
+        last = step
+        yield battle, step, cur
+
+
+def close(text):
+    """Whether a differences() line's two floats are the same but for the last bits."""
+    try:
+        a, b = (float(x.split('(')[1].rstrip(')')) for x in text.split('original ')[1].split(' port '))
+    except (IndexError, ValueError):
+        return False
+    tiny = 1e-30  # an integer looks like a denormal: compared exactly
+    return (abs(a) > tiny or a == 0) and (abs(b) > tiny or b == 0) and abs(a - b) <= 1e-4 * max(1.0, abs(a))
+
+
+# words of an object --battles leaves out: the scene's pointers, which the port keeps at 0
+# (+0x34..+0x40, +0x180, +0x184), and +0x12c, a stack word the original never sets
+SCENE = {0x34, 0x38, 0x3c, 0x40, 0x12c, 0x180, 0x184}
+
+
+def compare_battles(args):
+    import collections
+    port = all_steps(port_steps(args.port, args.lo, args.hi, True))
+    have = next(port, None)
+    stats = {}
+    for battle, step, orig in all_steps(original_steps(args.original, args.lo, args.hi, True)):
+        while have is not None and have[:2] < (battle, step):
+            have = next(port, None)
+        s = stats.setdefault(battle, {'n': 0, 'last': 0, 'base': set(), 'first': None, 'words': collections.Counter()})
+        s['last'] = step
+        if have is None or have[:2] != (battle, step):
+            continue
+        s['n'] += 1
+        diffs = []
+        for key in sorted(set(orig) | set(have[2])):
+            size = 600 if key[0] == 'obj' else 0xa8
+            diffs += differences(orig.get(key, b''), have[2].get(key, b''), size, key[0], key, s['base'])
+        if s['n'] == 1:
+            s['base'] = {k for k, _ in diffs if k[1] >= 0}
+            continue
+        diffs = [(k, t) for k, t in diffs if not close(t) and not (k[0][0] == 'obj' and k[1] >= 0 and k[1] % 600 in SCENE)]
+        for (key, i), _t in diffs:
+            s['words'][(key[0], hex(i % (600 if key[0] == 'obj' else 0xa8)) if i >= 0 else 'count')] += 1
+        if diffs and s['first'] is None:
+            s['first'] = (step, len(diffs), diffs[0][1])
+    for battle, s in sorted(stats.items()):
+        print('battle %d: %d steps compared, to step %d; first difference %s' % (battle + 1, s['n'], s['last'], s['first']))
+        if s['words']:
+            print('   ' + ', '.join('%s +%s x%d' % (k, w, c) for (k, w), c in s['words'].most_common(12)))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('original')
@@ -113,7 +176,10 @@ def main():
     ap.add_argument('--max', type=int, default=30, help='differing words to list (default 30)')
     ap.add_argument('--all', action='store_true', help='list every differing step, not only the first')
     ap.add_argument('--baseline-too', action='store_true', help="report the first step's differences as well")
+    ap.add_argument('--battles', action='store_true', help='one line for every battle of the recording')
     args = ap.parse_args()
+    if args.battles:
+        return compare_battles(args)
     ports = dict(port_steps(args.port, args.lo, args.hi))
     compared = 0
     base = set()

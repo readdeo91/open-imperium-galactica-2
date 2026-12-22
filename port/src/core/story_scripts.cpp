@@ -997,8 +997,8 @@ void script_856(Game& game)
         const int f = story_new_fleet(game, game.keyed.get(5, 0x2171), 5, 0x2171, std::bit_cast<float>(0x3da3d70au), 2, 0);
         (void)f;
         const int p = story_resolve_planet(game, 0x2170, 0);
-        const int rx = game.rng.draw(5, -10, 10); // (line 0x1760)
-        const int ry = game.rng.draw(5, -10, 10);
+        const int ry = game.rng.draw(5, -10, 10); // (line 0x1760; the arguments' order: y first)
+        const int rx = game.rng.draw(5, -10, 10);
         const int g2 = story_resolve_fleet(game, 0x2171, 0);
         fleet_set_order(game, g2, 1, 0, std::bit_cast<uint32_t>(static_cast<float>(rx) + px(p)),
                         std::bit_cast<uint32_t>(static_cast<float>(ry) + py(p)));

@@ -34,14 +34,16 @@ Add `load6` at the end to start from save 6. Then:
   - [ ] The same win, but "Hagyd el a birodalmam." (promise to leave my empire).
   - [x] The same win, but "Légy a flottaparancsnokom." (my fleet leader), her fleet joined
         and fought: `silveda2.bin`.
-  - [ ] The same, but lose the battle; and once with no fleet there at all.
-  - Short cut: `silveda1-saves/t5241-slot24.sav` (2349-01-01) is two months before the
-    meeting. Copy it to an empty slot and start from there. Save again right after the
-    battle, before opening her message: one save then gives both answers.
+  - [ ] The same, but lose the battle.
+  - [x] No fleet sent there at all: `krahen1.bin`.
+  - Short cut: slot 7 (`load7`, 2349-01-01) is two months before the meeting, after
+    "Rendben". It does for the two endings left that need a battle. Save again right after
+    the battle, before opening her message: one save then gives both answers.
   - Not reachable from slot 3: the pirate captain's first offer (6840: 50,000 credits, not
     interested). It came about 72 days after the autosave of 2346-07-01
     (`campaign2-saves/t57723-slot24.sav`).
-- [ ] **1. A Kra'hen campaign from the main menu.** Nothing of it was ever recorded: its
+- [ ] **1. A Kra'hen campaign from the main menu** (start without `loadN`; the file
+      `krahen1.bin` is not one, it went on from slot 7). Nothing of it was ever recorded: its
       seven warriors for hire, its Seer events and its storylines (710, 720).
 - [ ] **2. A Shinari campaign from the main menu.** Its opening missions, people for hire and
       storylines (530, 550).
@@ -76,11 +78,12 @@ Add `load6` at the end to start from save 6. Then:
 
 ### Space battles
 - [ ] A small ship alone against many fighter wings, played to the end. In the slot 12 play the
-      port differs in such a battle, and that recording lacks the details to say why.
+      port differs in such a battle, and that recording lacks the details to say why. (Any
+      recording from 2026-12-22 14:00 on has them; the 19 battles in `krahen1.bin` match.)
 
 ### Screens and the end of a game
 - [ ] Open the research, design, help and options screens during a game, and play on.
-- [ ] Lose a game.
+- [x] Lose a game: `krahen1.bin`.
 - [ ] Win a scenario and enter a name in the high scores. (A campaign has no high score.)
 - [ ] Win a campaign the other way: with one rival left, not allied, accept its surrender
       (story 405).
@@ -102,6 +105,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `krahen1.bin`, 2026-12-22 | the Solarian game of slot 7 (not Kra'hen) to a defeat: no fleet for Silveda (story 807), the lost trader ships (118), a trade agreement refused (117), the first crystal with 30,000 paid, waiting and all fighters (856), 19 space battles with their details, every planet lost, the game over 100 days after the last one; it showed three faults in the port, now fixed, and the port matches all of it |
 | `freegame-state.bin`, 2026-12-13 | a long free game; the port matches all of it |
 | `slot12-state.bin`, 2026-12-13 | a Solarian story play; the port matches up to its last battle |
 | `campaign2.bin`, 2026-12-21 | a Solarian story play to the last crystal; the port matches all of it |

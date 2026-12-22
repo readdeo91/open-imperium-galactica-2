@@ -878,6 +878,9 @@ CHECKER_SCREEN_RANGES += [(0x96f4f0, 0x96f4f1, "transfer window open"), (0x99bee
 # SpaceBattle_CheckEnd (0x580360) skips its turn, one in 100 steps, while the battle screen's
 # camera glides (silveda2, tick 3275: the battle went on 25 ticks longer).
 CHECKER_SCREEN_RANGES += [(0xabebb8, 0xabebbc, "space battle: camera glide progress")]
+# g_UI_AnimInProgress: while a screen change plays, the end of a battle on the screen does not
+# set the speed back (krahen1 starts in the middle of a load, where it is set).
+CHECKER_SCREEN_RANGES += [(0x96e40c, 0x96e40d, "screen change animation")]
 
 
 SCREEN_SIM_RANGES = [
@@ -1895,8 +1898,8 @@ def cmd_start_state(args):
                 tick, start, length = SNAPSHOT.unpack(p[:SNAPSHOT.size])
                 if state and state[0] == tick and (not args.tick or args.tick == tick):
                     found = (tick, start, offset + SNAPSHOT.size, length)
-            elif rtype == REC_HEAP_COPY and found:
-                copies.append(p)
+            elif rtype == REC_HEAP_COPY and found and HEAP_ITEM.unpack_from(p)[0] in HEAP_KIND_NAMES:
+                copies.append(p)  # (not a battle's step: kinds 7 to 10)
         if not found:
             sys.exit("%s: no snapshot with state%s (record with IG2REC_STATE=1)"
                      % (args.rec, " at tick %d" % args.tick if args.tick else ""))

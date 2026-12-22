@@ -136,6 +136,8 @@ int ship_class_index(Game& game, int empire, int design)
     if (hull < 0x4d || hull > 0x50) {
         if (hull >= 0x12)
             hull = 0x11;
+        if (hull >= 0xc && hull <= 0xe)
+            return hull - 8; // three hulls with a class of their own: 4, 5 and 6
         return (hull - 5) / 2;
     }
     // the tech model's file name into the template row of the design's race group
@@ -3592,9 +3594,9 @@ void process_retreat(Game& game, uint32_t battle, int empire)
 // float(hull +0x1c - damage +0x18) after the hit:
 //  - one ship: left < 0 kills it (ship i); a ship (kind < 8) whose damage + 2 * hits
 //    passes its hull and is over 0.9 of it draws 0..2 (stream 6) for a cry on the screen;
-//  - more ships: left < 0 or damage > hull kills them all (ship 0 each time, uncounted);
-//    otherwise hits / (hull / +0x1b4) ships die: one is ship i, counted; several are ship
-//    0 each, uncounted; none, while damage / hull is above 1.5 / count, still kills ship i.
+//  - more ships: left < 0 or damage > hull kills them all (ship 0 each time);
+//    otherwise hits / (hull / +0x1b4) ships die: one is ship i; several are ship
+//    0 each; none, while damage / hull is above 1.5 / count, still kills ship i.
 // The remaining branches only play the screen's sounds (C runtime rand()).
 void apply_damage_to_ship(Game& game, uint32_t battle, uint32_t o, int i, int hits, uint32_t killer)
 {
@@ -3633,7 +3635,7 @@ void apply_damage_to_ship(Game& game, uint32_t battle, uint32_t o, int i, int hi
     }
     if (left < 0.0f || m.at<int32_t>(o + 0x18) > hull) {
         for (int k = 0; k < count; k++)
-            remove_ship_from_battle(game, battle, o, 0, 0, 1);
+            remove_ship_from_battle(game, battle, o, 0, 1, 1);
         return;
     }
     if (hull == 0 || m.at<int32_t>(o + 0x1b4) == 0 || count == 0)
@@ -3650,7 +3652,7 @@ void apply_damage_to_ship(Game& game, uint32_t battle, uint32_t o, int i, int hi
         remove_ship_from_battle(game, battle, o, i, 1, 1);
     } else {
         for (int k = 0; k < n; k++)
-            remove_ship_from_battle(game, battle, o, 0, 0, 1);
+            remove_ship_from_battle(game, battle, o, 0, 1, 1);
     }
 }
 

@@ -8,12 +8,14 @@ every answer given), and from the story scripts (`port/src/core/story_scripts*.c
 the answer menus (`uzenetek.dat`). A recording of anything below can show whether the
 port does it as the original does.
 
-**What was recorded:** two plays and a second try at one story, all Solarian, with the storyline 680 ("It is time
+**What was recorded:** two plays and three more tries from their saves, all Solarian, with the storyline 680 ("It is time
 to crush the pirates"):
 - slot 12 (`slot12-state.bin`): the first part, up to the main pirate planet;
 - campaign2 and campaign2-end: the whole storyline, to the victory;
 - silveda1 and silveda2: from campaign2's save 3, Silveda beaten and married, and beaten
-  and made fleet leader.
+  and made fleet leader;
+- krahen1 (its name is wrong: also Solarian): from silveda1's save of 2349, no fleet sent
+  to Silveda, other answers, and the game lost.
 
 So nothing of a Shinari or Kra'hen campaign, of the Solarian storyline 560, or of a
 scenario has ever been recorded. All the free games are without stories.
@@ -702,11 +704,8 @@ Only what no recording shows: messages that never came and answers never given.
   - 1029 “I've reached your empire” (Elértem a birodalma határát)
   - 1022 “My mission is accomplished” (Az én küldetésem a végéhez ért)
   - 1026 “Message from the Trader's League” (Üzenet a Ker. Ligától)
-- [ ] **117** – The traders' trade agreement (accepted)
-  - 1171 “Help in creating a trade agreement” (Segítség a kereskedelmi szerződésnél), not chosen: **I refuse**
-- [ ] **118** – Missing trader ships
-  - 1191 “Investigate recent trader ship losses” (Mérje fel a kereskedőhajók veszteségeit)
-  - 1181 “Trader ship eliminated” (A kereskedő hajó megsemmisítve)
+- [x] **117** – The traders' trade agreement (accepted; refused in krahen1)
+- [x] **118** – Missing trader ships (krahen1)
 - [ ] **124** – The captain who set a trap
   - 1243 “Congratulations, captain” (Fogadja elismerésemet kapitány!)
 - [ ] **129** – The artifact seller (it started but ended at once)
@@ -764,10 +763,9 @@ Only what no recording shows: messages that never came and answers never given.
   - 8063 “New target for the mafia” (Új célpont a maffiának)
   - 8068 “Planet lost” (A bolygó elveszett)
   - 8062 “The mafia has taken compete control” (A maffia teljesen átvette a hatalmat)
-- [ ] **807** – Silveda, the lady pirate (recorded: too many ships; won and married; won and fleet leader)
+- [ ] **807** – Silveda, the lady pirate (recorded: too many ships; won and married; won and fleet leader; no fleet sent)
   - 6840 “Beneficial offer to end the war” (Pénzajánlat a béke reményében), not chosen: **You want peace?**; then **I'll marry her... For 50,000 credits** / **I'm not interested**
   - 6841 “Reply to that barbaric agreement” (Válasz a barbár egyezségre), not chosen: **I don't want to fight**
-  - 8071 “I just hate it when I'm right” (Utálom amikor igazam van)
   - 8079 “You lost, and now I am free” (Vesztett, én pedig most szabad vagyok)
   - 8074 “You won. Take your prize” (Győzött. Vegye el a jussát)
     - Not chosen: **Promise me, that you will leave my empire**
@@ -778,10 +776,9 @@ Only what no recording shows: messages that never came and answers never given.
   - 8543 “The drug dealing has stopped” (A drogárusítás megszűnt)
   - 8541 “New riot” (Új lázadás)
   - 8545 “The police caught the drug mafia” (A rendőrség elkapta a drog-maffiát)
-- [ ] **856** – The first crystal, in the asteroids (recorded: 20 fighters sent; all ships sent)
-  - 8562 “I have found a crystal” (Találtam egy kristályt), not chosen: **You'll get 30,000** / **Give me the information for free!**
-  - 8569 “Alien fleet nearing the asteroid” (Idegen flotta az aszteroida közelében)
-  - 8563 “We have arrived” (Megérkeztünk), not chosen: **We will wait**; then **Send in 5 fighters!** / **Send in all the fighters!**
+- [ ] **856** – The first crystal, in the asteroids (recorded: 20 fighters sent; all ships sent; waited, then all fighters sent)
+  - 8562 “I have found a crystal” (Találtam egy kristályt), not chosen: **Give me the information for free!**
+  - 8563 “We have arrived” (Megérkeztünk), not chosen: **Send in 5 fighters!**
   - 8564 “We have arrived” (Megérkeztünk)
     - Choose: **All right** / **You must attempt to get the crystal!**
   - 8567 “We have arrived” (Megérkeztünk)

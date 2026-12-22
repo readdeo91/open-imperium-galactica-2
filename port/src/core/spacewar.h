@@ -19,7 +19,8 @@ namespace ig2 {
 uint32_t space_battle_current(Game& game);
 
 // GetShipClassIndex (0x572c60)(empire, design): the design's row in the ship template
-// table (0..11): hulls below 0x4d give (min(hull, 0x11) - 5) / 2; the four tech models
+// table (0..11): the Transport 0xc, Colony ship 0xd and Terraformer 0xe give 4, 5 and 6,
+// other hulls below 0x4d (min(hull, 0x11) - 5) / 2; the four tech models
 // 0x4d..0x50 give 8..11 and copy their model file name into the race's template row.
 int ship_class_index(Game& game, int empire, int design);
 

@@ -1076,6 +1076,41 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The krahen1 recording (2026-12-22): slot 7 again, played to a defeat
+
+- 32,462 ticks from silveda1's autosave of 2349-01-01 (slot 7; the name is misleading, it is
+  the Solarian game) to early 2358, archived in `~/ig2-recordings/2026-12-22-krahen1/`,
+  vectors in `run/vectors/krahen1/`. **The whole recording matches: 21,148 steps, 0 with
+  differences**, after three fixes in the port and two in the checker. silveda1, silveda2,
+  campaign2-end and campaign2 still match.
+- Tick 1,064 (fixed, the port): `ship_class_index` (0x572c60) gives hulls 0xc, 0xd and 0xe
+  (Transport, Colony ship, Terraformer) the classes 4, 5 and 6; the port halved their
+  number like a warship's, so fighters chose their target among the wrong ones.
+- Tick 27,265 (fixed, the port; no draw differed, only fleet 53's record in the snapshot of
+  tick 30,000): story 856's alien fleet flies to its planet plus two draws of -10..10. The
+  first draw is y's (arguments are evaluated from the last), the port gave it to x. The
+  other pairs of equal draws in the story scripts were checked against the machine code:
+  all in the right order.
+- Fixed, the port: ApplyDamageToShip counts the explosion (+0x17c) on all of its
+  kill paths. The port did not where a stack of several ships dies at once, so those
+  would have gone without an explosion. Nothing in the simulation reads it.
+- Tick 1,111 (fixed, the checker's): the battle's end sets the speed back only when no
+  screen change plays (0x96e40c). The recording starts in the middle of a load, where the
+  flag is set; `ig2rec.py` tick-vectors now writes it.
+- `ig2rec.py` start-state skips the battle copies (heap kinds 7..10) a snapshot may hold.
+- **`tools/battle_diff.py --battles`** compares every battle of a recording. The 19 here
+  (about 5,900 of their steps are copied) are alike in every object, wing and shot. Only
+  the copy in which an order arrives differs (it is taken before the order, the port's
+  after it), and last bits of floats.
+- The defeat: empires 3 and 2 take every planet (ticks 20,815-22,817), planet 17 is taken
+  back twice, the player sets off its self-destruct (command 0x27, gone at 32,154), and
+  after 100 days without a planet HandleEmpireDefeat runs on the day step of tick 32,463:
+  there the original plays temetes.bik and the recording ends, and with one more tick the
+  port reaches `game_lose`.
+- Ran for the first time: 8071; stories 117 (answer 3) and 118 (1191, 1181); story 856's
+  answers 3 to 8562, 4 and 7 to 8563, and 8569.
+- Still from the code only: 807's answer 4 to 8074, a lost battle (8079), answer 4 to 6841.
+
 ## The silveda2 recording (2026-12-22): Silveda as fleet leader, and eight years on
 
 - 32,209 ticks from silveda1's autosave of 2349-01-01, archived in
