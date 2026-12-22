@@ -52,8 +52,10 @@ Add `load6` at the end to start from save 6. Then:
   - [ ] Storyline 720 (four pirate groups): a **new** Kra'hen campaign from the main menu; the
         game takes the storyline not played last. Refuse the people who offer themselves this
         time, and kill or torture the pirate captain.
-- [ ] **2. A Shinari campaign from the main menu.** Its opening missions, people for hire and
-      storylines (530, 550).
+- [ ] **2. The Shinari campaign**, from slot 11 (`load11`, "shinari-start rich": 10 billion
+      credits, all research, ten top spies, planets revealed). Its opening missions, people for
+      hire and storylines (530, 550). Record it as `shinari2.bin`; `shinari1.bin` is only the
+      start of the game up to that save.
 - [ ] **3. A new Solarian campaign from the main menu.** It should give the other storyline
       (560, Prof. Zaschkin). Answer differently from last time: refuse people, let the
       terrorists go, ask Silveda for money.
