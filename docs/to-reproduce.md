@@ -62,8 +62,9 @@ Add `load6` at the end to start from save 6. Then:
   - [x] Storyline 560 (Prof. Zaschkin), from slot 12 to the victory: `solarian4.bin`.
   - [x] The same storyline with the volcano ignored, from slot 15, to the end of the pirates'
         mission: `solarian5-2.bin`.
-- [ ] **4. The four scenarios with scripts:** Protect the Toluen, Light Heart, Swarm!,
-      Neighbors. A few minutes of each checks the start; a win or a loss checks the end.
+- [ ] **4. The four scenarios with scripts:** Protect the Toluen ("Védd meg a toluent"), Light
+      Heart ("Könnyű szívvel"), Swarm! ("Sokasodjatok!"), Neighbors ("Szomszédok").
+      A few minutes of each checks the start; a win or a loss checks the end.
 - [ ] **5. One other scenario** from the scenario list.
 - [ ] **6. The tutorial**, all parts.
 
