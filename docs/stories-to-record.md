@@ -8,10 +8,11 @@ every answer given), and from the story scripts (`port/src/core/story_scripts*.c
 the answer menus (`uzenetek.dat`). A recording of anything below can show whether the
 port does it as the original does.
 
-**What was recorded:** two plays, both Solarian, both with the storyline 680 ("It is time
+**What was recorded:** two plays and a second try at one story, all Solarian, with the storyline 680 ("It is time
 to crush the pirates"):
 - slot 12 (`slot12-state.bin`): the first part, up to the main pirate planet;
-- campaign2 and campaign2-end: the whole storyline, to the victory.
+- campaign2 and campaign2-end: the whole storyline, to the victory;
+- silveda1: from campaign2's save 3, Silveda beaten and married.
 
 So nothing of a Shinari or Kra'hen campaign, of the Solarian storyline 560, or of a
 scenario has ever been recorded. All the free games are without stories.
@@ -234,7 +235,6 @@ Solarian and Shinari.
   - 3022 “The trader bites the dust” (A kereskedő fűbe harap) [Solarian, Shinari]
   - 4022 “The trader bites the dust” (A kereskedő fűbe harap) [Kra'hen]
 - [ ] **304** – Hunt down the smuggler's trade ship.
-  - 3041 “We located the smuggler” (Beazonosítottuk a csempészhajót) [Solarian, Shinari]
   - 4041 “We located the smuggler” (Beazonosítottuk a csempészhajót) [Kra'hen]
   - 3042 “Smuggler eliminated” (A csempészhajó megsemmisítve) [Solarian, Shinari]
   - 4042 “Smuggler eliminated” (A csempészhajó megsemmisítve) [Kra'hen]
@@ -764,13 +764,13 @@ Only what no recording shows: messages that never came and answers never given.
   - 8063 “New target for the mafia” (Új célpont a maffiának)
   - 8068 “Planet lost” (A bolygó elveszett)
   - 8062 “The mafia has taken compete control” (A maffia teljesen átvette a hatalmat)
-- [ ] **807** – Silveda, the lady pirate (you agreed to marry, then broke the rules)
+- [ ] **807** – Silveda, the lady pirate (recorded: too many ships; won and married)
   - 6840 “Beneficial offer to end the war” (Pénzajánlat a béke reményében), not chosen: **You want peace?**; then **I'll marry her... For 50,000 credits** / **I'm not interested**
   - 6841 “Reply to that barbaric agreement” (Válasz a barbár egyezségre), not chosen: **I don't want to fight**
   - 8071 “I just hate it when I'm right” (Utálom amikor igazam van)
   - 8079 “You lost, and now I am free” (Vesztett, én pedig most szabad vagyok)
   - 8074 “You won. Take your prize” (Győzött. Vegye el a jussát)
-    - Choose: **You should be my wife** / **Promise me, that you will leave my empire** / **You should become my fleet leader**
+    - Not chosen: **Promise me, that you will leave my empire** / **You should become my fleet leader**
   - 8075 “I'm here to join you” (Azért vagyok itt, hogy csatlakozzam)
 - [ ] **816** – Prof. Zaschkin's pirate base
   - 5614 “Planet evacuation started” (A bolygó evakuálása megkezdődött)

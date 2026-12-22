@@ -1076,6 +1076,19 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The silveda1 recording (2026-12-22): story 807 again, from campaign2's save3
+
+- 10,296 ticks, archived in `~/ig2-recordings/2026-12-22-silveda1/`, vectors in
+  `run/vectors/silveda1/`. **The whole recording matches at once: 6,404 steps, 0 with
+  differences**, nothing changed in the port.
+- Story 807's allowed-fleet branch ran for the first time: fleet 0x1f86 made and beaten in
+  a battle played on the screen (ticks 5,570-6,852; the port's own battle gives the
+  winner), message 8074, answer 3, the pirate fleet 0x1f88 sent out. A second played battle
+  at 9,745-9,988.
+- Still from the code only: 807's answers 4 and 5 to 8074 (timer 0x1f8a, message 8075, the
+  battle bonus of the fleet), a lost battle (8079), no fleet (8071), answer 4 to 6841.
+- Story 304's message 3041 ran too.
+
 ## The campaign2-end recording (2026-12-22): the same campaign, from save6
 
 - 55,303 ticks, archived in `~/ig2-recordings/2026-12-22-campaign2-end/`, vectors in

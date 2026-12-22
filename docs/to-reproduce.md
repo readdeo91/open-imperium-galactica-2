@@ -29,10 +29,15 @@ Add `load6` at the end to start from save 6. Then:
       before the answer to "Reply to that barbaric agreement"; copy in the campaign2 archive).
       One recording per ending:
   - [ ] "Nem akarok harcolni" (I don't want to fight): ends the story at once.
-  - [ ] "Rendben", then the right fleet at Magellan 7 on the date shown (about 2349-03-09):
-        at most 2 corvettes, 6 destroyers and 20 fighters, no other ship. Win, save before
-        opening "You won. Take your prize", and give each of its three answers.
+  - [x] "Rendben", the allowed fleet (at most 2 corvettes, 6 destroyers, 20 fighters) at the
+        meeting place, the battle won, "Légy a feleségem!": `silveda1.bin`.
+  - [ ] The same win, but "Hagyd el a birodalmam." (promise to leave my empire).
+  - [ ] The same win, but "Légy a flottaparancsnokom." (my fleet leader); play on for 60 days,
+        until her fleet joins, and fight a space battle with it (it has a bonus).
   - [ ] The same, but lose the battle; and once with no fleet there at all.
+  - Short cut: `silveda1-saves/t5241-slot24.sav` (2349-01-01) is two months before the
+    meeting. Copy it to an empty slot and start from there. Save again right after the
+    battle, before opening her message: one save then gives both answers.
   - Not reachable from slot 3: the pirate captain's first offer (6840: 50,000 credits, not
     interested). It came about 72 days after the autosave of 2346-07-01
     (`campaign2-saves/t57723-slot24.sav`).
@@ -100,4 +105,5 @@ tells how to turn the console on.
 | `freegame-state.bin`, 2026-12-13 | a long free game; the port matches all of it |
 | `slot12-state.bin`, 2026-12-13 | a Solarian story play; the port matches up to its last battle |
 | `campaign2.bin`, 2026-12-21 | a Solarian story play to the last crystal; the port matches all of it |
+| `silveda1.bin`, 2026-12-22 | from slot 3: Silveda beaten in a played space battle and married (story 807), the smuggler located (story 304); the port matches all of it |
 | `campaign2-end.bin`, 2026-12-22 | goes on from there to the victory (story 858): 31 air and laser strikes, 13 Detonators and Devastators set off by hand, a colony demolished to its last building, a self-destruct run out, repairs, the software pirates (story 314); the port matches all of it |
