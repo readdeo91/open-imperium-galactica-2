@@ -58,13 +58,10 @@ Add `load6` at the end to start from save 6. Then:
 - [x] **2. The Shinari campaign**, from slot 11: `shinari2.bin`, won, storyline 550. Not in it:
       the other storyline (530), and the treasure map (story 22), which needs a planet you have
       not seen, so a game without the planets revealed.
-- [ ] **3. The Solarian campaign:**
+- [x] **3. The Solarian campaign:**
   - [x] Storyline 560 (Prof. Zaschkin), from slot 12 to the victory: `solarian4.bin`.
-  - [ ] The same storyline with the volcano ignored. **From slot 15** (`load15`, solarian4's
-        autosave of 2336-07-01). After about 46 days "Mostanában erősebb a vulkanikus aktivitás"
-        (8020) comes: **do not open it**, and send no spy or fleet for the professor. It runs
-        out after 120 days. Play on until pirate fleets attack instead of the kidnapping
-        (about 5 years), and destroy them.
+  - [x] The same storyline with the volcano ignored, from slot 15, to the end of the pirates'
+        mission: `solarian5-2.bin`.
 - [ ] **4. The four scenarios with scripts:** Protect the Toluen, Light Heart, Swarm!,
       Neighbors. A few minutes of each checks the start; a win or a loss checks the end.
 - [ ] **5. One other scenario** from the scenario list.
@@ -124,6 +121,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `solarian5.bin`, `solarian5-2.bin`, 2026-12-23 | from slot 15: the volcano's message never opened, its follow-up, the eruption (802), then the organised pirates (804) to their last planet; the port matches all of it |
 | `solarian4.bin`, 2026-12-23 | the Solarian campaign from slot 12 to the victory: storyline 560 with the volcano (802), Prof. Zaschkin freed (816), the giga-bomb used (402), the Cha'Karg (809), a research cooperation (810) and the crystals (855 to 858), a transport's mayday answered (108), an offer that ran out unread, 17 space battles; the port matches all of it |
 | `shinari2.bin`, 2026-12-22 | the Shinari campaign from slot 11 to the victory, 32 game years: storyline 550 with 502, 802, 816, 852, 860, 861 and 862, story spy missions, the hired captains (176, 177, 184), a hired ship bought and dismissed (242), the Hypergun and the Black Hole generator, 45 space battles, and the win with only the allied Solarians left; it showed one fault in the port (story 861), now fixed, and the port matches all of it |
 | `krahen-force.bin`, 2026-12-22 | from krahen3's last autosave: the surrender refused, the last rival left without a planet for 100 days, defeated, and the campaign won by force; the port matches all of it |

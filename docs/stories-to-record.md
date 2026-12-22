@@ -32,12 +32,13 @@ storyline 550. All research was done and the planets revealed from the start, so
 
 A third play as the Solarian: solarian4 (`solarian4.bin`), from the rich slot 12 to the victory, with
 the storyline 560. All research was done from the start; the planets were not revealed.
+solarian5 and solarian5-2 go back to its autosave of 2336-07-01 and ignore the volcano.
 
 So nothing of the storylines 530 (Shinari) and 720 (Kra'hen), or of a scenario has ever been
 recorded. All the free games are without stories.
 
-**Leaving a message without an answer.** Seen once: 1722 ran out unread in solarian4, 50 days
-after it came. How the game does it (g_MsgIndex_IsAutomatic, 0x9e3105):
+**Leaving a message without an answer.** Seen twice: 1722 ran out unread in solarian4, 50 days
+after it came, and 8020 in solarian5, after 120 days. How the game does it (g_MsgIndex_IsAutomatic, 0x9e3105):
 
 - An offer that is **opened** cannot be left again without an answer. To let it run out, do not
   click it in the list.
@@ -46,6 +47,8 @@ after it came. How the game does it (g_MsgIndex_IsAutomatic, 0x9e3105):
   5512, 5610, 5920, 5921, 8140, 8309, 8561–8564, 8567, 8580, 8613, 8637, 8639, 8641 and 9200.
 - The other 182 wait in the list. The game can be saved, and the offer left, until it is clicked.
 - An automatic message also opens by itself, if it is still undone, when the screen is entered.
+- 18 messages without an answer are automatic too. One is 8021 ("Sürgős hívás: vulkanikus
+  aktivitás"), which comes when 8020 has run out: reading it changes nothing.
 
 ## How to get them
 
@@ -385,8 +388,7 @@ Solarian and Shinari.
 
 ### Solarian storyline 560 (you played 680)
 
-- [ ] **560** – Main storyline: Prof. Zaschkin is kidnapped by organised pirates (solarian4: the volcano planet helped, the professor freed in time, 5610 and 5612). Left: the volcano (802) ignored, which gives 5611 and the pirate fleets of 804 instead.
-  - 5611 “A well organized pirate group” (Egy jól szervezett kalóz csoport)
+- [x] **560** – Main storyline: Prof. Zaschkin is kidnapped by organised pirates (solarian4: the volcano planet helped, the professor freed in time, 5610 and 5612). With the volcano (802) ignored, 5611 and the pirates of 804 come instead (solarian5-2).
 - [x] **402** – One use of the giga-bomb: the planet attacked is gone 60 days later, unless it is emptied first. No message. (solarian4)
 - [x] **809** – A strange unarmed ship. Attack it and the Cha'Karg declare war. (solarian4)
 - [ ] **810** – Another empire offers joint research, then an agent wants to spy on them.
@@ -404,18 +406,16 @@ Solarian and Shinari.
     - Choose: **All right**
   - 6709 “We have declared war” (Háborút indítunk)
 - [ ] **802** – Volcano: a spy mission finds Prof. Zaschkin, a fleet fetches him, research stops the eruption, or it erupts.
-  - 8021 “Urgent call: Volcaninc activity” (Sürgős hívás: vulkanikus aktivitás) [Solarian]
   - 9021 “Urgent call: Volcaninc activity” (Sürgős hívás: vulkanikus aktivitás) [Shinari]
   - 8023 “Volcanic erruption now inevitable” (A vulkánkitörés elkerülhetetlen) [Solarian]
   - 9023 “Volcanic erruption now inevitable” (A vulkánkitörés elkerülhetetlen) [Shinari]
   - 8224 “Research completed” (A kutatás befejeződött) [Solarian]
   - 8029 “Volcanic activity decreased” (A vulkanikus aktivitás csökkent) [Solarian]
-  - 8228 “The volcano has errupted” (Kitört a vulkán) [Solarian]
   - 9228 “The volcano has errupted” (A vulkán kitört) [Shinari]
   - 9227 “The volcano has errupted” (A vulkán kitört) [Shinari]
   - 8226 “The Professor agreed to cooperate” (A prof. egyetért az együttműködéssel) [Solarian]
   - 9226 “The Professor agreed to cooperate” (A prof. egyetért az együttműködéssel) [Shinari]
-- [ ] **804** – Pirate fleets to destroy (objective only, no message).
+- [x] **804** – The organised pirates: three fleets and three planets to take (objective only, no message). (solarian5-2)
 
 ### Shinari storylines 530 and 550
 

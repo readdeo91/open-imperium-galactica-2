@@ -1074,6 +1074,16 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The solarian5 recordings (2026-12-23): storyline 560 with the volcano ignored
+
+From slot 15, solarian4's autosave of 2336-07-01. **solarian5: 769 steps; solarian5-2: 8,206 steps; 0
+with differences, nothing changed.** Archived in `~/ig2-recordings/2026-12-23-solarian5/`.
+
+- Message 8020 ran out unopened after 120 days (story 802's expiry branch); 8021, automatic and
+  without an answer, then opened by itself. The recorded pictures show it (solarian5-2, tick 874).
+- The volcano erupts (8228), 802 ends, and story 560 takes its other branch: 5611 and story 804, which
+  ends with the third pirate planet taken (planets 100, 101 and 103, clock 42157760).
+
 ## The solarian4 recording (2026-12-23): the Solarian campaign, storyline 560, to its victory
 
 From the rich slot 12, 100,526 ticks. **62,855 steps, 0 with differences, without a change to the

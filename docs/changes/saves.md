@@ -39,6 +39,7 @@
 | 2026-12-22 | `save12.sav` (new) | the user's new Solarian story start "solarian2" (empire 1, 2327-03-13; the original kept as `~/ig2-recordings/saves/2026-12-22/save12-solarian2-original.sav`), now "solarian2 rich", at the same clock (41889621): at tick 2 IG2REC_CONSOLE `r`, `complete` 39 40 41 42 55 56 78 79 80 149 151 153 154 155 156 160 168 171 172 (as for save1; all 125 done) and `m 2000000000` five times; then `tools/save_spies.py --race 1` (slots and hired 1 -> 11, with the user's own Zeroman). The planets are **not** revealed: not asked for, and the treasure map (story 22) and random event 137 need unseen ones. This save is past the opening's money reset: after 1,500 ticks in the original (`solarian-check.bin`) money 10,000,081,575, 11 spies, 125 items; the same run in the port, 1,497 steps with 0 differences | asked for by the user |
 | 2026-12-23 | `save13.sav`, `save14.sav` (new), `save24.sav` | the user's own saves "w22" and "w23" in solarian4, and its last autosave (2364-01-01). Copied to `~/ig2-recordings/2026-12-23-solarian4/` with the others | the user's play |
 | 2026-12-23 | `save15.sav` (new) | a copy of solarian4's autosave `t30109-slot24.sav` (2336-07-01) | to leave the volcano's message (8020) unopened and get storyline 560's other half |
+| 2026-12-23 | `save24.sav` | solarian5-2's last autosave; solarian4's is in its archive | the user's play |
 
 The originals stay in `~/ig2-recordings/`; nothing in the Windows-partition install
 was touched.
