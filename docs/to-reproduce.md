@@ -25,10 +25,11 @@ Add `load6` at the end to start from save 6. Then:
 
 ## Play sessions, most useful first
 
-- [ ] **Silveda again (story 807), from slot 3 "Silveda"** (`load3`, 2347-03-09: seconds
-      before the answer to "Reply to that barbaric agreement"; copy in the campaign2 archive).
-      One recording per ending:
-  - [ ] "Nem akarok harcolni" (I don't want to fight): ends the story at once.
+- [ ] **Silveda again (story 807).** One recording per ending:
+  - [ ] "Nem akarok harcolni" (I don't want to fight): ends the story at once. **From slot 8**
+        (`load8`, the autosave of 2347-01-01), not slot 3: slot 3 was saved just after
+        "Rendben" was answered. Play about 67 days, to 2347-03-09; her message "Válasz a
+        barbár egyezségre" comes. Click "De..." first, then the two answers show.
   - [x] "Rendben", the allowed fleet (at most 2 corvettes, 6 destroyers, 20 fighters) at the
         meeting place, the battle won, "Légy a feleségem!": `silveda1.bin`.
   - [x] The same win, but "Hagyd el a birodalmam." (promise to leave my empire):
@@ -39,9 +40,9 @@ Add `load6` at the end to start from save 6. Then:
   - [x] No fleet sent there at all: `krahen1.bin`.
   - Short cut: slot 7 (`load7`, 2349-01-01) is two months before the meeting, after
     "Rendben". Every ending from there is recorded.
-  - Not reachable from slot 3: the pirate captain's first offer (6840: 50,000 credits, not
-    interested). It came about 72 days after the autosave of 2346-07-01
-    (`campaign2-saves/t57723-slot24.sav`).
+  - [ ] The pirate captain's first offer (6840): one recording for the 50,000 credits, one
+        for not interested. **From slot 9** (`load9`, the autosave of 2346-07-01); it comes
+        about 73 days on, in the middle of September. Click "Békét akar?" first.
 - [ ] **1. A Kra'hen campaign from the main menu** (start without `loadN`; the file
       `krahen1.bin` is not one, it went on from slot 7). Nothing of it was ever recorded: its
       seven warriors for hire, its Seer events and its storylines (710, 720).

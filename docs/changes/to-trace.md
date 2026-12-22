@@ -1076,6 +1076,13 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## Slot 3 comes after the answer to 6841 (2026-12-22)
+
+- campaign2 answers message 6841 at tick 69,715 and writes save3 at 70,007, so 6841's answer 4
+  cannot be given from slot 3 (the checklist said it could). silveda-nofight.bin (4,023 ticks
+  from slot 3, first part looked at) has no answer in it; the port matches its 3,193 steps.
+  Slots 8 and 9 now hold the autosaves before 6841 and before 6840.
+
 ## The silveda-leave recording (2026-12-22): Silveda told to leave the empire
 
 - 2,524 ticks from slot 7 (2349-01-01), archived in
