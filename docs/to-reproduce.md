@@ -55,7 +55,9 @@ Add `load6` at the end to start from save 6. Then:
 - [x] **2. The Shinari campaign**, from slot 11: `shinari2.bin`, won, storyline 550. Not in it:
       the other storyline (530), and the treasure map (story 22), which needs a planet you have
       not seen, so a game without the planets revealed.
-- [ ] **3. A new Solarian campaign from the main menu.** It should give the other storyline
+- [ ] **3. A new Solarian campaign**, from slot 12 (`load12`, "solarian2 rich": 10 billion
+      credits, all research, ten top spies, planets not revealed). Record it as `solarian4.bin`;
+      `solarian3.bin` is only the start up to that save. It should give the other storyline
       (560, Prof. Zaschkin). Answer differently from last time: refuse people, let the
       terrorists go, ask Silveda for money.
 - [ ] **4. The four scenarios with scripts:** Protect the Toluen, Light Heart, Swarm!,
