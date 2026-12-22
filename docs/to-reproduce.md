@@ -91,7 +91,9 @@ Add `load6` at the end to start from save 6. Then:
 - [ ] Win a scenario and enter a name in the high scores. (A campaign has no high score.)
 - [x] Win a campaign the other way: with one rival left, not allied, accept its surrender
       (story 405): `krahen3.bin`.
-- [ ] The same, but refuse the surrender.
+- [x] The same, but refuse the surrender: `krahen-refuse.bin`.
+- [ ] Win by force: refuse, take the last planet, destroy every fleet of the rival, and let the
+      days run until the victory: 5 days without planets and fleets, 100 days if a fleet is left.
 - [ ] Load a save from late in a long game, and play on for half an hour or more.
 
 ## Only with the console
@@ -110,6 +112,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `krahen-refuse.bin`, 2026-12-22 | from krahen3's last autosave: the last rival's surrender refused (story 405), its last planet taken, 5 space battles; ends 4 days later, before the victory; the port matches all of it |
 | `krahen3.bin`, 2026-12-22 | the Kra'hen campaign from slot 10 to the victory, 32 game years: storyline 710 with its chapters 842, 841, 830, 831, 832, 817, 834, 835 and 837, half of 815, two warriors hired (222, 227), the slave-master (233), the Seer's supernova (231) and radar (238), the pirate captain enslaved (236), eight random events with their Kra'hen messages, 64 space battles on the screen, the last rival's surrender accepted (405); it showed two faults in the port, now fixed, and the port matches all of it |
 | `captain-money.bin`, 2026-12-22 | from slot 9: a ground battle, the pirate captain asked for 50,000 credits, which ends the story (story 807); the port matches all of it |
 | `silveda-nofight2.bin`, 2026-12-22 | from slot 8: Silveda's challenge refused, the story ends at once (story 807); the port matches all of it |

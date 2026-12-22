@@ -23,6 +23,7 @@ to crush the pirates"):
 
 One play as the Kra'hen: krahen3 (`krahen3.bin`), from the rich slot 10 to the victory, with the
 storyline 710. All research was done from the start, so 841 and 831 (research orders) ended at once.
+krahen-refuse goes back to its last autosave and refuses the surrender.
 
 So nothing of a Shinari campaign, of the storylines 560 (Solarian) and 720 (Kra'hen), or of a
 scenario has ever been recorded. All the free games are without stories.
@@ -646,9 +647,8 @@ Solarian and Shinari.
 
 Any race, once one empire is left and you are more than twice as strong.
 
-- [ ] **405** – The last empire left asks to surrender. Accepting wins the campaign.
-  - 9200 “Surrender plea message” (Megadási kérelem) (krahen3), not chosen:
-    - Choose: **Refuse**
+- [x] **405** – The last empire left asks to surrender. Accepting wins the campaign (krahen3);
+  after a refusal the war goes on (krahen-refuse).
 
 ## Events that ran, but not to every end
 

@@ -1074,6 +1074,16 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The krahen-refuse recording (2026-12-22): the last surrender refused
+
+From krahen3's last autosave (slot 24), 4,318 ticks. **2,684 steps, 0 with differences, without a
+change to the port.** Archived in `~/ig2-recordings/2026-12-22-krahen-refuse/`.
+
+- Message 9200 answered with 3 at tick 2,575: nothing happens, story 405 only waits for the 2.
+- Empire 1's last planet falls at tick 3,735. It would be defeated after 100 days without a
+  planet, or from the 5th day when its strength (0x99c588) is 1, no fleet left. The recording
+  ends 4 days on, so Game_CheckVictory's win with no rival left is still unseen.
+
 ## The krahen3 recording (2026-12-22): the Kra'hen campaign to its victory
 
 From the rich slot 10, 197,492 ticks, 32 game years, storyline 710. **107,661 steps, 0 with
