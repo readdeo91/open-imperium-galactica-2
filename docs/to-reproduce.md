@@ -48,7 +48,9 @@ Add `load6` at the end to start from save 6. Then:
 - [ ] Do a spy mission that a story gives (stories 127, 802, 824, 850, 852, 861).
 
 ### Planets and colonies
-- [ ] Bomb a planet until its last building is gone.
+- [ ] Lose a colony's last building: on a small colony of your own, select each building and
+      press Demolish until none is left, then let the game run until it says the colony is
+      destroyed. (Shooting every building in a ground battle also empties a planet.)
 - [ ] Start a colony's self-destruct: once let it run out, once stop it.
 - [ ] Have the colony screen open on the planet when its earthquake comes (story 152).
 - [ ] Pay to repair a damaged building.

@@ -38,7 +38,7 @@ Ported from the machine code, not yet seen in a recording, and what shows it:
 |---|---|
 | A message that runs out | any offer is left unanswered |
 | A fleet through a wormhole | only after story 239, which needs the console |
-| A colony whose last building goes | a planet is bombed or sold empty |
+| A colony whose last building goes | every building of a colony is demolished |
 | A story's own spy missions | stories 127, 802, 824, 850, 852, 861 |
 | Ground battles the story makes you fight on somebody else's planet | stories 808, 814, 824 |
 | Two special battle set-ups for the transport in distress | story 108 |
