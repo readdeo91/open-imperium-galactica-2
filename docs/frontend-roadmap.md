@@ -337,7 +337,6 @@ screen needs it.
   Story_TickTimers' earthquake end, and the story mission lookup tables.
 - Ground units in ClearAllPlanetCombatStates, and UpdateGlobalCombatStatus' ground
   war winners.
-- FireSpecialWeapon for a computer player.
 - Planet_AddBuilding's Story_GetVar.
 
 ## Port-side differences to keep in mind

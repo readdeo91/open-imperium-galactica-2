@@ -247,6 +247,13 @@ void colony_view_commands(Game& game, StepCommands& cmds)
         case 0x12f: // (planet): the empire retreats from the planet's ground battle
             grwar_command_retreat(game, c.empire, c.arg<int32_t>(0));
             break;
+        case 0x12d: // (planet, group, kind): a Detonator or Devastator goes off
+            grwar_command_detonate(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2));
+            break;
+        case 0x130: // (planet, x, y, kind): an air or laser strike
+            grwar_command_strike(game, c.empire, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2),
+                                 c.arg<int32_t>(3));
+            break;
         case 0x134: // (planet, group, on): the group lays a mine when it next moves
             grwar_command_lay_mines(game, c.arg<int32_t>(0), c.arg<int32_t>(1), c.arg<int32_t>(2));
             break;

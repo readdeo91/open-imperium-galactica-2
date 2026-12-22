@@ -25,7 +25,8 @@ Add `load6` at the end to start from save 6. Then:
 
 ## Play sessions, most useful first
 
-- [ ] **1. Finish campaign2** (`load6`, the end of your last play). Get the last crystal and win.
+- [ ] **1. Finish the Solarian campaign.** Continue from the autosave of 2026-12-22 (load the
+      Auto Save in the game's load menu). Get the last crystal and win.
       It gives the victory (858), the win screen, the high score, and perhaps the last
       rival's surrender (405).
 - [ ] **2. A Kra'hen campaign from the main menu.** Nothing of it was ever recorded: its
@@ -48,18 +49,14 @@ Add `load6` at the end to start from save 6. Then:
 - [ ] Do a spy mission that a story gives (stories 127, 802, 824, 850, 852, 861).
 
 ### Planets and colonies
-- [ ] Lose a colony's last building: on a small colony of your own, select each building and
-      press Demolish until none is left, then let the game run until it says the colony is
-      destroyed. (Shooting every building in a ground battle also empties a planet.)
-- [ ] Start a colony's self-destruct: once let it run out, once stop it.
+- [ ] Start a colony's self-destruct and stop it before it runs out.
 - [ ] Have the colony screen open on the planet when its earthquake comes (story 152).
-- [ ] Pay to repair a damaged building.
 - [ ] Remove a unit from a planet's orbit for its sell value.
 - [ ] Copy a production queue to other planets, and redirect a planet's production.
 
 ### Ground battles
 - [ ] Give a group several waypoints.
-- [ ] Use each special weapon: Paralyser, Manipulator, Detonator, Devastator, pod strikes.
+- [ ] Use the Paralyser and the Tank manipulator.
 - [ ] Set off mines, and fight a finished fortress's turrets.
 - [ ] Let the computer fight a battle with those weapons (automatic battle).
 - [ ] Save in the middle of a ground battle, and with troops waiting to land; load each and
@@ -93,3 +90,4 @@ tells how to turn the console on.
 | `freegame-state.bin`, 2026-12-13 | a long free game; the port matches all of it |
 | `slot12-state.bin`, 2026-12-13 | a Solarian story play; the port matches up to its last battle |
 | `campaign2.bin`, 2026-12-21 | a Solarian story play to the last crystal; the port matches all of it |
+| `campaign2-end.bin`, 2026-12-22 | goes on from there, no win yet: 31 air and laser strikes, 13 Detonators and Devastators set off by hand, a colony demolished to its last building, a self-destruct run out, repairs, the software pirates (story 314); the port matches all of it |

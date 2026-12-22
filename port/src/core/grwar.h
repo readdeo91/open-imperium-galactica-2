@@ -198,6 +198,16 @@ void grwar_command_stop(Game& game, int planet, int slot);
 // cell and clears it.
 void grwar_command_lay_mines(Game& game, int planet, int slot, int on);
 
+// Command 0x130 (planet, x, y, kind): an air (kind 0) or laser (1) strike at the cell
+// (FireSpecialWeapon); the empire's charge starts again from 0.
+void grwar_command_strike(Game& game, int empire, int planet, int x, int y, int kind);
+
+// Command 0x12d (planet, group, kind): DetonateObject (0x429940). The group blows up as a
+// Detonator (0) or Devastator (1): every group within 6 cells, its own side's too, takes
+// up to 80,000 (160,000) and every building near up to 10,000 (20,000), less with
+// distance. Nothing checks that the group is still there.
+void grwar_command_detonate(Game& game, int planet, int slot, int kind);
+
 // Command 0x12f (planet): the empire's retreat. Frees the planet's colony grid and
 // view lists, then toggles the retreat flag (g_PlanetEmpireRetreatStatus, battle
 // +0x89e + empire) of g_CurrentPlanetID's battle, not the command's planet (a bug).

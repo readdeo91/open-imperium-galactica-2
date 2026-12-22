@@ -199,6 +199,8 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   (`DistributeDamageToGroup`, its healing branch) were ported from the machine code
   and are not yet confirmed by a recording. A battle in the colony view throws
   (its effects draw `rand()`).
+  (Set off by the player in the colony view, the Detonator, the Devastator and both strikes
+  are confirmed since 2026-12-22, by campaign2-end; the automatic battle's use other code.)
 - The float steps assume the x87 runs at double precision (53 bits). Every damage so
   far has matched; a recording with the Paralyser's `members × 40 / members` chance
   would test a division.
@@ -1067,11 +1069,25 @@ No recording gives these commands, so each one was read in the asm only.
   each of the empire's objects in the 10 battles. The console sends it, then 0x3fd
   "added all weapons", through Game::send_command.
 - **Still unported:**
-  - 0x12d (DetonateObject) and 0x130 (FireSpecialWeapon). Both spawn into the ground
-    battle's effect and projectile lists, which the port does not have.
   - 0x6f, a network battle start.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
+
+## The campaign2-end recording (2026-12-22): the same campaign, from save6
+
+- 55,303 ticks, archived in `~/ig2-recordings/2026-12-22-campaign2-end/`, vectors in
+  `run/vectors/campaign2-end/`. **The whole recording matches: 31,670 steps, 0 with
+  differences.**
+- Ported for it: the player's commands 0x130 (FireSpecialWeapon, already there for the
+  computer) and 0x12d (DetonateObject 0x429940, from the machine code, with its rand()
+  counts: 700 or 1,400 for the fireball on any screen, 73 for each blast on the colony
+  screen, one per sound). 31 strikes and 13 detonations check them.
+- The port's colony screen sent the strike's kind as a float (1.0, so a laser strike would
+  have been unknown); the recording has an int. Fixed.
+- The user saw "a strike" hit their own tanks in the last battle (planet 15). It was the
+  Devastator button (tick 53,555) and the Detonator button (53,782), each followed by a
+  click on the map: three groups blew up each time among the player's own 17 selected
+  groups. The battle had no strike command. No bug of the original.
 
 ## The campaign2 recording (2026-12-21): the user's Solarian campaign, slot 1
 

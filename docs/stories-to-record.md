@@ -3,7 +3,7 @@
 The details behind [to-reproduce.md](to-reproduce.md), the list of what to play. When a
 recording has a message or an answer, delete its line; tick the event when none is left.
 
-Written 2026-12-22 from the inboxes in the two recorded campaigns (every message and
+Written 2026-12-22 from the inboxes in the recorded campaigns (every message and
 every answer given), and from the story scripts (`port/src/core/story_scripts*.cpp`) and
 the answer menus (`uzenetek.dat`). A recording of anything below can show whether the
 port does it as the original does.
@@ -11,7 +11,7 @@ port does it as the original does.
 **What was recorded:** two plays, both Solarian, both with the storyline 680 ("It is time
 to crush the pirates"):
 - slot 12 (`slot12-state.bin`): the first part, up to the main pirate planet;
-- campaign2: up to the last crystal, not to the victory.
+- campaign2 and campaign2-end: up to the last crystal, not to the victory.
 
 So nothing of a Shinari or Kra'hen campaign, of the Solarian storyline 560, or of a
 scenario has ever been recorded. All the free games are without stories.
@@ -241,10 +241,8 @@ Solarian and Shinari.
 - [ ] **313** – Longer days on one planet.
   - 3130 “Change in the daylight hours” (A nappalok váltakozása) [Solarian, Shinari]
   - 4130 “Change in the daylight hours” (A nappalok váltakozása) [Kra'hen]
-- [ ] **314** – Hackers empty the banks, until they are caught.
-  - 3140 “Software pirates entered our systems” (Szoftver kalózok törtek be) [Solarian, Shinari]
+- [ ] **314** – Hackers empty the banks, until they are caught (recorded as the Solarian; only the Kra'hen messages are missing).
   - 4140 “Software pirates entered our systems” (Szoftver kalózok törtek be) [Kra'hen]
-  - 3141 “Software pirates caught” (A szoftver kalózokat elkaptuk) [Solarian, Shinari]
   - 4141 “Software pirates caught” (A szoftver kalózokat elkaptuk) [Kra'hen]
 
 ### Random events, Solarian and Shinari
@@ -750,7 +748,6 @@ Only what no recording shows: messages that never came and answers never given.
   - 1813 “My message was not answered” (A üzenetemre nem jött válasz)
 - [ ] **305** – Information for sale (bought)
   - 3051 “Do you want some information?” (Szüksége van információkra?), not chosen: **Come back later** / **I am not intrested**
-  - 3052 “My assignment is over” (A megbízatásom véget ért)
 - [ ] **311** – Morgan Kam'r in trouble (not rescued)
   - 3095 “Thanks for your help” (Köszönöm a segítségét)
     - Choose: **Agreed** / **I'm not interested**

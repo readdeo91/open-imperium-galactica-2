@@ -955,7 +955,7 @@ void Colony::frame()
             if (!skip && hover == 0x13 && !B(0x990a61) && !B(0x96e40c)) {
                 int32_t& strike = I(0x83041c);
                 if ((strike == 1 || strike == 2) && released) {
-                    sync_multiplayer_state(game_, 0x130, player, {cur, I(0x6aea98), I(0x6aea9c), static_cast<float>(strike - 1)});
+                    sync_multiplayer_state(game_, 0x130, player, {cur, I(0x6aea98), I(0x6aea9c), strike - 1});
                     strike = 0;
                 } else if (strike == 0) {
                     if (!released) {

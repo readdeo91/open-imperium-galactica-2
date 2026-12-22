@@ -3087,6 +3087,73 @@ void grwar_command_retreat(Game& game, int empire, int planet)
     flag = flag == 0;
 }
 
+void grwar_command_strike(Game& game, int empire, int planet, int x, int y, int kind)
+{
+    fire_special_weapon(game, planet, x, y, kind, empire);
+    game.mem.at<int32_t>(grwar_battle(planet) + 0x7f4 + static_cast<uint32_t>(kind + empire * 2) * 4) = 0;
+}
+
+void grwar_command_detonate(Game& game, int planet, int slot, int kind)
+{
+    // DetonateObject (0x429940), ported from the machine code
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    const int power = kind + 1;
+    const GroundUnit& u = unit_at(game, planet, slot); // not checked: a group already gone blows up again
+    game.crt.skip(power * 100 * 7);                    // the fireball's effects, on every screen
+    const auto blast = [&] {
+        if (colony_view_of(game, planet)) // CreateVisualEffect, 24 DrawParticle
+            game.crt.skip(73 + (m.at<int32_t>(b + 0x334) != 0 ? 48 : 0));
+    };
+    blast();
+    game.crt.rand(); // the sound, one of five
+    const uint32_t flags = u.get<uint32_t>(0x188);
+    const int x = u.get<int32_t>(0x1a0), y = u.get<int32_t>(0x1a4);
+    if (!(flags & 0x4000000))
+        colony_add_wreck_marker(game, planet); // whichever screen is shown
+    grwar_remove_unit_group(game, planet, slot);
+    grwar_forget_group_as_target(game, planet, slot);
+    if (flags & 0x8000) // a hologram does no damage
+        return;
+    const int full = power * 80000;
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        const GroundUnit& t = unit_at(game, planet, i);
+        const uint32_t f = t.get<uint32_t>(0x188);
+        if ((f & 2) || (f & 0x40000000) || (t.raw[0x18c] & 4))
+            continue;
+        const int dy = y - t.get<int32_t>(0x1a4), dx = x - t.get<int32_t>(0x1a0);
+        const float dist = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
+        if (dist > 6.0f)
+            continue;
+        const float damage =
+            static_cast<float>(full - static_cast<double>(static_cast<float>(full)) * dist / 6.0);
+        if (!apply_damage_to_unit(game, planet, i, ftol_x87(damage), 10000))
+            continue;
+        if (!(unit_at(game, planet, i).get<uint32_t>(0x188) & 0x8000))
+            blast();
+        game.crt.rand();
+        grwar_remove_unit_group(game, planet, i);
+        grwar_forget_group_as_target(game, planet, i);
+    }
+    const int building_full = power * 10000;
+    for (int s = 1; s <= g::Planet_BuildingSlotsUsed(m, planet); s++) {
+        const BuildingRecord& r = building_at(game, planet, s);
+        if (r.type() == 0)
+            continue;
+        const int dy = y - ftol_x87(r.get<float>(0x10)), dx = x - ftol_x87(r.get<float>(0xc));
+        const int half = g::BuildingModel_CellsX(m, r.type()) / 2;
+        const float dist = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dy * dy)));
+        if (dist > static_cast<float>(half + 6))
+            continue;
+        const float damage = static_cast<float>(
+            building_full - static_cast<double>(static_cast<float>(building_full)) * dist / (static_cast<double>(half) + 6.0));
+        grwar_damage_target(game, planet, -s, ftol_x87(damage), 10000);
+        game.crt.rand();
+    }
+}
+
 void grwar_command_lay_mines(Game& game, int planet, int slot, int on)
 {
     unit_at(game, planet, slot).raw[0x250] = static_cast<uint8_t>(on);
