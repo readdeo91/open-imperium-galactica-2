@@ -34,11 +34,11 @@ Add `load6` at the end to start from save 6. Then:
   - [ ] The same win, but "Hagyd el a birodalmam." (promise to leave my empire).
   - [x] The same win, but "Légy a flottaparancsnokom." (my fleet leader), her fleet joined
         and fought: `silveda2.bin`.
-  - [ ] The same, but lose the battle.
+  - [x] The same, but the battle lost: `silveda2-2.bin`.
   - [x] No fleet sent there at all: `krahen1.bin`.
   - Short cut: slot 7 (`load7`, 2349-01-01) is two months before the meeting, after
-    "Rendben". It does for the two endings left that need a battle. Save again right after
-    the battle, before opening her message: one save then gives both answers.
+    "Rendben". The one ending left that needs the battle ("Hagyd el a birodalmam.") starts
+    from there.
   - Not reachable from slot 3: the pirate captain's first offer (6840: 50,000 credits, not
     interested). It came about 72 days after the autosave of 2346-07-01
     (`campaign2-saves/t57723-slot24.sav`).
@@ -105,6 +105,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `silveda2-2.bin`, 2026-12-22 | from slot 7: the battle with Silveda lost (story 807), the mercenary refused (242), the crystal's place asked for free (856); the port matches all of it |
 | `krahen1.bin`, 2026-12-22 | the Solarian game of slot 7 (not Kra'hen) to a defeat: no fleet for Silveda (story 807), the lost trader ships (118), a trade agreement refused (117), the first crystal with 30,000 paid, waiting and all fighters (856), 19 space battles with their details, every planet lost, the game over 100 days after the last one; it showed three faults in the port, now fixed, and the port matches all of it |
 | `freegame-state.bin`, 2026-12-13 | a long free game; the port matches all of it |
 | `slot12-state.bin`, 2026-12-13 | a Solarian story play; the port matches up to its last battle |

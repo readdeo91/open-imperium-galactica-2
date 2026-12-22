@@ -931,6 +931,14 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
                     }
                     ig2::set_game_speed(game, setting, false);
                 }
+                // the same lock after a menu opened over the battle and closed again, with no
+                // speed button pressed: the camera's glide at its end (0xabebb8, a W line)
+                // frees it (0x58a691); without this the battle's end could not set speed 1
+                // (silveda2-2, tick 1,421)
+                if (view == 0xb && m.at<int32_t>(0x99c690) != 0 && m.at<float>(0xabebb8) >= 1.0f) {
+                    m.at<int32_t>(0x99c690) = 0;
+                    m.at<uint8_t>(0xbc9699) = m.at<uint8_t>(0xad2549); // g_UI_ScreenLocked_Options
+                }
                 // the player's pause button: a paused single-player game runs no step, so a
                 // step means the game was unpaused before it (the T line's flag is the one
                 // after the step, which may pause again, as a played battle's start does)

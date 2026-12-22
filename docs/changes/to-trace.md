@@ -1076,6 +1076,23 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The silveda2-2 recording (2026-12-22): the battle with Silveda lost
+
+- 8,471 ticks from slot 7 (2349-01-01), archived in `~/ig2-recordings/2026-12-22-silveda2-2/`,
+  vectors in `run/vectors/silveda2-2/`. **The whole recording matches: 6,140 steps, 0 with
+  differences**, nothing changed in the port. The five recordings before it still match.
+- Tick 1,421 (fixed, the checker's): a menu opened over the battle and closed again (ticks
+  1,156-1,166) locks the speed buttons (`g_SpaceBattle_SpeedLocked`, SpaceBattle_LeaveView)
+  until the camera's glide ends (0x58a691). `setup_check` freed them only when a speed
+  button was pressed, so the battle's end could not set speed 1 and ran on. It now frees
+  them when the glide (0xabebb8) reaches 1.
+- Ran for the first time: message 8079 and the end of story 807 with it; answer 4 to 8562.
+- Open, small: in the battle object 8's rotation matrix (+0xe4..+0x104, the drawn tilt) goes
+  its own way at one step between 762 and 766 and is back at the original's some 100 steps
+  later. Its place, heading, shots and hits are alike throughout. Probably the bank at the
+  end of SpaceBattle_PlaceObjectModel (0x570cf0): its 0.01 thresholds let a last-bit
+  difference skip or take one step of it. Same cause as silveda2's +0xe8, not found yet.
+
 ## The krahen1 recording (2026-12-22): slot 7 again, played to a defeat
 
 - 32,462 ticks from silveda1's autosave of 2349-01-01 (slot 7; the name is misleading, it is
@@ -1109,7 +1126,7 @@ No recording gives these commands, so each one was read in the asm only.
   port reaches `game_lose`.
 - Ran for the first time: 8071; stories 117 (answer 3) and 118 (1191, 1181); story 856's
   answers 3 to 8562, 4 and 7 to 8563, and 8569.
-- Still from the code only: 807's answer 4 to 8074, a lost battle (8079), answer 4 to 6841.
+- Still from the code only: 807's answer 4 to 8074, answer 4 to 6841.
 
 ## The silveda2 recording (2026-12-22): Silveda as fleet leader, and eight years on
 
