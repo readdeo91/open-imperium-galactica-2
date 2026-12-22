@@ -1074,6 +1074,19 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The krahen-force recording (2026-12-22): the campaign won by force
+
+From krahen3's last autosave (slot 24), 5,329 ticks. **3,855 steps, 0 with differences, without a
+change to the port.** Archived in `~/ig2-recordings/2026-12-22-krahen-force/`.
+
+- Empire 1 without a planet from tick 5,022: its days (0x99c638) fall from 100 to 1 at tick 5,328. The
+  next day's step defeats it (HandleEmpireDefeat), Game_CheckVictory finds no rival and calls
+  Game_Win. The port does so in the same step (seen with a made-up tick after the last); the
+  original is in the main menu 7 frames later. So Game_CheckVictory's first win is checked.
+- No win video in the sound log: `Anim` links to a drive that was not mounted, and PlayVideo
+  goes on when it finds no file. In krahen3 and campaign2-end the menu comes 98 frames after.
+- Empire 8's defeat runs in this recording too, and matches.
+
 ## The krahen-refuse recording (2026-12-22): the last surrender refused
 
 From krahen3's last autosave (slot 24), 4,318 ticks. **2,684 steps, 0 with differences, without a
@@ -1082,7 +1095,7 @@ change to the port.** Archived in `~/ig2-recordings/2026-12-22-krahen-refuse/`.
 - Message 9200 answered with 3 at tick 2,575: nothing happens, story 405 only waits for the 2.
 - Empire 1's last planet falls at tick 3,735. It would be defeated after 100 days without a
   planet, or from the 5th day when its strength (0x99c588) is 1, no fleet left. The recording
-  ends 4 days on, so Game_CheckVictory's win with no rival left is still unseen.
+  ends 4 days on, so Game_CheckVictory's win with no rival left is not in it (krahen-force has it).
 
 ## The krahen3 recording (2026-12-22): the Kra'hen campaign to its victory
 

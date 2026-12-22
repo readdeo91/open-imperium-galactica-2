@@ -23,6 +23,9 @@ Add `load6` at the end to start from save 6. Then:
 - It is fine to stop at any time. Two hours take about 4 GB.
 - Afterwards, tell Claude the recording's name, what you did, and anything that looked wrong.
 
+- The game's videos are on the Windows drive (`run/game/Anim` links to it). If the drive is not
+  mounted the game skips them without a word; everything else is the same.
+
 ## Play sessions, most useful first
 
 - [ ] **Silveda again (story 807).** One recording per ending:
@@ -92,8 +95,8 @@ Add `load6` at the end to start from save 6. Then:
 - [x] Win a campaign the other way: with one rival left, not allied, accept its surrender
       (story 405): `krahen3.bin`.
 - [x] The same, but refuse the surrender: `krahen-refuse.bin`.
-- [ ] Win by force: refuse, take the last planet, destroy every fleet of the rival, and let the
-      days run until the victory: 5 days without planets and fleets, 100 days if a fleet is left.
+- [x] Win by force: refuse, take the last planet, and let the days run until the victory:
+      `krahen-force.bin`.
 - [ ] Load a save from late in a long game, and play on for half an hour or more.
 
 ## Only with the console
@@ -112,6 +115,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `krahen-force.bin`, 2026-12-22 | from krahen3's last autosave: the surrender refused, the last rival left without a planet for 100 days, defeated, and the campaign won by force; the port matches all of it |
 | `krahen-refuse.bin`, 2026-12-22 | from krahen3's last autosave: the last rival's surrender refused (story 405), its last planet taken, 5 space battles; ends 4 days later, before the victory; the port matches all of it |
 | `krahen3.bin`, 2026-12-22 | the Kra'hen campaign from slot 10 to the victory, 32 game years: storyline 710 with its chapters 842, 841, 830, 831, 832, 817, 834, 835 and 837, half of 815, two warriors hired (222, 227), the slave-master (233), the Seer's supernova (231) and radar (238), the pirate captain enslaved (236), eight random events with their Kra'hen messages, 64 space battles on the screen, the last rival's surrender accepted (405); it showed two faults in the port, now fixed, and the port matches all of it |
 | `captain-money.bin`, 2026-12-22 | from slot 9: a ground battle, the pirate captain asked for 50,000 credits, which ends the story (story 807); the port matches all of it |
