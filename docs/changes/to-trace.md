@@ -104,6 +104,15 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 - Save blocks 197 and 198 (floats, e.g. 13.25 against 21.7) and 2001 (an int, 4
   against 11) near the start of the save. Two replays agree; the reference differs.
   Not identified: map the blocks to `ReadWriteSaveData` calls (`scratchpad/savenp.py`).
+- 2026-12-23: the saves and `savenp.py` are gone, and a block's number depends on the
+  save's contents (the story pairs, fleet and unit lists come before most blocks), so
+  the numbers cannot be mapped without the saves. `convert_save` now lists every
+  block with `IG2_SAVE_BLOCKS=1` (number from 0, file offset, length, and the address
+  of a block read straight into memory): with a new reference/replay pair, diff the
+  two saves' blocks and look the numbers up in that list. In a free game without
+  stories (save1, save10) blocks 196..198 are `g_WormholeCount`, the wormhole records
+  (0x99c4a0, 0xa8 bytes: the ends' coordinates are floats) and
+  `g_FleetWaypointCount`; whether those are the ones is not known.
 
 - **Loading from the main menu's Load (2026-12-21), solved: a fault of the recorder.** With
   `IG2REC_STATE=1` (run.sh's default for played games since 2026-12-20) the recorder writes the

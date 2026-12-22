@@ -71,6 +71,9 @@ they found is in these docs.
 C++20 with CMake and Ninja (SDL3 for the game program): `make port`, `make port-test`
 (ctest: `test_random`, `test_galaxy`). `build/port/rng_check FILE` steps the port's random table
 alongside a recording's draws; `build/port/setup_check FILE` runs the new-game set-up from a recording's seed ([../../port/README.md](../../port/README.md)).
+`IG2_SAVE_BLOCKS=1 build/port/convert_save GAME_DIR SAVE.sav OUT` lists every block of an original
+save as it is read: its number from 0, file offset, length, and the address of one read straight
+into memory (2026-12-23; for mapping a save difference to a variable).
 
 The port keeps the game's globals in one image of the original's data sections at
 their addresses (`port/src/core/memory.h`, loaded from `ig2nt.exe`, which must be the

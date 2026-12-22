@@ -11,6 +11,7 @@
 
 #include <zlib.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -39,6 +40,13 @@ public:
     {
         if (n < 1)
             return;
+        // IG2_SAVE_BLOCKS=1 lists every block: its number (from 0, the format's
+        // block), where it starts and its length, and the address of one read
+        // straight into the memory image.
+        static const bool trace = std::getenv("IG2_SAVE_BLOCKS") != nullptr;
+        if (trace)
+            std::fprintf(stderr, "block %zu at %zu: %d bytes%s\n", index_, pos_, n, to_addr_);
+        index_++;
         if (framed_) {
             uint32_t len = 0;
             take(&len, 4);
@@ -52,8 +60,11 @@ public:
     // A block straight into the memory image.
     void to(Memory& m, uint32_t addr, int32_t n)
     {
-        if (n >= 1)
-            read(m.ptr(addr, static_cast<uint32_t>(n)), n);
+        if (n < 1)
+            return;
+        std::snprintf(to_addr_, sizeof to_addr_, " to 0x%x", addr);
+        read(m.ptr(addr, static_cast<uint32_t>(n)), n);
+        to_addr_[0] = 0;
     }
     int32_t i32()
     {
@@ -86,6 +97,8 @@ private:
     }
     std::vector<uint8_t> d_;
     std::size_t pos_ = 0;
+    std::size_t index_ = 0;
+    char to_addr_[24] = "";
     bool framed_;
     std::string name_;
 };
