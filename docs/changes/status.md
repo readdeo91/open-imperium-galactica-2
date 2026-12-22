@@ -20,7 +20,7 @@
 | Problem | Where | Known |
 |---|---|---|
 | Ground state differs from the reference in a few ticks | slot 6: 4 of 4,797 ticks | the colony background index, the landing click's unit flags and a drag selection ([to-trace.md](to-trace.md) entry 1) |
-| Every run ends in a crash at its last tick | 0x463259, reading +0x188 of a null pointer | the reference does it too, so it may come from how the scripts end the game; not traced |
+| Slot 6 runs end in a crash at tick 4,797 | 0x463259: a recorded move order (0x22) for a ground group the replay does not have | the original's handler does not check the slot first (ig2source bugs.md); a result of the ground state differences above, not of the script's end |
 | Runs of the slot 2 script | tick 93,974 | every run now splits there the same way: a space battle exit two ticks late, which the format 4 recording cannot place exactly ([to-trace.md](to-trace.md) entry 3) |
 | User recordings made before format 8 | the user's slot 1 session, past tick 125,066 | cannot be replayed past its first ground battle: they lack the held state, the reads past lists, and ran without zeroed memory |
 | Not covered at all | — | network games, new games (replays start from a save), mouse input on screens other than the colony and space battle set-up |

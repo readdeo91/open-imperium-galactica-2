@@ -186,7 +186,7 @@
 #define SpaceBattle_ObjectsOffset 0xc20u /* battle +0xc20: the object list, null once cleared */
 #define SITE_EnemyMembersRead 0x43a0d6u /* GrWar_FindEnemyInRange: cdq; idiv esi after the member loop */
 #define G_Planet_Buildings 0x99e918u          /* u32 per planet: its building table (0x20 bytes each) */
-#define G_Planet_BuildingSlotsAlloc 0x99e5f4u /* u32 per planet: table entries - 1 */
+#define G_Planet_BuildingSlotsAlloc 0x99e5f4u /* u32 per planet: highest slot index n (entries 0..n, n + 2 allocated) */
 #define PLANET_OBJECT_SIZE 0x290u
 #define SITE_MainLoopPass 0x4c1147u /* MainGameLoop_Update, after Socket_PollAll: a pass starts */
 #define G_UI_HoverElement 0x990394u /* int: the UI element under the mouse */

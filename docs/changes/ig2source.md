@@ -15,9 +15,8 @@ something about the game. Only documentation and names; no code.
 | 11f5caf | 2026-12-13 | `docs/ground-battles.md`: `GrWar_TrimObjectLists` goes by the used flags, so a planet's unit count drops when its last groups are removed |
 | 9598e66 | 2026-12-13 | `docs/ground-battles.md`: the trim's `CRT_realloc` to 0 bytes flips an empty list's pointer between null and a fresh block |
 | 6855e9f | 2026-12-13 | `docs/network-and-saves.md`: what a load does not bring back (the buffer's tail, a load starts as a new session, the autosave's place in the tick, the ground war state: battle objects kept, loss lists dropped, stale unit slot pointers, turret values); `docs/bugs.md`: the save buffer's tail (Code-level bugs), stale unit slot pointers after a load; renamed `g_DefaultMarketData` (0x6d41f8) to `g_DefaultUnitDesigns`: 0x84-byte design records copied into every empire's designs (found by the save converter) |
+| 2793d91 | 2026-12-23 | `docs/bugs.md` (Ground battles): a move order (command 0x22) for a destroyed group crashes the game; the handler reads the group before the used check (the slot 6 replays' crash at 0x463259) |
+| b06000b | 2026-12-23 | names.csv: `g_Planet_BuildingSlotsAlloc` (0x99e5f4) settled as the highest building slot index n (n + 2 entries allocated, 0..n saved) |
 
 Found but not changed there yet:
 
-- `g_Planet_BuildingSlotsAlloc` (0x99e5f4): ig2port's `recorder/ig2.h` describes it as
-  "table entries − 1", but `realloc_or_array_resize` allocates count + 2 entries and
-  the save writes count + 1; its exact meaning should be settled in names.csv.

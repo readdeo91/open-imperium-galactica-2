@@ -45,16 +45,18 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   last ones all went the same 4,797-tick way). A fresh recording would give a fixed
   reference.
 
-### 2. Every run ends in a crash at its last tick
+### 2. (solved 2026-12-23: the slot 6 runs' crash is the original's move-order bug)
 
-- **Seen:** the slot 6 runs `n7ref`, `n7a`, `n7b` (deleted 2026-12-12; any new
-  slot 6 run shows it) all crash at 0x463259 reading 0x188 (a null
-  pointer + 0x188) in their last tick. Before fresh heap blocks were zeroed, the same
-  runs crashed at 0x463482 reading a different leftover address each time.
-- **Unknown:** whether it is the game's own bug or how the scripts end the game. The
-  stack's first entries are in the CRT (0x661832, 0x661f70) then 0x466c64.
-- **How:** read the code at 0x463259 and 0x466c64 and what calls it at the end of a
-  script.
+- The crash at 0x463259 is command 0x22 (move a ground group) in
+  `ProcessColonyViewCommands`: it reads the group's flags before it checks that the
+  slot is used, and the slot is empty (ig2source `docs/bugs.md`, Ground battles). The
+  earlier 0x463482 is command 0x24's read of the same pointer, for a slot past the
+  used list (leftover bytes before heap blocks were zeroed). The CRT addresses on the
+  stack (`free`, `operator_delete`, 0x466c64 in `StringDestructor`) are stale words,
+  not frames. So a run does not crash because the script ends: it ends at 4,797
+  ticks because it crashes there, on a recorded move order for a group that the
+  replay's ground battle does not have after the drag selection of tick 4,757
+  (entry 1). It goes away with entry 1.
 
 ### 3. Slot 2 runs split at tick 93,974
 
@@ -115,11 +117,11 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 
 ## Names and memory not settled
 
-### 9. What `g_Planet_BuildingSlotsAlloc` (0x99e5f4) counts
+### 9. (solved 2026-12-23: `g_Planet_BuildingSlotsAlloc` is the highest slot index)
 
-- `recorder/ig2.h` says "table entries − 1"; `realloc_or_array_resize` allocates
-  count + 2 entries and the save writes count + 1. Settle it and fix the names.csv
-  note in ig2source.
+- n per planet: `realloc_or_array_resize` mallocs n + 2 entries and stores n,
+  `Planet_AddBuilding` uses slots 1..n, the save writes entries 0..n. ig2source
+  names.csv (b06000b) and `recorder/ig2.h` say so now.
 
 ### 10. Memory the zeroing does not cover
 
