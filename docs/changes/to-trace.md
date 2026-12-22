@@ -1076,6 +1076,24 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The silveda2 recording (2026-12-22): Silveda as fleet leader, and eight years on
+
+- 32,209 ticks from silveda1's autosave of 2349-01-01, archived in
+  `~/ig2-recordings/2026-12-22-silveda2/`, vectors in `run/vectors/silveda2/`. **The whole
+  recording matches: 20,129 steps, 0 with differences**, nothing changed in the port.
+- Tick 3,275 (fixed, the checker's): the battle at planet 19 ended 25 ticks early.
+  SpaceBattle_CheckEnd's turn, one in 100 steps, is skipped while the battle camera glides
+  (0xabebb8 between 0 and 1); the port does so too, but the checker did not get the camera's
+  value. `ig2rec.py` tick-vectors now writes it. campaign2, campaign2-end and silveda1 still
+  match with it.
+- Ran for the first time: 8074's answer 5 with timer 0x1f8a, message 8075, her fleet and its
+  +10 damage in a battle, the story's end when her ships are gone; story 304's message 3042;
+  story 856's answer 3 to 8563 with timer 0x2175 and message 8568.
+- **Recorder:** IG2REC_BATTLE wrote no copies in single-player games: it waited for
+  `g_Net_SpaceBattleActive`, set in network games only. It now goes by the battle's own
+  running flag (+0x1f7e). Checked with a replay of silveda2's first 800 ticks. Recordings of
+  games someone played before 2026-12-22 14:00 have no battle copies.
+
 ## The silveda1 recording (2026-12-22): story 807 again, from campaign2's save3
 
 - 10,296 ticks, archived in `~/ig2-recordings/2026-12-22-silveda1/`, vectors in
@@ -1085,8 +1103,8 @@ No recording gives these commands, so each one was read in the asm only.
   a battle played on the screen (ticks 5,570-6,852; the port's own battle gives the
   winner), message 8074, answer 3, the pirate fleet 0x1f88 sent out. A second played battle
   at 9,745-9,988.
-- Still from the code only: 807's answers 4 and 5 to 8074 (timer 0x1f8a, message 8075, the
-  battle bonus of the fleet), a lost battle (8079), no fleet (8071), answer 4 to 6841.
+- Still from the code only: 807's answer 4 to 8074 (answer 5 ran in silveda2), a lost
+  battle (8079), no fleet (8071), answer 4 to 6841.
 - Story 304's message 3041 ran too.
 
 ## The campaign2-end recording (2026-12-22): the same campaign, from save6

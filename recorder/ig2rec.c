@@ -1752,16 +1752,17 @@ static uint32_t write_battle_copies(int record)
     return bytes;
 }
 
-/* IG2REC_BATTLE: while a space battle runs (G_Net_SpaceBattleActive), a copy at each
+/* IG2REC_BATTLE: while the current space battle runs (its +0x1f7e; G_Net_SpaceBattleActive
+   is set in network games only), a copy at each
    tick start whose battle step is new, so a battle's every step is there however
    many screen ticks it takes; the record at its first step and every 64th. Stops
    for good at IG2REC_BATTLE_MB. */
 static void write_battle_auto(void)
 {
-    if (!g_battle_auto || !U8(G_Multiplayer_GameActiveFlag) || !I32(G_Net_SpaceBattleActive))
+    if (!g_battle_auto || !U8(G_Multiplayer_GameActiveFlag))
         return;
     uint32_t battle = U32(0x6f1490);
-    if (!readable(battle, 0x2dec))
+    if (!readable(battle, 0x2dec) || !U8(battle + 0x1f7e))
         return;
     uint32_t step = U32(battle + 0xc4c);
     int first = battle != g_battle_last || step < g_battle_last_step;

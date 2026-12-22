@@ -875,6 +875,9 @@ CHECKER_SCREEN_RANGES += [(0x9dd46c + i * 0x88, 0x9dd46e + i * 0x88, "story mess
 CHECKER_SCREEN_RANGES += [(0x9f3d28 + i * 0x54, 0x9f3d28 + (i + 1) * 0x54, "story message %d answers" % i) for i in range(100)]
 CHECKER_SCREEN_RANGES += [(0x96f4f0, 0x96f4f1, "transfer window open"), (0x99bee8, 0x99bef0, "transfer window fleets"),
                           (0x96e3bc, 0x96e3bd, "transfer window with a planet")]
+# SpaceBattle_CheckEnd (0x580360) skips its turn, one in 100 steps, while the battle screen's
+# camera glides (silveda2, tick 3275: the battle went on 25 ticks longer).
+CHECKER_SCREEN_RANGES += [(0xabebb8, 0xabebbc, "space battle: camera glide progress")]
 
 
 SCREEN_SIM_RANGES = [

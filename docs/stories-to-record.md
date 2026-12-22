@@ -12,7 +12,8 @@ port does it as the original does.
 to crush the pirates"):
 - slot 12 (`slot12-state.bin`): the first part, up to the main pirate planet;
 - campaign2 and campaign2-end: the whole storyline, to the victory;
-- silveda1: from campaign2's save 3, Silveda beaten and married.
+- silveda1 and silveda2: from campaign2's save 3, Silveda beaten and married, and beaten
+  and made fleet leader.
 
 So nothing of a Shinari or Kra'hen campaign, of the Solarian storyline 560, or of a
 scenario has ever been recorded. All the free games are without stories.
@@ -236,7 +237,6 @@ Solarian and Shinari.
   - 4022 “The trader bites the dust” (A kereskedő fűbe harap) [Kra'hen]
 - [ ] **304** – Hunt down the smuggler's trade ship.
   - 4041 “We located the smuggler” (Beazonosítottuk a csempészhajót) [Kra'hen]
-  - 3042 “Smuggler eliminated” (A csempészhajó megsemmisítve) [Solarian, Shinari]
   - 4042 “Smuggler eliminated” (A csempészhajó megsemmisítve) [Kra'hen]
 - [ ] **313** – Longer days on one planet.
   - 3130 “Change in the daylight hours” (A nappalok váltakozása) [Solarian, Shinari]
@@ -764,14 +764,13 @@ Only what no recording shows: messages that never came and answers never given.
   - 8063 “New target for the mafia” (Új célpont a maffiának)
   - 8068 “Planet lost” (A bolygó elveszett)
   - 8062 “The mafia has taken compete control” (A maffia teljesen átvette a hatalmat)
-- [ ] **807** – Silveda, the lady pirate (recorded: too many ships; won and married)
+- [ ] **807** – Silveda, the lady pirate (recorded: too many ships; won and married; won and fleet leader)
   - 6840 “Beneficial offer to end the war” (Pénzajánlat a béke reményében), not chosen: **You want peace?**; then **I'll marry her... For 50,000 credits** / **I'm not interested**
   - 6841 “Reply to that barbaric agreement” (Válasz a barbár egyezségre), not chosen: **I don't want to fight**
   - 8071 “I just hate it when I'm right” (Utálom amikor igazam van)
   - 8079 “You lost, and now I am free” (Vesztett, én pedig most szabad vagyok)
   - 8074 “You won. Take your prize” (Győzött. Vegye el a jussát)
-    - Not chosen: **Promise me, that you will leave my empire** / **You should become my fleet leader**
-  - 8075 “I'm here to join you” (Azért vagyok itt, hogy csatlakozzam)
+    - Not chosen: **Promise me, that you will leave my empire**
 - [ ] **816** – Prof. Zaschkin's pirate base
   - 5614 “Planet evacuation started” (A bolygó evakuálása megkezdődött)
   - 5615 “We have found Prof. Zaschkin” (Zaschkin professzor nálunk van)
@@ -779,17 +778,16 @@ Only what no recording shows: messages that never came and answers never given.
   - 8543 “The drug dealing has stopped” (A drogárusítás megszűnt)
   - 8541 “New riot” (Új lázadás)
   - 8545 “The police caught the drug mafia” (A rendőrség elkapta a drog-maffiát)
-- [ ] **856** – The first crystal, in the asteroids (20 fighters sent)
+- [ ] **856** – The first crystal, in the asteroids (recorded: 20 fighters sent; all ships sent)
   - 8562 “I have found a crystal” (Találtam egy kristályt), not chosen: **You'll get 30,000** / **Give me the information for free!**
   - 8569 “Alien fleet nearing the asteroid” (Idegen flotta az aszteroida közelében)
-  - 8563 “We have arrived” (Megérkeztünk), not chosen: **Send in all ships!** / **We will wait**; then **Send in 5 fighters!** / **Send in all the fighters!**
+  - 8563 “We have arrived” (Megérkeztünk), not chosen: **We will wait**; then **Send in 5 fighters!** / **Send in all the fighters!**
   - 8564 “We have arrived” (Megérkeztünk)
     - Choose: **All right** / **You must attempt to get the crystal!**
   - 8567 “We have arrived” (Megérkeztünk)
     - Choose: **Yes** / **No, we should wait**
   - 8559 “Failed to catch the crystal” (Nem sikerült elcsípni a kristályt)
   - 8565 “Report of the casulties” (Jelentés az áldozatokról)
-  - 8568 “Report of the casulties” (Jelentés az áldozatokról)
 - [ ] **857** – The second crystal, held by an empire (ended by paying 2,000,000 in the diplomacy screen)
   - 8570 “Two possibilities at the moment” (Jelen pillanatban két lehetőség van)
   - 8579 “Unfortunate outcome” (Szerencsétlen végkifejlet)

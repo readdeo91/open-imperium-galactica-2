@@ -32,8 +32,8 @@ Add `load6` at the end to start from save 6. Then:
   - [x] "Rendben", the allowed fleet (at most 2 corvettes, 6 destroyers, 20 fighters) at the
         meeting place, the battle won, "Légy a feleségem!": `silveda1.bin`.
   - [ ] The same win, but "Hagyd el a birodalmam." (promise to leave my empire).
-  - [ ] The same win, but "Légy a flottaparancsnokom." (my fleet leader); play on for 60 days,
-        until her fleet joins, and fight a space battle with it (it has a bonus).
+  - [x] The same win, but "Légy a flottaparancsnokom." (my fleet leader), her fleet joined
+        and fought: `silveda2.bin`.
   - [ ] The same, but lose the battle; and once with no fleet there at all.
   - Short cut: `silveda1-saves/t5241-slot24.sav` (2349-01-01) is two months before the
     meeting. Copy it to an empty slot and start from there. Save again right after the
@@ -105,5 +105,6 @@ tells how to turn the console on.
 | `freegame-state.bin`, 2026-12-13 | a long free game; the port matches all of it |
 | `slot12-state.bin`, 2026-12-13 | a Solarian story play; the port matches up to its last battle |
 | `campaign2.bin`, 2026-12-21 | a Solarian story play to the last crystal; the port matches all of it |
+| `silveda2.bin`, 2026-12-22 | from silveda1's autosave, eight years on: Silveda as fleet leader, her fleet in battle, the smuggler destroyed (story 304), the first crystal with "Send in all ships!" (story 856); the port matches all of it |
 | `silveda1.bin`, 2026-12-22 | from slot 3: Silveda beaten in a played space battle and married (story 807), the smuggler located (story 304); the port matches all of it |
 | `campaign2-end.bin`, 2026-12-22 | goes on from there to the victory (story 858): 31 air and laser strikes, 13 Detonators and Devastators set off by hand, a colony demolished to its last building, a self-destruct run out, repairs, the software pirates (story 314); the port matches all of it |
