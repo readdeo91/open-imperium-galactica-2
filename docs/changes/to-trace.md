@@ -1076,6 +1076,16 @@ No recording gives these commands, so each one was read in the asm only.
   - 0x401..0x405, network only.
   - The console's destroy (0x76).
 
+## The captain-money recording (2026-12-22): the pirate captain asked for a dowry
+
+- 2,842 ticks from slot 9 (2346-07-01), archived in
+  `~/ig2-recordings/2026-12-22-captain-money/`, vectors in `run/vectors/captain-money/`. **It
+  matches at once: 1,613 steps, 0 with differences.** Message 6840's answers 3 and 5 ran for
+  the first time.
+- Answers 5 (50,000 credits) and 6 (not interested) share one branch (0x620eb6..0x620ef4,
+  Story_WinMission): the story ends and no money is paid. That is meant: the captain's reply
+  to 5 is "You insult me!". Answer 6 is all that no recording has of story 807.
+
 ## The silveda-nofight2 recording (2026-12-22): Silveda's challenge refused
 
 - 834 ticks from slot 8 (2347-01-01), archived in

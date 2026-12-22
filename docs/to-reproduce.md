@@ -38,9 +38,11 @@ Add `load6` at the end to start from save 6. Then:
   - [x] No fleet sent there at all: `krahen1.bin`.
   - Short cut: slot 7 (`load7`, 2349-01-01) is two months before the meeting, after
     "Rendben". Every ending from there is recorded.
-  - [ ] The pirate captain's first offer (6840): one recording for the 50,000 credits, one
-        for not interested. **From slot 9** (`load9`, the autosave of 2346-07-01); it comes
-        about 73 days on, in the middle of September. Click "Békét akar?" first.
+  - [x] The pirate captain's first offer (6840), "50,000 kreditért megteszem": the captain is
+        insulted and the story ends: `captain-money.bin`.
+  - [ ] The same offer, "Nem érdekel." Low value: the game's code does the same for both
+        answers. **From slot 9** (`load9`, the autosave of 2346-07-01); the offer comes about
+        73 days on, in the middle of September. Click "Békét akar?" first.
 - [ ] **1. A Kra'hen campaign from the main menu** (start without `loadN`; the file
       `krahen1.bin` is not one, it went on from slot 7). Nothing of it was ever recorded: its
       seven warriors for hire, its Seer events and its storylines (710, 720).
@@ -104,6 +106,7 @@ tells how to turn the console on.
 
 | Recording | What it gave |
 |---|---|
+| `captain-money.bin`, 2026-12-22 | from slot 9: a ground battle, the pirate captain asked for 50,000 credits, which ends the story (story 807); the port matches all of it |
 | `silveda-nofight2.bin`, 2026-12-22 | from slot 8: Silveda's challenge refused, the story ends at once (story 807); the port matches all of it |
 | `silveda-leave.bin`, 2026-12-22 | from slot 7: Silveda beaten and told to leave the empire (story 807); the port matches all of it |
 | `silveda2-2.bin`, 2026-12-22 | from slot 7: the battle with Silveda lost (story 807), the mercenary refused (242), the crystal's place asked for free (856); the port matches all of it |
