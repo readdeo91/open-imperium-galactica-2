@@ -981,6 +981,28 @@ death inside a group that lives on (bugs.md: the dying tank removes the next tan
 stack). A recorder probe that logs `GrWar_UpdateUnitGroup` firing at a group with no
 living member would settle it.
 
+## The space battle at 1024x768 (2026-12-23): not seen in the original
+
+The user reported, from the port at about 1024x768: a dark red square left of the
+centre, the minimap's frame away from its picture, a dark octagon at the bottom right,
+and dark weapon buttons without their clocks. In the code these come from the original:
+
+- The square is the battle minimap's background, `DrawRotoSprite` from (274, 388) to
+  (368, 455) given as screen pixels (SpaceBattle_DrawLineOverlay 0x56fe50). The
+  outline and the dots are scaled by (W - 1) / 639.
+- The camera's glide sets the screen centre (+0x2010, copied to `g_ScreenWidthHalf`
+  each frame at 0x583102) to a fixed 320.0 or 160.0 (0x58af66, 0x58aff8, 0x58b15d,
+  0x58fe51). `Scene_RenderView` uses it unscaled, so the 3D view and the starmap's
+  minimap frame (a view-space model) move to x = 320 pixels on a wider screen.
+- The buttons' icons (ikon<n>.xvb) and the retreat button (the octagon) draw black:
+  0x40000 is forced on the icon object and inherited by its parts (mask 0xfffeffff),
+  so they take none of the icon's ambient light, and `Render_DrawObject` (0x5053d9)
+  zeroes a lit vertex with no lights.
+
+To do: a space battle of the original at 1024x768 (a screenshot, or a run of
+battle98400.rpl), to see whether it looks the same. If it does not, one of the readings
+above is wrong.
+
 ## The scenario, campaign and tutorial starts: ported, not checked against a recording
 
 `core/scenario.cpp` reads the .scn files (Scenario_LoadFile, 0x52c817) and starts the
