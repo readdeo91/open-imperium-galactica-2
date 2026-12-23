@@ -80,12 +80,29 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 
 ## Game bugs, only partly known
 
-### 5. Guard post read past the unit list has never been caught
+### 5. (solved 2026-12-23: an unset post is never read)
 
-- `GrWarAI_ReturnGroupToPost` (0x43a940) reads a unit at an unset post index; the
-  recorder hooks it (format 8), but no recording has had such a read yet. Unset posts
-  (0x01010101, 0x09090909) were seen in memory. With zeroed heap blocks an unset post
-  is now 0, which points at building 0: check whether that path still happens at all.
+- `GrWarAI_ReturnGroupToPost` (0x43a940) reads a group when a member's post (+0x24c)
+  is above 0, else a building. Nothing ever writes a post above 0:
+  `AI_AssignUnitsToGroups` is the only writer, and it always writes minus a building
+  slot (0 for a turret of a building that is not a post). A post above 0 could only be
+  leftover heap memory (the 0x01010101 and 0x09090909 seen before the recorder zeroed
+  new blocks), and those units are never sent back to a post:
+  - the post read only runs for an empire on the defence (tactic 6), for its AI groups
+    1..4;
+  - a tactic round starts by clearing the AI group (+0x248) of every live unit and
+    then assigns them; under tactic 6 every tank and turret that gets a group 1..4
+    gets its post in the same pass;
+  - units made later (`AddTankToPlanet`, `AddTurretToPlanet`, a split-off member)
+    start in group 0, which is never sent back;
+  - the only units that keep a group across a new round are the ones that are not
+    live at its start (flag 2, 0x40000000, or not placed yet). Of those, only a
+    destroyed turret comes back (healed by `DistributeDamageToGroup`), and a turret
+    is only grouped under tactic 6, with its post set then. That post may name a
+    building slot that has since changed; it is still a building.
+- So the hook (format 8) can stay silent, and with zeroed blocks an unset post would
+  be 0, building 0, which no path reaches either. The port keeps the group branch for
+  converted saves.
 
 ### 6. How long a click can wait before it is carried out
 
