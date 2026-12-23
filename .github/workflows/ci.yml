@@ -9,7 +9,7 @@ jobs:
     name: Port (core, tools, unit tests)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y ninja-build zlib1g-dev g++-14
       # SDL3 is not packaged on Ubuntu 24.04: without it CMake builds the simulation
@@ -25,10 +25,15 @@ jobs:
     name: Recorder (32-bit Windows DLL, native tests)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc-multilib
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang lld llvm gcc-multilib
+          # the unversioned names (lld-link, llvm-dlltool) are LLVM's own bin folder's
+          echo "$(llvm-config --bindir 2>/dev/null || echo /usr/lib/llvm-18/bin)" >> "$GITHUB_PATH"
       - name: Build
-        run: make
+        run: |
+          make 2>&1 | tee build.log || { echo "::error::$(tail -c 2000 build.log | tr '\n' ' ')"; exit 1; }
       - name: Test
-        run: make test
+        run: |
+          make test 2>&1 | tee test.log || { echo "::error::$(tail -c 2000 test.log | tr '\n' ' ')"; exit 1; }
