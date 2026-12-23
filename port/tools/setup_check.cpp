@@ -217,6 +217,45 @@ static void apply_unit_places(ig2::Game& game, std::vector<UnitPlace>& us)
     us.clear();
 }
 
+// IG2_DESIGNS=PREFIX: at each snapshot tick T with a PREFIX<T>.blocks (the original's
+// save written just before that snapshot, IG2REC_STATE), every empire's unit designs
+// against the ones in it: the counts (g_EmpireNumUnitDesigns) and designs 1..count
+// byte for byte. Returns the number of designs (and counts) that differ, -1 without
+// the file; `compared` gets the number of designs compared.
+static int compare_designs(ig2::Game& game, const std::string& prefix, int tick, const char* game_dir, int& compared)
+{
+    const std::string at = prefix + std::to_string(tick);
+    std::ifstream bf(at + ".blocks", std::ios::binary), df(at + ".data", std::ios::binary);
+    if (!bf || !df)
+        return -1;
+    std::vector<uint8_t> blocks((std::istreambuf_iterator<char>(bf)), {});
+    const std::vector<uint8_t> data((std::istreambuf_iterator<char>(df)), {});
+    auto want = std::make_unique<ig2::Game>();
+    want->open_game_dir(game_dir);
+    ig2::load_recorded_state(*want, std::move(blocks), data, 0x694000, {});
+    int bad = 0;
+    for (int e = 1; e <= 18; e++) {
+        const uint32_t ca = 0x9828f0 + static_cast<uint32_t>(e) * 4; // g_EmpireNumUnitDesigns
+        const int n = game.mem.at<int32_t>(ca), wn = want->mem.at<int32_t>(ca);
+        if (n != wn) {
+            std::printf("  designs of empire %d: %d in the port, %d in the original\n", e, n, wn);
+            bad++;
+        }
+        for (int d = 1; d <= std::min(n, wn); d++) {
+            compared++;
+            const uint8_t* a = game.design(e, d);
+            const uint8_t* b = want->design(e, d);
+            for (int k = 0; k < 0x84; k++)
+                if (a[k] != b[k]) {
+                    std::printf("  design %d of empire %d: +0x%x port %02x original %02x\n", d, e, k, a[k], b[k]);
+                    bad++;
+                    break;
+                }
+        }
+    }
+    return bad;
+}
+
 static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const char* game_dir)
 {
     struct RecDraw {
@@ -1269,6 +1308,12 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             for (std::size_t i = 0; i < want.size(); i++)
                 diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];
             std::printf("snapshot at tick %d (%d steps): %d bytes differ\n", tick, sim, diff);
+            if (const char* dp = std::getenv("IG2_DESIGNS")) {
+                int compared = 0;
+                const int n = compare_designs(game, dp, tick, game_dir, compared);
+                if (n >= 0)
+                    std::printf("snapshot at tick %d: %d of %d unit designs differ\n", tick, n, compared);
+            }
             // IG2_SNAP_DIFF=lo:hi[:tick]: the differing words in [lo, hi) at each snapshot (or that tick's)
             if (const char* sd = std::getenv("IG2_SNAP_DIFF")) {
                 unsigned long lo = 0, hi = 0;

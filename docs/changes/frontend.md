@@ -2339,3 +2339,12 @@ Two calls into the ground battle that the design code named as not ported:
 No recording has either path yet; the checkers are unchanged (freegame s1200, slot12
 and campaign2: 0 with differences).
 
+## The unit designs against the original's saves (2026-12-23)
+
+`setup_check` has `IG2_DESIGNS=PREFIX`: at each snapshot tick T with a
+`PREFIX<T>.blocks` (the save the recorder had the original write just before that
+snapshot, `IG2REC_STATE`), it loads that save into a second game and compares every
+empire's design count (`g_EmpireNumUnitDesigns`) and designs 1..count byte for byte.
+Run on freegame from s1200 (`IG2_DESIGNS=$R/vectors/freegame/s`): 0 differ at all
+five saved snapshots, 1027 designs at the last. This settles to-trace 12.
+

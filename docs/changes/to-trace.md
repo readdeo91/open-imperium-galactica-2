@@ -169,11 +169,16 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   draw too. Not yet checked against a recording: the campaign (mode 0: story pick, `Story_Start`, neighbours' home planets), network
   games, and `HandleEmpireDefeat` (an empire without planets).
 
-### 12. Unit designs are on the heap
+### 12. (solved 2026-12-23: the designs match the original's at every saved snapshot)
 
-- `g_EmpireUnitDesigns[empire]` points to heap arrays the snapshots do not hold;
-  the port's designs are unchecked until something that uses them (fleets, saves)
-  is compared.
+- `g_EmpireUnitDesigns[empire]` points to heap arrays the `.data` snapshots do not
+  hold, but each `--state` snapshot's `.blocks` is the original's own save, designs
+  included. `IG2_DESIGNS=PREFIX` (setup_check) compares every empire's design count
+  and designs 1..count byte for byte with `PREFIX<tick>.blocks` at each snapshot
+  that has one. freegame from s1200: 0 of 854, 936, 1002, 1021 and 1027 differ at
+  ticks 1,200, 64,800, 102,000, 148,800 and 178,800 (in the original 173 designs
+  were added and 59 changed between the first and the last). The other vectors have
+  a `.blocks` only at their start.
 
 ## The port's simulation tick
 
