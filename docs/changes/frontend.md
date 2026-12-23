@@ -2405,5 +2405,16 @@ Three reports from playing the port:
   a 24-bit depth buffer, and the rings' depths came out unevenly against each other,
   in streaks. `InitializeDisplayMode`'s EnumZBufferFormats callback (0x46bf10) copies
   the first format and stops at the first 16-bit one, so the original draws with a
-  16-bit z-buffer. The port now asks for 16 bits: the rings are even, as in the
-  original.
+  16-bit z-buffer. The port now asks for 16 bits. That took the streaks away, but the
+  overlaps were then twice as bright.
+- **The radar fields as one even area.** A screenshot of the original shows the union
+  of the fields in one colour. `Render_DrawObject` (0x506cdb) has a second pass for a
+  mesh with flag 0x10, which the rings have (forced on). The clipped draw leaves all
+  the mesh's points in `g_RenderVertexBuffer` (0xa2df78) and their count in 0xa2dc20
+  (the running index of `RenderClippedTriangles_Type3`, across every batch). The pass
+  draws them once more, untextured, in 0xff000000, with ZWRITEENABLE on, each depth x
+  0.95 and the rhw 1 less that. Additive, it shows nothing, but a later ring over the
+  same place fails the depth test. The port's `draw_mesh` now does the same over all
+  the mesh's batches. The ring meshes' faces carry material words 0, 110 and 0x3f80,
+  which split them into several batches in the port, so the pass has to cover all of
+  them.

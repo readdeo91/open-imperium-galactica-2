@@ -291,6 +291,7 @@ private:
     Memory& mem_;
     std::shared_ptr<Model> top_, world_model_;
     std::vector<TLVertex> verts_;
+    std::vector<TLVertex> pass_verts_; // flag 0x10's depth pass: the mesh's points of this draw
     std::vector<TextureRecord*> textures_;
     std::vector<std::shared_ptr<Model>> models_;
 };

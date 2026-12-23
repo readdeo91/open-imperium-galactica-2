@@ -867,6 +867,7 @@ void Scene::draw_mesh(const XvMesh& mesh, const Node& n)
     };
     // faces by material, clipped at the near plane
     std::size_t start = 0;
+    pass_verts_.clear();
     while (start < mesh.f.size()) {
         const int mat = mesh.f[start].material;
         std::size_t end = start;
@@ -955,7 +956,25 @@ void Scene::draw_mesh(const XvMesh& mesh, const Node& n)
                                                                                 : mesh.materials[0];
         if (!verts_.empty())
             dev_.draw(rs, tr ? &tr->tex : nullptr, verts_.data(), static_cast<int>(verts_.size()));
+        if (n.flags & 0x10)
+            pass_verts_.insert(pass_verts_.end(), verts_.begin(), verts_.end());
         start = end;
+    }
+    // flag 0x10 (Render_DrawObject 0x506cdb): the mesh's points (all its batches, as the
+    // clipped draw left them in g_RenderVertexBuffer) drawn once more, untextured,
+    // in 0xff000000, with Z written, each point's depth x 0.95 and its rhw 1 less that:
+    // the object's own place in the Z buffer, a little nearer. Additive, it adds
+    // nothing, but what comes after at the same depth is hidden: the starmap's
+    // overlapping radar rings make one even field.
+    if ((n.flags & 0x10) && !pass_verts_.empty()) {
+        for (TLVertex& t : pass_verts_) {
+            t.z = static_cast<float>(static_cast<double>(t.z) * 0.95);
+            t.rhw = 1.0f - t.z;
+            t.diffuse = 0xff000000u;
+        }
+        RenderState zs = rs;
+        zs.z_write = true;
+        dev_.draw(zs, nullptr, pass_verts_.data(), static_cast<int>(pass_verts_.size()));
     }
 }
 
