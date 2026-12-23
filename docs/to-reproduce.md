@@ -73,6 +73,10 @@ Add `load6` at the end to start from save 6. Then:
 ### Messages and spies
 - [x] Leave an offer unanswered until it runs out: `solarian4.bin` (1722, never opened).
 - [ ] Open a story message that has a star map in it (at 1024x768 if you can).
+- [ ] In the original at 1024x768, take a screenshot of a space battle a few seconds in,
+  with a ship selected. It settles whether the port's dark red box, the minimap frame,
+  the 3D view's left shift and the black weapon icons are the original's too
+  (to-trace: "The space battle at 1024x768").
 - [x] Do a spy mission that a story gives: `shinari2.bin` (127, 802, 852, 861).
 
 ### Planets and colonies
