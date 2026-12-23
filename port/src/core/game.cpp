@@ -192,6 +192,24 @@ void Game::open_game_dir(const std::filesystem::path& dir)
                             t.size() + 1);
             }
     }
+    // LoadGameTextFiles' copies into the data tables, strncpy (cut at n bytes, the rest
+    // zeros): the 47 default unit designs' names (text 17/7/1..47, 0x14 bytes at
+    // g_DefaultUnitDesigns 0x6d41f8, 0x84 apart), item 0's (17/7/1) and items 1..192's
+    // (17/8..17/11, 48 lines each), 0x10 bytes at g_DefaultItemTable 0x6948a0, 0x114
+    // apart (asm 0x49549a..0x4955fe). The exe's own are English with dashes ("-NONE-",
+    // "-Fighter").
+    {
+        const auto copy = [&](uint32_t at, const std::string& t, uint32_t n) {
+            uint8_t* p = mem.ptr(at, n);
+            for (uint32_t i = 0; i < n; i++)
+                p[i] = i < t.size() ? static_cast<uint8_t>(t[i]) : 0;
+        };
+        for (uint32_t k = 0; k < 47; k++)
+            copy(0x6d41f8 + k * 0x84, text.get(0x11, 7, static_cast<int>(k) + 1), 0x14);
+        copy(0x6948a0, text.get(0x11, 7, 1), 0x10);
+        for (uint32_t k = 0; k < 192; k++)
+            copy(0x6949b4 + k * 0x114, text.get(0x11, 8 + static_cast<int>(k / 48), static_cast<int>(k % 48) + 1), 0x10);
+    }
     keyed.load_game_text(data);
     load_colony_terrain(*this);
     autobuild_load_lists(*this);

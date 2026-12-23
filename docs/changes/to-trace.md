@@ -886,7 +886,7 @@ Still open:
     `UpdateGlobalCombatStatus` without a step). The tick start's anim and init
     flags are in the recording (`REC_TICK_START`), but not in the T lines.
 
-### 22. Start-up data a new port game does not load
+### 22. Start-up data a new port game does not load (solved 2026-12-23)
 
 `Game::open_game_dir` loads the data files, the texts, the colony terrain and (now)
 the auto-build lists (`AutoBuild_LoadLists`). The checker's new-game runs start from
@@ -895,13 +895,18 @@ starts in the port itself (a converted save, later a new game from the menu) lac
 what the rest of `InitializeApplication` sets. Compared with the original after
 start-up:
 
-- the options (`Options_SetDefaults`, `Options_LoadFromRegistry`; Auto Save,
-  weather, radar range, the option switches `g_OptionSwitches_*`);
-- `BuildingModel_InitBlockGrids` (`g_BuildingModel_CellsY_1`,
-  `g_BuildingModel_MaxBlockLevel`), and the colony path maps
-  (`g_PathMaps_*`);
-- text-loaded names in data tables: the item names (+0 of each item record), the
-  default unit designs' names (`g_DefaultUnitDesigns` +0), the diplomacy lines;
+- ~~the options~~ Done: the frontend runs `Options_SetDefaults` and
+  `Options_LoadFromRegistry` at start-up (`ui/options.cpp`, from `app/main.cpp`);
+- ~~`BuildingModel_InitBlockGrids`~~ Done in the frontend (`Colony::init_block_grids`,
+  when the colony screen is built). The colony path maps (`g_PathMaps_*`) already match
+  the original's start-up snapshot;
+- ~~text-loaded names in data tables~~ Done for `LoadGameTextFiles`' own copies
+  (2026-12-23): the 47 default unit designs' names (`g_DefaultUnitDesigns` +0, text
+  17/7) and the 193 item names (`g_DefaultItemTable` +0, texts 17/7/1 and 17/8..17/11).
+  All 240 match `war4/setup.txt.before` byte for byte. The diplomacy lines, the
+  problem, tax and priority names and the other text tables in .data are set by other
+  start-up code. The port's core reads none of them from memory: it takes them from
+  `Game::text`;
 - ~~every planet's ground battle record +0x1e8 is -1 in the original and 0 in the port~~
   Done: the C runtime's static constructors set it. `GrBattle`'s constructor (0x465d40)
   runs over the 200 ground battle records (0x789240), 0x465bb0 over the 200 records at
@@ -911,10 +916,12 @@ start-up:
   three arrays match the original's start-up snapshot (`war4/setup.txt.before`) byte
   for byte. The other constructor arrays are strings (`StringConstructor`) or zero;
   the rest of the start-up difference is screen tables (fog, sqrt, the colony effect
-  tables), the texts and the items below;
-- `g_Language` (1 in the port, 4 in the original).
+  tables), the texts and the items above;
+- ~~`g_Language`~~ Done: `Game::open_game_dir` sets it from `init/config`'s lang (4,
+  Hungarian, with the install's texts).
 
-Which of these the simulation reads has not been checked one by one.
+What is left of the start-up difference is screen, sound and D3D state, the C
+runtime's own data, UI element tables, and text tables that only the screens read.
 
 ### 23. Ground battle units that fire at a destroyed tank
 

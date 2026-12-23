@@ -2303,3 +2303,22 @@ screen on save14 (IG2_CHEAT, key 0).
   the original's 20, and with particles that were never freed, 1,265). The checker
   runs a gap's screen frames together under the tick's view, which may account for
   the rest. Not checked on screen.
+
+## The text-loaded design and item names (2026-12-23)
+
+`LoadGameTextFiles` (0x494c30) copies texts into two data tables after loading
+them, with `strncpy` (cut at n bytes, the rest zeros), asm 0x49549a..0x4955fe:
+
+- the 47 default unit designs' names, text 17/7/1..47, 0x14 bytes at
+  `g_DefaultUnitDesigns` (0x6d41f8, 0x84 apart);
+- item 0's name, text 17/7/1, and items 1..192's, texts 17/8..17/11 (48 lines each),
+  0x10 bytes at `g_DefaultItemTable` (0x6948a0, 0x114 apart).
+
+The port's text loader did not make these copies, so a game the port starts kept the
+exe's English names ("-NONE-", "-Fighter"). `StartNewGame` copies the item table into
+`g_Item_Name` (0x982d38). `Game::open_game_dir` now makes the copies. All 240 names
+match the original's start-up snapshot (`war4/setup.txt.before`) byte for byte. The
+checkers start from snapshots, so they are unchanged (freegame s1200: 120294 steps, 0
+with differences). to-trace 22 is updated: what is left of the start-up difference is
+screen and runtime state.
+
