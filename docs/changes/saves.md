@@ -52,8 +52,8 @@ Two saves of identical play were compared block by block (2026-12-12):
 | Difference | Cause | Status |
 |---|---|---|
 | ~3,000 bytes of heap addresses | the save code writes pointer fields along with the data | stays: not used as pointers after a load |
-| 20 particle records (0x44 bytes) with random bytes at 0x20–0x34 | `DrawParticle` (0x4287e0) never sets them; `SaveGroundWarState` writes the whole record | gone since fresh heap blocks are zeroed |
-| one planet's spare building entry | the table is saved with one entry more than its slot count; the spare is never cleared | gone since fresh heap blocks are zeroed |
+| 20 particle records (0x44 bytes) with random bytes at 0x20–0x34 | `DrawParticle` (0x4287e0) never sets them (the life +0x2c among them, which is read); `SaveGroundWarState` writes the whole record | gone since fresh heap blocks are zeroed |
+| one planet's unused building entries | the table is saved as entries 0 to n (n the highest slot index); entry 0 and the slots past the used count are never set, and nothing reads them | gone since fresh heap blocks are zeroed |
 | two floats and one int near the start (blocks 197, 198, 2001) | not identified | between a reference and its replays only; two replays agree |
 
 With zeroed heap blocks, two replays' saves differ only in stored heap pointers.

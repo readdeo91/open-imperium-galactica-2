@@ -130,6 +130,19 @@ void rearrange_tank_groups(Game& game, int planet, int owner);
 // shots (+0xd4 / +0xdc lists): not ported.
 void grwar_forget_group_as_target(Game& game, int planet, int i);
 
+// A blast's particles on a planet's colony view: n times three rand() for a velocity,
+// vy and vx (rand() % 60 / 10 - 3) and vz (rand() % 30 / 10 - 4), each divided by
+// scale, then DrawParticle (0x4287e0)(z, x, y, vz, vx, vy), thiscall on the planet's
+// battle. While the battle's +0x334 (the self-destruct timer, -1 when none) is not 0
+// it puts a kind 7 effect of 0x44 bytes in the first free slot of the +0xd8 list
+// (growing it by one): position +0x14, velocity +8, kind 7, +0x3c 0, attacker (+0x40)
+// 10000, and makes its 3D object (two rand()). It never sets +0x20..+0x34, the life
+// (+0x2c) among them: the zeroed heap makes it 0, so it is counted down from 0 and
+// never frees the particle. GrWar_UpdateEffects moves the particles on the colony
+// screen and frees each once it has fallen long enough (grwar_update_effects). The
+// position, which only the screen reads, is left 0 here.
+void grwar_draw_particles(Game& game, int planet, int n, double scale);
+
 // RemoveUnitGroup (0x40d870)(group), thiscall on the planet's battle. A building's
 // turret (flag 0x4000000; not while GrWar_RemoveBuildingTurrets runs) is marked dead
 // (flag 2, first member 0 hit points); when it was the building's last live turret

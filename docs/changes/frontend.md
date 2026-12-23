@@ -2274,3 +2274,32 @@ screen on save14 (IG2_CHEAT, key 0).
   one. Without `send_command` (the checks) nothing is sent: their commands come from
   the recording, these included.
 - **Checked:** freegame s1200: 120294 steps, 0 with differences. Not checked on screen.
+
+## The ground battle's particles (2026-12-23)
+
+- **The gap:** a blast on a colony screen (a group or building destroyed, a detonation,
+  a pod exploding on landing, the self-destruct's end) calls `DrawParticle`
+  (0x4287e0) 16 or 24 times, which puts kind 7 effects in the battle's +0xd8 list
+  while the self-destruct timer (+0x334, -1 when none) is not 0. The port only
+  skipped their rand() calls, so its effect list lacked them: later shots took other
+  slots than the original's, and the list was trimmed shorter.
+- **Files:** `core/grwar.{h,cpp}` (`grwar_draw_particles`, `grwar_update_effects`,
+  the eight call sites), `core/espionage.cpp` (`BuildingBlast_Construct`'s blast).
+- **Change:** `grwar_draw_particles(planet, n, scale)` makes the three rand() of each
+  particle's velocity (vy, vx: rand() % 60 / 10 - 3; vz: rand() % 30 / 10 - 4; divided
+  by 1.5, by 1.2 for a detonation's own blast, not at all for a building's) and the
+  record: velocity, kind 7, attacker 10000, and the two rand() of its 3D object. The
+  position stays 0: only the screen reads it. `grwar_update_effects` now runs the
+  original's particle loop (asm 0x420f65) every even frame while a colony screen is
+  shown, for every planet after its arrivals: the life (+0x2c, never set, so 0) is
+  counted down, the particle moves, falls (vz + 0.05), ages by 0.01 once vz > 0
+  (+0x3c) and goes past 1.0; on the planet's own screen three rand() for its smoke.
+  The screen is the checker's view (`Game::screen_view`) when it has one.
+- **Fixed on the way:** `DestroyColonyBuildings` skipped 46 rand() (15 particles);
+  it makes 16 (49 rand(), asm 0x409287..0x409e86).
+- **Checked:** freegame s1200, slot12 s1200, campaign2 s0: 0 with differences. The
+  battles' effect counts (+0xe8) at freegame's 166 snapshots now match the original's
+  except 30 counts during battles, off by 1 to 8 (before: planet 1 at tick 198,000 had 1 against
+  the original's 20, and with particles that were never freed, 1,265). The checker
+  runs a gap's screen frames together under the tick's view, which may account for
+  the rest. Not checked on screen.

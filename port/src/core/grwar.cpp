@@ -1059,11 +1059,10 @@ void grwar_remove_unit_group(Game& game, int planet, int i)
                 }
             }
         if (colony_view() && ui_free()) {
-            // the blast on screen (CreateVisualEffect and 16 DrawParticle, as for a
-            // fortress): 49 rand() calls, 2 more in each DrawParticle while the battle's
-            // +0x334 is not 0; then a wreck (vtable 0x67e3c0, its tick draws stream 0)
+            // the blast on screen (CreateVisualEffect, one rand() for its size, and 16
+            // DrawParticle, as for a fortress); then a wreck (vtable 0x67e3c0, its tick draws stream 0)
             // unless it is a turret
-            game.crt.skip(49 + (m.at<int32_t>(b + 0x334) != 0 ? 32 : 0));
+            { game.crt.skip(1); grwar_draw_particles(game, planet, 16, 1.5); }
             if (!(u.get<uint32_t>(0x188) & 0x4000000))
                 colony_add_wreck_marker(game, planet);
         }
@@ -1221,11 +1220,9 @@ bool apply_damage_to_unit(Game& game, int planet, int i, int damage, int attacke
             if (f & 0x8000u)
                 unit_at(game, planet, u.get<int32_t>(0x1e0)).set<int32_t>(0x1e4, -1);
             else if (colony_view_of(game, planet))
-                // its blast on screen (CreateVisualEffect, 16 DrawParticle, the sound):
-                // 50 rand() calls, and 2 more in each DrawParticle while the battle's
-                // +0x334 (the self-destruct timer, -1 when none) is not 0; the particles
-                // go to the battle's +0xd8 list (not kept)
-                game.crt.skip(50 + (game.mem.at<int32_t>(grwar_battle(planet) + 0x334) != 0 ? 32 : 0));
+                // its blast on screen: CreateVisualEffect (one rand() for its size), 16
+                // DrawParticle, then the sound (one rand())
+                { game.crt.skip(1); grwar_draw_particles(game, planet, 16, 1.5); game.crt.skip(1); }
             if (attacker != 10000)
                 count_loss(game, planet, 0, u.get<int32_t>(0x194), u.get<int32_t>(0x15c));
             u.raw[0x125] = 0;
@@ -1379,11 +1376,9 @@ bool grwar_damage_target(Game& game, int planet, int target, int damage, int att
             return false;
         count_loss(game, planet, 0, planet_owner(game, planet), -static_cast<int>(building_at(game, planet, slot).type()));
         if (colony_view_of(game, planet))
-            // its blast on screen (CreateVisualEffect, 24 DrawParticle): 73 rand()
-            // calls, and 2 more in each DrawParticle while the battle's +0x334 is not 0;
-            // the particles go to the battle's +0xd8 list as kind 7 (not kept, as in
-            // ApplyDamageToUnit)
-            game.crt.skip(73 + (m.at<int32_t>(b + 0x334) != 0 ? 48 : 0));
+            // its blast on screen: CreateVisualEffect (one rand() for its size) and 24
+            // DrawParticle, their velocities not divided
+            { game.crt.skip(1); grwar_draw_particles(game, planet, 24, 1.0); }
         remove_building_from_planet(game, planet, slot);
         if (slot == m.at<int32_t>(0x992ccc) && planet == m.at<int32_t>(0x982960) && m.at<int32_t>(0x99c008) == 3)
             m.at<int32_t>(0x992ccc) = 0; // g_SelectedUnit_Index
@@ -1399,9 +1394,8 @@ bool grwar_damage_target(Game& game, int planet, int target, int damage, int att
     if (!building_wrecked(game, planet, slot))
         return apply_damage_to_unit(game, planet, target, damage, attacker);
     if (colony_view_of(game, planet))
-        // its blast (CreateVisualEffect, 16 DrawParticle): 49 rand() calls, 2 more in
-        // each DrawParticle while the battle's +0x334 is not 0
-        game.crt.skip(49 + (m.at<int32_t>(b + 0x334) != 0 ? 32 : 0));
+        // its blast: CreateVisualEffect (one rand() for its size) and 16 DrawParticle
+        { game.crt.skip(1); grwar_draw_particles(game, planet, 16, 1.5); }
     count_loss(game, planet, 1, planet_owner(game, planet), -static_cast<int>(building_at(game, planet, slot).type()));
     if (slot == m.at<int32_t>(0x992ccc) && planet == m.at<int32_t>(0x982960) && m.at<int32_t>(0x99c008) == 3)
         m.at<int32_t>(0x992ccc) = 0;
@@ -2939,6 +2933,27 @@ void grwar_ai_update(Game& game, int p)
 
 } // namespace
 
+void grwar_draw_particles(Game& game, int planet, int n, double scale)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    for (int k = 0; k < n; k++) {
+        // the arguments, pushed last first: vy, vx (rand() % 60), then vz (rand() % 30)
+        const float vy = f32((d(game.crt.rand() % 60) / 10.0 - 3.0) / scale);
+        const float vx = f32((d(game.crt.rand() % 60) / 10.0 - 3.0) / scale);
+        const float vz = f32((d(game.crt.rand() % 30) / 10.0 - 4.0) / scale);
+        if (m.at<int32_t>(b + 0x334) == 0)
+            continue;
+        Object& o = new_object(game, planet, ground(game, planet).effects_d8, 0xd8, 0xe8, 0x44);
+        set_field(o, 0x8, vz);
+        set_field(o, 0xc, vx);
+        set_field(o, 0x10, vy);
+        set_field<int32_t>(o, 0x38, 7);
+        set_field<int32_t>(o, 0x40, kNone);
+        game.crt.skip(2); // its 3D object (the callers are on this planet's colony view)
+    }
+}
+
 // GrWar_UpdateUnitPosition (0x41a360) and GrWar_SetMoveTarget (0x419ee0), for the
 // colony screen's UpdateGroundWarObjects and GrWar_UpdateSelectionVisuals
 void grwar_update_unit_position(Game& game, GroundUnit& u)
@@ -3101,11 +3116,13 @@ void grwar_command_detonate(Game& game, int planet, int slot, int kind)
     const int power = kind + 1;
     const GroundUnit& u = unit_at(game, planet, slot); // not checked: a group already gone blows up again
     game.crt.skip(power * 100 * 7);                    // the fireball's effects, on every screen
-    const auto blast = [&] {
-        if (colony_view_of(game, planet)) // CreateVisualEffect, 24 DrawParticle
-            game.crt.skip(73 + (m.at<int32_t>(b + 0x334) != 0 ? 48 : 0));
+    // CreateVisualEffect, 24 DrawParticle: the velocities divided by 1.2 for the
+    // object's own blast, by 1.5 for each group it destroys
+    const auto blast = [&](double scale) {
+        if (colony_view_of(game, planet))
+            { game.crt.skip(1); grwar_draw_particles(game, planet, 24, scale); }
     };
-    blast();
+    blast(1.2);
     game.crt.rand(); // the sound, one of five
     const uint32_t flags = u.get<uint32_t>(0x188);
     const int x = u.get<int32_t>(0x1a0), y = u.get<int32_t>(0x1a4);
@@ -3132,7 +3149,7 @@ void grwar_command_detonate(Game& game, int planet, int slot, int kind)
         if (!apply_damage_to_unit(game, planet, i, ftol_x87(damage), 10000))
             continue;
         if (!(unit_at(game, planet, i).get<uint32_t>(0x188) & 0x8000))
-            blast();
+            blast(1.5);
         game.crt.rand();
         grwar_remove_unit_group(game, planet, i);
         grwar_forget_group_as_target(game, planet, i);
@@ -3258,8 +3275,8 @@ bool colony_screen_of(Game& game, int planet)
 // DestroyColonyBuildings (0x409120)(planet): the self-destruct's end. Every building
 // slot 1..g_Planet_BuildingSlotsUsed (read again each round): a building goes
 // (RemoveBuildingFromPlanet), on this planet's colony view first with a blast
-// (CreateVisualEffect and 15 DrawParticle: 46 rand() calls, and 2 more in each
-// DrawParticle while the battle's +0x334 is not 0, which it is from the moment the
+// (CreateVisualEffect, one rand() for its size, and 16 DrawParticle, which make
+// particles while the battle's +0x334 is not 0, as it is from the moment the
 // self-destruct building 0x2b is gone); every slot, empty too, is forgotten as a target
 // (ForgetGroupAsTarget(-slot)). Then every used group takes 10000000 damage from
 // "10000" (no loss counted); a destroyed one leaves a wreck marker unless it is a
@@ -3271,7 +3288,7 @@ void destroy_colony_buildings(Game& game, int planet)
     for (int slot = 1, target = -1; slot <= g::Planet_BuildingSlotsUsed(m, planet); slot++, target--) {
         if (game.buildings.at(static_cast<std::size_t>(planet)).at(static_cast<std::size_t>(slot)).raw[0] != 0) {
             if (colony_view_of(game, planet))
-                game.crt.skip(46 + (m.at<int32_t>(b + 0x334) != 0 ? 30 : 0));
+                { game.crt.skip(1); grwar_draw_particles(game, planet, 16, 1.5); }
             remove_building_from_planet(game, planet, slot);
         }
         grwar_forget_group_as_target(game, planet, target);
@@ -3358,9 +3375,8 @@ static void grwar_update_group_arrival(Game& game, int planet, int slot, PodDraw
                 if (!draws.live)
                     draws.pickups.pop_front();
                 if (r < 6) {
-                    // CreateVisualEffect and 16 DrawParticle: 49 rand(), 2 more in each
-                    // DrawParticle while the battle's +0x334 is not 0
-                    game.crt.skip(49 + (m.at<int32_t>(grwar_battle(planet) + 0x334) != 0 ? 32 : 0));
+                    // CreateVisualEffect (one rand() for its size) and 16 DrawParticle
+                    { game.crt.skip(1); grwar_draw_particles(game, planet, 16, 1.5); }
                     grwar_remove_unit_group(game, planet, slot);
                     return;
                 }
@@ -3507,11 +3523,14 @@ void grwar_update_effects(Game& game, PodDraws& draws)
 {
     auto& m = game.mem;
     const int frame = static_cast<int32_t>(m.at<float>(0x830440));
+    // the screen shown (the checker keeps it apart from g_CurrentViewMode)
+    const int view = game.screen_view >= 0 ? game.screen_view : m.at<int32_t>(0x99c008);
     // GrWar_UpdateEffects for each planet's battle: every 5th frame, on the colony
-    // screen each live unit's smoke and pulse, then the arrivals
-    if (frame % 5 == 0) {
-        for (int p = 1; p <= m.at<int32_t>(0x993f04); p++) { // g_ScenarioNumPlanets
-            const uint32_t b = grwar_battle(p);
+    // screen each live unit's smoke and pulse, then the arrivals; every other frame on
+    // the colony screen the particles
+    for (int p = 1; p <= m.at<int32_t>(0x993f04); p++) { // g_ScenarioNumPlanets
+        const uint32_t b = grwar_battle(p);
+        if (frame % 5 == 0) {
             if (m.at<int32_t>(0x99c008) == 3)
                 for (int i = 0; i < m.at<int32_t>(b + 0x180); i++)
                     if (used_at(game, p, i) && !(unit_at(game, p, i).get<uint32_t>(0x188) & 2))
@@ -3524,6 +3543,42 @@ void grwar_update_effects(Game& game, PodDraws& draws)
                     continue;
                 grwar_update_group_arrival(game, p, i, draws);
             }
+        }
+        // (the battle's +0x1bc visual effects, every 5th frame on the colony screen:
+        // drawing only)
+        if (frame % 2 != 0 || view != 3)
+            continue;
+        // the kind 7 particles (DrawParticle), on every planet: the life (+0x2c, never
+        // set, so counted down from 0) frees one at 0; else it moves, falls (vz + 0.05),
+        // and once falling (vz > 0) ages by 0.01 (+0x3c) and goes past 1. On this
+        // planet's screen each also makes a smoke puff (three rand(), CreateVisualEffect
+        // not kept) and has a 3D object.
+        const bool shown = m.at<int32_t>(0x982960) == m.at<int32_t>(b + 0x18c) && !m.at<uint8_t>(0x96e40c) &&
+                           !m.at<uint8_t>(0x990a61); // g_UI_AnimInProgress, g_ViewSwitchPending
+        auto& list = ground(game, p).effects_d8;
+        for (int i = 0; i < m.at<int32_t>(b + 0xe8); i++) {
+            Object& o = list.at(static_cast<std::size_t>(i));
+            if (o.empty() || field<int32_t>(o, 0x38) != 7)
+                continue;
+            const int life = field<int32_t>(o, 0x2c) - 1;
+            set_field<int32_t>(o, 0x2c, life);
+            if (life == 0) {
+                o.clear();
+                continue;
+            }
+            if (shown)
+                game.crt.skip(3);
+            set_field(o, 0x14, f32(d(field<float>(o, 0x14)) + field<float>(o, 0x8)));
+            set_field(o, 0x18, f32(d(field<float>(o, 0xc)) + field<float>(o, 0x18)));
+            set_field(o, 0x1c, f32(d(field<float>(o, 0x10)) + field<float>(o, 0x1c)));
+            const float vz = f32(d(field<float>(o, 0x8)) + 0.05);
+            set_field(o, 0x8, vz);
+            if (!(vz > 0.0f))
+                continue;
+            const float age = f32(d(field<float>(o, 0x3c)) + 0.01);
+            set_field(o, 0x3c, age);
+            if (age > 1.0f)
+                o.clear();
         }
     }
 }

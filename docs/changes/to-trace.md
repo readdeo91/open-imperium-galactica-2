@@ -93,11 +93,15 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   the recorder). In normal play the window is the time between the click and the
   command being carried out, in single player and over a network. Not measured.
 
-### 7. Do the leftover save bytes matter after a load?
+### 7. (solved 2026-12-23: only the particles' leftover bytes are read)
 
-- Particle records' fields 0x20–0x34 and the spare building entry are saved with
-  leftover bytes (now zeroed by the recorder). Not checked whether anything reads
-  them after a load.
+- The particles' life (+0x2c) is one of the unset fields: the effect loops count it
+  down and free a particle at 0, so a leftover value cuts it short (with the zeroed
+  heap it is 0 and never matters). The building table's unset entries are entry 0
+  and the slots past the used count, which no loop reads (ig2source `docs/bugs.md`,
+  "Saves contain leftover memory"). Tracing this showed the port had no particles at
+  all; it has them now (frontend.md, "The ground battle's particles"). Left: their
+  positions are 0 in the port, so a port save writes 0 where the original has them.
 
 ### 8. Three save values that differ between a reference and its replays
 

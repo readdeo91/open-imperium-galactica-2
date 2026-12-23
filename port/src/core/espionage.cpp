@@ -794,10 +794,10 @@ void remove_building_from_planet(Game& game, int planet, int slot)
             colony_add_wreck_marker(game, planet);
             // BuildingBlast_Construct (0x437030)'s blast, unless the screen is changing
             // (g_UI_AnimInProgress, g_ViewSwitchPending): CreateVisualEffect and 24
-            // DrawParticle on this planet's battle, 73 rand() calls, and 2 more in each
-            // DrawParticle while the battle's +0x334 is not 0
+            // DrawParticle on this planet's battle (grwar_draw_particles); one rand()
+            // for the effect's size first
             if (!m.at<uint8_t>(0x96e40c) && !m.at<uint8_t>(0x990a61))
-                game.crt.skip(73 + (m.at<int32_t>(fx + 0x334) != 0 ? 48 : 0));
+                { game.crt.skip(1); grwar_draw_particles(game, planet, 24, 1.0); }
             if (!game.building_removed)
                 game.not_ported("ColonyView_RemoveBuilding: the blast, the footprint and the construction blocks");
         }
