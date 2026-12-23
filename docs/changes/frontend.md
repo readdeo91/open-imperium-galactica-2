@@ -2339,12 +2339,24 @@ Two calls into the ground battle that the design code named as not ported:
 No recording has either path yet; the checkers are unchanged (freegame s1200, slot12
 and campaign2: 0 with differences).
 
-## The unit designs against the original's saves (2026-12-23)
+## The heap state against the original's saves (2026-12-23)
 
-`setup_check` has `IG2_DESIGNS=PREFIX`: at each snapshot tick T with a
+`setup_check` has `IG2_SAVED=PREFIX`: at each snapshot tick T with a
 `PREFIX<T>.blocks` (the save the recorder had the original write just before that
-snapshot, `IG2REC_STATE`), it loads that save into a second game and compares every
-empire's design count (`g_EmpireNumUnitDesigns`) and designs 1..count byte for byte.
-Run on freegame from s1200 (`IG2_DESIGNS=$R/vectors/freegame/s`): 0 differ at all
-five saved snapshots, 1027 designs at the last. This settles to-trace 12.
+snapshot, `IG2REC_STATE`), it loads that save into a second game and compares what
+the `.data` snapshots cannot show: every empire's unit designs (count, then designs
+1..count byte for byte), the fleets and fleet units, each planet's building records
+(1..used), the mission, history, pending and viewed story lists, the info lines
+shown, the notice board and the fleet waypoints (0..count). `IG2_SAVED_ALL=1` lists
+every differing building record, not just the first.
 
+Run on freegame from s1200 (`IG2_SAVED=$R/vectors/freegame/s`), it found free
+building slots whose damage (+4) was 50000 above the original's, or 30000, 70000 or
+100000 above. `DistributeDamageToGroup` (0x40f7d0, not 0x40f7f0) ends by setting the
+building's damage to its hit points less its turrets' first members' hit points. When
+the loss of the last turret removed the building in the same call, the slot is free by
+then, and the original reads the type again (asm 0x40fb1b): type 0, 10000 hit points.
+The port used the fortress type it read at the start. The port now reads the type
+again. A new building sets its own damage, so the leftover was never read. Now all of
+it matches at the five snapshots: 1027 designs, 39 fleets, 124 fleet units and 2510
+building records at the last. This settles to-trace 12.

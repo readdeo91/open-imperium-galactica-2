@@ -217,12 +217,15 @@ static void apply_unit_places(ig2::Game& game, std::vector<UnitPlace>& us)
     us.clear();
 }
 
-// IG2_DESIGNS=PREFIX: at each snapshot tick T with a PREFIX<T>.blocks (the original's
-// save written just before that snapshot, IG2REC_STATE), every empire's unit designs
-// against the ones in it: the counts (g_EmpireNumUnitDesigns) and designs 1..count
-// byte for byte. Returns the number of designs (and counts) that differ, -1 without
-// the file; `compared` gets the number of designs compared.
-static int compare_designs(ig2::Game& game, const std::string& prefix, int tick, const char* game_dir, int& compared)
+// IG2_SAVED=PREFIX: at each snapshot tick T with a PREFIX<T>.blocks (the original's
+// save written just before that snapshot, IG2REC_STATE), what the port keeps on the
+// heap against what that save holds, loaded into a second game: every empire's unit
+// designs (count and designs 1..count), the fleets and fleet units (1..count), each
+// planet's building records (1..used), the story lists (missions, history, pending,
+// viewed), the info lines shown, the notice board and the fleet waypoints. Prints a
+// line per snapshot (and the first difference of each kind); returns the number of
+// differences, -1 without the file.
+static int compare_saved(ig2::Game& game, const std::string& prefix, int tick, const char* game_dir)
 {
     const std::string at = prefix + std::to_string(tick);
     std::ifstream bf(at + ".blocks", std::ios::binary), df(at + ".data", std::ios::binary);
@@ -233,27 +236,110 @@ static int compare_designs(ig2::Game& game, const std::string& prefix, int tick,
     auto want = std::make_unique<ig2::Game>();
     want->open_game_dir(game_dir);
     ig2::load_recorded_state(*want, std::move(blocks), data, 0x694000, {});
-    int bad = 0;
+    std::printf("snapshot at tick %d: against the original's save %s.blocks\n", tick, at.c_str());
+    auto& m = game.mem;
+    auto& wm = want->mem;
+    int total = 0;
+    const auto kind = [&](const char* what, int bad, int of) {
+        std::printf("  %s: %d of %d differ\n", what, bad, of);
+        total += bad;
+    };
+    const auto first = [](int& bad, const std::string& what) {
+        if (bad++ == 0)
+            std::printf("    first: %s\n", what.c_str());
+    };
+    int bad = 0, of = 0;
     for (int e = 1; e <= 18; e++) {
         const uint32_t ca = 0x9828f0 + static_cast<uint32_t>(e) * 4; // g_EmpireNumUnitDesigns
-        const int n = game.mem.at<int32_t>(ca), wn = want->mem.at<int32_t>(ca);
-        if (n != wn) {
-            std::printf("  designs of empire %d: %d in the port, %d in the original\n", e, n, wn);
-            bad++;
-        }
-        for (int d = 1; d <= std::min(n, wn); d++) {
-            compared++;
-            const uint8_t* a = game.design(e, d);
-            const uint8_t* b = want->design(e, d);
+        const int n = m.at<int32_t>(ca), wn = wm.at<int32_t>(ca);
+        if (n != wn)
+            first(bad, "empire " + std::to_string(e) + "'s count: port " + std::to_string(n) + ", original " + std::to_string(wn));
+        for (int d = 1; d <= std::min(n, wn); d++, of++)
             for (int k = 0; k < 0x84; k++)
-                if (a[k] != b[k]) {
-                    std::printf("  design %d of empire %d: +0x%x port %02x original %02x\n", d, e, k, a[k], b[k]);
-                    bad++;
+                if (game.design(e, d)[k] != want->design(e, d)[k]) {
+                    first(bad, "design " + std::to_string(d) + " of empire " + std::to_string(e) + " at +" + std::to_string(k));
                     break;
                 }
+    }
+    kind("unit designs", bad, of);
+    const auto records = [&](const char* what, uint32_t count_at, auto get, std::size_t len) {
+        int bad = 0;
+        const int n = m.at<int32_t>(count_at), wn = wm.at<int32_t>(count_at);
+        if (n != wn)
+            first(bad, std::string("count: port ") + std::to_string(n) + ", original " + std::to_string(wn));
+        for (int i = 1; i <= std::min(n, wn); i++)
+            if (std::memcmp(get(game, i), get(*want, i), len) != 0)
+                first(bad, std::string(what) + " " + std::to_string(i));
+        kind(what, bad, std::min(n, wn));
+    };
+    records("fleets", 0x993a58, [](ig2::Game& g, int i) { return g.fleet(i); }, 0x80);
+    records("fleet units", 0x990004, [](ig2::Game& g, int i) { return g.fleet_unit(i); }, 6);
+    bad = 0, of = 0;
+    for (int p = 1; p <= 200; p++) {
+        const uint32_t ua = 0x99e2d0 + static_cast<uint32_t>(p) * 4; // g_Planet_BuildingSlotsUsed
+        const int n = m.at<int32_t>(ua), wn = wm.at<int32_t>(ua);
+        if (n != wn)
+            first(bad, "planet " + std::to_string(p) + "'s count: port " + std::to_string(n) + ", original " + std::to_string(wn));
+        const auto& pb = game.buildings.at(static_cast<std::size_t>(p));
+        const auto& wb = want->buildings.at(static_cast<std::size_t>(p));
+        for (int i = 1; i <= std::min(n, wn); i++, of++) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            if (k >= pb.size() || k >= wb.size() || pb[k].raw != wb[k].raw) {
+                std::string what = "planet " + std::to_string(p) + " building " + std::to_string(i);
+                if (k < pb.size())
+                    what += " (type " + std::to_string(pb[k].raw[0]) + ", owner " + std::to_string(pb[k].raw[1]) + ")";
+                if (k < pb.size() && k < wb.size())
+                    for (std::size_t j = 0; j < 0x20; j++)
+                        if (pb[k].raw[j] != wb[k].raw[j]) {
+                            char t[48];
+                            std::snprintf(t, sizeof t, " +0x%zx port %02x original %02x", j, pb[k].raw[j], wb[k].raw[j]);
+                            what += t;
+                        }
+                if (std::getenv("IG2_SAVED_ALL") && bad > 0)
+                    std::printf("    %s\n", what.c_str());
+                first(bad, what);
+            }
         }
     }
-    return bad;
+    kind("building records", bad, of);
+    bad = 0;
+    for (int i = 0; i < 256; i++)
+        if (game.story_lists.missions[static_cast<std::size_t>(i)] != want->story_lists.missions[static_cast<std::size_t>(i)])
+            first(bad, "missions of id & 0xff = " + std::to_string(i));
+    kind("mission lists", bad, 256);
+    const auto list = [&](const char* what, const auto& a, const auto& b) {
+        int bad = 0;
+        if (a != b)
+            first(bad, std::string(what) + ": port " + std::to_string(a.size()) + " entries, original " + std::to_string(b.size()));
+        kind(what, bad, 1);
+    };
+    list("story history", game.story_lists.history, want->story_lists.history);
+    list("pending stories", game.story_lists.pending, want->story_lists.pending);
+    list("viewed messages", game.story_lists.viewed, want->story_lists.viewed);
+    bad = 0;
+    if (game.game_info_active.size() != want->game_info_active.size())
+        first(bad, "info lines: port " + std::to_string(game.game_info_active.size()) + ", original " +
+                       std::to_string(want->game_info_active.size()));
+    else
+        for (std::size_t i = 0; i < game.game_info_active.size(); i++) {
+            const auto& x = game.game_info_active[i];
+            const auto& y = want->game_info_active[i];
+            if (x.id != y.id || x.text != y.text || x.value != y.value)
+                first(bad, "info line " + std::to_string(i));
+        }
+    kind("info lines", bad, 1);
+    list("notice board", game.notice_lines, want->notice_lines);
+    bad = 0;
+    {
+        const int n = m.at<int32_t>(0x9930cc), wn = wm.at<int32_t>(0x9930cc); // g_FleetWaypointCount
+        if (n != wn)
+            first(bad, "count: port " + std::to_string(n) + ", original " + std::to_string(wn));
+        for (int i = 0; i <= std::min(n, wn) && wn > 0; i++)
+            if (game.fleet_waypoints.at(static_cast<std::size_t>(i)) != want->fleet_waypoints.at(static_cast<std::size_t>(i)))
+                first(bad, "waypoint " + std::to_string(i));
+        kind("fleet waypoints", bad, std::min(n, wn));
+    }
+    return total;
 }
 
 static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const char* game_dir)
@@ -1308,11 +1394,10 @@ static int run_ticks(ig2::Game& game, const char* path, uint32_t base, const cha
             for (std::size_t i = 0; i < want.size(); i++)
                 diff += m.ptr(base + static_cast<uint32_t>(i))[0] != want[i];
             std::printf("snapshot at tick %d (%d steps): %d bytes differ\n", tick, sim, diff);
-            if (const char* dp = std::getenv("IG2_DESIGNS")) {
-                int compared = 0;
-                const int n = compare_designs(game, dp, tick, game_dir, compared);
+            if (const char* sp = std::getenv("IG2_SAVED")) {
+                const int n = compare_saved(game, sp, tick, game_dir);
                 if (n >= 0)
-                    std::printf("snapshot at tick %d: %d of %d unit designs differ\n", tick, n, compared);
+                    std::printf("snapshot at tick %d: %d saved records differ\n", tick, n);
             }
             // IG2_SNAP_DIFF=lo:hi[:tick]: the differing words in [lo, hi) at each snapshot (or that tick's)
             if (const char* sd = std::getenv("IG2_SNAP_DIFF")) {

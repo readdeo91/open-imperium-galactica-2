@@ -173,12 +173,17 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
 
 - `g_EmpireUnitDesigns[empire]` points to heap arrays the `.data` snapshots do not
   hold, but each `--state` snapshot's `.blocks` is the original's own save, designs
-  included. `IG2_DESIGNS=PREFIX` (setup_check) compares every empire's design count
-  and designs 1..count byte for byte with `PREFIX<tick>.blocks` at each snapshot
-  that has one. freegame from s1200: 0 of 854, 936, 1002, 1021 and 1027 differ at
-  ticks 1,200, 64,800, 102,000, 148,800 and 178,800 (in the original 173 designs
-  were added and 59 changed between the first and the last). The other vectors have
-  a `.blocks` only at their start.
+  included. `IG2_SAVED=PREFIX` (setup_check) loads `PREFIX<tick>.blocks` at each
+  snapshot that has one and compares the heap state with it: every empire's design
+  count and designs, the fleets and fleet units, the building records, the story
+  lists, the info lines, the notice board and the fleet waypoints. freegame from
+  s1200: all match at ticks 1,200, 64,800, 102,000, 148,800 and 178,800 (1027 designs
+  at the last; in the original 173 designs were added and 59 changed between the
+  first and the last). The other vectors have a `.blocks` only at their start.
+- It found one difference, now fixed: a fortress removed by the loss of its last
+  turret kept a leftover damage of its own type's hit points in the free slot, where
+  the original reads the type again and leaves type 0's (frontend.md, "The heap
+  state against the original's saves").
 
 ## The port's simulation tick
 
@@ -197,7 +202,10 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   to count + 100 (ported). It also rebuilds the mission, story history, pending-story
   and viewed-message arrays and the wormhole emitters; whether writing leaves any of
   that changed is not checked yet (`.data` matches after ticks 6,242, 15,242, but
-  the heap lists are not compared).
+  the heap lists are not compared). Since 2026-12-23 `IG2_SAVED` compares the
+  story lists, fleets and waypoints with the original's later saves, and in freegame
+  they match at all five; freegame has no story, so the story lists there are
+  empty. A story recording with more than one `.blocks` would check them.
 - Every save and load ends with `InitGameVariables` (UI timers only) and
   `CleanupGameResources` (save.c 935), which rebuilds every fleet's and planet's unit
   totals from the ship and tank lists. A fleet's tank strength (+0x68) is a running

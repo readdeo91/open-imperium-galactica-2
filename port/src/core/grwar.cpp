@@ -1237,7 +1237,7 @@ bool apply_damage_to_unit(Game& game, int planet, int i, int damage, int attacke
     }
 }
 
-// DistributeDamageToGroup (0x40f7f0)(planet, slot, damage, attacker), thiscall on
+// DistributeDamageToGroup (0x40f7d0)(planet, slot, damage, attacker), thiscall on
 // the planet's battle: only fortresses (building types 0x1c-0x23). Damage is shared
 // out among the building's living turrets (each takes what is left / the turrets
 // left); a building without one is removed. Healing (damage < 0) is shared among
@@ -1326,7 +1326,11 @@ void distribute_damage_to_group(Game& game, int planet, int slot, int damage, in
         if (!(f & 2) && (f & 0x4000000) && t.get<int32_t>(0x238) == slot)
             alive += t.list154.at(0);
     }
-    building_at(game, planet, slot).set<int32_t>(4, g::BuildingType_HitPoints(m, static_cast<uint32_t>(type)) - alive);
+    // the type read again (asm 0x40fb1b): a building its turrets' loss removed above is
+    // a free slot (type 0) by now, so its leftover damage is type 0's hit points
+    // (10000) less the turrets left
+    BuildingRecord& r = building_at(game, planet, slot);
+    r.set<int32_t>(4, g::BuildingType_HitPoints(m, r.type()) - alive);
 }
 
 // AdjustUnitHealth (0x521010)(planet, slot, damage, skip, attacker): the building's
