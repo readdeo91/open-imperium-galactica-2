@@ -1,35 +1,19 @@
-# ig2port
+# The recorder and replayer
 
-Tools for a native 64-bit (Linux and Windows) port of Imperium Galactica 2 that behaves
-exactly like the original, built on the decompilation and names in
-[ig2source](../ig2source). Private: the work is derived from a copyrighted executable,
-and the game's data files are not part of it.
+The recorder records what the original `ig2nt.exe` does, tick by tick, so the port
+(or any rewrite) can be checked against it and the first difference found
+automatically. The replayer, in the same DLL, plays a recording back into the
+original, so two runs of the original can be compared too.
 
-[docs/porting-guide.md](docs/porting-guide.md) is the working method: how the original
-is recorded, how the port is checked against it and how a difference is traced, with
-every tool. [docs/records-and-replays.md](docs/records-and-replays.md) tells how the recorder and
-replayer got where they are, and what is open.
-[docs/to-reproduce.md](docs/to-reproduce.md) is the checklist of what still has to be played and recorded.
-[docs/changes/](docs/changes/README.md) lists everything they change: in the running
-game, in saves and files, and the formats, tools and tests, with where replays stand.
+Both are a stand-in `binkw32.dll` (32-bit Windows, no C runtime) that the game loads
+from its own folder. The game's files are never changed on disk: every hook and
+patch is made in memory, and each is refused if the bytes it expects differ.
 
-The first piece is the **recorder**: it records what the original `ig2nt.exe` does,
-tick by tick, so a port (or any rewrite) can be checked against it and the first
-difference found automatically. The **replayer**, in the same DLL, plays a recording
-back into the original, so two runs of the original can be compared too.
-
-## Layout
-
-| Path | What |
-|---|---|
-| `recorder/` | the recorder and replayer, a stand-in `binkw32.dll` (32-bit Windows, no C runtime) |
-| `tools/ig2rec.py` | reads recordings: `summary`, `check`, `dump`, `diff`, `script`, the vectors for the port's checker, `shots`, `sounds` |
-| `tools/ig2dis.py` | the original's machine code and constants, with ig2source's names |
-| `tools/make_gamedir.sh` | makes a working copy of the installed game with the recorder in it |
-| `tools/run.sh` | runs the game or its setup under Wine from that copy |
-| `tests/` | native tests of the hook code, the file format and the replayer |
-| `port/` | the port: C++20 and SDL3 ([port/README.md](port/README.md)) |
-| `run/` | (not committed) working game folder and Wine prefix |
+This page is the user reference: building, recording, the settings, the commands of
+`tools/ig2rec.py`, and how the hooks work.
+[porting-guide.md](porting-guide.md) is the working method that uses them,
+[records-and-replays.md](records-and-replays.md) tells how they got where they are,
+and [changes/](changes/README.md) is the ledger of everything they change.
 
 ## Build and test
 
@@ -313,7 +297,7 @@ the 86-minute slot 2 recording), with the clock 32 times faster by default
   frame run; the recorder's own reads and the main loop's read do not move it. Runs of
   the slot 2 script still differ in the C library's `rand()` state during screen
   frames, and about every other run diverges at tick 93,974. See
-  [docs/records-and-replays.md](docs/records-and-replays.md).
+  [records-and-replays.md](records-and-replays.md).
 - **End of the script:** two passes after the script's last tick the replayer writes
   everything out and ends the game (exit code 3), before the main menu's intro video
   starts (a recording that ends with the player quitting has no later tick to notice

@@ -2,7 +2,7 @@
 
 This is the story of the recorder and the replayer so far: what they are for, what
 had to be solved to make a replay of the original game repeat a recorded session,
-where things stand, and what is still open. The [README](../README.md) is the
+where things stand, and what is still open. The [recorder reference](recorder.md) is the
 reference (settings, hooks, file format, commands); this document explains why the
 pieces are there. Written 2026-12-10, two days after the first recording.
 

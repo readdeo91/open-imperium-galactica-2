@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  port:
+    name: Port (core, tools, unit tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build zlib1g-dev g++-14
+      # SDL3 is not packaged on Ubuntu 24.04: without it CMake builds the simulation
+      # library, the checking tools and the unit tests, but not the game program.
+      - name: Configure
+        run: cmake -S port -B build/port -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=g++-14
+      - name: Build
+        run: cmake --build build/port
+      - name: Test
+        run: ctest --test-dir build/port --output-on-failure
+
+  recorder:
+    name: Recorder (32-bit Windows DLL, native tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc-multilib
+      - name: Build
+        run: make
+      - name: Test
+        run: make test

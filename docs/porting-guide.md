@@ -89,7 +89,7 @@ What it records by default:
   every call of the sound functions with its arguments and file name (format 11);
 - every save the game writes (`<recording>-saves/`).
 
-The variables that change this are in the [README](../README.md) and at the top of
+The variables that change this are in the [recorder reference](recorder.md) and at the top of
 `recorder/ig2rec.c`. A recording is large (gigabytes for a long game): never load one
 whole in Python; the tools stream.
 

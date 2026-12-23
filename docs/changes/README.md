@@ -5,7 +5,7 @@ what it does to the running game, what the recorder writes, what the replayer
 forces, which saves and files were touched, which tools and tests exist, and what
 was changed in ig2source along the way. It lists *what* and *where*;
 [../records-and-replays.md](../records-and-replays.md) tells the story of *why*,
-and the [README](../../README.md) is the user reference (settings, commands).
+and the [recorder reference](../recorder.md) is the user reference (settings, commands).
 
 State as of 2026-12-12 (ig2port commit c75ff56 and later).
 

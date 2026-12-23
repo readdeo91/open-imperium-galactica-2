@@ -1,4 +1,16 @@
+# Build output
 build/
-run/
 __pycache__/
+.pytest_cache/
+
+# The working game folder, the Wine prefix and recordings (large, and the game's own files)
+run/
+recordings/
 *.bin
+*.bin.zst
+
+# Editors and local tools
+.vscode/
+.idea/
+.claude/
+.benchmarks/

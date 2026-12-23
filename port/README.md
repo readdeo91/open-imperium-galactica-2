@@ -16,7 +16,8 @@ need none.
 | Path | What |
 |---|---|
 | `src/core/` | `ig2core`: the game without screen or sound |
-| `src/app/` | `ig2`: the game program (SDL3); for now an empty 640x480 window |
+| `src/ui/` | `ig2ui`: the screens, the original's Direct3D drawing on OpenGL 2.1 |
+| `src/app/` | `ig2`: the game program (the SDL3 window, the main loop, the command line) |
 | `tests/` | unit tests (ctest) |
 | `tools/` | checks against recordings; `convert_save` (the original's saves to the port's) |
 
