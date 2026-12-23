@@ -154,7 +154,10 @@ int main(int argc, char** argv)
     }
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    // InitializeDisplayMode's EnumZBufferFormats callback (0x46bf10) stops at the first
+    // 16-bit z-buffer: the overlapping radar rings and the like compare their depths
+    // at that precision
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     // debugging: IG2_MINIMIZED starts the window minimized (scripted runs and shots
     // without the window coming to the front)

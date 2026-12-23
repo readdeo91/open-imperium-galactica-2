@@ -2,6 +2,7 @@
 
 #include "core/game.h"
 
+#include <system_error>
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
@@ -182,6 +183,11 @@ SaveInfo read_save_info(const std::filesystem::path& file)
 
 void save_game(const Game& game, const std::filesystem::path& file, const std::string& title)
 {
+    // the save folder is made when it is not there yet (--save-dir names a new one)
+    if (file.has_parent_path()) {
+        std::error_code ec;
+        std::filesystem::create_directories(file.parent_path(), ec);
+    }
     Writer w(file);
     w.bytes(kMagic, sizeof kMagic);
     w.u32(kSaveVersion);

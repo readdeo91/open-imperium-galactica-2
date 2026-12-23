@@ -75,9 +75,17 @@ bool game_day_began(Game& game)
         // port writes its own save of the state the game goes on with, after the
         // clean-up (the original's file is written before it; its load path is not
         // the port's, see docs/changes/to-trace.md).
-        if (!game.save_dir.empty())
-            save_game(game, game.save_dir / "save24.ig2save",
-                      "Autosave " + std::to_string(m.at<int32_t>(0x990458)) + " " + std::to_string(m.at<int32_t>(0x993284)) + " 1");
+        // port-side: a file that cannot be written is told on the console, and the
+        // game goes on (time no longer stops on it)
+        if (!game.save_dir.empty()) {
+            try {
+                save_game(game, game.save_dir / "save24.ig2save",
+                          "Autosave " + std::to_string(m.at<int32_t>(0x990458)) + " " +
+                              std::to_string(m.at<int32_t>(0x993284)) + " 1");
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "ig2: the autosave: %s\n", e.what());
+            }
+        }
     }
     return true;
 }

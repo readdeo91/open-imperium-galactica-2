@@ -2390,3 +2390,20 @@ Three reports from playing the port:
   and finishes it with the clock running, so the cause is still open. When the
   simulation throws, the window title now gives the reason, and `stopped.txt` (the
   reason) and `stopped.ig2save` (the state then) go into the save folder.
+
+## The stopped clock was the autosave; the radar fields' streaks (2026-12-23)
+
+- **The clock stopped on the autosave.** The new `stopped.txt` gave the reason: "cannot
+  write the save .../port-saves/save24.ig2save". The game was started with
+  `--save-dir` naming a folder that did not exist. The autosave on the 1st of every
+  sixth month threw, and the main loop stopped the simulation. The earlier stop
+  after the ship lab was very likely the same autosave: the lab was nothing to do
+  with it. `save_game` now makes the save's folder when it is missing. The autosave
+  (port-side) tells a failed write on the console and the game goes on.
+- **The radar fields were streaked.** The starmap's radar rings (`rrange.xvb`,
+  `rrang2.xvb`) overlap at nearly the same depth, faded and added. The port asked for
+  a 24-bit depth buffer, and the rings' depths came out unevenly against each other,
+  in streaks. `InitializeDisplayMode`'s EnumZBufferFormats callback (0x46bf10) copies
+  the first format and stops at the first 16-bit one, so the original draws with a
+  16-bit z-buffer. The port now asks for 16 bits: the rings are even, as in the
+  original.
