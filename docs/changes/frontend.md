@@ -2322,3 +2322,20 @@ checkers start from snapshots, so they are unchanged (freegame s1200: 120294 ste
 with differences). to-trace 22 is updated: what is left of the start-up difference is
 screen and runtime state.
 
+## A planet's ground groups when a design is cancelled or sold (2026-12-23)
+
+Two calls into the ground battle that the design code named as not ported:
+
+- `CancelDesignProcess` (0x476770) with a planet as the holder switches the planet's
+  ground groups of the cancelled design to the replacement as well:
+  `GrWar_SwitchGroupsToDesign` (0x439f30)(owner, from, to) on the planet's battle.
+  Every group of the owner's with design `from`, unless its flags have 0x4000000 or
+  0x20000, takes `to` and has its weapons set again (`UpdatePlanetObjectProperties`).
+- `Design_DeleteUnits` (0x51f710): after `Tanks_Remove` takes a planet's stack of the
+  design, `GrWar_DeleteUnitEntry` (0x427510, just `GrWar_RemoveOneTank` on the planet's
+  battle) runs once for each of its tanks, as the planet's owner's (asm
+  0x51f88a..0x51f8ca). The original's log line before each is not ported.
+
+No recording has either path yet; the checkers are unchanged (freegame s1200, slot12
+and campaign2: 0 with differences).
+

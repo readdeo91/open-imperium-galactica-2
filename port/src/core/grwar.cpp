@@ -1435,6 +1435,21 @@ bool grwar_remove_one_tank(Game& game, int planet, int design, int owner)
     return true;
 }
 
+void grwar_switch_groups_to_design(Game& game, int planet, int owner, int from, int to)
+{
+    auto& m = game.mem;
+    const uint32_t b = grwar_battle(planet);
+    for (int i = 0; i < m.at<int32_t>(b + 0x180); i++) {
+        if (!used_at(game, planet, i))
+            continue;
+        GroundUnit& u = unit_at(game, planet, i);
+        if ((u.get<uint32_t>(0x188) & 0x4020000) || u.get<int32_t>(0x194) != owner || u.get<int32_t>(0x15c) != from)
+            continue;
+        u.set<int32_t>(0x15c, to);
+        update_unit_properties(game, planet, i);
+    }
+}
+
 void grwar_initialize_invasion_effect(Game& game, int fleet, int planet, bool simulated)
 {
     auto& m = game.mem;

@@ -215,6 +215,10 @@ identical, and 4 ticks of ground state differ from the reference. What is left:
   (its effects draw `rand()`).
   (Set off by the player in the colony view, the Detonator, the Devastator and both strikes
   are confirmed since 2026-12-22, by campaign2-end; the automatic battle's use other code.)
+- A design cancelled or sold while a planet has tanks of it: `GrWar_SwitchGroupsToDesign`
+  and `GrWar_DeleteUnitEntry` were ported from the machine code on 2026-12-23
+  (frontend.md, "A planet's ground groups when a design is cancelled or sold"); no
+  recording has run either yet.
 - The float steps assume the x87 runs at double precision (53 bits). Every damage so
   far has matched; a recording with the Paralyser's `members × 40 / members` chance
   would test a division.

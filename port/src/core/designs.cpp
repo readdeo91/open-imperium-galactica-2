@@ -419,8 +419,8 @@ void cancel_design_process(Game& game, int e, int holder, int design)
         if (holder != 0) {
             if (h != holder)
                 continue;
-            if (holder < 0)
-                game.not_ported("CancelDesignProcess: GrWar_SwitchGroupsToDesign");
+            if (holder < 0) // (asm 0x476875: the switch only with a planet as the holder)
+                grwar_switch_groups_to_design(game, -holder, e, d, design_i32(game, e, d, 0x1c));
         }
         m.at<int16_t>(S + 2) = static_cast<int16_t>(design_i32(game, e, d, 0x1c));
     }
@@ -452,8 +452,12 @@ void design_delete_units(Game& game, int e, int design, int holder, bool mark)
             continue;
         const int n = m.at<int32_t>(S + 4);
         tanks_remove(game, h, d, n);
-        if (h < 0 && n > 0)
-            game.not_ported("Design_DeleteUnits: GrWar_DeleteUnitEntry (a planet's tanks of a sold design)");
+        // a planet's tanks leave its ground battle one at a time, GrWar_DeleteUnitEntry
+        // (0x427510: GrWar_RemoveOneTank on the planet's battle) for each, as the
+        // planet's owner's (asm 0x51f88a..0x51f8ca)
+        if (h < 0)
+            for (int k = 0; k < n; k++)
+                grwar_remove_one_tank(game, -h, d, m.at<uint8_t>(0x96f540 + static_cast<uint32_t>(-h) * 0x188));
     }
     if (holder == 0)
         for (int p = 1; p <= m.at<int32_t>(0x6d2cf4); p++) { // g_MaxPlanets_Global

@@ -175,6 +175,12 @@ bool grwar_damage_target(Game& game, int planet, int target, int damage, int att
 // of one is removed. False when there is none.
 bool grwar_remove_one_tank(Game& game, int planet, int design, int owner);
 
+// GrWar_SwitchGroupsToDesign (0x439f30)(owner, from, to), thiscall on the planet's
+// battle: every group of the owner's with design `from`, unless its flags have
+// 0x4000000 or 0x20000, takes design `to` and its weapons from it
+// (UpdatePlanetObjectProperties). CancelDesignProcess calls it for a planet's tanks.
+void grwar_switch_groups_to_design(Game& game, int planet, int owner, int from, int to);
+
 // GrWar_InitializeInvasionEffect (0x427130)(fleet, planet, simulated): the fleet
 // becomes the planet's invader (battle +0x338) and its tanks land as ground units
 // (AddTankToPlanet with the chassis' hit points, merged into groups): at grid cell

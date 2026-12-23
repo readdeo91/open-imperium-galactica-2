@@ -68,12 +68,13 @@ void finalize_design_process(Game& game, int empire, int holder, int design);
 // CancelDesignProcess (0x476770)(empire, holder, design): when the design was
 // replaced (+0x1c), the empire's ships and tank stacks of it (in `holder` only when
 // not 0) take the replacement; a planet's stacks (holder < 0) also switch the ground
-// battle's groups (GrWar_SwitchGroupsToDesign: not ported, named in game.missing).
+// battle's groups (GrWar_SwitchGroupsToDesign, when `holder` is that planet).
 // Then CleanupGameResources.
 void cancel_design_process(Game& game, int empire, int holder, int design);
 
 // Design_DeleteUnits (0x51f710)(empire, design, holder, mark): the empire's ships and
-// tanks of the design (or one it replaced) go (in `holder` only when not 0), then
+// tanks of the design (or one it replaced) go (in `holder` only when not 0; a
+// planet's leave its ground battle too, GrWar_DeleteUnitEntry for each), then
 // fleets left empty. With holder 0 also its orbit units and the design's production
 // queue entries, and with `mark` the design itself (+0x16 = -1).
 void design_delete_units(Game& game, int empire, int design, int holder, bool mark);
