@@ -41,7 +41,14 @@ void Colony::sprite(int id, int frame, bool blend)
     const uint32_t r = id < 1000 ? kColonySprites + static_cast<uint32_t>(id) * 0x38
                                  : 0x6d2d08u + static_cast<uint32_t>(id - 1000) * 0x38;
     const auto f = [&](int k) { return m.at<int32_t>(r + static_cast<uint32_t>(k) * 4); };
-    if (f(8) == 0) // (a record of 0 frames a row would fault)
+    // Sprite_DrawFirstFrame (frame 1) takes the record's own place (+0, +4) without
+    // the division: the build panel's frame (12) and the minimap's (13) have 0 frames
+    // a row. Another frame of such a record would fault (a division by 0).
+    if (frame == 1) {
+        draw_.tiled(f(9), f(0), f(1), f(2), f(3), f(4), f(5), blend);
+        return;
+    }
+    if (f(8) == 0)
         return;
     draw_.tiled(f(9), ((frame - 1) % f(8)) * f(6) + f(0), ((frame - 1) / f(8)) * f(7) + f(1), f(2), f(3), f(4), f(5),
                 blend);

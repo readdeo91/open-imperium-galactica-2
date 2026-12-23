@@ -106,6 +106,11 @@ private:
     ui::Text& text_;
     std::array<ui::Screen*, 17> screens_{};
     std::string stopped_; // the core threw: time stands still, the screens go on
+    // port-side: the reason into <save folder>/stopped.txt and the state into
+    // <save folder>/stopped.ig2save, for a report without the console
+    void report_stop();
+    void clip_mouse(); // g_Mouse_ClipRect
+    SDL_Rect clip_{0, 0, 0, 0};
     std::vector<std::string> missing_seen_;
     std::string title_;
     struct Scripted {

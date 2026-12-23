@@ -32,7 +32,12 @@ void TopBar::sprite(int id, int frame)
     Memory& m = game_.mem;
     const uint32_t r = 0x6d2d08u + static_cast<uint32_t>(id - 1000) * 0x38; // g_SharedSpriteTable
     const auto f = [&](int k) { return m.at<int32_t>(r + static_cast<uint32_t>(k) * 4); };
-    // ((frame - 1) % frames a row): a record of 0 frames a row would fault, as there
+    // ((frame - 1) % frames a row): a record of 0 frames a row would fault, as there;
+    // frame 1 (Sprite_DrawFirstFrame) is the record's own place, without the division
+    if (frame == 1) {
+        draw_.tiled(f(9), f(0), f(1), f(2), f(3), f(4), f(5), true);
+        return;
+    }
     if (f(8) == 0)
         return;
     draw_.tiled(f(9), ((frame - 1) % f(8)) * f(6) + f(0), ((frame - 1) / f(8)) * f(7) + f(1), f(2), f(3), f(4), f(5), true);

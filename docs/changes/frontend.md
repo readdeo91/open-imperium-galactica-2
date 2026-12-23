@@ -2360,3 +2360,33 @@ The port used the fortress type it read at the start. The port now reads the typ
 again. A new building sets its own damage, so the leftover was never read. Now all of
 it matches at the five snapshots: 1027 designs, 39 fleets, 124 fleet units and 2510
 building records at the last. This settles to-trace 12.
+
+## The panels' texture and frames, the cursor, a stopped clock (2026-12-23)
+
+Three reports from playing the port:
+
+- **The blue boxes had no texture.** Every screen's set-up loads the boxes' fill,
+  `dt.bmp`, from the design screen's texture folder. The original's string is
+  `textures/design/screen/` (nine copies in the exe; the archive is
+  `textures_design_screen.dat`, its names `textures\design\screen\...`). The starmap,
+  colony, diplomacy, options, main menu and help screens had `textures\design_screen\`,
+  found nothing, and drew the boxes in their plain colour. The help screen's vector
+  folder had the same slip.
+- **The colony's build panel and minimap had no frame.** `Sprite_DrawFirstFrame`
+  (0x497370) and `Sprite_DrawFirstFrameAt` draw a sprite record's own place (+0, +4)
+  without `Sprite_DrawFrame`'s division by the frames a row (+0x20). The colony's
+  records 12 (the build panel's frame, 223 x 153 of image 17) and 13 (the minimap's
+  frame) have 0 frames a row. The port's sprite helpers (colony, top bar,
+  `Draw2D::sprite_frame`) gave up on any record of 0 frames a row; frame 1 now takes
+  the record's place directly. Another frame of such a record still draws nothing (the
+  original would divide by 0).
+- **The cursor left the window,** so the edge scrolling of the starmap and the colony
+  hardly worked. `InitializeApplication` clips the cursor to `g_Mouse_ClipRect`,
+  (0, 0)..(637, 475) of the screen. The port sets that part of the letterboxed screen
+  as the window's mouse rect (`SDL_SetWindowMouseRect`) at each frame it changes; SDL
+  lets the cursor go while the window does not have the focus.
+- **The clock stopped after a ship lab was placed.** A scripted run (a save, F3, the
+  lab from the build list, a click on the ground, top speed for a game week) builds
+  and finishes it with the clock running, so the cause is still open. When the
+  simulation throws, the window title now gives the reason, and `stopped.txt` (the
+  reason) and `stopped.ig2save` (the state then) go into the save folder.

@@ -76,11 +76,13 @@ void Draw2D::sprite_frame(uint32_t table, int id, int frame, int x, int y)
 {
     const uint32_t r = id < 1000 ? table + static_cast<uint32_t>(id) * 0x38 : 0x6d2d08u + static_cast<uint32_t>(id - 1000) * 0x38;
     const auto f = [&](int k) { return mem_.at<int32_t>(r + static_cast<uint32_t>(k) * 4); };
+    // frame 1 is the record's own place (+0, +4), also with 0 frames a row
+    // (Sprite_DrawFirstFrameAt); another frame of such a record would fault
     const int per_row = f(8);
-    if (per_row == 0)
+    if (per_row == 0 && frame != 1)
         return;
-    const int sx = ((frame - 1) % per_row) * f(6) + f(0);
-    const int sy = ((frame - 1) / per_row) * f(7) + f(1);
+    const int sx = frame == 1 ? f(0) : ((frame - 1) % per_row) * f(6) + f(0);
+    const int sy = frame == 1 ? f(1) : ((frame - 1) / per_row) * f(7) + f(1);
     int x1 = f(4) - 1 + x, y1 = f(5) - 1 + y;
     // the viewport in 640x480 units: left * 639 / (W - 1), ...
     const int l = view_left, t = view_top, rr = view_right, b = view_bottom;

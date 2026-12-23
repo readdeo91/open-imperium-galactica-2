@@ -11,6 +11,7 @@
 #include "core/game.h"
 #include "core/memory.h"
 #include "core/grwar.h"
+#include "core/save.h"
 #include "core/session.h"
 #include "core/tick.h"
 #include "core/designs.h"
@@ -173,6 +174,23 @@ MainLoop::MainLoop(Game& game, SDL_Window* window, ui::Device& dev, ui::TopBar& 
 {
 }
 
+void MainLoop::report_stop()
+{
+    if (game_.save_dir.empty())
+        return;
+    try {
+        std::filesystem::create_directories(game_.save_dir);
+        if (std::FILE* f = std::fopen((game_.save_dir / "stopped.txt").string().c_str(), "w")) {
+            std::fprintf(f, "the simulation stopped: %s\n", stopped_.c_str());
+            std::fclose(f);
+        }
+        save_game(game_, game_.save_dir / "stopped.ig2save", "stopped");
+        std::fprintf(stderr, "the state is in %s\n", (game_.save_dir / "stopped.ig2save").string().c_str());
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "ig2: saving the stopped state: %s\n", e.what());
+    }
+}
+
 void MainLoop::set_shot(const char* spec)
 {
     if (!spec)
@@ -223,8 +241,32 @@ ui::Screen* MainLoop::screen(int view)
 
 // ---- the window procedure (0x4becf0) ----
 
+void MainLoop::clip_mouse()
+{
+    // InitializeApplication's ClipCursor(&g_Mouse_ClipRect): the cursor stays in
+    // (0, 0)..(637, 475) of the screen, so the edge scrolling of the starmap and the
+    // colony works. In a window: that part of the letterboxed screen, while the window
+    // has the mouse (SDL lets it go when the window loses the focus).
+    int ww = 0, wh = 0, pw = 0, ph = 0;
+    SDL_GetWindowSize(window_, &ww, &wh);
+    SDL_GetWindowSizeInPixels(window_, &pw, &ph);
+    if (ww <= 0 || wh <= 0 || pw <= 0 || ph <= 0 || dev_.width() <= 0 || dev_.height() <= 0)
+        return;
+    const float sx = static_cast<float>(ww) / static_cast<float>(pw), sy = static_cast<float>(wh) / static_cast<float>(ph);
+    const float x0 = static_cast<float>((pw - dev_.width()) / 2) * sx, y0 = static_cast<float>((ph - dev_.height()) / 2) * sy;
+    const float w = static_cast<float>(dev_.width()) * sx, h = static_cast<float>(dev_.height()) * sy;
+    const SDL_Rect r{static_cast<int>(std::ceil(x0)), static_cast<int>(std::ceil(y0)),
+                     std::max(1, static_cast<int>(w * 638.0f / 640.0f)), std::max(1, static_cast<int>(h * 476.0f / 480.0f))};
+    if (r.x == clip_.x && r.y == clip_.y && r.w == clip_.w && r.h == clip_.h)
+        return;
+    clip_ = r;
+    if (!SDL_SetWindowMouseRect(window_, &r))
+        std::fprintf(stderr, "ig2: the cursor is not kept in the window: %s\n", SDL_GetError());
+}
+
 bool MainLoop::pump_messages()
 {
+    clip_mouse();
     for (const Scripted& sc : script_) {
         if (sc.frame != frames_)
             continue;
@@ -1003,6 +1045,7 @@ void MainLoop::main_game_loop_update()
         } catch (const std::exception& ex) {
             stopped_ = ex.what();
             std::fprintf(stderr, "the simulation stopped: %s\n", ex.what());
+            report_stop();
         }
         after_frame();
     }
@@ -1176,7 +1219,7 @@ void MainLoop::after_frame()
     char buf[256];
     std::snprintf(buf, sizeof buf, "Imperium Galactica II - %d.%02d.%02d - speed %d%s%s", m.at<int32_t>(0x990458),
                   m.at<int32_t>(0x993284), m.at<int32_t>(0x993f08), m.at<int32_t>(0x99bf40),
-                  m.at<uint8_t>(0x990cf9) ? " - paused" : "", stopped_.empty() ? "" : " - stopped (see the console)");
+                  m.at<uint8_t>(0x990cf9) ? " - paused" : "", stopped_.empty() ? "" : (" - stopped: " + stopped_).c_str());
     if (title_ != buf) {
         title_ = buf;
         SDL_SetWindowTitle(window_, buf);

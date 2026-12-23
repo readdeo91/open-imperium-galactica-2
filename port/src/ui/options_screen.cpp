@@ -290,7 +290,7 @@ void OptionsScreen::build_scene()
         m.at<int32_t>(kVpHeight) = m.at<int32_t>(kVpBottom) + 1;
     }
     // (from the main menu, g_Multiplayer_MessageQueueCount: the menu's scene is kept)
-    assets_.texture_folder = "textures\\design_screen\\";
+    assets_.texture_folder = "textures\\design\\screen\\";
     prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
     Model* world = scene_.world_model();
     overlay_[1] = scene_.create_empty(world); // UI_AddStatusIconsObject

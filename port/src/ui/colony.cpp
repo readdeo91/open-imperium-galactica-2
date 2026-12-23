@@ -1147,7 +1147,7 @@ void Colony::init_scene()
     roads_.clear(); // (the old pieces went with the scene)
     lakes_[0] = lakes_[1] = Handle{}; // g_ColonyLake_Layer1Verts, ..2Verts = 0
     unit_models_.clear(); // InitializeModelCache
-    assets_.texture_folder = "textures\\design_screen\\";
+    assets_.texture_folder = "textures\\design\\screen\\";
     prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
     assets_.texture_folder = "textures\\colony\\";
     selected_texture_ = assets_.load_texture("epkij.bmp"); // g_SelectedTexture_ID

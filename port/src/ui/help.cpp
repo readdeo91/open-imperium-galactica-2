@@ -709,15 +709,15 @@ void Help::tick()
 void Help::build_scene()
 {
     // HelpUI_BuildScene (0x4a36c0): no models, only the overlay objects; the folders
-    // are left at vector\design_screen\ and textures\design_screen\ (as the original)
+    // are left at vector\design\screen\ and textures\design\screen\ (as the original)
     Memory& m = game_.mem;
     assets_.clear_texture_cache();
     scene_.reset(); // InitializeModelCache
     for (Handle& h : overlay_)
         h = {};
     panels_object_ = render_object_ = empty_object_ = {};
-    assets_.vector_folder = "vector\\design_screen\\";
-    assets_.texture_folder = "textures\\design_screen\\";
+    assets_.vector_folder = "vector\\design\\screen\\";
+    assets_.texture_folder = "textures\\design\\screen\\";
     prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
     Model* world = scene_.world_model();
     overlay_[0] = scene_.create_empty(world); // UI_AddTintQuadObject

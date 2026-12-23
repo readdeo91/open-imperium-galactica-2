@@ -120,7 +120,7 @@ void Diplomacy::build_scene()
     for (Event& e : events_)
         e = Event{};
     ambient_light_ = white_light_ = orange_light_ = blue_light_ = circle_light_ = -1;
-    assets_.texture_folder = "textures\\design_screen\\";
+    assets_.texture_folder = "textures\\design\\screen\\";
     prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
     assets_.vector_folder = "vector\\diplomac\\";
     assets_.texture_folder = "textures\\diplomac\\";

@@ -385,7 +385,7 @@ void Starmap::init()
     assets_.vector_folder = "vector\\starmap\\";
     assets_.clear_texture_cache();
     // g_LastLoadedTextureID: the UI boxes' fill
-    assets_.texture_folder = "textures\\design_screen\\";
+    assets_.texture_folder = "textures\\design\\screen\\";
     prims_.fill_texture = assets_.load_texture("dt.bmp");
     assets_.texture_folder = "textures\\starmap\\";
     scene_.reset();

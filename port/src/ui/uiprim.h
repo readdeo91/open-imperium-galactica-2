@@ -26,7 +26,7 @@ public:
     UIPrims(Game& game, Device& dev) : game_(game), dev_(dev) {}
 
     // g_LastLoadedTextureID: the texture the queue's boxes are filled with (each
-    // screen's set-up loads one, the starmap textures\design_screen\dt.bmp)
+    // screen's set-up loads one, the starmap textures\design\screen\dt.bmp)
     TextureRecord* fill_texture = nullptr;
 
     // AddUIPrimitive(x, y, w, h, r, g, b, a, noScale, scale u, scale v, offset u,

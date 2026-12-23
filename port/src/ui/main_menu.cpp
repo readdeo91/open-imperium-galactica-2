@@ -281,7 +281,7 @@ void MainMenu::build_scene()
         h = {};
     panels_object_ = texts_object_ = net_error_object_ = {};
     background_ = {};
-    assets_.texture_folder = "textures\\design_screen\\";
+    assets_.texture_folder = "textures\\design\\screen\\";
     prims_.fill_texture = assets_.load_texture("dt.bmp"); // g_LastLoadedTextureID
     assets_.texture_folder = "textures\\main\\";
     assets_.vector_folder = "vector\\main\\";
